@@ -1,6 +1,14 @@
 // Task P30.SS1.SH1.T26: on the Mac a PC agent's chat said "No messages yet": its read had failed. Every agent's chat reads the
 // store's log through the local copy (its inbox too), and a read that fails keeps the lines and says why they are not new.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -106,6 +114,14 @@ const textOf = (el: Any) =>
     .map(([, x]: [string, unknown]) => String(x))
     .join("\n");
 
+// The chat puts its lines on disk: under a folder of its own, not the home folder.
+const appHome = mkdtempSync(join(tmpdir(), "t26-app-"));
+beforeAll(() => mock.setHomes({ appHome }));
+afterAll(() => {
+  mock.setHomes({ appHome: null });
+  rmSync(appHome, { recursive: true, force: true });
+});
+
 let calls: string[][] = [];
 beforeEach(() => {
   calls = [];
@@ -183,6 +199,37 @@ describe("another machine's agent's box", () => {
     expect(c.visible().map((e: Any) => e.text)).toEqual(["steer left"]);
     expect(calls).toEqual([]);
     expect(c.note(c.visible())).toBeNull();
+  });
+
+  test("a message carried here from another machine is one line: this machine's own (T85)", () => {
+    const v = macWindow();
+    const row = (id: string, request: string, text: string) => ({
+      id,
+      ts: at(8),
+      kind: "inbox.accepted",
+      from: "supervisor",
+      task: TASK,
+      request,
+      text,
+    });
+    v.set("log", "pc.Alpha.i1", row("i1", "q1", "carried"));
+    v.set("log", "pc.Alpha.i2", row("i2", "q2", "only there"));
+    v.set("log", "mac.Alpha.i3", row("i3", "q1", "carried"));
+    const name = `cmd-${TASK}`;
+    const own = [
+      {
+        num: 1,
+        request: "q1",
+        line: "carried",
+        acceptedAt: at(7),
+        state: "delivered",
+      },
+    ];
+    const c = boxOf(name, { boxInbox: { [name]: { own } } });
+    c.loadBoxInbox({ spawn() {} }, name);
+    const lines = c.boxInbox[name].lines;
+    expect(lines.map((e: Any) => e.text)).toEqual(["only there", "carried"]);
+    expect(lines[1].state).toBe("delivered");
   });
 
   test("a failed inbox read keeps the lines there were and says so, never an empty chat", async () => {

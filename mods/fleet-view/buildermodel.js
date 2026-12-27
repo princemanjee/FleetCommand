@@ -4,6 +4,7 @@
 // A draft turns into the `fleetctl agent template new` call (dry-run for the live preview, real for the save);
 // the preview is fleetctl's own `--dry-run --json` answer, never a copy of its rules made here.
 // No UI and no fleetctl in this file, so a test can check all of it.
+import { oneLine } from "./templatesmodel.js";
 
 export const WAYS = [
   { id: "page", title: "One page", ready: true },
@@ -34,11 +35,29 @@ export function stepProblems(step, draft, preview) {
 export const PREVIEW_SLUG = "new-agent-preview";
 // The same rule as fleetctl's (src/agent-template-new.ts): lower-case words joined by -.
 export const SLUG_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-export const RANKS = [["commander", "Commander"], ["lieutenant", "Lieutenant (flies a Fighter)"], ["captain", "Captain"]];
+// Every rank of the chain a template can have, top first (src/agent-templates.ts TEMPLATE_RANKS; its older name `first-mate`
+// is `machine`), each with the rule the guard holds it to (src/level-bash.ts, src/level-template.ts). A test keeps the two alike.
+const OWNER_FACING = "Plans and delegates; edits no code. Edit, Write, MultiEdit and NotebookEdit are refused.";
+const held = (below) => `Plans and delegates; edits no code. Every tool call is checked: only the tools listed run, the shell runs only the fleetctl and read-only commands listed, and it sets done only what is below its ${below}. Runs on claude-code or perplexity.`;
+export const RANKS = [
+  ["orchestrator", "Orchestrator", OWNER_FACING],
+  ["machine", "First Mate", OWNER_FACING],
+  ["admiral", "Admiral", held("Planet")],
+  ["commodore", "Commodore", held("Space Station")],
+  ["captain", "Captain", held("Ship")],
+  ["commander", "Commander", "Builds one Task in its own isolated copy; may edit files and run commands there."],
+  ["lieutenant", "Lieutenant (flies a Fighter)", "Does one narrow job for its Commander, with only the tools that job needs."],
+];
+export const rankId = (rank) => (rank === "first-mate" ? "machine" : rank);
+export const rankRule = (rank) => RANKS.find(([id]) => id === rankId(rank))?.[2] ?? "";
+// An orchestrator's rank on another kind of template fails the check (it may edit): the template to start from instead.
+export const rankStart = (rank, from, preview) => {
+  const id = rankId(rank);
+  return preview?.fields && !preview.ok && id !== from && !["commander", "lieutenant"].includes(id) && RANKS.some(([r]) => r === id) ? id : "";
+};
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === "string" ? x : "");
-
 // "" and null mean "leave it to the template it starts from"; a value means "I chose this".
 export function blankDraft() {
   return {
@@ -61,14 +80,14 @@ export function newCall(draft, { dryRun = true, scope = "project", why = "", roo
   const o = {};
   if (d.from) o.from = d.from;
   if (arr(d.kits).length) o.kit = d.kits;
-  if (str(d.title).trim()) o.title = d.title.trim();
+  if (str(d.title).trim()) o.title = oneLine(d.title);
   for (const k of ["rank", "class", "model", "effort"]) if (str(d[k]).trim()) o[k] = d[k].trim();
-  if (str(d.role).trim()) o.role = d.role.trim();
+  if (str(d.role).trim()) o.role = oneLine(d.role);
   if (d.skills) o.skills = d.skills.join(",");
   if (d.tools) o.tools = d.tools.join(",");
   if (d.mcp) o.mcp = d.mcp.join(",");
   if (d.machines) o.machines = d.machines.join(",");
-  if (str(d.done).trim()) o.done = d.done.trim();
+  if (str(d.done).trim()) o.done = oneLine(d.done);
   if (d.readOnly) o["read-only"] = true;
   if (root) o.root = root;
   if (dryRun) o["dry-run"] = true;
@@ -128,6 +147,16 @@ export function saveBlockers(draft, preview) {
   else if (preview.refused) out.push(preview.refused);
   else if (!preview.ok) out.push(...(preview.problems.length ? preview.problems : ["The check fails."]));
   return out;
+}
+
+// The same in a few words, for the line beside Save: a missing name, a check still running, or how many problems it found.
+export function whyNotSaved(draft, preview) {
+  const name = slugProblem(draft?.slug);
+  if (name) return name;
+  if (!preview) return "Checking…";
+  if (preview.refused || preview.ok) return preview.refused;
+  const n = preview.problems.length;
+  return n ? `The check fails: fix the ${n === 1 ? "problem" : `${n} problems`} listed above` : "The check fails";
 }
 
 // `fleetctl agent kit list` prints a table: SLUG, TITLE, COPY, WHAT, separated by two or more spaces.

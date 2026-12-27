@@ -33,7 +33,7 @@ const header = (values, meta, savedAt) => JSON.stringify({
   savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
   asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
   complete: values.complete === true,
-  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}) },
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}), ...(meta?.read?.length ? { read: meta.read } : {}) },
 });
 
 /** The text of a saved copy (all at once; the window uses copyTextSliced). */
@@ -196,12 +196,23 @@ function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS, merge = fals
  * redraw waiting longer than LOST_FACTOR periods is given up, and the next request draws.
  */
 export const LOST_FACTOR = 8;
-export function createRedraw({ now, after, every = 250, go }) {
+/** Task P30.SS1.SH1.T64: `every` may be a function (drawpace.js drawPace), and while `busy()` the redraw waits, a second at most. */
+export const BUSY_MAX_MS = 1000;
+export function createRedraw({ now, after, every: pace = 250, busy = () => false, go }) {
+  const at = () => (typeof pace === "function" ? pace() : pace);
   let drawn = -Infinity, waitingSince = null;
-  const fire = () => { waitingSince = null; drawn = now(); try { go(); } catch {} };
+  let heldAt = null;
+  const fire = function fire() {
+    if (busy() && now() - (heldAt ??= now()) < BUSY_MAX_MS) {
+      waitingSince = now();
+      try { after(50, () => { if (waitingSince != null) fire(); }); return; } catch {}
+    }
+    heldAt = null; waitingSince = null; drawn = now();
+    try { go(); } catch {}
+  };
   return {
     request() {
-      const t = now();
+      const t = now(), every = at();
       if (waitingSince != null && t - waitingSince < every * LOST_FACTOR) return;
       const left = drawn + every - t;
       if (left <= 0) { fire(); return; }
@@ -228,7 +239,8 @@ export function newsOnly(request) {
 /**
  * The fill: `sources` are [{ name, everyMs, downMs, limitMs, read() }]; `read` resolves with whether it changed a value.
  * Each source reads at once, then every `everyMs` after a good read and `downMs` after a failed one; a read that has not
- * answered by `limitMs` fails. `onChange(name)` after a read that changed values; `onState(state)` after every read.
+ * answered by `limitMs` fails; a source with `heardAt()` (when its last answer came) has its limit counted from there (task
+ * P30.SS1.SH1.T64: a long read on a slow machine, whose answers keep coming, is no stalled one). `onChange(name)` after a read that changed values; `onState(state)` after every read.
  * Returns { start(), pollNow(), stop(), state() }.
  */
 export function createFill({ values, sources, now, sleep, onChange, onState }) {
@@ -237,11 +249,20 @@ export function createFill({ values, sources, now, sleep, onChange, onState }) {
   const pokes = new Map();
   for (const s of sources) st[s.name] = { phase: "waiting", error: null, startedAt: null, endedAt: null, okAt: null, reads: 0, everyMs: s.everyMs, limitMs: s.limitMs };
   const tell = () => { try { onState?.(state()); } catch {} };
-  const state = () => { const o = {}; for (const [k, v] of Object.entries(st)) o[k] = { ...v }; return o; };
-  const within = (p, ms) => {
-    let timedOut = false;
-    return Promise.race([p, Promise.resolve(sleep(ms)).then(() => { timedOut = true; throw new Error(`no answer in ${ms} ms`); })])
-      .finally(() => { if (timedOut) p.catch(() => {}); });
+  const state = () => { const o = {}; for (const [k, v] of Object.entries(st)) o[k] = { ...v, heardAt: heardAt.get(k)?.() ?? null }; return o; };
+  const heardAt = new Map(sources.map((s) => [s.name, s.heardAt]));
+  const within = (p, s) => {
+    const ms = s.limitMs, from = now();
+    let timedOut = false, over = false;
+    const limit = async () => {
+      for (let left = ms; left > 0; left = Math.max(from, s.heardAt?.() ?? 0) + ms - now()) {
+        await sleep(left);
+        if (over) return new Promise(() => {});
+      }
+      timedOut = true;
+      throw new Error(`no answer in ${ms} ms`);
+    };
+    return Promise.race([p, limit()]).finally(() => { over = true; if (timedOut) p.catch(() => {}); });
   };
   async function loop(s) {
     const me = st[s.name];
@@ -250,7 +271,7 @@ export function createFill({ values, sources, now, sleep, onChange, onState }) {
       tell();
       let ok = false;
       try {
-        const changed = await within(Promise.resolve().then(() => s.read()), s.limitMs);
+        const changed = await within(Promise.resolve().then(() => s.read()), s);
         ok = true;
         Object.assign(me, { phase: "ok", error: null, endedAt: now(), okAt: now(), reads: me.reads + 1 });
         if (changed) { try { onChange?.(s.name); } catch {} }
@@ -291,7 +312,7 @@ export const STUCK_SLACK_MS = 30000;
 export function fillStuck(state, t) {
   for (const s of Object.values(state ?? {})) {
     if (!s || s.phase === "stopped") continue;
-    if (s.phase === "reading" && s.startedAt != null && t - s.startedAt > s.limitMs + STUCK_SLACK_MS) return true;
+    if (s.phase === "reading" && s.startedAt != null && t - Math.max(s.startedAt, s.heardAt ?? 0) > s.limitMs + STUCK_SLACK_MS) return true;
     if (s.phase !== "reading" && s.endedAt != null && t - s.endedAt > s.everyMs + s.limitMs + STUCK_SLACK_MS) return true;
   }
   return false;

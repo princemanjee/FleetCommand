@@ -18,6 +18,7 @@ import {
   memberNames,
   notJoined,
 } from "../src/livestore-members.ts";
+import { allText } from "../src/screen-check-host.ts";
 import {
   notifyCalls,
   setRecordElements,
@@ -42,6 +43,8 @@ const dash: any = await import("../mods/fleet-view/dashboard.js");
 const status: any = await import("../mods/fleet-view/status.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const vm: any = await import("../mods/fleet-view/vmview.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const work: any = await import("../mods/fleet-view/workspace.js");
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-roster-window-"));
 const g = globalThis as any;
@@ -225,6 +228,48 @@ describe("ten machines, one that never wrote to the live store", () => {
       g.__fvLive.silent = null;
       expect(said()).toEqual([want, want, want]);
     });
+
+  // Task P30.SS1.SH1.T63: an agent's page said Online of a machine that every count beside it had left out.
+  test("an agent's page, open while a machine goes: its Machine access says Not connected", async () => {
+    joined();
+    lib.setFleetRoster(files());
+    const ws = new work.Workspace();
+    ws.machines = lib.liveMachineRows(); // as the page fills it
+    ws.agentAccess = { rog: { on: true, sudo: false } };
+    const said = () => {
+      setRecordElements(true);
+      try {
+        return allText(
+          ws.agentAccessList({}, { machines: ["rog"] }, () => {}),
+        ).join("|");
+      } finally {
+        setRecordElements(false);
+      }
+    };
+    expect(said()).toContain("Online");
+    lib.setFleetRoster(files({ down: ["rog"] }));
+    g.__fvLive.rosterKey = null;
+    g.__fvLive.silent = null;
+    expect(said()).toContain("Not connected");
+  });
+
+  // Its Task is the one its terminal names: no Task in the plan is assigned to the agent's own name.
+  test("a working agent's page names its Task, as every list does, and a stopped one's says none", () => {
+    const p = { slug: "a", tasks: [] };
+    const a = { name: "cmd-p1.ss1.sh1.t1" };
+    const said = (live: any) => {
+      setRecordElements(true);
+      try {
+        const f = { live, cur: null, now: null, task: "#T1 Paint" };
+        return allText(new work.Workspace().agentNow({}, p, a, f)).join("|");
+      } finally {
+        setRecordElements(false);
+      }
+    };
+    expect(said({ status: "working" })).toContain("#T1 Paint");
+    expect(said({ status: "working" })).not.toContain("No task in progress");
+    expect(said(null)).toContain("Ended · no task in progress.");
+  });
 
   test("a machine's own page, open while it goes: Not connected with its time, and no old figures", async () => {
     joined();

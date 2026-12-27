@@ -27,6 +27,7 @@ import {
   loadCharter,
 } from "./charter.ts";
 import { runChatCommand } from "./chat-files.ts";
+import { runClashesCommand } from "./clashes-cli.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -51,6 +52,7 @@ import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -85,6 +87,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
@@ -169,6 +172,7 @@ import {
   restartStaleWatcher,
   runWatchCommand,
 } from "./watch-cli.ts";
+import { runWindowCheckEntry } from "./window-check-entry.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
@@ -194,11 +198,11 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
-  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -340,6 +344,14 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
+  // before doing anything, so that machine asks the version again and sends the command once more.
+  const expect = takeExpectFlag(args, getVersion());
+  if ("refusal" in expect) {
+    err(expect.refusal);
+    return expect.code;
+  }
+  args = expect.rest;
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
@@ -374,6 +386,7 @@ export function main(
       out,
       err,
       cwd: fleetFlag.cwd,
+      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
@@ -604,6 +617,9 @@ export function main(
       out,
       err,
     });
+  // The whole-app check on a throwaway fleet (task P30.SS2.SH1.T1, ticket G1): the real window, hidden, every page.
+  if (args[0] === "window" && args[1] === "check")
+    return runWindowCheckEntry(args.slice(2), { out, err });
   // The after-landing screen check (task P10.SS1.SH1.T60).
   if (args[0] === "screen" && args[1] === "check")
     return runScreenCheck(args.slice(2), { out, err });
@@ -731,6 +747,7 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "tests") return runTestsCommand(args.slice(1), { out, err });
   if (args[0] === "director")
     return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
@@ -859,6 +876,8 @@ export function main(
     return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "clashes")
+    return runClashesCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "delta") return runDeltaCommand(args.slice(1), { out, err });
   if (args[0] === "livestore")
     return runLiveStoreCommand(args.slice(1), { out, err });

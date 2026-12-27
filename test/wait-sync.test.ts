@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { commission } from "../src/commission.ts";
 import {
   onBranchGuard,
@@ -35,6 +35,7 @@ import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { emptyPlan } from "../src/plan-command.ts";
+import { sharedPlanPath } from "../src/plan-share.ts";
 import { serializePlan } from "../src/plan-store.ts";
 import { folderSide } from "../src/private-share.ts";
 import { sectorSshHost } from "../src/sector.ts";
@@ -575,6 +576,23 @@ describe("fleetctl sync", () => {
     ).not.toBe(0);
   });
 
+  // Task P30.SS1.SH1.T78. sshFetchUrl refuses such an address, so the `--` before it is a second guard: with it git
+  // takes the address for an address (and refuses it); without it git reads an option and fetches from the next word.
+  test("an address that looks like an option is given to git as an address, after --", async () => {
+    const m = machines("option-address");
+    const s = syncOpts(m, macCore(m), []);
+    const c = capture();
+    const code = await runSyncCommand([], {
+      ...c.o,
+      ...s.opts,
+      fetchUrl: () => "--upload-pack=made-up",
+    });
+    expect(code).toBe(1);
+    const said = c.err.join("\n");
+    expect(said).toContain("'--upload-pack=made-up'");
+    expect(said).not.toContain("'+refs/heads/main");
+  });
+
   test("this machine ahead: pushes origin and fast-forwards the other Sector from it", async () => {
     const m = machines("ahead");
     const mine = commit(m.here, "merged on the pc");
@@ -663,11 +681,9 @@ describe("fleetctl sync", () => {
 
   test("a plan change waiting for its commit is committed, not refused (P8.SS1.SH1.T90)", async () => {
     const m = machines("plan-pending");
-    mkdirSync(join(m.here, ".fleet-plan"));
-    writeFileSync(
-      join(m.here, ".fleet-plan", "plan.json"),
-      serializePlan(emptyPlan("plan-pending")),
-    );
+    const shared = sharedPlanPath(m.here);
+    mkdirSync(dirname(shared), { recursive: true });
+    writeFileSync(shared, serializePlan(emptyPlan("plan-pending")));
     const core = macCore(m);
     const s = syncOpts(m, core, []);
     const c = capture();

@@ -149,12 +149,12 @@ try {
   for (const l of fleetctl(b, "status", "--root", b.repo)) say(`     ${l}`);
   say("   $ fleetctl bearings   (the owner's decisions: none)");
   for (const l of fleetctl(b, "bearings", "--root", b.repo)) say(`     ${l}`);
-  say('   $ fleetctl director answer DQ1 "wait for the sign-in"');
+  say('   $ fleetctl director answer DQ-mac-1 "wait for the sign-in"');
   for (const l of fleetctl(
     b,
     "director",
     "answer",
-    "DQ1",
+    "DQ-mac-1",
     "wait for the sign-in",
   ))
     say(`     ${l}`);

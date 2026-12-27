@@ -5,7 +5,7 @@
 //
 // The ranks, how many of each there are and the context each holds come from src/chain.ts (decisions
 // D4, D5 and D18), so the picture follows the code. The rest of the words are in EXTRA below.
-// The ranks infographic beside it is a picture (assets/img/home/ranks-chain-of-command.webp), not drawn here.
+// The ranks infographic beside it on the home page is a picture (_data/home_art.yml), not drawn here.
 //
 // Run with: bun scripts/ranks-diagram.ts            (writes the diagram)
 //           bun scripts/ranks-diagram.ts --check    (writes nothing; exits 1 when it is stale)

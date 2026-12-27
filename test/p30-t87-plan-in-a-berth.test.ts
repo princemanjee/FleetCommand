@@ -18,6 +18,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
@@ -37,6 +38,7 @@ import {
   setPlanHome,
   syncWithHome,
 } from "../src/plan-home.ts";
+import { sharedPlanPath } from "../src/plan-share.ts";
 import {
   addItem,
   findItem,
@@ -250,6 +252,39 @@ describe("in an agent's copy on a machine that is not the plan home", () => {
       expect([args, (await run(copy, off, ...args)).code]).toEqual([args, 0]);
   });
 
+  // A private repository tracks the shared plan (`.fleet-plan/v2/plan.json`, task P30.SS1.SH1.T76), so each copy is
+  // checked out with the plan as it stood at that commit.
+  test("a copy checked out with a shared plan file of its own reads the repository's, and leaves its own alone", async () => {
+    const { pc, mac } = await machines();
+    git(mac, "add", "-f", ".fleet-plan");
+    git(mac, "commit", "-qm", "the shared plan");
+    const copy = join(mac, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T9");
+    git(mac, "worktree", "add", "-q", "-b", "fleet/cmd/P1.SS1.SH1.T9", copy);
+    const stale = readFileSync(sharedPlanPath(copy), "utf8");
+    expect(stale).toContain("the agent's own Task");
+    await setItem(pc, TASK, { title: "words the home wrote later" });
+    const r = await run(
+      copy,
+      async (root) => {
+        await syncWithHome(root, folderSide(pc), met);
+        return { state: "pulled", line: "merged" };
+      },
+      "task",
+      "show",
+      TASK,
+    );
+    expect(r.out).toContain("words the home wrote later");
+    expect(sharedPlanPath(mac)).toBe(
+      join(mac, ".fleet-plan", "v2", "plan.json"),
+    );
+    expect(readFileSync(sharedPlanPath(mac), "utf8")).toContain(
+      "words the home wrote later",
+    );
+    expect((await run(copy, off, "task", "note", TASK, "a note")).code).toBe(0);
+    expect(readFileSync(sharedPlanPath(copy), "utf8")).toBe(stale);
+    expect(readdirSync(join(copy, ".fleet"))).toEqual(["shots"]);
+  });
+
   test("a change made in the copy goes into the repository's plan; the copy never gets one", async () => {
     const { mac, copy } = await machines();
     const add = ["--parent", "P1.SS1.SH1", "--title", "found while building"];
@@ -301,7 +336,7 @@ describe("in a worktree that is not an agent's copy", () => {
 
   test("not commissioned: it reads the main plan and says so in one line, and changes nothing", async () => {
     const { mac, tree } = await worktree();
-    for (const args of READS) {
+    for (const args of [...READS, ["plan", "next"]]) {
       const r = await run(tree, off, ...args);
       expect([args, r.code]).toEqual([args, 0]);
       expect(r.err.split("\n")).toEqual([

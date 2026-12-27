@@ -29,6 +29,7 @@ import "./shifted-clock.ts";
 import { afterAll, afterEach, beforeEach } from "bun:test";
 import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
+import { gateDirectTestRun } from "../src/test-lock-direct.ts";
 import { standInDisk } from "./disk-standin.ts";
 
 // No test reads the machine's real free disk space (task P30.SS1.SH1.T52): on a machine below the
@@ -55,6 +56,13 @@ process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
 process.env.FLEETCTL_NO_LIVESTORE_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
 process.env.FLEETCTL_NO_AUTOLAND ??= "1";
+// P30.SS1.SH1.T71: a test never changes the priority of a process on the machine: a stand-in
+// terminal's made-up process number may be a real program of the owner's. The priority's own
+// tests (test/work-priority.test.ts) start their own processes and pass their own setting.
+process.env.FLEET_WORK_PRIORITY ??= "normal";
+// P10.SS1.SH1.T238: a direct `bun test` of many files waits here for the machine's test lock, before
+// the next line turns the lock off for the tests themselves (src/test-lock-direct.ts).
+await gateDirectTestRun();
 // P10.SS1.SH1.T235: a test's merge check never waits on the machine's test lock (the suite running it
 // holds that already); a test of the lock names its own file with FLEET_TEST_LOCK.
 process.env.FLEET_TEST_LOCK ??= "off";
@@ -154,13 +162,23 @@ export const LIVE_FILES: readonly string[] = [
   "decision-suggestions.json",
   "fleet-members.json",
   "fleet-presence.json",
+  // Every open window rewrites the answers it shares (mods/fleet-view/sharedreads.js, task P10.SS1.SH1.T237).
+  "screen-reads.json",
 ];
+
+/**
+ * The temp file a running window writes for a moment beside the fleet home while it saves its live values
+ * (mods/fleet-view/livestore.js, localcopy.js): `live-last.<id>.tmp` and `live-last.<id>.<n>.tmp`. The same pattern
+ * as LIVE_PART_TMP in src/screen-helpers.ts, which clears stale ones.
+ */
+const LIVE_PART_TMP = /^live-last\.[A-Za-z0-9_-]+(\.\d+)?\.tmp$/;
 
 /**
  * Whether `name` is one of the live files (`LIVE_FILES`) or an atomic temp sibling written beside
  * one while replacing it (e.g. `usage-cache.json.5416.tmp`, `fleet-members.json.1234.1700000.tmp`).
  */
 export function isLiveFile(name: string): boolean {
+  if (LIVE_PART_TMP.test(name)) return true;
   return LIVE_FILES.some(
     (live) =>
       name === live ||
@@ -169,7 +187,13 @@ export function isLiveFile(name: string): boolean {
   );
 }
 
-/** Every top-level file of `folder` (not the live ones or their temp siblings) with its contents; empty when it is absent. */
+/**
+ * Files the system itself writes into a folder somebody looks at (Finder, Explorer): no write by a test. On 26 Dec
+ * 2026 a run failed on the Mac because Finder made a .DS_Store in the real fleet home meanwhile.
+ */
+const SYSTEM_FILES = new Set([".ds_store", "desktop.ini", "thumbs.db"]);
+
+/** Every top-level file of `folder` (not the live ones or their temp siblings, nor the system's own) with its contents; empty when it is absent. */
 export function snapshotFiles(folder: string): Map<string, string> {
   const files = new Map<string, string>();
   let names: string[];
@@ -179,7 +203,7 @@ export function snapshotFiles(folder: string): Map<string, string> {
     return files;
   }
   for (const name of names) {
-    if (isLiveFile(name)) continue;
+    if (isLiveFile(name) || SYSTEM_FILES.has(name.toLowerCase())) continue;
     const path = join(folder, name);
     try {
       if (!statSync(path).isFile()) continue;

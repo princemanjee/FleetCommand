@@ -331,15 +331,32 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
 
   test("a process that says it waits for the test lock is not stuck, on any system", async () => {
     const dir = join(base, "waits");
-    mkdirSync(dir, { recursive: true });
+    // The lock is outside the agent's copy, as the machine's lock is: a waiting run keeps its
+    // ticket in the queue beside the lock fresh (task P30.SS1.SH1.T71), and a file written inside
+    // the copy would be taken for the agent's own output.
+    const berth = join(dir, "copy");
+    mkdirSync(berth, { recursive: true });
     const lock = join(dir, "suite.lock");
-    // Held by this test, which lives; the waiter has a name nothing knows.
-    const release = await takeTestLock({ path: lock });
+    // Held for a living process that is no parent of the waiter: a process started by the suite
+    // that holds a place never waits on it (task P10.SS1.SH1.T238), so a place held by this test
+    // itself would let the waiter straight through. The waiter has a name nothing knows.
+    const holder = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    );
+    children.push(holder);
+    const release = await takeTestLock({ path: lock, pid: holder.pid });
     const script = join(dir, "other-runner.ts");
+    // One run at once for the waiter, so every place is taken and it waits, however much room the
+    // machine has for a second run (task P30.SS1.SH1.T71).
     writeFileSync(
       script,
       `import { takeTestLock } from ${JSON.stringify(join(import.meta.dir, "..", "src", "test-lock.ts"))};
-await takeTestLock({ path: ${JSON.stringify(lock)}, pollMs: 50 });
+await takeTestLock({ path: ${JSON.stringify(lock)}, pollMs: 50, most: 1 });
 setInterval(() => {}, 1000);`,
     );
     const agent = spawn(
@@ -359,7 +376,7 @@ setInterval(() => {}, 1000);`,
         lookAtStuck({
           pid: agent.pid as number,
           screen: "",
-          berth: dir,
+          berth,
           since: now,
           now,
         })?.outputAt === now
@@ -371,6 +388,10 @@ setInterval(() => {}, 1000);`,
     };
     try {
       expect(await until(true)).toBe(true);
+      // The waiting is seen by its note, which the run wrote itself.
+      expect(readdirSync(dir).filter((f) => f.includes(".wait-"))).toHaveLength(
+        1,
+      );
       release();
       // It holds the lock now, so it is judged by what it does.
       expect(await until(false)).toBe(false);

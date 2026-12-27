@@ -93,17 +93,17 @@ The screens use Starfleet names. The commands and docs often use plain words. Th
 | isolated copy | Berth |
 | epic, feature, sprint | Planet, Space Station, Ship |
 
-The full list is in [the Glossary](../../glossary.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. `fleetctl chain` prints it.
+The full list is in [the Glossary](../../glossary.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, Director, First Mate, Admiral, Commodore, Captain, Commander, Fighter. `fleetctl chain` prints it.
 
 ### Which version am I running?
 
 Run `fleetctl --version`. It prints the release, then the build's commit and date:
 
 ```text
-0.10.2 (3210c34 2026-12-16)
+0.10.3 (3210c34 2026-12-16)
 ```
 
-A run from a source checkout prints `0.10.2 (source checkout)`.
+A run from a source checkout prints `0.10.3 (source checkout)`.
 
 ### Where does FleetCommand keep its files?
 
@@ -185,7 +185,7 @@ In FleetView, the **Tasks** page shows the same as `fleetctl task list` and `fle
 fleetctl inbox send <task> "Keep to src/auth.ts only."
 ```
 
-The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. It is also typed into the agent's terminal. The agent reads it with `fleetctl inbox list <task>` and acknowledges it with `fleetctl inbox ack <task> <number>`.
+The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. A working agent gets it at its next step, an idle one has it typed into its terminal, and no agent can report `done` before it has read it. `fleetctl inbox list <task>` says whether it was read. The agent acknowledges it with `fleetctl inbox ack <task> <number>`. When the agent runs on another machine, the message goes into that machine's inbox. If it cannot be reached, the answer starts with `NOT SENT yet`; the message waits and goes by itself once the machine is back.
 
 Use the inbox. Do not type into an agent's terminal yourself.
 
@@ -314,6 +314,10 @@ fleetctl --fleet <machine> --fleet-cwd <repo folder there> dispatch <task>
 
 `fleetctl fleet ls` lists `local` and every connected machine whose `fleetctl` answers. The command runs on that machine's own `fleetctl`, and you get its exact output and exit code. `fleetctl exec --on <machine> -- <program>` runs any other program there.
 
+![The Machines page with both machines online](img/machines.png)
+
+*The Machines page. Both machines are online; the status bar reads `2/2 online`.*
+
 ### Why is the other machine listed as incompatible?
 
 Its `fleetctl` is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (`git pull` then `bun run upgrade` there), then run `fleetctl fleet ls` again. Two builds of the **same** release work together.
@@ -406,13 +410,17 @@ where.exe fleetctl
 fleetctl --version
 ```
 
+![fleetctl upgrade in PowerShell on the PC](img/pc-upgrade.png)
+
+*`fleetctl upgrade` on the PC. It says it added the folder to the Windows user path, updates the screens, then `fleetctl --version` answers.*
+
 ### Why does fleetctl not run in a PowerShell window that was open before the upgrade?
 
 `upgrade` adds the program's folder to your user `PATH`. Only new PowerShell windows read that change. Open a new window.
 
 ### Where is the fleet home on a PC?
 
-Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
+Run `fleetctl fleet home`. The new place is `C:\Code\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
 
 ### What is fleetctl.exe.old?
 
@@ -427,7 +435,7 @@ Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) a
 The Mac's `.local` name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:
 
 ```powershell
-ssh macstudios-mac-studio "echo ok"
+ssh my-mac "echo ok"
 ```
 
 The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac's LAN address and `BatchMode yes`, so ssh never asks for a password. The PC's public key must be in the Mac's `~/.ssh/authorized_keys`.
@@ -478,7 +486,7 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **Dollars wasted** — [What is the Dollars wasted tile?](#what-is-the-dollars-wasted-tile), [Why does Dollars wasted say there is no failure log on the Mac?](#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac)
 - **Documents folder (Mac)** — [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
 - **fleet home** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files), [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac), [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
-- **--fleet** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+- **`--fleet`** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
 - **FLEET_UI_TESTS** — [Do tests open windows on my desktop?](#do-tests-open-windows-on-my-desktop)
 - **FLEET_HOME** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
 - **fleetctl.exe.old** — [What is fleetctl.exe.old?](#what-is-fleetctlexeold)

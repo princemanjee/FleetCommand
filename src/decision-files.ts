@@ -45,7 +45,7 @@ import {
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
 import { stripBom } from "./paths.ts";
-import { planTextProblem } from "./plan-share.ts";
+import { planTextProblem, SHARED_PLAN_REL } from "./plan-share.ts";
 import {
   clearUnreadable,
   noteUnreadable,
@@ -537,11 +537,12 @@ export function sharedFileBlocked(
       return undefined;
     }
   };
-  const planRel = `${SHARED_PLAN_DIR}/plan.json`;
-  if (dirs.includes(SHARED_PLAN_DIR)) {
-    const why = planTextProblem(read(planRel));
-    if (why !== undefined) return { file: planRel, why };
-  }
+  // The shared plan, and the copy of it that older builds read and write (src/plan-old.ts).
+  if (dirs.includes(SHARED_PLAN_DIR))
+    for (const rel of [SHARED_PLAN_REL, `${SHARED_PLAN_DIR}/plan.json`]) {
+      const why = planTextProblem(read(rel));
+      if (why !== undefined) return { file: rel, why };
+    }
   if (dirs.includes(DECISIONS_DIR)) {
     const st = runGitHidden(root, [
       "status",
@@ -570,9 +571,9 @@ function sharedDirsIn(root: string): string[] {
   return SHARED_DIRS.filter((d) => existsSync(join(root, d)));
 }
 
-/** The ids of the plan items a commit of `.fleet-plan/plan.json` changes, against the last commit. */
+/** The ids of the plan items a commit of the shared plan changes, against the last commit. */
 function planChanges(root: string): string[] {
-  const file = `${SHARED_PLAN_DIR}/plan.json`;
+  const file = SHARED_PLAN_REL;
   const ids = (text: string | undefined): Map<string, string> => {
     const out = new Map<string, string>();
     try {
