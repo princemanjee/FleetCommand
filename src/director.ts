@@ -23,6 +23,7 @@
 //   - Of the others only one its Captain prepared (`fleetctl task prepare`, task P28.SS4.SH1.T1) starts. One left
 //     unprepared too long wakes its Captain once (src/director-prepare.ts). The owner's word needs no preparing.
 // Standard library only.
+
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
@@ -91,7 +92,7 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
-import { hasTrySteps, startsAsScout } from "./dispatch-template.ts";
+import { hasTrySteps, onItsRoute, startsAsScout } from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -136,8 +137,8 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
-import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -721,16 +722,30 @@ export function namedClassOf(item: PlanItem): string | undefined {
   return undefined;
 }
 
+/** What a template runs on: its own class and model, or the step of its route record (`onRoute`). */
+export interface TemplateModel {
+  class: string;
+  model: string;
+  onRoute?: true;
+}
+
 /** The class and model of an agent template of a project (its own, else the built-in ones). */
 function templateModelOf(
   root: string,
   slug: string,
-): { class: string; model: string } | undefined {
+  /** The Task was prepared with a model, so the template's own class and model stand, not its route record's. */
+  prepared = false,
+): TemplateModel | undefined {
   try {
     const t = loadTemplates({ repoRoot: root }).find((x) => x.slug === slug);
     if (t === undefined) return undefined;
-    const a = toAgentTemplate(t);
-    return { class: a.class, model: a.model };
+    const own = toAgentTemplate(t);
+    const a = prepared ? own : onItsRoute(own, root);
+    return {
+      class: a.class,
+      model: a.model,
+      ...(a.route === undefined ? {} : { onRoute: true as const }),
+    };
   } catch {
     return undefined;
   }
@@ -746,9 +761,10 @@ export function readyForDirector(
   root: string,
   live: (task: string) => boolean,
   /** The model of an agent template by slug, and its class; default: read from the project's templates. */
-  templateOf: (slug: string) => { class: string; model: string } | undefined = (
+  templateOf: (slug: string, prepared: boolean) => TemplateModel | undefined = (
     slug,
-  ) => templateModelOf(root, slug),
+    prepared,
+  ) => templateModelOf(root, slug, prepared),
 ): ReadyTask[] {
   const byId = new Map(plan.items.map((i) => [i.id, i]));
   const asked: Plan = {
@@ -766,8 +782,17 @@ export function readyForDirector(
         !live(i.id),
     )
     .map((i) => {
-      const tpl = i.agent === undefined ? undefined : templateOf(i.agent);
-      const asked = tpl === undefined ? undefined : i.prepared?.model;
+      const tpl =
+        i.agent === undefined
+          ? undefined
+          : templateOf(i.agent, i.prepared?.model !== undefined);
+      // A step of a route record is the model asked for: the Task waits for it, at its cap too (task P29.SS4.SH1.T1).
+      const asked =
+        tpl === undefined
+          ? undefined
+          : tpl.onRoute === true
+            ? tpl.model
+            : i.prepared?.model;
       // A model belongs to its template's class, so a Task prepared with one goes to no other.
       const cls =
         namedClassOf(i) ?? (asked === undefined ? undefined : tpl?.class);

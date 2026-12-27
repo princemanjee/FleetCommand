@@ -19,7 +19,15 @@ import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
 import { levelBashProblems } from "./level-bash.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
-import { addItem, type Plan, readPlan } from "./plan-store.ts";
+import { addItem, findRepoRoot, type Plan, readPlan } from "./plan-store.ts";
+import {
+  type LadderState,
+  ladderLines,
+  ladderState,
+  parseRoute,
+  routeInForce,
+  setRouteMode,
+} from "./route-ladder.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
@@ -148,6 +156,14 @@ export interface AgentTemplate {
   kits?: string[];
   /** A trial template: the one Task it is being proven on (task P29.SS3.SH1.T1). */
   trial?: string;
+  /** Cheaper routes by proof (task P29.SS4.SH1.T1): `class:model` entries, most capable first. */
+  routes?: string[];
+  /** Set when `class` and `model` come from the route record: why this route is in force. */
+  route?: {
+    why: string;
+    /** The prepared model that put the route record out of this start. */
+    off?: string;
+  };
 }
 
 /**
@@ -304,6 +320,18 @@ export function loadTemplates(
   });
 }
 
+/** Why a `class:model` entry is no route, or undefined when it is one. */
+export function routeProblem(route: string): string | undefined {
+  const r = parseRoute(route);
+  if (r === undefined) return `route "${route}" must be written class:model`;
+  const pattern = CLASS_MODELS[r.class];
+  if (pattern === undefined)
+    return `route "${route}": "${r.class}" is not a Ship Class (${Object.keys(CLASS_MODELS).join(", ")})`;
+  if (!pattern.test(r.model))
+    return `route "${route}": "${r.model}" is not a model of class ${r.class}`;
+  return undefined;
+}
+
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 function isTable(v: unknown): v is TomlTable {
@@ -417,6 +445,16 @@ export function validateTemplateTable(
     (typeof table.trial !== "string" || table.trial.trim() === "")
   )
     out.push("field trial must be the id of the Task it is proven on");
+  if (table.routes !== undefined) {
+    const routes = strList(table.routes);
+    if (routes === undefined || routes.length === 0)
+      out.push("field routes must be a list of class:model entries");
+    else
+      for (const r of routes) {
+        const bad = routeProblem(r);
+        if (bad !== undefined) out.push(bad);
+      }
+  }
   // [tools]
   const tools = table.tools;
   if (tools === undefined) {
@@ -576,6 +614,7 @@ export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
     },
     ...(strList(g.kits) === undefined ? {} : { kits: strList(g.kits) }),
     ...(typeof g.trial === "string" ? { trial: g.trial } : {}),
+    ...(strList(g.routes) === undefined ? {} : { routes: strList(g.routes) }),
   } as AgentTemplate;
 }
 
@@ -689,6 +728,7 @@ export function templateJson(
 export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>] [--json]
        fleetctl agent template show <slug> [--root <repo>] [--json]
        fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]
+       fleetctl agent template route <slug> <class:model> | --mode step-down|fixed [--root <repo>]
        fleetctl agent template set <slug> [--model <model>] [--class <class>] [--effort <effort>] [--skills <skills>] [--tools <tools>] [--mcp <mcp>] [--machines <machines>] [--done <steps>] [--role <role>] [--scope <project|fleet>] [--why <reason>] [--read-only] [--dry-run]`;
 
 function column(rows: string[][]): string[] {
@@ -764,6 +804,7 @@ export async function runTemplateCommand(
       "role",
       "scope",
       "why",
+      "mode",
     ],
     ["json", "read-only", "dry-run"],
   );
@@ -777,8 +818,10 @@ export async function runTemplateCommand(
     (verb !== "list" &&
       verb !== "show" &&
       verb !== "check" &&
-      verb !== "set") ||
-    extra.length > 0 ||
+      verb !== "set" &&
+      verb !== "route") ||
+    extra.length > (verb === "route" ? 1 : 0) ||
+    (verb === "route" && slug === undefined) ||
     (verb === "list" && slug !== undefined) ||
     (verb === "show" && slug === undefined) ||
     (verb === "set" && slug === undefined)
@@ -860,10 +903,31 @@ export async function runTemplateCommand(
     );
     return 1;
   }
+  if (verb === "route")
+    return await routeVerb(
+      all.find((t) => t.slug === slug),
+      slug as string,
+      { route: extra[0], mode: flagString(parsed.flags, "mode") },
+      repoRoot,
+      o,
+    );
   if (verb === "show" && json) {
+    const t = picked[0] as LoadedTemplate;
+    const kept = shownRoute(t, repoRoot, o);
     o.out(
       JSON.stringify(
-        templateJson(picked[0] as LoadedTemplate, machines),
+        {
+          ...templateJson(t, machines),
+          ...(kept === undefined
+            ? {}
+            : {
+                route: {
+                  ...kept.state,
+                  ladder: kept.routes,
+                  in_force: routeInForce(kept.state, kept.routes, kept.rank),
+                },
+              }),
+        },
         null,
         2,
       ),
@@ -883,6 +947,11 @@ export async function runTemplateCommand(
     );
     for (const line of t.text.replace(/\r\n/g, "\n").trimEnd().split("\n"))
       o.out(line);
+    // As comments, so what is printed is still the template's TOML.
+    const kept = shownRoute(t, repoRoot, o);
+    if (kept !== undefined)
+      for (const line of ladderLines(kept.state, kept.routes, kept.rank))
+        o.out(`# ${line}`);
     return 0;
   }
 
@@ -1011,6 +1080,87 @@ export async function runTemplateCommand(
   }
 
   return 0;
+}
+
+/** The plan a folder belongs to: its repository; the folder itself when it is in none. */
+function planHome(dir: string, o: TemplateCommandOptions): string {
+  try {
+    return findRepoRoot(dir, { platform: o.platform, home: o.home });
+  } catch {
+    return dir;
+  }
+}
+
+const routesOf = (t: LoadedTemplate): string[] =>
+  strList(t.table?.routes) ?? [];
+
+/** A template's route state for `show`, or undefined when it has no ladder and no mode was set. */
+function shownRoute(
+  t: LoadedTemplate,
+  repoRoot: string,
+  o: TemplateCommandOptions,
+): { state: LadderState; routes: string[]; rank: string } | undefined {
+  const routes = routesOf(t);
+  try {
+    const root = planHome(repoRoot, o);
+    const at = { platform: o.platform, home: o.home };
+    const state = ladderState(readPlan(root, at), root, t.slug, routes, at);
+    return state === undefined
+      ? undefined
+      : { state, routes, rank: String(t.table?.rank) };
+  } catch (e) {
+    o.err(
+      `fleetctl agent template show: ${e instanceof Error ? e.message : e}`,
+    );
+    return undefined;
+  }
+}
+
+/** `template route <slug> <class:model>` (mode `owner`) and `template route <slug> --mode step-down|fixed`. */
+async function routeVerb(
+  t: LoadedTemplate | undefined,
+  slug: string,
+  a: { route: string | undefined; mode: string | undefined },
+  repoRoot: string,
+  o: TemplateCommandOptions,
+): Promise<number> {
+  const fail = (why: string): number => {
+    o.err(`fleetctl agent template route: ${why}`);
+    return 1;
+  };
+  if (t === undefined) return fail(`no template named ${slug}`);
+  if ((a.route === undefined) === (a.mode === undefined))
+    return fail("name a route (class:model) or --mode step-down|fixed");
+  if (a.mode !== undefined && a.mode !== "step-down" && a.mode !== "fixed")
+    return fail(`--mode must be step-down or fixed, got "${a.mode}"`);
+  const bad = a.route === undefined ? undefined : routeProblem(a.route);
+  if (bad !== undefined) return fail(bad);
+  try {
+    const at = { platform: o.platform, home: o.home };
+    const root = planHome(repoRoot, o);
+    await setRouteMode(
+      root,
+      slug,
+      a.route === undefined
+        ? { mode: a.mode as "step-down" | "fixed" }
+        : { owner: a.route },
+      at,
+    );
+    const state = ladderState(
+      readPlan(root, at),
+      root,
+      slug,
+      routesOf(t),
+      at,
+    ) as LadderState;
+    const now = routeInForce(state, routesOf(t), String(t.table?.rank));
+    o.out(
+      `${slug}: route mode ${state.mode}; ${now === undefined ? "its own class and model" : `route ${now.route}`}`,
+    );
+    return 0;
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
 function csv(value: string): string[] {
