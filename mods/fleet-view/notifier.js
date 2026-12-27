@@ -8,6 +8,7 @@
 import { notify, nextCommand, setShared } from "herdr";
 import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer, storeHeardAt } from "./lib.js";
 import { waitsOnYou } from "./counts.js";
+import { oneLine } from "./answershape.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
 const EVERY = 10000;
@@ -99,7 +100,7 @@ async function check() {
       ? one.kind === "task" ? `${one.from} is blocked` : one.kind === "ask" ? `${one.from} asks you` : one.kind === "approval" ? `${one.from} needs your approval` : `Message from ${one.from}`
       : newsTitle(news),
     body: one
-      ? `${name(one)}: ${one.text}`.slice(0, 240)
+      ? `${name(one)}: ${oneLine(one.text)}`.slice(0, 240)
       : [...new Set(news.map(name))].join(", "),
     level: news.some((it) => it.kind !== "msg") ? "warning" : "info",
     timeout: 10000,

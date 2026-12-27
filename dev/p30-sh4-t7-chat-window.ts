@@ -11,6 +11,7 @@
 //   says               the ledger's messages, one line each
 //   inputs             the owner's kept inputs (fleetctl owner-inputs)
 //   hand <who> <text>  typed into that agent's own terminal, as the owner types there (first-mate, orchestrator)
+//   answer <who> <file>      that agent's next answer is what stands in <steps folder>/<file> (task P30.SS2.SH4.T10)
 //   say <from> <to> <text>   a line one agent writes to another
 //   screen <who>       what stands in that agent's terminal
 //   tab <who>         that agent's terminal on show
@@ -392,6 +393,13 @@ async function step(line: string): Promise<string> {
       r.slice(1).join(" "),
     ]);
     return d.status === 0 ? "typed" : d.stderr;
+  }
+  if (op === "answer") {
+    writeFileSync(
+      join(user, r[0] as string, "next-answer.md"),
+      readFileSync(join(steps, r[1] as string)),
+    );
+    return "ready";
   }
   if (op === "say")
     return fc([

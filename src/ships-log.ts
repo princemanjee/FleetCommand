@@ -564,7 +564,7 @@ function lineOf(e: LogEntry): string {
         : e.kind === "order"
           ? "orders"
           : "says";
-  return `${t}  ${e.from} ${mark} ${e.to}: ${e.text}`;
+  return `${t}  ${e.from} ${mark} ${e.to}: ${e.text.replace(/\s+/g, " ")}`;
 }
 
 /** Run `shipslog`; returns the exit code. */

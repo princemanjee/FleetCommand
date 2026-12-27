@@ -366,19 +366,55 @@ export function answeredLater(events, i, opts = {}) {
 // go-ahead. Only such a message is offered Approve / Reject / Wait; a plain statement ("received ...") gets
 // Done / Reply only (task P8.SS1.SH1.T40: Approve on the First Mate's "received" lines sent a bare
 // "Approved. Go ahead." it could not place). Words that also end a statement ("approved", "confirmed",
-// "go ahead with") do not count.
-export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call(?! apps?\b))|your permission|permission to\b[^.!?]*\?|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
-// Task P30.SS1.SH1.T91 (review, 25 Dec): the bare word "permission" made a statement a question. "You need to choose nothing.
-// The 1 was a DeskCam agent's permission request." got an Approve button at 18:30, and the owner pressed it. Only asking
-// for it counts ("your permission", "permission to ...?"), and a line that says nothing is needed, with no question mark,
-// asks nothing whatever its other words.
-export const NOTHING_NEEDED = /\b(you need to (do|choose|decide|answer|pick) nothing|nothing (is|was) (needed|required|wanted) (from|of) you|no (action|answer|choice) (is )?(needed|required))\b/i;
+// "go ahead with") do not count. Nor does the bare word "permission" (task P30.SS1.SH1.T91: the owner pressed Approve under
+// "You need to choose nothing. The 1 was a DeskCam agent's permission request.").
+//
+// Task P30.SS2.SH4.T10: a line that ended in "Nothing is waiting for your decision." had the buttons and counted in NEED
+// YOU. A message is a whole answer now, so it is read sentence by sentence: it asks when it ends in a question (a list of
+// choices may follow it), or when one of its sentences asks the owner for a word and does not say the opposite. What stands
+// in code, in quotes or in a table is what the answer talks about, not what it asks.
+const NEEDS = "(?:needs?|wants?|await(?:s|ing)?|requires?|wait(?:s|ing)? for|ask(?:s|ing)? (?:you )?for|without|until|give(?: me)?)";
+const WORD_OF = "(?:approval|go.?ahead|ok|okay|yes|word|sign.?off|decision|choice|call(?! apps?\\b)|answer|permission|confirmation)";
+const PICK = "(?:approve|confirm|decide|choose|pick|answer|advise|say|tell)";
+const REQUEST = new RegExp([
+  `\\bplease (?:${PICK}|reply|let me know)\\b`,
+  `^(?:${PICK.replace("|say|tell", "")}|ok(?:ay)? to)\\b`,
+  `\\b${NEEDS} your ${WORD_OF}\\b`, "\\bwait(?:s|ing)? (?:for|on) you\\b",
+  "\\b(?:is|are) your (?:call|decision|choice)(?! apps?\\b)\\b",
+  `\\byou (?:must|have to|need to) ${PICK}\\b`,
+  "\\b(?:may|can|shall|should) (?:i|we)\\b", "\\bdo you want\\b", "\\b(?:tell me|let me know|say) (?:which|whether)\\b",
+].join("|"), "i");
+// Words that turn the request round, in the same part of the sentence and before it: "Nothing is waiting for your decision."
+// "I cannot go on without your approval" asks all the same.
+const NEGATED = /\b(?:nothing|none|nobody|no|not|never|neither|cannot|\w+n['’]t)\b(?:(?!\b(?:without|until|unless|before|but|and|so)\b)[^,;:])*$/i;
+const NOTHING_NEEDED = /\b(?:you (?:need|have) to \w+ nothing|nothing (?:is|was) (?:needed|required|wanted) (?:from|of) you|no (?:action|answer|choice) (?:is )?(?:needed|required))\b/i;
+// A question in the middle of the words: only one put to the owner asks ("You asked why it failed? The lamp was out." does not).
+const TO_YOU = /\b(?:do|would|could|can|will|should|shall|may) (?:you|i|we)\b[^?]*\?$/i;
+const LIST_LINE = /^\s*(?:[-*+]|\d+[.)]|[a-z][.)])\s/i;
+/** The sentences of an answer that are its own words, without the marks they are written with. */
+function sentencesOf(text) {
+  const lines = text.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "").replace(/`[^`\n]*`/g, "x")
+    .replace(/"[^"\n]*"|“[^”\n]*”/g, "x").split("\n").filter((l) => l.trim() && !/^\s*[|│┌├└>]/.test(l));
+  const cut = (ls) => ls.flatMap((l) => l.replace(/^[\s#]*(?:[-*+]|\d+[.)])?\s+/, "").replace(/\*\*|__|\*/g, "").split(/(?<=[.!?:][)\]]?)\s+/)).map((s) => s.trim()).filter(Boolean);
+  let end = lines.length;
+  while (end > 0 && LIST_LINE.test(lines[end - 1])) end--;
+  return { all: cut(lines), last: [cut(lines).at(-1) ?? "", cut(lines.slice(0, end)).at(-1) ?? ""] };
+}
+function asksIn(text) {
+  const { all, last } = sentencesOf(text);
+  if (last.some((s) => /\?[)\]]*$/.test(s))) return true;
+  return all.some((s) => {
+    if (TO_YOU.test(s)) return true;
+    const m = NOTHING_NEEDED.test(s) ? null : REQUEST.exec(s);
+    return Boolean(m) && (/^(?:without|until)\b/i.test(m[0]) || !NEGATED.test(s.slice(0, m.index)));
+  });
+}
 export const asksSomething = (e) => {
   if (!e) return false;
   if (e.type === "approval" || e.kind === "approval") return true;
   const text = String(e.text ?? "");
-  // A question mark always asks. The rest is kept by the text: every draw of the chat asks it of every line on show (T98).
-  return text.includes("?") || keptBy(ASKS, text, () => !NOTHING_NEEDED.test(text) && ASK_RE.test(text));
+  // Kept by the text: every draw of the chat asks it of every line on show (T98).
+  return keptBy(ASKS, text, () => asksIn(text));
 };
 const ASKS = new Map();
 // The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`

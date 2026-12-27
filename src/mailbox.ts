@@ -8,6 +8,12 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { checkTaskName } from "./berth.ts";
+import {
+  ANSWER_MAX,
+  ANSWER_MORE,
+  answerText,
+  fromArgument,
+} from "./chat-text.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   appendEvent,
@@ -98,6 +104,15 @@ export function checkText(text: string): void {
   if (text.length - words.length > MAX_ATTACHED_CHARS)
     throw new MailboxError(
       `the attached files' paths are longer than ${MAX_ATTACHED_CHARS} characters`,
+    );
+}
+
+/** An answer copied from an agent's turn (task P30.SS2.SH4.T10): its own lines, and room for all of it. */
+export function checkAnswer(text: string): void {
+  if (text.trim() === "") throw new MailboxError("the message text is empty");
+  if (text.length > ANSWER_MAX)
+    throw new MailboxError(
+      `the answer is longer than ${ANSWER_MAX} characters`,
     );
 }
 
@@ -339,11 +354,14 @@ export async function say(
     /** The lines this answers (message ids) and how they are known; written when they are more than one. */
     answers?: string[];
     answersFrom?: AnswersFrom;
+    /** An answer copied from a turn: it keeps its lines, and one typed line's limit is not its limit. */
+    whole?: boolean;
   } = {},
 ): Promise<Message> {
   checkAgent(from, "sender");
   checkAgent(to, "recipient");
-  checkText(text);
+  if (o.whole) checkAnswer(text);
+  else checkText(text);
   if (o.input !== undefined && o.input !== "") {
     const had = sentForInput(root, o.input, o);
     if (had !== undefined) return had;
@@ -444,7 +462,10 @@ export function withAnswerLock<T>(
 
 /** Letters and digits alone: the terminal shows an answer wrapped and without the markdown it was written with. */
 const wordsOf = (text: string) =>
-  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || text.trim();
+  text
+    .replace(ANSWER_MORE, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "") || text.trim();
 /** From this many letters on, a text that begins with the other is the same answer, cut at another place. */
 const SAME_FROM = 200;
 
@@ -582,7 +603,7 @@ export function mailboxView(
 // Command line
 
 export const MAILBOX_USAGE = [
-  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--once] [--input <owner input id>] [--root <path>]",
+  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal [--answer]] [--once] [--input <owner input id>] [--root <path>]",
   "       fleetctl thread <id> [--json] [--root <path>]",
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
@@ -590,6 +611,7 @@ export const MAILBOX_USAGE = [
   "       fleetctl mailbox marks [--json]",
   "       fleetctl mailbox mark <id>... (--done | --open | --snooze <ISO time> | --unsnooze)",
   "(the sender defaults to the FLEET_AGENT environment variable)",
+  "(--answer: the text is an agent's whole answer read from its terminal, each line break written as \\n and each backslash twice)",
 ];
 
 export interface MailboxCommandOptions {
@@ -604,7 +626,7 @@ const short = (id: string) => id.slice(0, 8);
 
 function line(m: Message): string {
   const state = m.acked === undefined ? "new" : "acknowledged";
-  return `${short(m.id)}  ${m.from} -> ${m.to}  [${state}]  ${m.text}`;
+  return `${short(m.id)}  ${m.from} -> ${m.to}  [${state}]  ${m.text.replace(/\s+/g, " ")}`;
 }
 
 /** Run `say`, `thread` or `mailbox`; returns the exit code. */
@@ -619,7 +641,8 @@ export async function runMailboxCommand(
   try {
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
-      if (a === "--unread" || a === "--json" || a === "--once") bools.add(a);
+      if (["--unread", "--json", "--once", "--answer"].includes(a))
+        bools.add(a);
       else if (
         [
           "--root",
@@ -660,7 +683,12 @@ export async function runMailboxCommand(
       const from = ownerSpeaker(given, repo, env);
       const t = flags.get("--thread");
       const to = pos[0] as string;
-      const text = pos[1] as string;
+      const whole = bools.has("--answer");
+      if (whole && !flags.has("--delivered"))
+        throw new MailboxError("--answer needs --delivered terminal");
+      const text = whole
+        ? answerText(fromArgument(pos[1] as string))
+        : (pos[1] as string);
       const write = async (
         lines: Pick<Message, "answers" | "answersFrom"> = {},
       ) => {
@@ -672,6 +700,7 @@ export async function runMailboxCommand(
           input: flags.get("--input"),
           answers: lines.answers,
           answersFrom: lines.answersFrom,
+          whole,
         });
         o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
         return 0;

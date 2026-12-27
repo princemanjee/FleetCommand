@@ -15,7 +15,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   answeredFile,
-  chatChunks,
   chatTurns,
   recordChatAnswers,
   transcriptOf,
@@ -220,10 +219,8 @@ describe("T164: the Stop hook writes the answer to the chat's ledger, once", () 
       ),
     ).toBe(true);
     expect(added.every((r) => r.data?.thread === owner.thread)).toBe(true);
-    expect(added.map((r) => r.data?.text).join(" ")).toBe(
-      LONG.replace(/\s+/g, " ").trim(),
-    );
-    expect(added.length).toBe(chatChunks(LONG).length);
+    // One message with the lines it was written with (task P30.SS2.SH4.T10).
+    expect(added.map((r) => r.data?.text)).toEqual([LONG.trim()]);
     expect(
       added.some((r) => String(r.data?.text).includes("Wake handled")),
     ).toBe(false);

@@ -7,6 +7,7 @@
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
 import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread } from "./counts.js";
+import { oneLine } from "./answershape.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -514,7 +515,7 @@ function row(t, it, key) {
     : agentAvatar(t, it.from, liveA, 18);
   const pname = mailboxProjectLabel(it.proj, it.slug);
   // One 32px line per item (Linear Inbox): avatar, sender, text (full text on hover), project, actions, time, done.
-  const text = it.kind === "task" ? `${TASK_EN[it.status]} · ${it.text}` : it.kind === "report" ? String(it.text).split("\n")[0] : it.text;
+  const text = it.kind === "task" ? `${TASK_EN[it.status]} · ${it.text}` : it.kind === "report" ? String(it.text).split("\n")[0] : oneLine(it.text);
   const main = trackHover(h_flex().id(k).h(T.h.row).px(12).gap(8).items_center().cursor_pointer()
     .on_click((_e, cx) => { toggleOpen(it); cx.notify(); }), "mb", k)
     .child(avatar)
