@@ -17,7 +17,7 @@
 <div class="frame">
   {% include nav.html %}
   <main id="content" class="page {{ page.class }}">
-{{ content }}
+{% comment %}A table cell writes a pipe inside code with a backslash for GitHub; kramdown keeps it, which would break a copied command.{% endcomment %}{{ content | replace: '\|', '|' }}
   </main>
 </div>
 {% include footer.html %}
