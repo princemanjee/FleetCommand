@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -492,7 +492,13 @@ export class Workspace {
   }
 
   projectView(t, v, cx) {
-    const p = this.project = liveNewest(this.project);
+    let p = this.project = liveNewest(this.project);
+    // Task P30.SS1.SH1.T60: this view reads its project again every 30 s only while the window has not the keyboard, and stood
+    // grey for that long with the plan in memory. These two draw from the project alone; the rest wait for the view's own read.
+    if (p?.slug !== v.slug && (v.tab === "plan" || v.tab === "epics") && !demo() && liveUsable()) {
+      const known = cachedSpacedock(v.slug);
+      if (known) { p = liveNewest(known); v = { ...v, slug: p.slug }; }
+    }
     if (!p || p.slug !== v.slug) {
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
       return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);

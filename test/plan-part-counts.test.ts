@@ -642,6 +642,30 @@ describe("the other screens", () => {
     }
   });
 
+  // A window without the keyboard reads its project again every 30 s only: the page stood grey for that long with the whole
+  // plan in memory.
+  test("a page opened before the projects were built draws its project as soon as they are", async () => {
+    const s = new Flaky();
+    fill(s);
+    await poll(s);
+    const p = await build();
+    const w = new Workspace();
+    w.project = null;
+    const page = async (slug: string, tab: string) => {
+      const draw = () =>
+        drawnText(() => w.projectView(t, { kind: "project", slug, tab }, cx));
+      draw(); // the plan's model is built after the first draw
+      await sleep(20);
+      return draw();
+    };
+    for (const tab of ["plan", "epics"]) {
+      expect(await page(p.slug, tab)).toMatch(/2 Planets/);
+      // Another project's page is not drawn from this one, and what the page holds of its own is not touched.
+      expect(await page("local:Other", tab)).not.toMatch(/Planet/);
+    }
+    expect(w.project).toBeNull();
+  });
+
   test("a Projects card of a part is not counted and not called a project without a plan", () => {
     const r = projectSummary({ name: "Alpha", plan: [], part: true });
     expect(r).toMatchObject({ part: true, noPlan: false });
