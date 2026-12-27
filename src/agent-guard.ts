@@ -37,6 +37,8 @@ export interface CallerIo {
   env?: Env;
   /** The caller's terminal role; default asks herdr-core. It throws when that cannot be told. Tests pass a stand-in. */
   callerRole?: () => Promise<string | undefined>;
+  /** The labels of the caller's terminal, undefined when it runs in none, as src/plan-rights.ts takes them. Tests. */
+  callerLabels?: () => Promise<Readonly<Record<string, string>> | undefined>;
 }
 
 /** The folder used when the caller names none. Only the test preload sets it: the suite itself runs in an agent's copy. */
@@ -78,6 +80,8 @@ export async function leadCaller(
   try {
     let role: string | undefined;
     if (o.callerRole !== undefined) role = await o.callerRole();
+    else if (o.callerLabels !== undefined)
+      role = (await o.callerLabels())?.[LABEL_ROLE];
     else {
       const t = await terminalOf(env);
       role = t.state === "live" ? t.labels?.[LABEL_ROLE] : undefined;

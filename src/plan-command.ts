@@ -805,6 +805,7 @@ async function noteAuthor(
     home: o.home,
     env: o.env,
     callerRole: o.callerRole,
+    callerLabels: o.callerLabels,
   };
   const agent = await agentCaller(io);
   if (agent === undefined) {
