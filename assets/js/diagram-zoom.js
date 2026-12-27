@@ -45,7 +45,12 @@
       var copy = document.createElement("img");
       copy.src = img.currentSrc || img.src;
       copy.alt = img.alt;
-      large(copy, img.naturalWidth || 1100);
+      // A drawing keeps its own size. A painted picture has bigger words, so it is sized to show more at once, and a
+      // tall one opens at its middle.
+      var own = img.naturalWidth || 1100;
+      var drawn = /\.svg$/.test(copy.src);
+      large(copy, drawn ? own : Math.min(own, Math.max(700, window.innerWidth - 80)));
+      if (img.naturalHeight > own) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
     });
   });
   blocks.forEach(function (pre) {
