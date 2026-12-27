@@ -3456,12 +3456,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
   // ---- the templates
   choice(
     "templates",
-    "mp-tpl-new",
-    '"New agent"',
-    "The steps for a new template.",
-  ),
-  choice(
-    "templates",
     "mp-tpl-class-codex",
     "The program of the template",
     "The choice is lit.",
@@ -3573,6 +3567,51 @@ const MORE_OF_PAGES: ButtonRule[] = [
       ],
       wait: 10,
     },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-new",
+    '"New agent"',
+    "The steps for a new template.",
+  ),
+  // ---- the builder of a template: it stays open until its own way back is pressed
+  ...(
+    [
+      [
+        "mp-bld-way-describe",
+        "The way in: describe the agent",
+        "The box for a description.",
+      ],
+      ["mp-bld-way-steps", "The way in: step by step", "One step at a time."],
+      ["mp-bld-way-*", "Another way in", "The choice is lit."],
+      [
+        "mp-bld-from-*",
+        "The template to start from",
+        "The choice is lit and the fields follow.",
+      ],
+      ["mp-bld-rank-*", "The rank of the agent", "The choice is lit."],
+      ["mp-bld-class-*", "The program", "The choice is lit."],
+      ["mp-bld-model-*", "The model", "The choice is lit."],
+      ["mp-bld-effort-*", "The effort", "The choice is lit."],
+      ["mp-bld-kit-sw-*", "A kit's switch", "It is on, or off."],
+      ["mp-bld-kit-*", "A kit", "It is on, or off."],
+      ["mp-bld-skill-*", "A skill", "It is taken off the list."],
+      ["mp-bld-tool-*", "A tool", "It is taken off the list."],
+      ["mp-bld-mcp-*", "An MCP server", "The choice is lit."],
+      ["mp-bld-ro", "Read only", "The switch is on."],
+      ["mp-bld-machine-*", "The machine it runs on", "The choice is lit."],
+      ["mp-bld-scope-*", "Where it is kept", "The choice is lit."],
+      ["mp-bld-back", '"Templates", the way back', "The list of templates."],
+    ] as const
+  ).map(([name, what, see]) =>
+    choice(
+      "templates",
+      name,
+      what,
+      see,
+      {},
+      { first: [at("view", "mp-tpl-new")] },
+    ),
   ),
   choice(
     "templates",

@@ -2249,7 +2249,19 @@ local_allowed = false
         tip?: string;
         unless?: string;
         filled?: string;
+        /** The page it is on; a project's page when left out. */
+        page?: string;
+        label?: string;
       }[] = [
+        // What a page keeps open when it is left and opened again.
+        { page: "templates", part: "view", name: "mp-bld-back" },
+        {
+          page: "dashboard",
+          part: "view",
+          name: "mp-dk-half",
+          label: "Show the top",
+        },
+        { page: "dashboard", part: "view", name: "mp-dk-none-act" },
         { part: "lights", name: "mp-logo-rail" },
         // Escape empties the side list's filter, where something stands in it.
         {
@@ -2277,14 +2289,19 @@ local_allowed = false
         sh(app, ["do", spec.go]);
         await sleep(300);
         // An earlier press may have folded the side list or the chat, or left another conversation or a filter in it.
-        if (!spec.id.startsWith("project-")) return;
-        await sleep(300);
-        for (const back of AS_OPENED) {
+        const backs = AS_OPENED.filter((b) =>
+          b.page === undefined
+            ? spec.id.startsWith("project-")
+            : b.page === spec.id,
+        );
+        if (backs.length > 0) await sleep(300);
+        for (const back of backs) {
           const now = await look();
           const found = findAll(now, back)[0];
           if (
             found === undefined ||
             (back.tip && found.tip !== back.tip) ||
+            (back.label && !found.label?.includes(back.label)) ||
             (back.unless && found.tip?.includes(back.unless)) ||
             (back.filled &&
               !findAll(now, { part: back.part, name: back.filled })[0]?.value)
