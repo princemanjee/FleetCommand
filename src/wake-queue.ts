@@ -35,7 +35,9 @@ import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { INBOX_ACCEPTED } from "./inbox.ts";
 import type { LedgerRecord } from "./ledger.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { STILL_RUNNING } from "./prompt-idle.ts";
 import { REPORT_KIND } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -608,10 +610,10 @@ export const deliveryDue = (
 /** How long the First Mate must have been idle before the watcher wakes it. */
 export const WAKE_IDLE_MS = 60_000;
 /**
- * The same for a question of the Director's, which must reach it within a minute: only long enough that the
- * gap between two turns is not taken for idle. What else is queued goes with it, in the one message.
+ * The same for an owner's answer or a question of the Director's, which must reach it within a minute: only long
+ * enough that the gap between two turns is not taken for idle. What else is queued goes with it, in the one message.
  */
-export const QUESTION_IDLE_MS = 10_000;
+export const SOON_IDLE_MS = 10_000;
 
 export interface DeliveryOptions {
   /**
@@ -718,9 +720,35 @@ async function handOver(
   return taken > 0 ? { handed: taken } : { held: "nothing-queued" };
 }
 
+/** The line Claude Code ends a turn with while an agent runs in the background, right above the prompt. */
+const WAITS_FOR_AGENT =
+  /Waiting for \d+ background agents? to finish\s*\n\s*─{10,}[^\n]*\n\s*❯/;
+
+/**
+ * Whether a Claude Code session that reports `working` has ended its turn (task P30.SS1.SH1.T113): it keeps that word
+ * while anything it started runs in the background, and its Stop hook has fired already, so nothing else would tell it.
+ * With shells and monitors it says so in the status ("1 shell still running"), and takes that back when a turn starts.
+ * With an agent only the screen says it. A screen that cannot be read counts as a turn in progress.
+ */
+async function turnEnded(
+  client: Pick<HcClient, "call">,
+  t: Terminal,
+): Promise<boolean> {
+  if (t.status?.app !== "claude-code") return false;
+  if (STILL_RUNNING.test(t.status.msg ?? "")) return true;
+  if (!Object.values(t.records ?? {}).some((r) => r.state === "working"))
+    return false;
+  try {
+    const { text } = await createTerminalOps(client).read(t.address);
+    return WAITS_FOR_AGENT.test(text);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Deliver the queued wakes to the First Mate's terminal (the one labelled
- * `fleet.role=first-mate`) only while its status is idle; otherwise hold them. A failed
+ * `fleet.role=first-mate`) only while it is idle or its turn has ended (`turnEnded`); otherwise hold them. A failed
  * send puts them back. A First Mate on another machine gets them through the queue there
  * (`handOver`), whatever it is doing. It is never sent this machine's sweep wake, since its own watcher sweeps; that wake stays queued (task P30.SS1.SH1.T35).
  */
@@ -767,7 +795,10 @@ export async function deliverWakes(
   }
   // An agent that ended in a shell leaves its last status there: such a shell is never typed into (P30.SS1.SH1.T96).
   const state = onlyShellIn(mate) ? "exited" : agentState(mate);
-  if (state !== "idle") {
+  if (
+    state !== "idle" &&
+    !(state === "working" && (await turnEnded(client, mate)))
+  ) {
     if (o.idle !== undefined) o.idle.since = undefined;
     const hook =
       (o.useStopHook ?? true) &&
@@ -779,10 +810,11 @@ export async function deliverWakes(
     const now = (o.now ?? Date.now)();
     o.idle.since ??= now;
     const full = o.idleMs ?? WAKE_IDLE_MS;
-    const asked = listPending(paths).some(
-      (e) => e.reason === DIRECTOR_QUESTION_REASON,
+    const soon = listPending(paths).some(
+      (e) =>
+        e.reason === DIRECTOR_QUESTION_REASON || e.reason === ANSWER_REASON,
     );
-    if (now - o.idle.since < (asked ? Math.min(full, QUESTION_IDLE_MS) : full))
+    if (now - o.idle.since < (soon ? Math.min(full, SOON_IDLE_MS) : full))
       return { held: "settling" };
   }
   // Asked before anything is claimed: another machine may take a while to answer.
