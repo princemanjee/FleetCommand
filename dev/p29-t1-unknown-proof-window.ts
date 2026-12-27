@@ -211,7 +211,7 @@ try {
       "flicker",
       "--step",
       "an hour-long voltage log",
-    ).includes("for the First Mate"),
+    ).includes("by the Captain of"),
   );
   const broken = task("Dim the lamp");
   prove(broken, "The lamp dims");
@@ -233,19 +233,43 @@ try {
 
   // Finished before proofs were asked for: in review, with no proof. It is the First Mate's, not the owner's.
   const old = task("Paint the lamp post");
-  const put = spawnSync(
-    process.execPath,
-    [
-      "-e",
-      `const { markReady } = await import(${JSON.stringify(join(top, "src", "plan-store.ts"))}); await markReady(process.argv[1], process.argv[2]);`,
-      dir,
-      old.id,
-    ],
-    { cwd: dir, env: core.env, encoding: "utf8", windowsHide: true },
-  );
+  const inReview = (id: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `const { markReady } = await import(${JSON.stringify(join(top, "src", "plan-store.ts"))}); await markReady(process.argv[1], process.argv[2]);`,
+        dir,
+        id,
+      ],
+      { cwd: dir, env: core.env, encoding: "utf8", windowsHide: true },
+    );
+  const put = inReview(old.id);
   expectThat(
     `an old Task is in review with no proof ${put.stderr}`.trim(),
     put.status === 0,
+  );
+
+  // The Bugs page: a bug whose fix is in review.
+  must(
+    dir,
+    "bug",
+    "add",
+    "--project",
+    "Lantern",
+    "--title",
+    "The lamp hums",
+    "--happens",
+    "It hums when lit.",
+    "--should",
+    "It is silent.",
+  );
+  const bugs = () => must(dir, "bug", "list", "--project", "Lantern");
+  const fix = /(\S+) \((?:backlog|todo|doing|review)\)/.exec(bugs())?.[1] ?? "";
+  const fixed = inReview(fix);
+  expectThat(
+    `the bug's fix is in review ${fixed.stderr}`.trim(),
+    fixed.status === 0 && bugs().includes("(review)"),
   );
 
   const il: string[] = [];
@@ -313,6 +337,7 @@ try {
     [`task:local:Lantern|${broken.id}`, "6-task-proof-refused"],
     ["go:mailbox", "7-mailbox"],
     ["tasks-page", "8-tasks"],
+    ["go:bugs", "9-bugs"],
   ] as const) {
     const d = run(["do", `fleet-view.${cmd}`]);
     expectThat(`opened ${cmd} ${d.stderr}`.trim(), d.status === 0);
