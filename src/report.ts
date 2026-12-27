@@ -74,6 +74,12 @@ import {
   recordedProof,
   staleProof,
 } from "./proof.ts";
+import {
+  type ProofRecord,
+  proofRecord,
+  proofRecordOf,
+  withProofRecord,
+} from "./proof-record.ts";
 import { withDue } from "./retro-record.ts";
 
 export const REPORT_KIND = "ship.report";
@@ -638,6 +644,70 @@ async function markRetroDue(
   }
 }
 
+/**
+ * A done report's proof, put on its Task in the plan (task P29.SS2.SH1.T2): the ledger stays on this machine, and the
+ * accept may be made on another. A Task that needs no proof is marked so too, since the record of what kind of run it
+ * was is in this ledger alone; that never takes the place of a proof. The mark never stops a report.
+ */
+async function markProof(
+  root: string,
+  berth: string | undefined,
+  at: string,
+  data: Record<string, unknown>,
+  o: ReportOptions,
+): Promise<void> {
+  if (data.state !== "done" || berth?.startsWith(BERTH_PREFIX) !== true) return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  const popts = { platform: o.platform, home: o.home };
+  try {
+    let record: ProofRecord;
+    if (data.proof !== undefined) {
+      const file = joinPath(
+        { ...popts, platform: o.platform ?? (process.platform as Platform) },
+        workFolder(o),
+        proofFile(task),
+      );
+      const p = readProof(file, task);
+      // Written again since the report took it: then it is not the one that was reported.
+      if (p.sha256 !== (data.proof as { sha256?: unknown }).sha256) return;
+      record = proofRecord(p, at);
+    } else {
+      if ((await fighterTarget(berth, o)) !== undefined) return;
+      const { records } = readLedger(ledgerPath(root, o));
+      const quiet = quietLoopRun(root, task, records, String(data.line ?? ""));
+      // A catch-up worker's: the proof its Task was accepted on stands.
+      if (!quiet && isBuildTask(root, task, lastDispatch(records, task), popts))
+        return;
+      record = {
+        at,
+        commit: typeof data.sha === "string" ? data.sha : "",
+        none: quiet ? "quiet" : "not-build",
+      };
+    }
+    await updatePlan(root, popts, (current) => {
+      const item = current?.items.find(
+        (i) => i.id === task && i.level === "task",
+      );
+      if (
+        current === undefined ||
+        item === undefined ||
+        (record.none !== undefined && proofRecordOf(item)?.sha256 !== undefined)
+      )
+        return { plan: undefined, result: undefined };
+      const next = withProofRecord(item, record);
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === task ? next : i)),
+        },
+        result: undefined,
+      };
+    });
+  } catch {
+    // the report stands without the mark
+  }
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -703,6 +773,7 @@ export async function report(
     o,
   );
   await markRetroDue(input.state, root, berth, res.record.ts, data, o);
+  await markProof(root, berth, res.record.ts, data, o);
   // Herdr's pane gets the mapped state and the line as its message, when inside Herdr and
   // the installed herdr has the command (task P20.SS3.SH1.T1). Never fails the report.
   const pane = o.pane === undefined ? createPaneReporter(process.env) : o.pane;
