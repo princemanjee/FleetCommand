@@ -13,6 +13,7 @@ import {
   rawError,
   staleBesideLive,
   textsInPicture,
+  wholeButLetters,
 } from "../src/window-check-proof.ts";
 
 describe("window check proofs: the three readings of a picture joined into one", () => {
@@ -56,6 +57,73 @@ describe("window check proofs: the three readings of a picture joined into one",
     ]);
     expect(r.lines.length).toBe(2);
     expect(r.lines[0]?.tile).toBe(r.lines[1]?.tile);
+  });
+  test("of two readings of one line the one that holds all of it is kept", () => {
+    const r = pic([
+      raw("sample-mac >", 606, 83, 90, "half", 0, 0, 1000, 300),
+      raw("sample-mac > Overview", 607, 83, 154, "half", 450, 0, 1000, 300),
+    ]);
+    expect(r.lines.map((l) => l.text)).toEqual(["sample-mac > Overview"]);
+  });
+});
+
+describe("window check proofs: letters the reader leaves out or puts in", () => {
+  const text =
+    "an empty email now asks for the email the server refuses it too 3 tests added the check passes";
+  test("a long text with one letter in twenty read wrongly is whole", () => {
+    expect(
+      wholeButLetters(
+        "done an empty email now asks for the emaili the server refuses it too 3 tests added the check passes",
+        text,
+      ),
+    ).toBe(true);
+  });
+  test("a text that is cut, even by two letters, or whose beginning is covered is not; nor is a short text", () => {
+    expect(wholeButLetters(text.slice(0, -2), text)).toBe(false);
+    expect(wholeButLetters(text.slice(0, 40), text)).toBe(false);
+    expect(wholeButLetters(`ready zone${text.slice(12)}`, text)).toBe(false);
+    expect(wholeButLetters("sample shap", "sample shop")).toBe(false);
+  });
+  test("in the picture such a text is neither cut nor covered, and a label of two short words may wrap", () => {
+    const line = (t: string, x: number, y: number, w: number): ReadLine => ({
+      text: t,
+      x,
+      y,
+      w,
+      h: 13,
+      sure: 0.9,
+    });
+    const said =
+      "An empty email now asks for the email; the server refuses it too. 3 tests added, the check passes.";
+    const t = textsInPicture(
+      {
+        width: 1900,
+        height: 1100,
+        lines: [
+          line(
+            "An empty email now asks for the emaili the server refuses it too. 3 tests added, the check passes.",
+            700,
+            592,
+            640,
+          ),
+          line("Other", 379, 418, 35),
+          line("options", 380, 436, 47),
+          line("3 reguests : through StarFleet..", 523, 209, 205),
+        ],
+      },
+      [said, "Other options", "Starfleet Command"],
+      [],
+      [
+        said,
+        "Other options",
+        "Starfleet Command",
+        "3 requests · through StarFleet Command",
+      ],
+    );
+    expect([t.cut, t.covered]).toEqual([[], []]);
+    // the page's cut line is no cut title of the frame: it is said of the page
+    expect(t.dotted).toEqual([]);
+    expect(t.unseen).toEqual(["Starfleet Command"]);
   });
 });
 

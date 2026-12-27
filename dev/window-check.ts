@@ -146,10 +146,21 @@ function awayEnv(env: Env, tree: string): Env {
 /**
  * Where the run's folder is made. On a Mac in the folder every account shares ("Shared" under the users' folder): FleetView
  * tells a Mac from Linux by a home folder under the users' folder (lib.js hostOs), so a home in /tmp would show this Mac
- * as "Linux" on every page. The path is short (a socket's path may be 104 bytes) and holds no person's name.
+ * as "Linux" on every page. The path is short (a socket's path may be 104 bytes) and holds no person's name. On Windows
+ * it is the same shared folder ("Public"): the temporary folder there lies in the person's home folder, and the pages
+ * that show a path (Artifacts, Limits, Settings) then showed the person's name, so their pictures were withheld.
  */
 function treeParent(): string {
-  if (win) return tmpdir();
+  if (win) {
+    const shared = process.env.PUBLIC;
+    try {
+      if (shared) {
+        accessSync(shared, constants.W_OK);
+        return shared;
+      }
+    } catch {}
+    return tmpdir();
+  }
   if (process.platform === "darwin") {
     // Joined from its two parts: the commit check takes any path under the users' folder for a person's home.
     const shared = join("/Users", "Shared");
@@ -1766,11 +1777,29 @@ local_allowed = false
         agents.filter((a) => last(a.cwd ?? "") !== SITE),
       ),
       degraded: `range:0..${twoCores ? 2 : 1}`,
-      templates: json<unknown[]>(
-        ["agent", "template", "list", "--json"],
-        [],
-        shop,
-      ).length,
+      templates: count(
+        json<unknown>(["agent", "template", "list", "--json"], [], shop),
+        "templates",
+      ),
+      // The machines in the spawn order: the two the driver wrote into ops.toml, also where the second does not run.
+      spawnOrder: 2,
+      // The services this machine hosts (by its sample name, or as fleetctl calls this computer), and how many are up
+      // or have no check yet, from fleetctl's own list.
+      ...(() => {
+        type Row = { host?: string | null; state?: string };
+        const list = json<{ this_host?: string; services?: Row[] }>(
+          ["services", "list", "--json"],
+          {},
+        );
+        const rows = list.services ?? [];
+        return {
+          servicesHere: rows.filter((s) =>
+            [HERE, list.this_host].includes(s.host ?? ""),
+          ).length,
+          servicesUp: rows.filter((s) => s.state === "up").length,
+          servicesUnknown: rows.filter((s) => s.state === "unknown").length,
+        };
+      })(),
       blocked: state("blocked"),
       agentsShop: inShop.length,
       blockedDocs: state(
@@ -1823,10 +1852,22 @@ local_allowed = false
         };
       })(),
       // The sample plan's finished Tasks carry no date, so none was finished in the last seven days; one agent was
-      // put to sleep; the driver made no project wait on anything but the owner.
+      // put to sleep.
       done7: 0,
       stoodDown: 1,
-      projectsBlocked: 0,
+      // A project waits on something else than the owner where none of its agents works and one waits for orders.
+      projectsBlocked: new Set(
+        agents
+          .filter((a) => a.status === "idle")
+          .map((a) => last(a.cwd ?? ""))
+          .filter(
+            (p) =>
+              !waitingIn.has(p) &&
+              !agents.some(
+                (a) => a.status === "working" && last(a.cwd ?? "") === p,
+              ),
+          ),
+      ).size,
       // The open project's agents: those fleetctl lists, and the one the driver put to sleep above (it has no
       // terminal, so the list of agents does not hold it).
       agentsShopAll: inShop.length + 1,

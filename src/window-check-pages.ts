@@ -34,7 +34,7 @@ export function pagesFor(o: {
   kind?: string;
 }): PageSpec[] {
   const there = (text: string) =>
-    !(o.alone && /\bsample-(pc|site)\b/.test(text));
+    !(o.alone && /\bsample-(pc|site)\b|\{decisionsSite\}/.test(text));
   const named = (text: string) =>
     o.kind === undefined ? text : text.replace(/ · Mac$/, ` · ${o.kind}`);
   const project = (tab: string) => `fleet-view.go:project:${o.shop}@${tab}`;
@@ -83,6 +83,19 @@ export function pagesFor(o: {
           in: "header",
           find: /^(\d+) projects?\b/,
           truth: "projects",
+        },
+      ],
+      readings: [
+        {
+          what: "projects by what they wait on, in the header",
+          in: "header",
+          find: /^(\d+) projects?: (\d+) waiting on you · (\d+) with a Commander working · (\d+) waiting$/,
+          truth: [
+            "projects",
+            "projectsWaiting",
+            "projectsWorking",
+            "projectsBlocked",
+          ],
         },
       ],
     },
@@ -411,7 +424,17 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
   out["plan:epic:doing"] = rows.filter(
     (r) => r.level === "epic" && r.status === "doing",
   ).length;
+  out["plan:epic:open"] = rows.filter(
+    (r) => r.level === "epic" && r.status !== "done",
+  ).length;
+  out["plan:item"] = rows.filter((r) => r.level === "item").length;
   out["plan:task"] = tasks.length;
+  // Every Planet, Space Station, Ship and Task: the figure on the "Breakdown" tab of the Artifacts pages.
+  out["plan:all"] =
+    (out["plan:epic"] ?? 0) +
+    (out["plan:feature"] ?? 0) +
+    (out["plan:sprint"] ?? 0) +
+    tasks.length;
   const done = tasks.filter((t) => t.status === "done").length;
   out["plan:open"] = tasks.length - done;
   out["plan:done%"] = tasks.length
@@ -478,6 +501,16 @@ const projectDone = (project: string) => [
   "All Tasks",
   `{status:done@${project}} of {plan:task@${project}} done · {plan:done%@${project}}%`,
 ];
+/** The plan the Artifacts pages open first: that of sample-docs, and its line of totals. */
+const DOCS_PLAN = ["Breakdown · {plan:all@sample-docs}"];
+const DOCS_TOTALS =
+  "{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks";
+const DOCS_DONE = "{status:done@sample-docs} of {plan:task@sample-docs}";
+/** The one Planet and its one Space Station of that plan, each with its Tasks done. */
+const DOCS_ROWS = [
+  ["Ad hoc", "{done:P1@sample-docs}/{tasks:P1@sample-docs}"],
+  ["Ad hoc", "{done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}"],
+];
 /** The three spend tiles and the estimate after them, as the Dashboard, a project, Spend and Machines show them. */
 const SINCE = [
   "Spent this month",
@@ -498,6 +531,10 @@ const FIXED_ON: Record<string, RegExp[]> = {
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
+  // where the plan and the rules name the live store's row
+  services: [/\(epic P26\)/, /^the live store runs on the Mac in Docker \(.*$/],
+  // how often the figures of a machine are read
+  settings: [/^about every 30 s$/, /^every 15 s over SSH$/],
 };
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
@@ -514,11 +551,10 @@ const LINES: Record<string, string[][]> = {
       "Done · 7 days",
       "{done7}",
     ],
-    ["Show all {status:todo@all}"],
     [
       "Agents working",
       "{working}",
-      "of {agents} running · {idle} waiting for orders · {ended} finished · {stoodDown} stood down",
+      "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
     ],
     ["Needs you", "{needYou}", "{decisions} decisions · {blocked} asking"],
     [
@@ -537,7 +573,8 @@ const LINES: Record<string, string[][]> = {
     [
       "{plan:open@all} on the board · {plan:open@all} open with backlog · {projects} projects",
     ],
-    ...[...SAMPLE_TASKS, ...BUG_TASKS].map(([id, title]) => [
+    // The board's cards: the Tasks in progress and the first of those to do. It holds no finished Task.
+    ...[...SAMPLE_TASKS.slice(2, 5), ...BUG_TASKS].map(([id, title]) => [
       title,
       `#{ref:${id}}`,
     ]),
@@ -578,7 +615,7 @@ const LINES: Record<string, string[][]> = {
   ],
   "project-overview": [
     SINCE,
-    ["Agents", "{agentsShopAll}", "{agentsShop} live"],
+    ["Agents", "{agentsShop}", "{workingShop} working"],
     ["Open tasks", "{plan:open}"],
     ["In progress", "{status:doing}"],
     ["Blocked", "{status:blocked}"],
@@ -586,16 +623,44 @@ const LINES: Record<string, string[][]> = {
     ["Needs you", "{needYouShop}", "{decisionsShop} decisions"],
     [
       "Agents",
-      "{agentsShopAll}",
+      "{agentsShop}",
       "{workingShop}",
       "working",
       "{blockedShop}",
-      "waiting",
+      "asks a question",
       "{stoppedShop}",
-      "stopped",
+      "asleep",
     ],
   ],
-  "project-agents": [["{agentsShopAll} · {agentsShop} live"]],
+  "project-agents": [
+    ["{agentsShop} running · {workingShop} working · {stoppedShop} asleep"],
+    ["Asleep", "{stoppedShop}"],
+  ],
+  "project-epics": [
+    [
+      "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks · {plan:item} Targets · {status:done} of {plan:task} tasks done",
+    ],
+    ["Sample Shop: launch the new checkout", "{done:P1}/{tasks:P1}"],
+    ["Checkout", "{done:P1.SS1}/{tasks:P1.SS1}"],
+    ["Operations", "{done:P1.SS2}/{tasks:P1.SS2}"],
+    ["Planet", "Bugs", "{done:P2}/{tasks:P2}"],
+    ["Space Station", "Bugs", "{done:P2.SS1}/{tasks:P2.SS1}"],
+  ],
+  artifacts: [DOCS_PLAN, [DOCS_TOTALS], [`${DOCS_DONE} Tasks done.`]],
+  "plan-tree": [
+    DOCS_PLAN,
+    [`${DOCS_TOTALS} · ${DOCS_DONE} tasks done`],
+    ...DOCS_ROWS,
+  ],
+  "plan-map": [
+    DOCS_PLAN,
+    ["Ad hoc", "Not reached · {done:P1@sample-docs}/{tasks:P1@sample-docs}"],
+    ["Ad hoc", "{done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}"],
+    [`${DOCS_DONE} tasks done`],
+  ],
+  services: [
+    ["{services} services · {servicesUp} up · {servicesUnknown} not checked"],
+  ],
   agent: [
     ["Machines", "{agentMachines}"],
     ["Machine access", "{agentMachines} of {machines}"],
@@ -616,11 +681,14 @@ const LINES: Record<string, string[][]> = {
       "working",
       "{idle}",
       "waiting for orders",
-      "{ended}",
-      "finished",
+      "{blocked}",
+      "asks a question",
       "{stoodDown}",
-      "stood down",
+      "asleep",
     ],
+    ["Mothball Yard", "{stoodDown}"],
+    ["Neutral Zone", "{working}"],
+    ["Federation Space", "{notWorking}"],
     ["sample-docs · Mac", "{agentsDocs}"],
     ["sample-site · sample", "{agentsSite}"],
   ],
@@ -665,6 +733,7 @@ const LINES: Record<string, string[][]> = {
   ],
   // The made-up fleet's two machines by the names the driver gives them (dev/window-check.ts HERE, AWAY).
   topology: [
+    ["Fleet topology", "{working} agents working"],
     // fleetctl topology calls the machine it runs on "local".
     ["This fleet", totalsOf("local")],
     ["sample-pc", totalsOf("sample-pc")],
@@ -673,11 +742,12 @@ const LINES: Record<string, string[][]> = {
     [
       "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks",
     ],
-    ["P1", "Sample Shop: launch the new checkout", doneOf("P1")],
-    ["P1.SS1", "Checkout", doneOf("P1.SS1")],
-    ["P1.SS2", "Operations", doneOf("P1.SS2")],
-    ["P2", "Bugs", doneOf("P2")],
-    ["P2.SS1", "Bugs", doneOf("P2.SS1")],
+    // Between a row's title and its Tasks stands its priority.
+    ["P1", "Sample Shop: launch the new checkout", "*", doneOf("P1")],
+    ["P1.SS1", "Checkout", "*", doneOf("P1.SS1")],
+    ["P1.SS2", "Operations", "*", doneOf("P1.SS2")],
+    ["P2", "Bugs", "*", doneOf("P2")],
+    ["P2.SS1", "Bugs", "*", doneOf("P2.SS1")],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
@@ -700,7 +770,7 @@ const LINES: Record<string, string[][]> = {
       "Decision: where should the empty email be caught?",
     ],
     ["Done", "{status:done}"],
-    ["{plan:epic:doing} epics in progress"],
+    ["{plan:epic:open} Planets open"],
     ...SAMPLE_TASKS.map(([id, title]) => [
       title,
       "↳ #P1 Sample Shop: launch the new checkout",

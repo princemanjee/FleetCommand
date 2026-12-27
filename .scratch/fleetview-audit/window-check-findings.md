@@ -27,6 +27,8 @@ Run `2026-12-26T21-30-30` on the PC (Bun 1.4.2), two pages in the LCARS look (`-
 - **No rule for that banner.** The rule "live store" now makes a page or a status bar that says it red.
 - **No page could be proven.** Windows had no text reader. It now has one (RapidOCR, `dev/window-check-read.py`), and the check's test of its own record sees 18 of 18 breaks (12 of 16 before).
 - **Rules behind the product.** `main` had given the agents' figures new words; the rules follow them now.
+- **Three pages without a picture (Artifacts, Limits, Settings).** The run's folder lay in the temporary folder, which on Windows is inside the person's home folder, so a path on the page held the person's name and the picture was withheld. The folder is now made in the shared "Public" folder, as on the Mac.
+- **The reader took the whole computer.** Its package leaves the limit of two threads out without a word: each of four readers took every core. They now take two each, below every other program, and one picture costs 22 seconds of CPU time where it cost over 200.
 
 ## Part 1. The ten faults put into the window's own code
 
@@ -169,5 +171,4 @@ I read by eye, edge to edge: of this run, the pictures of Decisions (plain look)
 - The machine's Editor page has no row of its own, so it is red.
 - A loading sign that is only a turning icon is not seen.
 - The window is 1900 by 1100; text further down a page is not in the picture, and is NOT PROVEN.
-- Windows and Linux have no picture reader: every page is NOT PROVEN there. Needed: a program that gives each line of text with its box (Windows.Media.Ocr, tesseract), started from `dev/window-check-read.ts`.
-- "2 epics in progress" is held against 1 epic with the status doing; if the page means something else, the expected value is wrong, not the page.
+- On Linux the picture reader (RapidOCR) was not tried yet; on Windows it was.

@@ -772,7 +772,8 @@ describe("window check: a made-up fleet of one machine", () => {
     const one = pagesFor({ ...o, alone: true, kind: "PC" });
     expect(one.map((p) => p.id)).toEqual(both.map((p) => p.id));
     const asked = (p: PageSpec) => JSON.stringify([p.must, p.lines]);
-    for (const p of one) expect(asked(p)).not.toMatch(/sample-(pc|site)/);
+    for (const p of one)
+      expect(asked(p)).not.toMatch(/sample-(pc|site)|decisionsSite/);
     const of = (list: PageSpec[], id: string) =>
       list.find((p) => p.id === id) as PageSpec;
     expect(of(both, "machines").must).toEqual(["sample-mac", "sample-pc"]);

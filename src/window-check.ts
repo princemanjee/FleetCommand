@@ -548,7 +548,7 @@ export const READINGS: Reading[] = [
     what: "machines in the spawn order",
     in: "view vm/settings",
     find: /spawn order of (\d+)$/,
-    truth: ["machines"],
+    truth: ["spawnOrder"],
   },
   {
     what: "this computer's cores",
@@ -565,8 +565,8 @@ export const READINGS: Reading[] = [
   {
     what: "working agents, in the Map's header",
     in: "header",
-    find: /^(\d+) working ·/,
-    truth: ["working"],
+    find: /^(\d+) working · (\d+) waiting for orders$/,
+    truth: ["working", "idle"],
   },
   {
     what: "machines and those online",
@@ -660,7 +660,7 @@ export const UNDER: Record<string, string> = {
   "view decisions:sample-shop": "decisionsShop",
   "view decisions:sample-site": "decisionsSite",
   "view shipslog:All spacedocks": "logLines",
-  "view vm/services:Hosted on sample-mac": "services",
+  "view vm/services:Hosted on sample-mac": "servicesHere",
   "view vm/overview:Projects": "projectsHere",
   // The side lists: projects of each fleet, agents of each project, the load of each machine.
   "sidebar:This fleet": "projectsHere",

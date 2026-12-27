@@ -10,15 +10,23 @@ joins the readings into one.
 With no picture named it only says that the reader is there.
 """
 import json
+import os
 import sys
 
+import cv2
 import numpy as np
 from PIL import Image
 from rapidocr_onnxruntime import RapidOCR
+from rapidocr_onnxruntime import utils as reader_utils
+
+# Two threads to a reader: several readers run side by side (dev/window-check-read.ts). The package takes no such setting
+# in every version (1.2.3 leaves it out without a word, and each reader then took every core), so the limit is put where
+# it makes its sessions.
+THREADS = 2
 
 # The pieces: this wide and high, one every so many pixels. The lap is wider than most texts are long.
-WIDE, HIGH = 760, 300
-STEP_X, STEP_Y = 570, 230
+WIDE, HIGH = 1000, 300
+STEP_X, STEP_Y = 450, 230
 LARGER = 2
 # A line that ends this near a cut edge may go on past it: the reader leaves a half letter out, and a piece may end
 # in the space between two words. Another piece holds it whole.
@@ -61,10 +69,41 @@ def joined(found):
     return out
 
 
+def few_threads():
+    options = reader_utils.SessionOptions
+
+    def limited():
+        o = options()
+        o.intra_op_num_threads = THREADS
+        o.inter_op_num_threads = 1
+        o.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        return o
+
+    reader_utils.SessionOptions = limited
+    cv2.setNumThreads(1)
+
+
+def give_way():
+    """Below everything else on the computer: the person using it comes first."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            kernel = ctypes.windll.kernel32
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)
+        else:
+            os.nice(10)
+    except Exception:
+        pass
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    # Two threads to a reader: several readers run side by side (dev/window-check-read.ts).
-    reader = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+    give_way()
+    few_threads()
+    # Every text in the window stands upright: whether a line is upside down is not asked.
+    reader = RapidOCR(use_angle_cls=False)
     if len(sys.argv) < 2:
         print("ready")
         return
@@ -76,7 +115,8 @@ def main():
             for ox, oy, w, h, name in pieces(width, height):
                 piece = image.crop((ox, oy, ox + w, oy + h))
                 piece = piece.resize((w * LARGER, h * LARGER), Image.LANCZOS)
-                found, _ = reader(np.array(piece)[:, :, ::-1])
+                # A lower bar for what may be a line of text: a small line beside a large heading was left out.
+                found, _ = reader(np.array(piece)[:, :, ::-1], box_thresh=0.3)
                 boxes = [
                     (
                         text,

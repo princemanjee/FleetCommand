@@ -73,22 +73,30 @@ export function mergeRead(raw: {
   const lines: ReadLine[] = [];
   for (const l of ok) {
     const tile = `${l.pass ?? "whole"}@${l.tx ?? 0},${l.ty ?? 0}`;
-    const twice = lines.some((k) => {
+    const twice = lines.findIndex((k) => {
       if (k.tile === tile) return false;
       const ix = Math.min(k.x + k.w, l.x + l.w) - Math.max(k.x, l.x);
       const iy = Math.min(k.y + k.h, l.y + l.h) - Math.max(k.y, l.y);
       return ix > 0 && iy > 0 && ix * iy > 0.5 * Math.min(k.w * k.h, l.w * l.h);
     });
-    if (!twice)
-      lines.push({
-        text: l.text,
-        x: l.x,
-        y: l.y,
-        w: l.w,
-        h: l.h,
-        sure: l.sure,
-        tile,
-      });
+    const line = {
+      text: l.text,
+      x: l.x,
+      y: l.y,
+      w: l.w,
+      h: l.h,
+      sure: l.sure,
+      tile,
+    };
+    const kept = lines[twice];
+    if (kept === undefined) lines.push(line);
+    // The longer reading of one line, where it holds all of the shorter ("sample-mac > Overview" for "sample-mac >").
+    else if (
+      l.w > kept.w &&
+      plain(l.text).length > plain(kept.text).length &&
+      plain(l.text).includes(plain(kept.text))
+    )
+      lines[twice] = line;
   }
   // From the top down, as a person reads the picture: the same order in every run.
   lines.sort((a, b) => a.y - b.y || a.x - b.x);
@@ -534,6 +542,36 @@ export function nearIn(
   return false;
 }
 
+/**
+ * Whether the long text `needle` stands whole in the line `hay`, read with a letter left out, put in or wrong now and
+ * then ("the emaili the server" for "the email; the server"): at most one for every twenty. Its first four letters must
+ * be there and it must end in its own last four, so a text that is cut, or whose beginning is covered, is never whole.
+ */
+export function wholeButLetters(hay: string, needle: string): boolean {
+  const n = needle.length;
+  const most = Math.floor(n / 20);
+  if (most === 0 || hay.length < n - most) return false;
+  if (!hay.includes(needle.slice(0, 4))) return false;
+  const end = needle.slice(-4);
+  // How many letters differ between the first i letters of the text and the best run of the line that ends here.
+  let col = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let at = 1; at <= hay.length; at++) {
+    const next = [0];
+    for (let i = 1; i <= n; i++)
+      next.push(
+        Math.min(
+          (col[i] as number) + 1,
+          (next[i - 1] as number) + 1,
+          (col[i - 1] as number) + (needle[i - 1] === hay[at - 1] ? 0 : 1),
+        ),
+      );
+    col = next;
+    if ((col[n] as number) <= most && hay.slice(0, at).endsWith(end))
+      return true;
+  }
+  return false;
+}
+
 /** Whether two texts are one, read with at most two letters wrong, left out or put in ("starfileet command"). */
 function fewApart(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 2) return false;
@@ -699,7 +737,7 @@ export function textsInPicture(
   };
   const shown = (w: string): boolean => {
     const p = plain(w);
-    if (each.some((t) => inOne(t, p))) return true;
+    if (each.some((t) => inOne(t, p) || wholeButLetters(t, p))) return true;
     if (!read.lines.some((l) => l.w > 0)) return inPic(p);
     return inRuns(p);
   };
@@ -712,9 +750,11 @@ export function textsInPicture(
       if (i >= t.length) return true;
       for (let j = t.length; j > i; j--) {
         const run = t.slice(i, j).join(" ");
-        const short = run.length < 8 ? 1 : 0;
-        if (few + short > 1) continue;
         for (const l of boxed) {
+          // One short run at most, for it may be found anywhere; but a line that is nothing else is that run ("Other"
+          // over "options").
+          const short = run.length < 8 && l.p !== run ? 1 : 0;
+          if (few + short > 1) continue;
           if (from && (l === from || !follows(from, l))) continue;
           if (exact ? !l.p.includes(run) : !inOne(l.p, run)) continue;
           if (rest(j, l, few + short)) return true;
@@ -753,6 +793,17 @@ export function textsInPicture(
       if (!dots && are.some((q) => q !== p)) return false;
       for (let k = Math.min(lead.length, p.length - 1); k >= 5; k--) {
         if (!lead.endsWith(p.slice(0, k))) continue;
+        // The line is the beginning of another text, and only its last word is this one's first.
+        if (
+          k < lead.length &&
+          drawn.some(
+            (q) =>
+              q !== p &&
+              q.length > lead.length &&
+              nearIn(q.slice(0, lead.length), lead),
+          )
+        )
+          return false;
         return dots || p[k] !== " " || k >= p.length / 2;
       }
       return false;
@@ -770,7 +821,13 @@ export function textsInPicture(
     const p = plain(w);
     // A text that stands whole in the picture is not covered (the third review: both Map rows were red for one).
     // Not by letters read nearly right in one line, though: that is what a text over another looks like.
-    if (text.includes(p) || inRuns(p, true)) return false;
+    // One letter in twenty is less than that.
+    if (
+      text.includes(p) ||
+      inRuns(p, true) ||
+      each.some((t) => wholeButLetters(t, p))
+    )
+      return false;
     const least = Math.max(12, Math.ceil(p.length / 2));
     for (let k = p.length - 6; k >= least; k--) {
       const tail = p.slice(-k);
@@ -810,6 +867,13 @@ export function textsInPicture(
         continue;
       // The chat field's own hint, which the window does not hand over: its dots are part of it.
       if (/^message the (team|first mate)$/.test(lead)) continue;
+      // The beginning of another part's text ("3 requests · through StarFleet…" is no cut "Starfleet Command"): it is
+      // said of that part.
+      const begins = (w: string) => {
+        const p = plain(w);
+        return p.length > lead.length && nearIn(p.slice(0, lead.length), lead);
+      };
+      if (every.some(begins) && !whole.some(begins)) continue;
       const of = whole.find((w) => {
         const p = plain(w);
         // Four letters are enough where the line is nothing else ("samp..."); after other words, six: the end of
