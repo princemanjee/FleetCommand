@@ -70,6 +70,7 @@ There is no "resume". If the primary fails after step 2, or its answers are lost
 ## Known limits
 
 - A Docker VM that sleeps with its Mac does not count the sleep. For a moment after the Mac wakes, its store may still accept a sign-in. The keeper on the Mac counts the sleep and puts the store in standby at once, and a feed does not count a write made then.
+- A watcher that is started again goes on under the lease its machine still has, but counts it from the restart, not from the last answer of the voters: it does not know when that was. The container's own clock normally ends the lease in time. That clock stops while the Mac sleeps, so when the watcher was started again just before its Mac went to sleep, the keeper may put the store in standby later after the wake than it should, by at most the time between the last answer and the restart.
 - A backup in charge while the primary is off has the primary's changes only up to its last copy. The rest is in the primary's own ledger and comes when it is back.
 - If the watchers of two of the three machines are off and neither machine can be reached, the store stops. That is the price of rule 2.
 
