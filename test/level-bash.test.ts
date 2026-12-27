@@ -1762,3 +1762,26 @@ describe.skipIf(BASH === undefined)(
     });
   },
 );
+
+// Task P29.SS3.SH1.T1: the four template commands a proposal names, and no other.
+describe("a Captain's template commands", () => {
+  test("draft, list, show and new run; a change of an existing template and a route do not", () => {
+    each(
+      [
+        "fleetctl agent template draft --from P1.SS1.SH1.T1,P1.SS1.SH1.T2,P1.SS1.SH1.T3",
+        "fleetctl agent template list",
+        "fleetctl agent template show builder",
+        "fleetctl agent template new tile-builder --from builder --trial P1.SS1.SH1.T4 --scope project",
+      ],
+      true,
+    );
+    each(
+      [
+        "fleetctl agent template set captain --tools Bash",
+        "fleetctl agent template route builder opencode:x",
+        "fleetctl agent template from-stories notes.md --save",
+      ],
+      false,
+    );
+  });
+});

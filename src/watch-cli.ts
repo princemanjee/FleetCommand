@@ -21,6 +21,7 @@ import {
   readSupervisorState,
   resetRestarts,
 } from "./supervisor.ts";
+import { repeatPass, repeatText } from "./template-repeats.ts";
 import { getVersion } from "./version.ts";
 import {
   type AutostartDeps,
@@ -149,7 +150,8 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
   pass --once   compare the orchestrators the plans need (an Admiral, Commodore or Captain for each
                 Planet, Space Station or Ship with a Task in flight) with those that run, queue a
                 wake for the level above each new difference, print the wakes and end. It starts and
-                stops no agent, and asks for a start only where the charter's [director] has start = true
+                stops no agent, and asks for a start only where the charter's [director] has start = true.
+                It also proposes a template for each kind of work three accepted builder Tasks repeat
   autostart     the timer that runs \`watch --ensure\` every 30 s while you are signed in, so a
                 watcher that ended is started again; install and upgrade turn it on`;
 
@@ -621,9 +623,22 @@ export async function runWatchCommand(
       spacedocks: listSpacedocks({ fleetHome }),
       ...view,
     });
-    if (args.includes("--json")) o.out(JSON.stringify(r, null, 2));
-    else for (const l of passText(r)) o.out(l);
-    return r.problems.length === 0 ? 0 : 1;
+    // And the template proposals for work that repeats (task P29.SS3.SH1.T1).
+    const repeats = await repeatPass({
+      fleetHome,
+      spacedocks: listSpacedocks({ fleetHome }),
+      view: async () => view,
+    });
+    if (args.includes("--json"))
+      o.out(JSON.stringify({ ...r, templates: repeats }, null, 2));
+    else {
+      const proposed = repeatText(repeats);
+      const none = r.wakes.length === 0 && repeats.wakes.length > 0;
+      for (const l of passText(r))
+        if (!(none && l === "no wake queued")) o.out(l);
+      for (const l of proposed) o.out(l);
+    }
+    return r.problems.length + repeats.problems.length === 0 ? 0 : 1;
   }
   if (sub === "supervisor") {
     const json = args.length === 2 && args[1] === "--json";

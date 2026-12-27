@@ -19,7 +19,7 @@ import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
 import { levelBashProblems } from "./level-bash.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
-import { addItem } from "./plan-store.ts";
+import { addItem, type Plan, readPlan } from "./plan-store.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
@@ -146,6 +146,62 @@ export interface AgentTemplate {
   brief: { lines: string[] };
   /** The kits the template lists, already merged into the fields above; absent when it lists none. */
   kits?: string[];
+  /** A trial template: the one Task it is being proven on (task P29.SS3.SH1.T1). */
+  trial?: string;
+}
+
+/**
+ * The Task a template is still on trial for, or undefined when it is a normal one. A trial ends when that Task is
+ * accepted with the template as its agent; with no plan to show that, it is still a trial.
+ */
+export function trialTask(
+  slug: string,
+  trial: unknown,
+  plan: Plan | undefined,
+): string | undefined {
+  if (typeof trial !== "string") return undefined;
+  const item = plan?.items.find((i) => i.id === trial);
+  return item?.accepted !== undefined && item.agent === slug
+    ? undefined
+    : trial;
+}
+
+/**
+ * Why a level agent (Admiral, Commodore, Captain) may not save this template (task P29.SS3.SH1.T1): it could widen
+ * its own rights or another level's with it. It saves a Commander or Fighter template with nothing the built-in
+ * `builder` does not have, and only as a trial.
+ */
+export function levelSaveProblems(table: TomlTable): string[] {
+  const base = parseToml(
+    EMBEDDED_AGENT_TEMPLATES.find(([slug]) => slug === "builder")?.[1] ?? "",
+  );
+  const out: string[] = [];
+  const rank = TEMPLATE_RANKS.indexOf(table.rank as TemplateRank);
+  if (rank < TEMPLATE_RANKS.indexOf("commander"))
+    out.push(`rank "${String(table.rank)}" is above commander`);
+  if (table.class !== base.class)
+    out.push(`class "${String(table.class)}" is not builder's`);
+  for (const key of Object.keys(table))
+    if (!(key in base) && key !== "trial")
+      out.push(`builder has no setting "${key}"`);
+  const tools = isTable(table.tools) ? table.tools : {};
+  const mine = base.tools as TomlTable;
+  for (const key of Object.keys(tools))
+    if (!(key in mine)) out.push(`builder has no setting "tools.${key}"`);
+  const allowed = strList(mine.allow) ?? [];
+  // A pattern of a tool builder has whole, such as Bash(godot:*), is narrower than that tool.
+  for (const entry of strList(tools.allow) ?? [])
+    if (
+      !allowed.includes(entry) &&
+      !(entry.endsWith(")") && allowed.includes(entry.split("(")[0] ?? ""))
+    )
+      out.push(`builder does not have the tool ${entry}`);
+  for (const server of strList(tools.mcp) ?? [])
+    if (!(strList(mine.mcp) ?? []).includes(server))
+      out.push(`builder does not have the MCP server ${server}`);
+  if (typeof table.trial !== "string")
+    out.push("it must be saved as a trial: add --trial <task>");
+  return out;
 }
 
 export interface LoadedTemplate {
@@ -356,6 +412,11 @@ export function validateTemplateTable(
             `machine "${m}" must be one of ${TEMPLATE_MACHINES.join(", ")}`,
           );
   }
+  if (
+    table.trial !== undefined &&
+    (typeof table.trial !== "string" || table.trial.trim() === "")
+  )
+    out.push("field trial must be the id of the Task it is proven on");
   // [tools]
   const tools = table.tools;
   if (tools === undefined) {
@@ -514,6 +575,7 @@ export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
       lines: strList((g.brief as TomlTable | undefined)?.lines) ?? [],
     },
     ...(strList(g.kits) === undefined ? {} : { kits: strList(g.kits) }),
+    ...(typeof g.trial === "string" ? { trial: g.trial } : {}),
   } as AgentTemplate;
 }
 
@@ -640,7 +702,7 @@ function column(rows: string[][]): string[] {
   );
 }
 
-function summary(t: LoadedTemplate): string[] {
+function summary(t: LoadedTemplate, plan: Plan | undefined): string[] {
   const g = t.table ?? {};
   const s = (k: string): string =>
     typeof g[k] === "string" ? (g[k] as string) : "-";
@@ -650,7 +712,15 @@ function summary(t: LoadedTemplate): string[] {
         ? `repo copy (overrides built-in) ${t.path}`
         : `repo copy ${t.path}`
       : "built-in";
-  return [t.slug, s("rank"), s("class"), s("model"), s("effort"), copy];
+  const trial = trialTask(t.slug, g.trial, plan);
+  return [
+    t.slug,
+    s("rank"),
+    s("class"),
+    s("model"),
+    s("effort"),
+    trial === undefined ? copy : `TRIAL, proving on ${trial}; ${copy}`,
+  ];
 }
 
 /**
@@ -725,6 +795,12 @@ export async function runTemplateCommand(
     home: o.home,
   });
   const json = parsed.flags.get("json") === true;
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(repoRoot);
+  } catch {
+    // no plan to read: every trial template is still on trial
+  }
   if (json && verb === "check") {
     o.err(TEMPLATE_USAGE);
     return 1;
@@ -759,6 +835,7 @@ export async function runTemplateCommand(
         path: j.path,
         check: { ok: j.check.ok, problems: j.check.problems.length },
         load: j.load,
+        trial: trialTask(t.slug, g.trial, plan) ?? null,
       };
     });
     o.out(JSON.stringify({ templates: rows }, null, 2));
@@ -771,7 +848,7 @@ export async function runTemplateCommand(
     }
     for (const line of column([
       ["SLUG", "RANK", "HARNESS", "MODEL", "EFFORT", "COPY"],
-      ...all.map(summary),
+      ...all.map((t) => summary(t, plan)),
     ]))
       o.out(line);
     return 0;

@@ -227,6 +227,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { REPEAT_EVERY_MS, repeatTick } from "./template-repeats.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
@@ -691,6 +692,11 @@ export interface WatchOptions {
    * `null` never, and then every needs-decision report wakes the First Mate. Default 5 s.
    */
   questionMs?: number | null;
+  /**
+   * How often accepted Tasks are counted by kind and a template is proposed for work that repeats (task P29.SS3.SH1.T1,
+   * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
+   */
+  repeatMs?: number | null;
   /** What that pass compares with; tests pass a stand-in. Default: the core's terminal.list. */
   standingCore?: () => Promise<CoreView>;
   signal?: AbortSignal;
@@ -1528,6 +1534,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastQuestions = 0;
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
+  let lastRepeats = Date.now();
   let lastFirstMate = 0;
   let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
@@ -1768,6 +1775,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           ),
         );
       }
+      // Work that repeats gets a specialized template proposed (task P29.SS3.SH1.T1).
+      if (
+        o.repeatMs !== null &&
+        Date.now() - lastRepeats >= (o.repeatMs ?? REPEAT_EVERY_MS)
+      ) {
+        lastRepeats = Date.now();
+        await repeatTick({
+          fleetHome: sweepHome,
+          connect: o.connect,
+          view: o.standingCore,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`templates: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
       if (
         o.questionMs !== null &&
         Date.now() - lastQuestions >= (o.questionMs ?? QUESTION_EVERY_MS)
@@ -1783,7 +1805,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         );
       }
       if (
-        (o.standingMs !== null || o.questionMs !== null) &&
+        (o.standingMs !== null ||
+          o.questionMs !== null ||
+          o.repeatMs !== null) &&
         Date.now() - lastStandingDelivery >= STANDING_DELIVER_MS
       ) {
         lastStandingDelivery = Date.now();

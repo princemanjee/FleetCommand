@@ -38,7 +38,7 @@ import {
   type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
-import type { AgentTemplate } from "./agent-templates.ts";
+import { type AgentTemplate, trialTask } from "./agent-templates.ts";
 import {
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
@@ -625,6 +625,18 @@ export async function dispatchTask(
           machine: deps.machine ?? thisSector(),
         }),
     });
+    // A trial template is used only for the Task it is proven on (task P29.SS3.SH1.T1).
+    const { slug } = input.template.template;
+    const trial = trialTask(slug, input.template.template.trial, plan);
+    if (trial !== undefined && trial !== item.id)
+      throw new DispatchError(
+        "trial_template",
+        `template ${slug} is on trial and is used only for ${trial}, until that is accepted; pick another template for ${item.id} (fleetctl agent template list)`,
+      );
+    if (trial !== undefined && item.agent !== slug)
+      warnings.push(
+        `${slug} is on trial and ${item.id} does not name it, so accepting it will not end the trial; name it with fleetctl plan set ${item.id} --agent ${slug}`,
+      );
     warnings.push(...(input.template.warnings ?? []));
     if (!input.template.tryIt && !hasTrySteps(item))
       warnings.push(

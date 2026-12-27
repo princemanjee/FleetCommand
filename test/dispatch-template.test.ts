@@ -1169,3 +1169,28 @@ describe("the pieces", () => {
     expect(lines.join("\n")).toContain("the harness's own model");
   });
 });
+
+describe("a trial template (task P29.SS3.SH1.T1)", () => {
+  const trial = (on: string) => ({
+    delta: COMMANDER_TOML("delta", `trial = "${on}"\n`),
+  });
+
+  test("is refused for every Task but the one it is proven on", async () => {
+    const r = await cli(["--agent", "delta"], {}, trial("P1.SS1.SH1.T90"));
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("trial_template");
+    expect(r.errText).toContain("used only for P1.SS1.SH1.T90");
+    expectNothingCreated(r);
+  });
+
+  test("starts the Task it is proven on, and warns when the Task does not name it", async () => {
+    const named = await cli([], { agent: "delta" }, trial(TASK));
+    expect(named.code).toBe(0);
+    expect(named.errText).not.toContain("is on trial");
+    const flag = await cli(["--agent", "delta"], {}, trial(TASK));
+    expect(flag.code).toBe(0);
+    expect([...flag.out, ...flag.err].join("\n")).toContain(
+      "accepting it will not end the trial",
+    );
+  });
+});
