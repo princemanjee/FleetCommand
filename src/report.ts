@@ -640,6 +640,15 @@ export async function report(
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
+  // A finished agent's report owes a retro (task P29.SS3.SH1.T2, src/retro.ts). The mark keeps older reports out.
+  // A Fighter's is not one of its own: its work is in its Task's retro.
+  if (
+    (input.state === "done" || input.state === "failed") &&
+    berth?.startsWith(BERTH_PREFIX) === true &&
+    process.env.FLEETCTL_NO_RETRO !== "1" &&
+    (await fighterTarget(berth, o)) === undefined
+  )
+    data.retro = "due";
   await refuseUnread(input.state, root, berth, o);
   requireReaReport(input.state, root, berth, o);
   const onMain =

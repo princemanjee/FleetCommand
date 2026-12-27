@@ -35,10 +35,12 @@
 // every file it changes, may be a squash of it that the default branch changed afterwards: that is "cannot
 // prove" (`unknown`), not "not on main". And a sweep over many Tasks never asks origin: the watcher reads it
 // (src/origin-read.ts) and the sweep passes `fresh`, what that reading allows it to go by. Standard library only.
+
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { PLAN_FILE } from "./plan-store.ts";
+import { isRetroFile } from "./retro-commits.ts";
 
 export type MergedProof = (
   | {
@@ -186,7 +188,12 @@ export function ownChangedFiles(
       r.out
         .split("\0")
         .map((f) => f.trim())
-        .filter((f) => f !== "" && (f.split("/").pop() ?? f) !== PLAN_FILE),
+        .filter(
+          (f) =>
+            f !== "" &&
+            (f.split("/").pop() ?? f) !== PLAN_FILE &&
+            !isRetroFile(f),
+        ),
     );
   };
   const own = names([

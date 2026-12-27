@@ -9,6 +9,7 @@
 // The list of files a page reads through is PAGE_READS below: the one place it is kept.
 // The records live in `<repo>/.fleet/window-proof/<task>.json`; each proof is also a note on
 // the Task and a ledger record.
+
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -29,6 +30,7 @@ import { appendEvent } from "./ledger.ts";
 import { freshenOrigin, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
+import { workHead } from "./retro-commits.ts";
 
 export const WINDOW_PROOF_EVENT = "task.window_proof";
 export const WINDOW_OVERRIDE_EVENT = "task.window_override";
@@ -219,10 +221,12 @@ export function branchChange(root: string, task: string): BranchChange {
     fork.out,
     head.out,
   ]);
-  const time = git(root, ["show", "-s", "--format=%ct", head.out]);
+  // A retro committed on the branch changes no page and dates no picture (src/retro-commits.ts).
+  const work = workHead(root, head.out);
+  const time = git(root, ["show", "-s", "--format=%ct", work]);
   return {
     branch,
-    head: head.out,
+    head: work,
     headTime: Number(time.out) * 1000,
     files: diff.out === "" ? [] : diff.out.split(/\r?\n/),
   };

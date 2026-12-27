@@ -164,9 +164,10 @@ export async function runTaskAccept(
       throw new WindowProofError("--proof-override needs a reason");
     const { value: rootArg, rest: noRoot } = takeFlag(rest, "root");
     // The id and the words alone: a flag's value is neither.
-    const said = takeFlag(noRoot, "despite-clash").rest.filter(
-      (a) => !a.startsWith("--"),
-    );
+    const said = takeFlag(
+      takeFlag(noRoot, "despite-clash").rest,
+      "retro-override",
+    ).rest.filter((a) => !a.startsWith("--"));
     const task = said[0];
     let commit: string | undefined;
     let kind: string | undefined;

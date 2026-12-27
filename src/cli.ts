@@ -117,6 +117,7 @@ import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
+import { runRetroCommand } from "./retro-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
@@ -204,7 +205,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  commodore, consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
-  "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, retro, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -756,6 +757,9 @@ export function main(
       args.slice(2),
       { out, err, home: homedir() },
     );
+  // A retro on a finished agent (task P29.SS3.SH1.T2).
+  if (args[0] === "retro")
+    return runRetroCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "plan" || args[0] === "task")
     return runPlanCommand(args[0], args.slice(1), {
       out,

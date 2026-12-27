@@ -1,5 +1,6 @@
 // `fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]...` and `fleetctl proof check <task>`, and the check every
 // accept makes first (`acceptProof`, task P29.SS2.SH1.T1). The proof itself is src/proof.ts.
+
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX, newestBase } from "./berth.ts";
@@ -39,6 +40,7 @@ import {
   writeProof,
 } from "./proof.ts";
 import { REPORT_KIND, ReportError, resolveSpacedock } from "./report.ts";
+import { workHead } from "./retro-commits.ts";
 import { redactSecrets } from "./secrets-check.ts";
 
 export const PROOF_RUN_USAGE = [
@@ -514,7 +516,7 @@ export async function acceptProof(
     berth !== undefined
       ? { dir: berth, ...copyState(berth) }
       : branch !== undefined
-        ? { dir: root, head: branch, dirty: false, gone: true }
+        ? { dir: root, head: workHead(root, branch), dirty: false, gone: true }
         : undefined;
   const given = at === undefined ? {} : { commit: at.head };
   const passOver = async (why: string): Promise<AcceptProof> => {

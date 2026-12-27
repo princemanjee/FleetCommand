@@ -1,11 +1,13 @@
 // The commit an accept was given for (task P29.SS2.SH1.T1). A commit made after the accept landed with nobody having
 // proved or accepted it. The accept now keeps the branch's commit, and a landing takes only that commit, or it with
 // merges of the default branch on top. Anything newer needs a new proof and a new accept.
+
 import { defaultBase } from "./berth.ts";
 import { NO_BRANCH } from "./branch-head.ts";
 import { runGitHidden } from "./git-run.ts";
 import { readMergeTree } from "./merge-tree.ts";
 import { originBase } from "./origin-base.ts";
+import { workHead } from "./retro-commits.ts";
 
 const short = (sha: string) => sha.slice(0, 7);
 
@@ -86,7 +88,8 @@ export function newerThanAccepted(
   if (accepted === undefined) return undefined;
   if (accepted === NO_BRANCH)
     return `${task} was accepted on ${accept.at} with no branch of it on that machine, so its work was not accepted; ${again}`;
-  if (head === accepted) return undefined;
+  if (head === accepted || workHead(root, head) === workHead(root, accepted))
+    return undefined;
   if (
     runGitHidden(root, ["merge-base", "--is-ancestor", accepted, head]).code !==
     0
@@ -106,6 +109,8 @@ export function newerThanAccepted(
   // A parent that is not in this list is in the accepted commit or in the default branch, as the list leaves those out.
   for (const line of newer.out.split(/\r?\n/).filter(Boolean)) {
     const [commit = "", ...parents] = line.split(" ");
+    // A retro committed after the accept is no work.
+    if (workHead(root, commit) !== commit) continue;
     const by =
       parents.length === 2 ? changedByHand(root, commit, parents) : undefined;
     if (by?.length === 0) continue;

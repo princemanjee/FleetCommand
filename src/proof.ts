@@ -32,6 +32,7 @@ import { COMMANDER_ENV } from "./command-guard-hook.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { processTreeEnd } from "./proc.ts";
+import { workHead } from "./retro-commits.ts";
 import { holdsSecret, redactSecrets } from "./secrets-check.ts";
 
 export class ProofError extends Error {}
@@ -461,7 +462,7 @@ const WORK = ["--", ".", ":(exclude).fleet"];
 /** The commit the isolated copy is on, and whether it has changes that are not committed. */
 export function copyState(berth: string): { head: string; dirty: boolean } {
   return {
-    head: gitIn(berth, ["rev-parse", "HEAD"]),
+    head: workHead(berth, gitIn(berth, ["rev-parse", "HEAD"])),
     dirty: gitIn(berth, ["status", "--porcelain", ...WORK]) !== "",
   };
 }

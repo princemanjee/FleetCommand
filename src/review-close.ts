@@ -60,6 +60,7 @@ import {
   doneKind,
   withoutProof,
 } from "./proof-cli.ts";
+import { retroRefusal } from "./retro.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -196,6 +197,12 @@ async function proofAllows(
   out: SettleResult,
   known: { reportedOn?: string; merged?: boolean } = {},
 ): Promise<AcceptProof> {
+  // No accept without its retro, an automatic one either (task P29.SS3.SH1.T2).
+  const unready = retroRefusal(root, task, o);
+  if (unready !== undefined) {
+    out.waiting.push({ task, why: unready[0] as string });
+    return { ok: false, lines: unready };
+  }
   const p = await acceptProof(root, task, {
     platform: o.platform,
     home: o.home,

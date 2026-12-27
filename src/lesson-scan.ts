@@ -591,6 +591,18 @@ async function holdProposals(
     ),
   }));
   const reasons = `Read from ${data.records.length} recent records of ${data.project} (reports, decisions, rejections). Choose the lessons to keep; each becomes a rule the First Mate recalls, a precedent and never permission. The rest are dropped and not proposed again.`;
+  return await holdChoice(root, scanId, options, SCAN_PROMPT, reasons, o);
+}
+
+/** One multi-choice decision on the standing Lesson scan Task. */
+async function holdChoice(
+  root: string,
+  scanId: string,
+  options: DecisionOption[],
+  prompt: string,
+  reasons: string,
+  o: ScanOptions,
+): Promise<string> {
   const id = await updatePlan(root, o, (current) => {
     if (current === undefined)
       throw new LessonError(
@@ -644,7 +656,7 @@ async function holdProposals(
     }
     const r = addHold(plan, {
       origin: origin.id,
-      prompt: SCAN_PROMPT,
+      prompt,
       options,
       multi: true,
       reasons,
@@ -655,6 +667,61 @@ async function holdProposals(
   });
   await recordDecision(root, id, o);
   return id;
+}
+
+/** A retro's choice carries the scan's source, so its answer is settled the same way; it never holds a scan up. */
+const RETRO_SCAN = "retro-";
+const KEEP_NONE = "Keep none of these";
+
+/**
+ * Offer a retro's lessons as one choice on the Decisions page (task P29.SS3.SH1.T2). Those already saved or offered
+ * are left out; with none left, nothing is held.
+ */
+export async function holdLessons(
+  root: string,
+  item: string,
+  lessons: { words: string; meaning: string }[],
+  project: string,
+  o: ScanOptions = {},
+): Promise<string | undefined> {
+  const known = knownLessons(root, o).map((l) => l.words);
+  const fresh = lessons.filter(
+    (l) => !known.some((k) => sameLesson(k, l.words)),
+  );
+  if (fresh.length === 0) return undefined;
+  const scanId = `${RETRO_SCAN}${randomBytes(4).toString("hex")}`;
+  for (const [i, l] of fresh.entries())
+    await recordProposedLesson(
+      {
+        id: scanLessonId(scanId, i + 1),
+        scope: "project",
+        target: project,
+        words: l.words,
+        meaning: l.meaning,
+        source: `scan:${scanId}`,
+        actor: "fleetctl",
+      },
+      { ...o, root },
+    );
+  return await holdChoice(
+    root,
+    scanId,
+    [
+      ...fresh.map((l) => ({
+        text: l.words,
+        recommended: true,
+        reason: l.meaning,
+      })),
+      {
+        text: KEEP_NONE,
+        recommended: false,
+        reason: "None of them is worth a standing rule.",
+      },
+    ],
+    `Which of these lessons from the retro of ${item} should the First Mate keep?`,
+    "Each chosen one becomes a rule the First Mate recalls, a precedent and never permission. The rest are dropped.",
+    o,
+  );
 }
 
 /** Run one lesson scan of `root`. */
@@ -671,7 +738,10 @@ export async function runLessonScan(
       settled.push(i.id);
   }
   const open = (readPlan(root, o)?.items ?? []).find(
-    (i) => isScanHold(i) && i.hold?.state !== "answered",
+    (i) =>
+      isScanHold(i) &&
+      !i.hold?.source?.startsWith(`${SCAN_SOURCE}${RETRO_SCAN}`) &&
+      i.hold?.state !== "answered",
   );
   if (open !== undefined && o.dryRun !== true)
     return {
