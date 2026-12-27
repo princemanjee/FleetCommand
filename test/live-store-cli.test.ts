@@ -79,6 +79,16 @@ test("up and down are refused on Windows and Linux with a plain reason, and run 
     }
 });
 
+test("a store that had a backup still starts and stops where it is, once the backup is taken away", async () => {
+  const r = rig({ platform: "linux" });
+  mkdirSync(join(r.o.secrets?.fleetHome as string, "live-store", "guard"), {
+    recursive: true,
+  });
+  expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
+  expect(await runLiveStoreCommand(["down"], r.o)).toBe(0);
+  expect(r.err).toEqual([]);
+});
+
 test("up on the Mac runs compose with the Tailscale address and the users folder, and makes no password", async () => {
   const r = rig();
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);

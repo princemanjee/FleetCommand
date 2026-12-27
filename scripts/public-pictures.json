@@ -470,8 +470,62 @@
       "words": "text"
     },
     {
-      "file": "assets/img/home/hero-cost-per-task.webp",
-      "sha256": "4f059ab700c81238f379ec7a2b9be169757133ae1033ed6677e371c00142ea1d",
+      "file": "assets/img/home/areas-agents.webp",
+      "sha256": "200216449d9be1af50f3db0817ff023753fa1c987ed2508e7c3057702cb7214d",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/areas-bugs.webp",
+      "sha256": "5a37efb8c64de3cae249abf5d6391964b0d764f1fd54a8956342bbae7a1a5630",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/areas-devops.webp",
+      "sha256": "07e7300ba8d236fa4b99ba8882aa53297e67e3c623e8656d68a5ff243cec343c",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/install-one-line.webp",
+      "sha256": "7345ac1d7cc5a69a65b55f872042474c0b04dc1ec8399ab6dab1c44718487f64",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-developers.webp",
+      "sha256": "8b2cc81d7e103d46fc22c444b0ad61d80bb4b4904f204f7bd40ee9e09eef7f6a",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-devops.webp",
+      "sha256": "4facd567baabc1a9772765e93ff28dad16834664db477f2e9bbaf9f07f51a8a2",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-executives.webp",
+      "sha256": "97c91865860ce01a05575141de71e901e2616c4e9afae7c4ee615cc25226cf18",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-finance.webp",
+      "sha256": "d992d420bf7ff8335fbad6c4c5cb315fe8f6b1844988e3ff6f8082a9c1e5a88e",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-leads.webp",
+      "sha256": "a385e607594955d77f99fa76f1e5fec6a2d647dc4e8ce5bc00c674b12b4150a8",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/job-qa.webp",
+      "sha256": "204974a3753caae4cdfc1421d0067a78693826512234eb7681cf207c5bbd4602",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -482,8 +536,8 @@
       "words": "tesseract"
     },
     {
-      "file": "assets/img/home/savings-stack.webp",
-      "sha256": "d0d19ccd61434bed0664f937bf0dfc71dfb095c526f231277bc1e0851deb8e00",
+      "file": "assets/img/home/savings-stack-no-money.webp",
+      "sha256": "b849cb25d9313c1b117669fdc7f39d12a9449b108377b1af2c1908d9321b734a",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -536,8 +590,8 @@
       "words": "tesseract"
     },
     {
-      "file": "assets/img/home/typical-week-vs-fleet.webp",
-      "sha256": "66a474e2ec6e107ac9dd52280344efc3559c4257645659cb5c2f8ccf0a8c8327",
+      "file": "assets/img/home/typical-week.webp",
+      "sha256": "13193118b13bac39a00db5bccc5959b6abcd69e7aeb1c290a5a66295ae175cfb",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -716,6 +770,12 @@
       "words": "text"
     },
     {
+      "file": "docs/manuals/instructions/img/chain-of-command.webp",
+      "sha256": "d5e5f0fbb098f3d72d74b886cad02119d22b9a261d19d77e99b8cf891f262db4",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
       "file": "docs/manuals/instructions/img/mac-dashboard.png",
       "sha256": "65bc60e56205b8de563e676d55bde5011dae848c35ce8aed88ba67005bccac75",
       "made_by": "scripts/manual-pictures.ts",
@@ -731,12 +791,6 @@
       "file": "docs/manuals/instructions/img/mac-topology.png",
       "sha256": "75e2cbc2826485d26cac2148f3497438201e64eae4da966b0760a10ab3ce3c50",
       "made_by": "scripts/manual-pictures.ts",
-      "words": "tesseract"
-    },
-    {
-      "file": "docs/manuals/instructions/img/ranks-chain-of-command.webp",
-      "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
-      "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
     {

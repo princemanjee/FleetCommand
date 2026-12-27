@@ -9,14 +9,19 @@ import {
   PARALLEL,
   parallelFrom,
   parseCounts,
+  processActivity,
   readUntil,
   runCommandGroup,
   runPool,
   runSplitting,
   sliceFiles,
+  STALL_MINUTES,
   splitGroups,
+  stallMsFrom,
+  stallWatch,
   strayProblems,
   summarize,
+  TIMEOUT_MS,
   untrackedFiles,
 } from "../scripts/test-all.ts";
 import { DEFAULT_CHECK_TIMEOUT_MS } from "../src/merge-guard.ts";
@@ -230,6 +235,138 @@ test("a group past its time limit is ended, named as failed and not run again", 
   const s = summarize([again]);
   expect(s.ok).toBe(false);
   expect(s.problems.join("\n")).toContain("time limit");
+}, 60_000);
+
+// Task P30.SS1.SH1.T111: on 26 Dec Bun looped without end in a group and held a landing for 16 minutes.
+test("a group is stalled after a whole core for the full window with no output and no new program", () => {
+  let now = 0;
+  const w = stallWatch(60_000, () => now);
+  const at = (s: number, cpuSeconds: number, children: number[] = []) => {
+    now = s * 1000;
+    return w.sample({ cpuSeconds, children });
+  };
+  expect(at(0, 0)).toBe(false);
+  expect(at(30, 30)).toBe(false);
+  // Output starts the window again, and so does a program it started.
+  w.output();
+  expect(at(65, 65)).toBe(false);
+  expect(at(70, 70, [7])).toBe(false);
+  // The same program still running is not a new one.
+  expect(at(125, 124, [7])).toBe(false);
+  expect(at(131, 130, [7])).toBe(true);
+  // A group that waits, or works at less than a core, is never stalled.
+  const idle = stallWatch(60_000, () => now);
+  for (let s = 0; s <= 600; s += 10) {
+    now = s * 1000;
+    expect(idle.sample({ cpuSeconds: s * 0.5, children: [] })).toBe(false);
+  }
+  // Nor is one the system tells nothing about.
+  now += 600_000;
+  expect(idle.sample(undefined)).toBe(false);
+});
+
+test("processActivity reads the CPU time and the programs of a real process", async () => {
+  const busy = Bun.spawn([process.execPath, "-e", "for (;;) {}"], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  try {
+    const first = processActivity(busy.pid);
+    await Bun.sleep(1500);
+    const second = processActivity(busy.pid);
+    expect(
+      (second?.cpuSeconds ?? 0) - (first?.cpuSeconds ?? 0),
+    ).toBeGreaterThan(0.3);
+    expect(processActivity(process.pid)?.children).toContain(busy.pid);
+  } finally {
+    busy.kill();
+    await busy.exited;
+  }
+}, 60_000);
+
+test("a looping group is ended, split and run again; a waiting one is left alone", async () => {
+  const opts = { limitMs: 60_000, drainMs: 200, stallMs: 2000 };
+  const loop = await runCommandGroup(
+    [process.execPath, "-e", "for (;;) {}"],
+    ["loop"],
+    opts,
+  );
+  expect(loop).toMatchObject({ stalled: true, timedOut: false, counts: null });
+  const waits = await runCommandGroup(
+    [
+      process.execPath,
+      "-e",
+      'setTimeout(() => console.log(" 1 pass\\n 0 fail"), 5000)',
+    ],
+    ["waits"],
+    opts,
+  );
+  expect(waits).toMatchObject({ stalled: false, counts: { pass: 1 } });
+
+  const splits: (boolean | undefined)[] = [];
+  const r = await runSplitting(
+    ["a", "loop", "c"],
+    async (files) =>
+      files.includes("loop")
+        ? { files, exitCode: 1, counts: null, stalled: true }
+        : {
+            files,
+            exitCode: 0,
+            counts: { pass: files.length, fail: 0, skip: 0 },
+          },
+    (_files, _code, stalled) => splits.push(stalled),
+  );
+  expect(splits).toEqual([true, true]);
+  expect(r.counts).toEqual({ pass: 2, fail: 0, skip: 0 });
+  const s = summarize([r]);
+  expect(s.ok).toBe(false);
+  expect(s.problems).toEqual([
+    "loop made Bun loop without end on its own (run alone, ended with no totals printed)",
+  ]);
+  expect(s.notes[0]).toContain("looped without end");
+}, 60_000);
+
+test("stallMsFrom reads FLEET_TEST_STALL_MINUTES; the window is longer than one test may take", () => {
+  expect(stallMsFrom({})).toBe(STALL_MINUTES * 60_000);
+  expect(stallMsFrom({ FLEET_TEST_STALL_MINUTES: "0.5" })).toBe(30_000);
+  for (const bad of ["x", "0", "-1"])
+    expect(stallMsFrom({ FLEET_TEST_STALL_MINUTES: bad })).toBe(
+      STALL_MINUTES * 60_000,
+    );
+  expect(STALL_MINUTES * 60_000).toBeGreaterThan(Number(TIMEOUT_MS));
+  expect(STALL_MINUTES).toBeLessThan(GROUP_LIMIT_MINUTES);
+});
+
+test("the real runner ends a file that loops without end, runs its group's others and names it", () => {
+  const dir = scratchDir("fc-test-all-loop-");
+  // 13 files in 12 groups: the first two share a group.
+  const names = Array.from(
+    { length: 13 },
+    (_, i) => `f${String(i).padStart(2, "0")}.test.ts`,
+  );
+  try {
+    for (const [i, name] of names.entries())
+      writeFileSync(
+        join(dir, name),
+        `import { test } from "bun:test";\ntest("${name}", () => { ${i === 0 ? "for (;;) {}" : ""} });\n`,
+      );
+    const r = Bun.spawnSync(
+      [process.execPath, join(import.meta.dir, "..", "scripts", "test-all.ts")],
+      {
+        cwd: dir,
+        env: { ...process.env, FLEET_TEST_STALL_MINUTES: "0.05" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const out = `${r.stdout.toString()}${r.stderr.toString()}`;
+    expect(out).toContain("TOTAL: 12 pass, 0 skip, 0 fail across 12 groups");
+    expect(out).toContain("Bun looped without end running 2 files");
+    expect(out).toContain("FAILED: ./f00.test.ts made Bun loop without end");
+    expect(r.exitCode).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }, 60_000);
 
 test("groupLimitMs reads FLEET_TEST_GROUP_MINUTES and falls back on a bad value", () => {

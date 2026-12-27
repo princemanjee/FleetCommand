@@ -473,12 +473,83 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
 
   test("merged already but waiting for the owner's sign-off: not closed as done", async () => {
     const { pc } = fleet();
+    await readOrigin(pc); // so T1 is proven merged
     patch(pc, T1, { desc: "The owner approves the clip before it counts." });
     const r = await settleReviews(pc);
     expect(r.closed).not.toContain(T1);
     expect(item(pc, T1)?.status).toBe("review");
     expect(item(pc, T1)?.accepted).toBeUndefined();
     expect(r.waiting.find((w) => w.task === T1)?.why).toMatch(/owner approves/);
+  });
+
+  test("only a ticket file is its ticket: owner words in CHANGELOG.md, a spec or a doc it names say nothing (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    const words =
+      "Another Task: the owner signs off. The owner approved the look.\n";
+    const named = [
+      "CHANGELOG.md",
+      "docs/development.md",
+      ".scratch/f/spec.md",
+      ".scratch/f/issues/README.md",
+    ];
+    mkdirSync(join(pc, "docs"), { recursive: true });
+    mkdirSync(join(pc, ".scratch", "f", "issues"), { recursive: true });
+    for (const f of named) writeFileSync(join(pc, f), words);
+    const desc = `Files: src/, test/, ${named.join(", ")}.`;
+    await readOrigin(pc);
+    patch(pc, T1, { desc });
+    patch(pc, T2, { desc });
+    const r = await settleReviews(pc);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T1);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T2);
+    expect(r.closed).toContain(T1); // merged: done
+    expect(r.accepted).toContain(T2); // finished: the standing order takes it
+  });
+
+  test("a ticket in an issues-<name> folder is read too", async () => {
+    const { pc } = fleet();
+    const dir = join(pc, ".scratch", "f", "issues-remaining");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "09-views.md"), "The owner signs off.\n");
+    patch(pc, T2, { desc: "See .scratch/f/issues-remaining/09-views.md." });
+    await leftForOwner(pc, /ticket 09-views\.md/);
+  });
+
+  test("merged and accepted: its sign-off is given, so it is closed as done and not reported (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    await readOrigin(pc);
+    patch(pc, T1, { desc: "The owner approves the clip before it counts." });
+    await acceptItem(pc, T1, "seen, good");
+    const r = await settleReviews(pc);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T1);
+    expect(r.closed).toContain(T1);
+    expect(item(pc, T1)?.status).toBe("done");
+    expect(item(pc, T1)?.accepted?.words).toBe("seen, good");
+  });
+
+  test("done while the sweep runs: not reported as ready for review (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    await readOrigin(pc);
+    patch(pc, T2, { desc: "The owner signs off." });
+    // The sweep has read the plan, with T2 in review, and closes T1: its clock is asked in that write, and T2
+    // becomes accepted and done right after it, before the sweep goes on to T2.
+    let sent = false;
+    const planNow = () => {
+      const at = new Date();
+      if (!sent)
+        queueMicrotask(() =>
+          patch(pc, T2, {
+            status: "done",
+            accepted: { words: "seen, good", at: at.toISOString() },
+          }),
+        );
+      sent = true;
+      return at;
+    };
+    const r = await settleReviews(pc, { planNow });
+    expect(r.closed).toContain(T1);
+    expect(item(pc, T2)?.status).toBe("done");
+    expect(r.waiting.map((w) => w.task)).not.toContain(T2);
   });
 
   test("a decision open on it", async () => {

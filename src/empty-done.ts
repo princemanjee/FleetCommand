@@ -8,7 +8,7 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultBase } from "./berth.ts";
+import { newestBase } from "./berth.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -162,7 +162,7 @@ export function branchChanges(
   top: string,
   root: string,
 ): BranchChanges | undefined {
-  const base = defaultBase(root);
+  const base = newestBase(root);
   const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
   if (fork === undefined || fork === "") return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);
