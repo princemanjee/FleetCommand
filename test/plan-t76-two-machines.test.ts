@@ -40,6 +40,7 @@ import {
   sharedConflicts,
   SHARED_PLAN_REL,
   sharedPlanPath,
+  stripConflicts,
   swapShared,
 } from "../src/plan-share.ts";
 import {
@@ -303,6 +304,149 @@ describe("a merge never takes a gap for a removal", () => {
     // The home's ids stay as they are.
     expect(at(r.plan, T2)?.title).toBe("Theirs");
     expect(at(r.plan, `${SHIP}.T3`)?.title).toBe("Mine");
+  });
+
+  describe("copies of one Task joined again", () => {
+    // One Task that merges gave several ids: T2 was worked on, T3 to T5 were closed as copies of it.
+    const made = "2026-12-20T10:00:00.000Z";
+    const copy = (n: number, words: string, when: string, worked: number) =>
+      task(n, {
+        title: "Repair the pump",
+        created: made,
+        status: "done",
+        completed: when,
+        accepted: { words, at: when },
+        detail: {
+          agent: `cmd-p1.ss1.sh1.t${worked}`,
+          branch: `fleet/cmd/P1.SS1.SH1.T${worked}`,
+        },
+      });
+    const real = copy(
+      2,
+      "Merged; the pump runs",
+      "2026-12-20T20:00:00.000Z",
+      2,
+    );
+    const closed = (n: number) =>
+      copy(n, "Closed as a copy of T2", `2026-12-24T08:00:0${n}.000Z`, 9);
+    const moves = [2, 3, 4, 5].map((n) => ({
+      at: made,
+      on: "rog",
+      kind: "renumbered" as const,
+      id: `${SHIP}.T${n}`,
+      kept: `${SHIP}.T${n}`,
+      other: `${SHIP}.T9`,
+      line: `moved to ${n}`,
+    }));
+    const listed = (...tasks: PlanItem[]): SharedPlan => ({
+      ...planOf([task(1), ...tasks]),
+      conflicts: moves,
+    });
+    const sorted = (p: Plan) =>
+      [...p.items].sort((a, b) => a.id.localeCompare(b.id));
+    const meet = (a: SharedPlan, b: SharedPlan, machine = "mac") =>
+      mergePlans(undefined, a, b, { machine, now: NOW });
+
+    test("the kept one's acceptance, dates and status stay; what the copies said is a note", () => {
+      const all = listed(closed(5), real, closed(3), closed(4));
+      const r = meet(all, all);
+      const kept = at(r.plan, T2) as PlanItem;
+      expect(titles(r.plan)).toEqual(["Repair the pump", "Task 1"].reverse());
+      expect(kept.accepted).toEqual(real.accepted as never);
+      expect(kept.completed).toBe(real.completed as string);
+      expect(kept.status).toBe("done");
+      expect(kept.detail).toEqual(real.detail as never);
+      const notes = (kept.notes ?? []).map((x) => x.text);
+      expect(notes.length).toBe(3);
+      for (const n of [3, 4, 5]) {
+        const its = notes.find((x) => x.includes(`${SHIP}.T${n} `));
+        expect(its).toContain("Closed as a copy of T2");
+        expect(its).toContain(`2026-12-24T08:00:0${n}.000Z`);
+      }
+    });
+
+    test("the same on every machine, whichever starts first", async () => {
+      const mine = listed(real, closed(3), closed(4));
+      const yours = listed(closed(4), closed(5), real);
+      const one = meet(mine, yours, "mac").plan;
+      const two = meet(yours, mine, "pc").plan;
+      expect(sorted(one)).toEqual(sorted(two));
+      // Through the files too: each machine is the first to start this build once.
+      const ends: PlanItem[][] = [];
+      for (const first of ["mac", "pc"]) {
+        const all = listed(real, closed(3), closed(4), closed(5));
+        const pc = checkout("pc", stripConflicts(all));
+        const mac = checkout("mac", stripConflicts(all));
+        const text = serializeShared(stripConflicts(all), all.conflicts);
+        for (const dir of [pc, mac]) {
+          mkdirSync(join(dir, ".fleet-plan"), { recursive: true });
+          writeFileSync(join(dir, ".fleet-plan", "plan.json"), text);
+          // As a machine that ran the older build: all met.
+          for (const f of ["shared-base", "home-base"])
+            writeFileSync(
+              join(dir, ".fleet", "ledger", `plan.${f}.json`),
+              text,
+            );
+        }
+        const order = first === "mac" ? [mac, pc] : [pc, mac];
+        for (const dir of order) {
+          readPlan(dir);
+          await setItem(dir, T1, { desc: `started ${first}` });
+        }
+        for (let i = 0; i < 3; i++) {
+          await syncWithHome(mac, folderSide(pc), opts("mac"));
+          readPlan(pc);
+          readPlan(mac);
+        }
+        const p = readPlan(pc) as Plan;
+        expect(sorted(readPlan(mac) as Plan)).toEqual(sorted(p));
+        expect(titles(p).sort()).toEqual(["Repair the pump", "Task 1"]);
+        expect(at(p, T2)?.notes?.length).toBe(3);
+        ends.push(sorted(p).filter((i) => i.id !== T1));
+      }
+      expect(ends[0]).toEqual(ends[1] as PlanItem[]);
+    });
+
+    test("the one worked on under its own number is kept, then the lowest; a copy fills what is missing", () => {
+      // T4 was worked on; T2 and T3 were not.
+      const all = listed(
+        copy(2, "closed", "2026-12-24T08:00:02.000Z", 9),
+        copy(4, "Merged; the pump runs", "2026-12-20T20:00:00.000Z", 4),
+        closed(3),
+      );
+      const r = meet(all, all).plan;
+      expect(at(r, `${SHIP}.T4`)?.accepted?.words).toBe(
+        "Merged; the pump runs",
+      );
+      expect(titles(r).length).toBe(2);
+      // Neither was: the lowest number, with the acceptance only a copy has.
+      const bare = { ...closed(3) };
+      delete bare.accepted;
+      const two = listed(closed(5), bare);
+      const s = meet(two, two).plan;
+      expect(at(s, `${SHIP}.T3`)?.accepted).toEqual(
+        closed(5).accepted as never,
+      );
+      expect(at(s, `${SHIP}.T3`)?.completed).toBe(bare.completed as string);
+    });
+
+    test("a copy with something under it stays", () => {
+      const all = listed(
+        real,
+        closed(3),
+        task(6, { title: "Which pump?", parent: `${SHIP}.T3`, level: "item" }),
+      );
+      expect(titles(meet(all, all).plan).length).toBe(3);
+    });
+
+    test("a copy that got further is the one kept", () => {
+      const open = { ...closed(3), status: "todo" as const };
+      delete open.accepted;
+      delete open.completed;
+      const r = meet(listed(open, real), listed(open, real)).plan;
+      expect(at(r, T2)?.status).toBe("done");
+      expect(at(r, T2)?.notes?.[0]?.text).toContain("status todo");
+    });
   });
 
   test("an acceptance made after a recorded rejection counts, even from a side whose records were cleared", () => {

@@ -1176,7 +1176,74 @@ function pick<T>(b: T | undefined, o: T, t: T): T {
  * One Task under two ids becomes one again (task P30.SS1.SH1.T76): an older FleetCommand, or a stopped save, moved it
  * where the other side had moved it elsewhere. Only the same level, title and creation time, only when a merge listed
  * a move to one of the ids (an import can make two alike), and only a copy nothing hangs under is dropped.
+ *
+ * Kept is the copy that got furthest, then the one an agent worked on under that very id, then one with something
+ * under it, then the lowest number: the same on every machine. Its own acceptance, dates, status and decision are
+ * never replaced; what a dropped copy said there goes on it as a note, or fills what it has none of.
  */
+const OWN_RECORD = [
+  "status",
+  "blocked_reason",
+  "started",
+  "completed",
+  "accepted",
+  "hold",
+] as const;
+
+/** Whether an agent or a branch is named after the item's own id: the work was done under it. */
+function workedOn(i: PlanItem): boolean {
+  const id = i.id.toLowerCase();
+  return [i.detail?.agent, i.detail?.branch].flat().some((v) => {
+    const s = String(v ?? "").toLowerCase();
+    return (
+      s === id ||
+      (s.endsWith(id) && !/[a-z0-9.]/.test(s.at(-id.length - 1) ?? ""))
+    );
+  });
+}
+
+/** `keep` with the copy `drop` of it joined in. */
+function joined(keep: PlanItem, drop: PlanItem, ctx: Ctx): PlanItem {
+  const rest: Record<string, unknown> = { ...drop, id: keep.id, ref: keep.ref };
+  for (const k of OWN_RECORD) delete rest[k];
+  const out = mergeItem(undefined, keep, rest as unknown as PlanItem, ctx);
+  if (out.started === undefined && drop.started !== undefined)
+    out.started = drop.started;
+  if (out.accepted === undefined && drop.accepted !== undefined)
+    out.accepted = drop.accepted;
+  if (out.hold === undefined && drop.hold !== undefined) out.hold = drop.hold;
+  if (out.status === drop.status) {
+    if (out.completed === undefined && drop.completed !== undefined)
+      out.completed = drop.completed;
+    if (out.blocked_reason === undefined && drop.blocked_reason !== undefined)
+      out.blocked_reason = drop.blocked_reason;
+  }
+  const said: string[] = [];
+  if (drop.status !== out.status) said.push(`status ${drop.status}`);
+  if (drop.blocked_reason && drop.blocked_reason !== out.blocked_reason)
+    said.push(`blocked: ${drop.blocked_reason}`);
+  if (drop.accepted !== undefined && !same(drop.accepted, out.accepted))
+    said.push(`accepted ${drop.accepted.at}: "${drop.accepted.words}"`);
+  if (drop.completed !== undefined && drop.completed !== out.completed)
+    said.push(`completed ${drop.completed}`);
+  if (drop.hold !== undefined && !same(drop.hold, out.hold))
+    said.push(
+      `decision ${drop.hold.state}${drop.hold.answer === undefined ? "" : `: ${JSON.stringify(drop.hold.answer)}`}`,
+    );
+  if (said.length === 0) return out;
+  // The time is the copy's own, so every machine that joins it writes the same note.
+  const ts =
+    drop.completed ??
+    drop.accepted?.at ??
+    drop.started ??
+    (drop.created as string);
+  const text = `${drop.id} was this Task under a second id and is joined to it. It said: ${said.join("; ")}`;
+  return tidyKeys({
+    ...out,
+    notes: mergeNotes(out.notes, [{ ts, by: "system", text }]),
+  });
+}
+
 function joinDoubles(items: PlanItem[], sides: SharedPlan[], ctx: Ctx): void {
   const movedTo = new Set(
     [...sides.flatMap((s) => s.conflicts ?? []), ...ctx.added]
@@ -1191,26 +1258,25 @@ function joinDoubles(items: PlanItem[], sides: SharedPlan[], ctx: Ctx): void {
     groups.set(k, [...(groups.get(k) ?? []), i]);
   }
   const number = (i: PlanItem) => Number(/(\d+)$/.exec(i.id)?.[1] ?? 0);
+  const rank = (i: PlanItem) =>
+    i.hold === undefined ? -1 : HOLD_RANK[i.hold.state];
   for (const g of groups.values()) {
     if (g.length < 2 || !g.some((i) => movedTo.has(i.id))) continue;
     const needed = (i: PlanItem) =>
       items.some((x) => x.parent === i.id || x.hold?.origin === i.id);
     g.sort(
       (a, b) =>
-        Number(needed(b)) - Number(needed(a)) ||
         STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+        Number(workedOn(b)) - Number(workedOn(a)) ||
+        rank(b) - rank(a) ||
+        Number(needed(b)) - Number(needed(a)) ||
         number(a) - number(b),
     );
     const keep = g[0] as PlanItem;
     for (const drop of g.slice(1)) {
       if (needed(drop)) continue;
       const at = items.findIndex((i) => i.id === keep.id);
-      items[at] = mergeItem(
-        undefined,
-        items[at] as PlanItem,
-        { ...drop, id: keep.id, ref: keep.ref },
-        ctx,
-      );
+      items[at] = joined(items[at] as PlanItem, drop, ctx);
       items.splice(items.indexOf(drop), 1);
       for (const i of items)
         if (i.after?.includes(drop.id))
