@@ -55,6 +55,9 @@ const log: string[] = [];
 // The checks file is committed to a public repository: no line of it names this PC's home or its temporary folder.
 const HOME_PATH =
   /[A-Za-z]:[\\/]+Users[\\/]+[^\\/"\s]+([\\/]+AppData[\\/]+Local[\\/]+Temp[\\/]+fc-p30t5-\w+)?/g;
+/** The time `days` from now (before it when negative), as the limits file writes one. */
+const isoAt = (days: number) =>
+  new Date(Date.now() + days * 86400000).toISOString();
 const note = (line: string) => {
   const s = line.replace(HOME_PATH, "<proof>");
   log.push(s);
@@ -451,8 +454,27 @@ async function openWindow(tag: string, first: boolean) {
         "frame.welcomed": "finished",
         "mp.chatHidden": false,
         layout: look,
-        // No limit figure is put here (review point 2): nothing on this machine reads the Claude and Codex limits, so
-        // the window has none to show, and a made-up one would prove nothing. The check below reads the status bar.
+        // A saved limits reading (message 19), as the owner's window held one: Claude's week ended since it was read,
+        // Codex's month was read six days ago. Nothing on this machine reads the limits again, so they stay as saved.
+        "mp.limits": {
+          claude: {
+            ok: true,
+            five_hour: null,
+            seven_day: { used: 65, resets_at: isoAt(-2) },
+            at: isoAt(-3),
+          },
+          codex: {
+            ok: true,
+            primary: {
+              used: 1,
+              window_minutes: 43200,
+              resets_at: isoAt(24),
+            },
+            secondary: null,
+            at: isoAt(-6),
+          },
+          checked: Date.now() - 3 * 86400000,
+        },
       }),
     );
     writeFileSync(
@@ -539,8 +561,9 @@ try {
     );
     const cells = cellsOf(s);
     check(
-      cells.length > 0 && !cells.some((c) => /claude|codex|limit/i.test(c)),
-      "2 (review): the status bar shows no Claude or Codex limit, since no command reads them",
+      cells.includes("Claude limit: not read") &&
+        cells.includes("Codex month 99% left, read 6 d ago"),
+      `4 (message 17): the status bar shows both limits, worded: a window that ended is "not read", a saved figure says what it is of and its age (${cells.filter((c) => /claude|codex/i.test(c)).join(" | ") || "none"})`,
     );
     check(
       cells.some((c) => /^\d+ waiting for orders/.test(c)) &&

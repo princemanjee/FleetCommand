@@ -8,7 +8,7 @@ import { theme, exec, shared, setShared, spaces, panes, window as win } from "he
 import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
-import { shownLimitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
+import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
 
@@ -326,7 +326,7 @@ export class Status {
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
       tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
-    for (const r of shownLimitRows()) {
+    for (const r of limitRows()) {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
       // when it was read once that is a while ago (limitstext.js).
       const f = limitText(r);

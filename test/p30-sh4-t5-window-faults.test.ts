@@ -812,19 +812,63 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
     ).not.toContain("update-notes.json");
   });
 
-  it("2: limits that no command reads are not shown", async () => {
+  // Message 17: review point 2 is withdrawn. The owner asked what the figures mean, not to remove them.
+  it("2: the limits are shown although no command reads them again: with their age, or not read once the window ended", async () => {
     const side = await import(url("sidebar.js"));
+    const status = await import(url("status.js"));
+    const now = Date.now();
+    const DAY = 86400000;
+    const at = (ms: number) => new Date(ms).toISOString();
     resetSharedStore();
     sharedStore.set("mp.limits", {
-      claude: { ok: true, five_hour: { used: 10, resets_at: null } },
-      checked: Date.now(),
+      // Claude's week ended since it was read; Codex's month was read six days ago.
+      claude: {
+        ok: true,
+        five_hour: null,
+        seven_day: { used: 65, resets_at: at(now - 2 * DAY) },
+        at: at(now - 3 * DAY),
+      },
+      codex: {
+        ok: true,
+        primary: {
+          used: 1,
+          window_minutes: 43200,
+          resets_at: at(now + 24 * DAY),
+        },
+        secondary: null,
+        at: at(now - 6 * DAY),
+      },
+      checked: now - 3 * DAY,
     });
     expect(lib.engineHas("limits")).toBe(false);
-    expect(side.limitsReadable()).toBe(false);
-    expect(side.shownLimitRows()).toEqual([]);
-    expect(src("status.js")).toContain("for (const r of shownLimitRows())");
-    expect(src("sidebar.js")).toContain("const warn = shownLimitRows().map(");
-    expect(src("dashboard.js")).toContain('.when(engineHas("limits"), (el) =>');
+    const rows = side.limitRows(now);
+    expect(rows.map((r: Any) => r.key)).toEqual(["claude", "codex"]);
+    expect(side.limitText(rows[0], now).text).toBe("Claude limit: not read");
+    const codex = side.limitText(rows[1], now);
+    expect(codex.text).toBe("Codex month 99% left, read 6 d ago");
+    expect(codex.tip).toContain("no command that reads the limits");
+    // The status bar draws both, whatever the version can read.
+    const bar = Object.assign(new status.Status(), {
+      machines: [],
+      machinesRead: true,
+      projects: [],
+      stats: {},
+      history: {},
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    const cells = bar
+      .items({ dim: "", accent: "", foreground: "" })
+      .filter((i: Any) => String(i.id).startsWith("lim-"))
+      .map((i: Any) => i.text);
+    expect(cells[0]).toBe("Claude limit: not read");
+    expect(cells[1]).toBe("Codex month 99% left, read 6 d ago");
+    // The dashboard's panel and the sidebar's warning rows are not held back either.
+    expect(src("dashboard.js")).not.toContain('.when(engineHas("limits")');
+    expect(src("dashboard.js")).toContain(
+      ".child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));",
+    );
+    expect(src("sidebar.js")).toContain("const warn = limitRows().map(");
+    expect(src("sidebar.js")).not.toContain("shownLimitRows");
   });
 
   it("5: what the header draws and what the explorer marks, with a terminal over Templates", async () => {
