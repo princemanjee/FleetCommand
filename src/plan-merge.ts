@@ -24,6 +24,8 @@
 //     P12 on the other).
 //   * A side an older FleetCommand wrote last has no such records (src/plan-seal.ts tells). What it changed counts and
 //     is listed; what it only wrote over, from an old copy, is put back and listed (`caughtUp`).
+
+import { holdProgress } from "./hold-fields.ts";
 import {
   EDIT_FIELDS,
   type Edited,
@@ -553,7 +555,11 @@ function renameIn<P extends Plan>(
       if (i.parent !== null) out.parent = m(i.parent);
       if (i.after !== undefined) out.after = i.after.map(m);
       if (i.hold !== undefined)
-        out.hold = { ...i.hold, origin: m(i.hold.origin) };
+        out.hold = {
+          ...i.hold,
+          origin: m(i.hold.origin),
+          ...(i.hold.holder === undefined ? {} : { holder: m(i.hold.holder) }),
+        };
       return out;
     }),
   };
@@ -805,6 +811,9 @@ function settle(
       if (ht === undefined) return ho;
       if (HOLD_RANK[ht.state] !== HOLD_RANK[ho.state])
         return HOLD_RANK[ht.state] > HOLD_RANK[ho.state] ? ht : ho;
+      // Passed up on one side only (task P28.SS5.SH1.T1): the further copy, and nothing to report.
+      const ahead = holdProgress(ht) - holdProgress(ho);
+      if (ahead !== 0 && ho.state !== "answered") return ahead > 0 ? ht : ho;
       conflict(ctx, {
         kind: "field",
         id: o.id,

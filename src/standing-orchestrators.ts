@@ -35,6 +35,7 @@ import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import type { Holder } from "./hold-levels.ts";
 import { withLedgerLock } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
@@ -155,6 +156,18 @@ interface QueuedChange extends WakeEntry {
   change: StandingChange;
 }
 
+/** A question's wake for the level that holds it (task P28.SS5.SH1.T1, src/question-wakes.ts). */
+export interface QueuedQuestion extends WakeEntry {
+  question: {
+    /** The decision, and the place on its path the wake is for. */
+    id: string;
+    step: number;
+    holder: Holder;
+    /** The project as terminals name it. */
+    dock: string;
+  };
+}
+
 /** The orchestrators' own queue. */
 export function standingQueuePaths(fleetHome: string): WakeQueuePaths {
   const dir = joinPath(PLAT, fleetHome, "watcher", "wake-orchestrators");
@@ -212,6 +225,25 @@ function runningIn(
     out.set(keyOf(level, item), { level, item, terminal: t });
   }
   return out;
+}
+
+/** The live terminal of the agent that holds an item: a Task's Commander, a Ship's Captain. */
+export function holderTerminal(
+  terminals: readonly Terminal[],
+  dock: string,
+  h: Holder,
+): Terminal | undefined {
+  const label = heldBy(h.level);
+  if (label === undefined || h.item === undefined) return undefined;
+  const item = h.item.toLowerCase();
+  return terminals.find(
+    (t) =>
+      t.labels?.[LABEL_ROLE] === h.level &&
+      t.labels[LABEL_SPACEDOCK] === dock &&
+      t.labels[label]?.toLowerCase() === item &&
+      t.state !== "finished" &&
+      !onlyShellIn(t),
+  );
 }
 
 const machineOf = (address: string): string | undefined =>
@@ -531,7 +563,7 @@ export async function deliverStanding(
 ): Promise<string[]> {
   const paths = standingQueuePaths(fleetHome);
   giveBackClaims(paths);
-  const waiting = listPending(paths) as QueuedChange[];
+  const waiting = listPending(paths) as (QueuedChange | QueuedQuestion)[];
   if (waiting.length === 0) return [];
   const { terminals } = await client.call("terminal.list", {});
   const told: string[] = [];
@@ -539,7 +571,28 @@ export async function deliverStanding(
     string,
     { to: Party; terminal: Terminal; ids: Set<string> }
   >();
+  const add = (to: Party, terminal: Terminal, id: string) => {
+    const g = groups.get(terminal.address) ?? {
+      to,
+      terminal,
+      ids: new Set<string>(),
+    };
+    g.ids.add(id);
+    groups.set(terminal.address, g);
+  };
   for (const e of waiting) {
+    if ("question" in e) {
+      // One whose holder ended meanwhile stays until the question moves up, which withdraws it.
+      const { holder, dock } = e.question;
+      const terminal = holderTerminal(terminals, dock, holder);
+      if (terminal !== undefined)
+        add(
+          { rank: holder.level as ChainRank, item: holder.item },
+          terminal,
+          e.id,
+        );
+      continue;
+    }
     const running = runningIn(terminals, e.spacedock);
     const to = e.change.ups.find((p) => isUp(p, (k) => running.has(k)));
     const terminal =
@@ -555,13 +608,7 @@ export async function deliverStanding(
       withdrawWakes(paths, (x) => x.id === e.id);
       continue;
     }
-    const g = groups.get(terminal.address) ?? {
-      to,
-      terminal,
-      ids: new Set<string>(),
-    };
-    g.ids.add(e.id);
-    groups.set(terminal.address, g);
+    add(to, terminal, e.id);
   }
   for (const { to, terminal, ids } of groups.values()) {
     const state = agentState(terminal);
@@ -570,12 +617,15 @@ export async function deliverStanding(
       !(state === "working" && (await turnEnded(client, terminal)))
     )
       continue;
-    const claimed = claimPending(paths, (e) => ids.has(e.id)) as QueuedChange[];
+    const claimed = claimPending(paths, (e) => ids.has(e.id)) as (
+      | QueuedChange
+      | QueuedQuestion
+    )[];
     if (claimed.length === 0) continue;
     try {
       await createTerminalOps(client).send(
         terminal.address,
-        `Fleet wake: ${claimed.map((e) => changeLine(e.change, to)).join(" | ")}`,
+        `Fleet wake: ${claimed.map((e) => ("question" in e ? e.line : changeLine(e.change, to))).join(" | ")}`,
         terminal.status?.state === "idle" ? { if: "idle" } : {},
       );
     } catch (e) {

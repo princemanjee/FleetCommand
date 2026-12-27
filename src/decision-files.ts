@@ -44,14 +44,14 @@ import {
   type StoredOption,
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
+import {
+  type HoldLevelFields,
+  holdProgress,
+  levelFields,
+  ownersOnly,
+} from "./hold-fields.ts";
 import { stripBom } from "./paths.ts";
 import { planTextProblem, SHARED_PLAN_REL } from "./plan-share.ts";
-import {
-  clearUnreadable,
-  noteUnreadable,
-  UNMERGED_WHY,
-  unreadableLine,
-} from "./plan-unreadable.ts";
 import {
   answeringDecision,
   type Hold,
@@ -64,6 +64,12 @@ import {
   stampStatus,
   updatePlan,
 } from "./plan-store.ts";
+import {
+  clearUnreadable,
+  noteUnreadable,
+  UNMERGED_WHY,
+  unreadableLine,
+} from "./plan-unreadable.ts";
 import {
   hasGitHubOrigin,
   keepOutOfGit,
@@ -93,7 +99,7 @@ const OUTWARD =
   /\b(publish\w*|pull[- ]request|merge\w*|release\w*|deploy\w*|send\w*|post(s|ed|ing)?|email\w*|tweet\w*|announce\w*)\b|\bPRs?\b/i;
 
 /** A decision as its file holds it. */
-export interface DecisionRecord {
+export interface DecisionRecord extends HoldLevelFields {
   id: string;
   /** The task the decision gates. */
   origin: string;
@@ -197,6 +203,7 @@ export function recordOf(
     ...(h.copyOf === undefined ? {} : { copyOf: h.copyOf }),
     ...(h.answer === undefined ? {} : { answer: h.answer }),
     ...(h.publish === undefined ? {} : { publish: h.publish }),
+    ...levelFields(h),
     held_on: heldOn,
   };
 }
@@ -265,7 +272,7 @@ export function recommendedText(options: StoredOption[]): string {
  * outward work. A decision with real options waits.
  */
 export function autoApproveSkip(
-  hold: Pick<Hold, "options" | "prompt" | "source">,
+  hold: Pick<Hold, "options" | "prompt" | "source" | "category">,
   originTitle = "",
 ): string | undefined {
   const all = normalizeOptions(hold.options);
@@ -274,6 +281,7 @@ export function autoApproveSkip(
     rec[0]?.text === GO_AHEAD && all.every((o) => o.fallback === true);
   if (rec.length !== 1 || (rec[0]?.text !== UNBLOCK_TEXT && !goAhead))
     return "the recommended option is not Unblock it";
+  if (ownersOnly(hold)) return "only the owner answers it";
   if (all.some((o) => !FIXED_TEXTS.has(o.text))) return "it has real options";
   if (hold.source?.startsWith("docs-publish:"))
     return "it is the docs update decision";
@@ -287,7 +295,7 @@ export function autoApproveSkip(
 }
 
 export function autoApprovable(
-  hold: Pick<Hold, "options" | "prompt" | "source">,
+  hold: Pick<Hold, "options" | "prompt" | "source" | "category">,
   originTitle = "",
 ): boolean {
   return autoApproveSkip(hold, originTitle) === undefined;
@@ -319,6 +327,7 @@ function applyRecord(plan: Plan, r: DecisionRecord, at: string): Plan {
     ...(r.until === undefined ? {} : { until: r.until }),
     ...(r.answer === undefined ? {} : { answer: r.answer }),
     ...(r.publish === undefined ? {} : { publish: r.publish }),
+    ...levelFields(r),
   };
   const had = plan.items.find((i) => i.id === r.id);
   let items: PlanItem[];
@@ -398,11 +407,10 @@ export async function syncDecisions(
     const f = files.get(item.id);
     if (f === undefined || !sameDecision(f, item.hold)) continue; // one id, two decisions: leave both
     const mine = recordOf(item, plan, f.held_on);
+    const ahead = further(item.hold, f);
     const write =
-      RANK[item.hold.state] > RANK[f.state] ||
-      (RANK[item.hold.state] === RANK[f.state] &&
-        f.held_on === me &&
-        content(f) !== content(mine));
+      ahead > 0 ||
+      (ahead === 0 && f.held_on === me && content(f) !== content(mine));
     if (write && writeDecisionFile(root, mine)) {
       result.written.push(item.id);
       files.set(item.id, mine);
@@ -420,9 +428,10 @@ export async function syncDecisions(
     }
     const h = item.hold;
     if (h === undefined || !sameDecision(f, h)) continue;
-    if (RANK[f.state] > RANK[h.state]) take.push(f);
+    const ahead = further(f, h);
+    if (ahead > 0) take.push(f);
     else if (
-      RANK[f.state] === RANK[h.state] &&
+      ahead === 0 &&
       f.held_on !== me &&
       content(f) !== content(recordOf(item, plan, f.held_on))
     )
@@ -452,6 +461,20 @@ export async function syncDecisions(
   if (result.written.length > 0 || pendingCommit(root))
     commitInBackground(root);
   return result;
+}
+
+/**
+ * Whether `a` is the further copy of a decision: by its state, and while it is not answered by how far it was passed up
+ * (task P28.SS5.SH1.T1: a level on any machine passes it up, not only the one that held it). 0 when neither is.
+ */
+export function further(
+  a: Pick<Hold, "state"> & HoldLevelFields,
+  b: Pick<Hold, "state"> & HoldLevelFields,
+): number {
+  return (
+    RANK[a.state] - RANK[b.state] ||
+    (a.state === "answered" ? 0 : holdProgress(a) - holdProgress(b))
+  );
 }
 
 /** One id on two machines is one decision only when it gates the same task with the same question. */

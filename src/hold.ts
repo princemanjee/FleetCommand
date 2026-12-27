@@ -18,6 +18,7 @@ import {
   type SpacedockLanding,
   type SpacedockWork,
 } from "./bearings.ts";
+import { RANKS } from "./chain.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -80,8 +81,27 @@ import {
   runPublishJob,
 } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import {
+  CATEGORY_WORDS,
+  type Category,
+  HOLD_LEVELS,
+  type Holder,
+  type HoldLevel,
+  type HoldLevelFields,
+  type HoldStep,
+  heldSince,
+  holderName,
+  holderOf,
+  holderSpeaker,
+  holdersAbove,
+  isHoldLevel,
+  levelFields,
+  movedUp,
+  ownersOnly,
+  waitsForOwner,
+} from "./hold-levels.ts";
 import { landStatus, waitingLine } from "./land.ts";
-import { LedgerError } from "./ledger.ts";
+import { appendEvent, LedgerError, type LedgerOptions } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { ago } from "./origin-read.ts";
 import { blockedOutside } from "./outside-block.ts";
@@ -132,6 +152,8 @@ export interface HoldInput {
   noAuto?: boolean;
   /** Where the decision came from, kept on the hold: a recorded decision's place, or a worker's report (`report:...`). */
   source?: string;
+  /** Which level holds it and what it is about (src/hold-levels.ts); without them it waits for the owner. */
+  levels?: HoldLevelFields;
   /**
    * Asked inside the plan's lock, on the plan as it is then: a hold it returns stands in for a new one, so two
    * writers (a report's own hold and a hold sync) that both saw no hold cannot both make one (task P10.SS1.SH1.T160).
@@ -269,6 +291,7 @@ export function addHold(
       reasons: input.reasons,
       state: "open",
       ...(input.source === undefined ? {} : { source: input.source }),
+      ...levelFields(input.levels ?? {}),
     },
   };
   return {
@@ -573,6 +596,87 @@ function answerInPlan(
   });
 }
 
+/** The ledger kind of a question passed one level up; the Ship's Log shows it. */
+export const QUESTION_UP_KIND = "question.up";
+
+export interface PassUpInput {
+  why: string;
+  by: HoldStep["by"];
+  /** Who gets it; the next level up by default. */
+  to?: Holder;
+  /** Only while it stands as this copy says; one that moved or was answered since is left alone. */
+  from?: HoldLevelFields;
+  now?: Date;
+}
+
+/**
+ * Pass a question from the level that holds it to the one above (task P28.SS5.SH1.T1), with the reason on its path and
+ * in the Ship's Log. Undefined when `from` no longer holds.
+ */
+export async function passUp(
+  root: string,
+  id: string,
+  input: PassUpInput,
+  o: DecisionFileOptions & LedgerOptions = {},
+): Promise<{ item: PlanItem; from: Holder; to: Holder } | undefined> {
+  const why = input.why.replace(/\s+/g, " ").trim();
+  if (why === "") throw new PlanError("passing a question up needs the reason");
+  const now = input.now ?? new Date();
+  const moved = await updatePlan(root, o, (current) => {
+    const plan = requirePlanIn(current);
+    const item = heldItem(plan, id);
+    const hold = item.hold as Hold;
+    const asked = input.from;
+    if (
+      asked !== undefined &&
+      (hold.state === "answered" ||
+        hold.with !== asked.with ||
+        (hold.path?.length ?? 0) !== (asked.path?.length ?? 0))
+    )
+      return { plan: undefined, result: undefined };
+    if (hold.state === "answered")
+      throw new PlanError(`${id} is already answered`);
+    if (waitsForOwner(hold))
+      throw new PlanError(
+        `${id} waits for the owner already; there is no level above`,
+      );
+    const from = holderOf(plan, hold);
+    const chain = holdersAbove(plan, hold.origin, "fighter");
+    const to =
+      input.to ??
+      (chain[chain.findIndex((h) => h.level === from.level) + 1] as Holder);
+    const next: PlanItem = {
+      ...item,
+      hold: movedUp(hold, to, { why, at: now.toISOString(), by: input.by }),
+    };
+    return {
+      plan: { ...plan, items: plan.items.map((i) => (i.id === id ? next : i)) },
+      result: { item: next, from, to },
+    };
+  });
+  if (moved === undefined) return undefined;
+  await recordDecision(root, id, o);
+  const { from, to, item } = moved;
+  await appendEvent(
+    root,
+    {
+      kind: QUESTION_UP_KIND,
+      actor: input.by === "watcher" ? "watcher" : holderSpeaker(from),
+      data: {
+        task: item.hold?.origin,
+        question: id,
+        from: holderSpeaker(from),
+        to: holderSpeaker(to),
+        state: "passed up",
+        why,
+        line: `${id} passed up to ${holderName(to)}: ${why}`,
+      },
+    },
+    o,
+  );
+  return moved;
+}
+
 /** Put a hold off to a date (YYYY-MM-DD); it stays open and keeps gating its origin. */
 export async function deferHold(
   root: string,
@@ -672,6 +776,13 @@ export interface BearingHold {
   kind?: "permission";
   /** A permission prompt: when it is denied for want of an answer. */
   expires?: string;
+  /** The level that holds it and the item that level commands; without `with` it waits for the owner. */
+  with?: HoldLevel;
+  holder?: string;
+  category?: Category;
+  /** Since when that level holds it, and when its wake was queued. */
+  since?: string;
+  woken?: string;
 }
 
 export interface AnsweredHold {
@@ -684,6 +795,9 @@ export interface AnsweredHold {
   at: string;
   /** Who answered, when the record says (task P10.SS1.SH1.T134). */
   by?: AnswerBy;
+  /** The level that held it when it was answered, and that level's item. */
+  with?: HoldLevel;
+  holder?: string;
   /** The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42). */
   publish?: NonNullable<Hold["publish"]>;
 }
@@ -693,6 +807,18 @@ export interface SpacedockAnswered {
   path: string;
   holds: AnsweredHold[];
 }
+
+const heldWith = (h: HoldLevelFields) => ({
+  ...(h.with === undefined ? {} : { with: h.with }),
+  ...(h.holder === undefined ? {} : { holder: h.holder }),
+});
+
+/** Who holds an open decision, for a line of text. */
+export const heldByName = (h: Pick<BearingHold, "with" | "holder">): string =>
+  holderName({
+    level: h.with ?? "owner",
+    ...(h.holder === undefined ? {} : { item: h.holder }),
+  });
 
 /** The answered holds of one repository, newest first. */
 export function answeredHolds(
@@ -712,6 +838,7 @@ export function answeredHolds(
         words: r.answer.words,
         at: r.answer.at,
         ...(r.answer.by === undefined ? {} : { by: r.answer.by }),
+        ...heldWith(r),
         ...(r.publish === undefined ? {} : { publish: r.publish }),
       });
   for (const i of plan?.items ?? []) {
@@ -725,6 +852,7 @@ export function answeredHolds(
       words: a.words,
       at: a.at,
       ...(a.by === undefined ? {} : { by: a.by }),
+      ...heldWith(i.hold),
       ...(i.hold.publish === undefined ? {} : { publish: i.hold.publish }),
     });
   }
@@ -768,6 +896,7 @@ export function openHolds(
             state: r.state,
             ...(r.until === undefined ? {} : { until: r.until }),
             ...(r.source === undefined ? {} : { source: r.source }),
+            ...levelFields(r),
           },
           origin_title: r.origin_title,
         }) as PlanItem & { origin_title?: string },
@@ -779,6 +908,7 @@ export function openHolds(
     const origin = items.find((x) => x.id === h.origin);
     const fileTitle = (i as PlanItem & { origin_title?: string }).origin_title;
     const waiting = h.state === "deferred" && (h.until ?? "") > today;
+    const since = heldSince(h);
     out.push({
       id: i.id,
       prompt: h.prompt,
@@ -801,6 +931,10 @@ export function openHolds(
       ...(h.source === undefined ? {} : { source: h.source }),
       ...(h.kind === "permission" ? { kind: "permission" as const } : {}),
       ...(h.expires === undefined ? {} : { expires: h.expires }),
+      ...heldWith(h),
+      ...(h.category === undefined ? {} : { category: h.category }),
+      ...(since === undefined ? {} : { since }),
+      ...(h.woken === undefined ? {} : { woken: h.woken }),
     });
   }
   return out;
@@ -819,6 +953,8 @@ export interface HoldCommandOptions {
   env?: Record<string, string | undefined>;
   /** The caller's terminal role; default asks herdr-core. Tests pass a stand-in. */
   callerRole?: () => Promise<string | undefined>;
+  /** The caller's terminal labels, as src/plan-rights.ts takes them (tests). */
+  callerLabels?: () => Promise<Readonly<Record<string, string>> | undefined>;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
   /** Where `hold publish-docs` builds and how it pushes (tests); the fleet's machines by default. */
@@ -951,7 +1087,8 @@ export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
   "       fleetctl hold answer <id> --option <text|number> --words <words> [--owner-words: they are the Fleet Admiral's exact words, so the answer counts as theirs]",
-  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
+  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by <level>] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by is commander, captain, commodore, admiral, first-mate or fleet-admiral: the level that holds the question; it defaults to first-mate, for an agent to its own level, and the Decisions page sends fleet-admiral)",
+  "       fleetctl hold up <id> <why>  (pass a question you cannot or may not answer one level up; taste, money, an application, a destructive step and anything outside the ask always go up to the owner)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
   "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
@@ -981,7 +1118,13 @@ function answeredBy(
     fromProofWindow(env)
   )
     return "proof";
-  const v = f.values.get("by")?.[0] ?? "first-mate";
+  const said = f.values.get("by")?.[0];
+  const v =
+    said === "owner"
+      ? "fleet-admiral"
+      : said === undefined || isHoldLevel(said)
+        ? "first-mate" // which level it was stays on the hold, as `with`
+        : said;
   if (!(ANSWER_BY as readonly string[]).includes(v))
     throw new PlanError(`--by must be one of: ${ANSWER_BY.join(", ")}`);
   return v as AnswerBy;
@@ -1000,6 +1143,208 @@ async function refuseAgentAnswer(
   await refuseAgent("answers a decision", o);
 }
 
+/** The level `--by` names, undefined when it is not given; the First Mate and the Orchestrator are one role. */
+function saidLevel(f: Flags): HoldLevel | undefined {
+  const by = f.values.get("by")?.[0];
+  if (by === undefined) return undefined;
+  if (by === "first-mate") return "orchestrator";
+  if (by === "fleet-admiral" || by === "proof") return "owner";
+  if (isHoldLevel(by)) return by;
+  throw new PlanError(
+    `--by must be one of: ${HOLD_LEVELS.join(", ")}, first-mate, fleet-admiral, proof`,
+  );
+}
+
+const sameItem = (a: string | undefined, b: string | undefined): boolean =>
+  a?.toLowerCase() === b?.toLowerCase();
+
+/** The agent that runs this on the project in `root`, unless it only tries things out in temporary folders. */
+async function agentOn(root: string, o: HoldCommandOptions) {
+  if (fromProofWindow(o.env) && temporaryFolder(root)) return undefined;
+  const { holderIn } = await import("./plan-rights.ts");
+  return holderIn(root, o);
+}
+
+/** Refuse an agent that is not the holder `at` of question `id`. */
+function refuseOtherLevel(
+  id: string,
+  at: Holder,
+  agent: NonNullable<Awaited<ReturnType<typeof agentOn>>>,
+): void {
+  if (
+    agent.own &&
+    agent.rank === at.level &&
+    sameItem(agent.item, at.item) &&
+    agent.item !== undefined
+  )
+    return;
+  const me = `the ${RANKS[agent.rank].title}${agent.item === undefined ? "" : ` of ${agent.item}`}`;
+  throw new PlanError(
+    `refused: ${id} is held by ${holderName(at)}, and ${me} runs this. Only the level that holds a question answers it or passes it up`,
+  );
+}
+
+/**
+ * Whether the caller may answer decision `id` (task P28.SS5.SH1.T1), and who the answer is by. A question is answered
+ * by the level that holds it, and one of the owner's categories by the owner alone. The owner may answer any. A decision
+ * no level holds is answered as before: by the owner, or by the First Mate for him.
+ */
+async function answerRights(
+  root: string,
+  id: string,
+  f: Flags,
+  o: HoldCommandOptions,
+): Promise<AnswerBy> {
+  const said = saidLevel(f);
+  const plan = readPlan(root, pathOpts(o));
+  const hold = plan?.items.find((i) => i.id === id)?.hold;
+  const tryOut = fromProofWindow(o.env) && temporaryFolder(root);
+  const lead = async () => {
+    if (tryOut) return undefined;
+    const { leadCaller } = await import("./agent-guard.ts");
+    return leadCaller(o);
+  };
+  const own = "it signs with its own name (--by first-mate)";
+  if (plan === undefined || hold === undefined || hold.with === undefined) {
+    if (said !== undefined && said !== "owner" && said !== "orchestrator")
+      throw new PlanError(
+        `refused: ${id} waits for the owner, not for the ${RANKS[said].title}`,
+      );
+    await refuseAgentAnswer(root, o);
+    const who = said === "owner" ? await lead() : undefined;
+    if (who !== undefined && who !== "unknown")
+      throw new PlanError(
+        `refused: this runs in the First Mate's terminal, and ${own}`,
+      );
+    return answeredBy(f, o.env);
+  }
+  const at = holderOf(plan, hold);
+  const agent = await agentOn(root, o);
+  let level = said ?? "orchestrator";
+  if (agent !== undefined) {
+    if (said === "owner")
+      throw new PlanError(
+        `refused: an agent (${RANKS[agent.rank].title}) runs this, and only the owner's own act answers as the owner`,
+      );
+    refuseOtherLevel(id, at, agent);
+    if (said !== undefined && said !== at.level)
+      throw new PlanError(
+        `refused: ${holderName(at)} runs this and signs as itself; leave --by out or give --by ${at.level}`,
+      );
+    level = at.level;
+  } else {
+    const by = answeredBy(f, o.env);
+    if (said === "owner" || by === "proof") {
+      await refuseAgentAnswer(root, o);
+      const who = await lead();
+      if (who === "unknown")
+        throw new PlanError(
+          "refused: herdr-core does not answer, so it cannot be told whose terminal this is, and only the owner answers as the owner; try again",
+        );
+      if (who !== undefined)
+        throw new PlanError(
+          `refused: this runs in the First Mate's terminal, and only the owner's own act answers as the owner; ${own}`,
+        );
+      return by;
+    }
+    if (level !== "orchestrator" && !temporaryFolder(root)) {
+      const who = await lead();
+      if (who !== undefined && who !== "unknown")
+        throw new PlanError(
+          `refused: this runs in the First Mate's terminal, and ${own}`,
+        );
+    }
+    if (level !== at.level)
+      throw new PlanError(
+        at.level === "owner"
+          ? `refused: ${id} waits for the owner, who answers it on the Decisions page`
+          : `refused: ${id} is held by ${holderName(at)}, and only that level answers it`,
+      );
+  }
+  if (ownersOnly(hold))
+    throw new PlanError(
+      `refused: ${id} is ${CATEGORY_WORDS[hold.category as Category]}, which only the owner answers, on the Decisions page. Pass it up: fleetctl hold up ${id} "<why>"`,
+    );
+  return "first-mate";
+}
+
+/**
+ * An answer of a Captain, a Commodore or an Admiral goes to the Task that asked, in its inbox. The First Mate sends its
+ * own, and the owner's, as before; a Commander speaks to its Fighter directly.
+ */
+async function tellAsker(
+  root: string,
+  item: PlanItem,
+  o: HoldCommandOptions,
+): Promise<void> {
+  const h = item.hold as Hold;
+  if (h.with === "commander") {
+    o.out("tell your Fighter the answer: hc send <its terminal> '<answer>'");
+    return;
+  }
+  if (h.with !== "captain" && h.with !== "commodore" && h.with !== "admiral")
+    return;
+  const { defaultCore, sendInbox, tellAgent } = await import("./inbox.ts");
+  const { MAX_LINE } = await import("./report.ts");
+  const { option, own } = h.answer as NonNullable<Hold["answer"]>;
+  const said = [option === CUSTOM_OPTION ? "" : option, own ?? ""]
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(". ");
+  const line = `${heldByName(h)} answered ${item.id}: ${said}`;
+  try {
+    const { num } = await sendInbox(root, h.origin, line.slice(0, MAX_LINE), {
+      ...pathOpts(o),
+      from: holderSpeaker({
+        level: h.with,
+        ...(h.holder === undefined ? {} : { item: h.holder }),
+      }),
+    });
+    const told = await tellAgent(
+      root,
+      h.origin,
+      num,
+      line,
+      defaultCore,
+      o.platform ?? (process.platform as Platform),
+    ).catch((e) => String((e as Error).message));
+    o.out(`sent to ${h.origin}, message ${num}: ${told}`);
+  } catch (e) {
+    o.err(
+      `fleetctl answer: ${h.origin} was not told: ${(e as Error).message}; send it with fleetctl inbox send ${h.origin} '<answer>'`,
+    );
+  }
+}
+
+/** `fleetctl hold up <id> "<why>"`: the level that holds a question passes it to the one above. */
+async function holdUpCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  try {
+    const f = parseFlags(args, ["root"], []);
+    const [id, why] = f.positional;
+    if (id === undefined || why === undefined || f.positional.length !== 2)
+      throw new PlanError(
+        'up needs the decision id and the reason: fleetctl hold up <id> "<why>"',
+      );
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const plan = requirePlanIn(readPlan(root, po));
+    const hold = heldItem(plan, id).hold as Hold;
+    const at = holderOf(plan, hold);
+    // The First Mate and the owner stand above every level, so either may move a question up from any.
+    const agent = await agentOn(root, o);
+    if (agent !== undefined) refuseOtherLevel(id, at, agent);
+    const moved = await passUp(root, id, { why, by: at.level }, po);
+    if (moved !== undefined)
+      o.out(`${id} is now held by ${holderName(moved.to)}`);
+    return 0;
+  } catch (e) {
+    return fail(o, "fleetctl hold up", e);
+  }
+}
+
 /**
  * `fleetctl answer <id> [--option <text|number>] [--words <words>]`: an option alone records the
  * option's text as the words; words alone are a custom decision; both are kept as given.
@@ -1013,8 +1358,10 @@ export async function runAnswerCommand(
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
-    await refuseAgentAnswer(
+    const by = await answerRights(
       findRepoRoot(one(f, "root") ?? o.cwd ?? ".", pathOpts(o)),
+      id,
+      f,
       o,
     );
     // An owner input sent again after a restart (task P10.SS1.SH1.T234): answered by it already, nothing more.
@@ -1058,13 +1405,14 @@ export async function runAnswerCommand(
         option: useOption,
         more,
         words: useWords,
-        by: answeredBy(f, o.env),
+        by,
         ...(inputId === undefined ? {} : { input: inputId }),
         ...(noWords ? {} : { own: useWords }),
       },
       po,
     );
     o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
+    if (by === "first-mate") await tellAsker(root, item, o);
     await docsAfterAnswer(root, item.id, o, po, "fleetctl answer");
     try {
       const plan = readPlan(root, po);
@@ -1400,6 +1748,7 @@ export async function runHoldCommand(
   if (sub === "auto-publish-docs")
     return autoPublishDocsCommand(args.slice(1), o);
   if (sub === "docs-answer") return docsAnswerCommand(args.slice(1), o);
+  if (sub === "up") return holdUpCommand(args.slice(1), o);
   if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
@@ -1535,6 +1884,15 @@ export async function runHoldCommand(
         throw new PlanError(
           "only the First Mate closes a decision; run it from the repository, not a berth",
         );
+      // One of the owner's questions is closed by his answer, or as a copy of one that waits for it.
+      const open = readPlan(root, po)?.items;
+      const kindOf = (id: string | undefined): HoldLevelFields =>
+        open?.find((i) => i.id === id)?.hold ?? {};
+      const mine = kindOf(target);
+      if (ownersOnly(mine) && !ownersOnly(kindOf(of)))
+        throw new PlanError(
+          `${target} is ${CATEGORY_WORDS[mine.category as Category]}, which only the owner closes, on the Decisions page`,
+        );
       if (notNeeded !== undefined) {
         // Nothing is chosen, so nothing runs after it (no docs publish): task P10.SS1.SH1.T175.
         const item = await closeNotNeeded(root, target, notNeeded, po);
@@ -1552,14 +1910,14 @@ export async function runHoldCommand(
       const words = one(f, "words");
       if (option === undefined) throw new PlanError("answer needs --option");
       if (words === undefined) throw new PlanError("answer needs --words");
-      await refuseAgentAnswer(root, o);
+      const by = await answerRights(root, target, f, o);
       const item = await answerHold(
         root,
         {
           id: target,
           option,
           words,
-          by: answeredBy(f, o.env),
+          by,
           quoted: f.ownerWords && !isAutomatic(words),
         },
         po,
@@ -1600,7 +1958,7 @@ export async function runHoldCommand(
       else
         for (const h of holds)
           o.out(
-            `${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id}  ${h.prompt}`,
+            `${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  held by ${heldByName(h)}  gates ${h.gates.id}  ${h.prompt}`,
           );
     }
     return 0;
@@ -1814,7 +2172,7 @@ export async function runBearingsCommand(
         o.out(`${d.spacedock}:`);
         for (const h of d.holds)
           o.out(
-            `  ${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
+            `  ${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  held by ${heldByName(h)}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
           );
       }
       for (const d of heldShips) {

@@ -4,6 +4,7 @@
 // `BEARINGS_SCHEMA` is the JSON Schema (`fleetctl bearings --schema` prints it) and
 // `validateBearings` checks a document against it with the small subset of the language it uses.
 import type { BudgetWindow } from "./bridge-log.ts";
+import { CATEGORIES, HOLD_LEVELS } from "./hold-fields.ts";
 import { countedPriority, pickOrder } from "./plan-order.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 
@@ -203,6 +204,12 @@ export const BEARINGS_SCHEMA = {
                 // A permission prompt (task P21.SS1.SH1.T2): the Prompts tab's rows; absent reads as a decision.
                 kind: { enum: ["permission"] },
                 expires: str,
+                // Which level holds it (src/hold-levels.ts); absent: it waits for the owner.
+                with: { enum: [...HOLD_LEVELS] },
+                holder: str,
+                category: { enum: [...CATEGORIES] },
+                since: str,
+                woken: str,
               },
             },
           },
@@ -248,6 +255,9 @@ export const BEARINGS_SCHEMA = {
                 at: str,
                 // Who answered (task P10.SS1.SH1.T134).
                 by: { enum: ["fleet-admiral", "first-mate", "proof"] },
+                // Which level holds it (src/hold-levels.ts); absent: it waits for the owner.
+                with: { enum: [...HOLD_LEVELS] },
+                holder: str,
                 // The docs update decision: how its publish went (task P2.SS1.SH1.T42).
                 publish: {
                   type: "object",
