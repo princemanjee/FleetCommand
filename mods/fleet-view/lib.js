@@ -1165,13 +1165,6 @@ export function keepAgents(list, fleet, at) {
 // Start button) stays listed as before; only one that exists through its terminal or its Task leaves.
 const STOPPED = (globalThis.__fvStoppedAgents ??= new Map());
 const STOP_SEEN = (globalThis.__fvStoppedSeen ??= { ver: 0, src: null, at: -1, out: null });
-// A terminal whose program has reported no state reads "Starting" for its first minute only. After that it
-// runs and has said nothing, and reads by its state (an agent with six programs read "Starting" all day, 25 Dec).
-export const STARTING_MS = 60000;
-export function stillStarting(terminal, now = Date.now()) {
-  const made = Number(terminal?.created_ms);
-  return !Number.isFinite(made) || made <= 0 || now - made < STARTING_MS;
-}
 // While a stop runs (it asks first and forces after a few seconds), the agent reads "Stopping…" where its state
 // is written, and its Stop button is not offered again. "<slug>:<name>" -> when Stop was pressed.
 const STOPPING = (globalThis.__fvStoppingAgents ??= new Map());
@@ -4511,7 +4504,7 @@ export function liveAgent(project, name, ix = turnIndex()) {
     if (x && String(x.state ?? "live") === "live") {
       const addr = String(x.address);
       return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : "idle",
-        name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status && stillStarting(x) };
+        name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
     }
   }
   const own = ix.agentInNamedTab(project.name, name, projectMachine(project));
@@ -5840,7 +5833,7 @@ function crewRowOf(t, projects) {
 function coreLive(x, ix = turnIndex()) {
   const address = String(x.address), machine = addrMachine(address);
   try { const w = ix.agentAt(address); if (w) return w; } catch {}
-  return { address, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : "idle", starting: !x.status && stillStarting(x), name: x.name ?? null, app: x.labels?.["fleet.class"] ?? x.agent ?? null, remote: Boolean(machine), machine };
+  return { address, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : "idle", starting: !x.status, name: x.name ?? null, app: x.labels?.["fleet.class"] ?? x.agent ?? null, remote: Boolean(machine), machine };
 }
 /** Whether the window has the core's list of terminals, so the crew is the live one. */
 export const terminalsKnown = (ix = turnIndex()) => { try { return !demo() && ix.terminalsListed() && ix.allTerminals().length > 0; } catch { return false; } };

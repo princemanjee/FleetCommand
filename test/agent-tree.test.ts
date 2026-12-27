@@ -1759,26 +1759,12 @@ describe("FleetView's Stop", () => {
     );
   });
 
-  test("a running agent has one word for its state: Starting for two minutes only, Stopping while a stop runs", async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript.
-    const lib: any = await import(pathToFileURL(join(modDir, "lib.js")).href);
-    const now = 1_000_000_000;
-    // A terminal whose program has said nothing: starting at first, not for ever.
-    expect(lib.stillStarting({ created_ms: now - 5000 }, now)).toBe(true);
-    expect(lib.stillStarting({ created_ms: now - 10 * 60_000 }, now)).toBe(
-      false,
-    );
-    // A core that gives no creation time: as before.
-    expect(lib.stillStarting({}, now)).toBe(true);
+  test("a running agent has one word for its state, main's (a terminal that has said nothing is starting, as in fleetctl agent ls); Stopping while a stop runs", async () => {
     // Every page reads main's one word (stateText, task P30.SS1.SH1.T63); it says Stopping while a stop runs.
     expect(src("agentsview.js")).toContain("stateText(p, a, live)");
     expect(src("workspace.js")).toContain("stateText(p, a, live)");
     expect(src("toolbar.js")).toContain("stateText(p, a, la)");
     const said = src("lib.js");
-    // Both ways a terminal that has said nothing is read (the agent's page, the crew's table) use the first minute only.
-    expect(
-      said.split("starting: !x.status && stillStarting(x)").length - 1,
-    ).toBe(2);
     expect(said).toContain(
       'if (p && a?.name && agentStopping(p, a.name)) return "Stopping…";',
     );
