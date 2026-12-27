@@ -295,6 +295,25 @@ describe("7: a line's state", () => {
       "the Orchestrator's turn",
     );
   });
+  it("keeps its mark once the ledger has the line", () => {
+    lib.logLocalChat("fm:first-mate", {
+      to: "first-mate",
+      text: "marked",
+      input: "oi-marked",
+      delivered: "2026-12-27T15:30:00.000Z",
+    });
+    const e = lib.mapLedgerEvent({
+      ...say(8, "ty", "first-mate", "marked"),
+      data: {
+        from: "ty",
+        to: "first-mate",
+        text: "marked",
+        input: "oi-marked",
+      },
+    });
+    expect(lib.sentLineState(chat.ownCopy(e)).text).toBe("Delivered");
+    expect(chat.ownCopy({ to: "first-mate" })).toEqual({ to: "first-mate" });
+  });
   it("a failed one stays, says so, and is tried again", async () => {
     const keep = await load("ownerkeep.js");
     const id = await keep.keepInput({

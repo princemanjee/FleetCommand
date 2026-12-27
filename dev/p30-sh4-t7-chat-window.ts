@@ -12,7 +12,8 @@
 //   inputs             the owner's kept inputs (fleetctl owner-inputs)
 //   hand <who> <text>  typed into that agent's own terminal, as the owner types there (first-mate, orchestrator)
 //   say <from> <to> <text>   a line one agent writes to another
-//   tab <who>          that agent's terminal on show
+//   screen <who>       what stands in that agent's terminal
+//   tab <who>         that agent's terminal on show
 //   restart            the window closed and opened again; the agents keep running
 //   expect <text>      a ledger message with these words is there exactly once
 //   anything else      goes to the mouse and keyboard: click, wheel, key, type
@@ -400,6 +401,8 @@ async function step(line: string): Promise<string> {
       "--from",
       r[0] as string,
     ]);
+  if (op === "screen")
+    return hcRun(["read", address[rest] as string]).stdout.trimEnd();
   if (op === "tab") {
     const d = run(["do", "agent.focus", "--terminal", address[rest] as string]);
     run(["do", "layout.select", "--id", "mp-terms"]);

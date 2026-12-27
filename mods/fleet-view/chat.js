@@ -325,6 +325,8 @@ function bindSendKey(cx) {
 
 /** How often a terminal in which no First Mate was found is looked at again, while a line waits for it. */
 const MATE_LOOK_MS = 9000;
+/** The window's own copy of the ledger's line `e`, which knows how its sending went; `e` itself when there is none. */
+export const ownCopy = (e) => (e.input && localLine(`fm:${e.to}`, e.input)) || e;
 /** The chat's line of a kept input (mateline.js): the one this window drew at the press, else made from the backup. */
 function keptLine(s) {
   const key = `fm:${s.input.to ?? FIRST_MATE}`;
@@ -1565,7 +1567,9 @@ export class Chat {
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
     // A line to a First Mate: waiting, delivered (still in its queue while it works), or not delivered (P1.SS2.SH1.T19).
-    const sent = mine ? sentLineState(e, Date.now(), Boolean(e.queued) && firstMateBusy(liveFirstMate(this.fmTo)?.address)) : null;
+    // Task P30.SS2.SH4.T7: the ledger's copy of a line sent from here keeps its mark (the ledger holds only the words).
+    const own = mine ? ownCopy(e) : null;
+    const sent = own ? sentLineState(own, Date.now(), Boolean(own.queued) && firstMateBusy(liveFirstMate(sameName(e.to, ORCHESTRATOR) ? { role: ORCHESTRATOR } : this.fmTo)?.address)) : null;
     // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
     const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
     // Answered already (in chat, via approval/hold/Decisions, or marked done) or superseded by a newer question in the
@@ -1781,7 +1785,7 @@ export class Chat {
   // The strip beside the First Mate's conversation: the main chat, and the Orchestrator's box.
   mateStrip(t) {
     const entry = (id, tip, lit, face, go) => div().id(id).flex_none().cursor_pointer().tooltip(tip).on_click((_e, cx) => { go(cx); cx.notify(); })
-      .child(div().p(2).rounded_full().border_2().border_color(lit ? t.accent : clear).child(face));
+      .child(div().p(2).rounded(T.r.ctrl).border_2().border_color(lit ? t.accent : clear).child(face));
     return v_flex().id("mp-chat-side").flex_none().w(60).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
       .child(entry("mp-cs-main", "First Mate, Director and Orchestrator: the main chat", !this.mateBox,
         h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", !this.mateBox ? t.accent : t.muted, 13)), (cx) => { if (this.mateBox) this.openBox(null, cx); }))
@@ -1796,7 +1800,8 @@ export class Chat {
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
     const { names, more } = stripPage(stripAgents(p, this.events, this.filter), !this.shortDraw && this.stripAll === p?.slug, on, this.shortDraw ? STRIP_LIGHT : STRIP_PAGE);
     seen("strip", names);
-    const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
+    // Square corners: a full ring ran through the name under the icon (task P30.SS2.SH4.T7).
+    const ring = (lit, el) => el.p(2).rounded(T.r.ctrl).border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name, cx); cx.notify(); })
       .child(ring(lit, div().child(face)));

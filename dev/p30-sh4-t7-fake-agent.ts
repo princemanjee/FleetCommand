@@ -140,6 +140,12 @@ state("done");
 for await (const raw of createInterface({ input: process.stdin })) {
   const line = raw.replace(/\r$/, "").trim();
   if (line === "") continue;
+  // A console may join the two pasted lines into one.
+  const both = /^(\[Screen: [^\]]*\])\s*(\S.*)$/.exec(line);
+  if (both) {
+    got(`${both[1]}\n${both[2]}`);
+    continue;
+  }
   if (screen === null && /^\[Screen: /.test(line)) {
     screen = line;
     continue;
