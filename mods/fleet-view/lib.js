@@ -5840,7 +5840,7 @@ function crewRowOf(t, projects) {
 function coreLive(x, ix = turnIndex()) {
   const address = String(x.address), machine = addrMachine(address);
   try { const w = ix.agentAt(address); if (w) return w; } catch {}
-  return { address, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : "idle", starting: !x.status, name: x.name ?? null, app: x.labels?.["fleet.class"] ?? x.agent ?? null, remote: Boolean(machine), machine };
+  return { address, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : "idle", starting: !x.status && stillStarting(x), name: x.name ?? null, app: x.labels?.["fleet.class"] ?? x.agent ?? null, remote: Boolean(machine), machine };
 }
 /** Whether the window has the core's list of terminals, so the crew is the live one. */
 export const terminalsKnown = (ix = turnIndex()) => { try { return !demo() && ix.terminalsListed() && ix.allTerminals().length > 0; } catch { return false; } };

@@ -1775,7 +1775,10 @@ describe("FleetView's Stop", () => {
     expect(src("workspace.js")).toContain("stateText(p, a, live)");
     expect(src("toolbar.js")).toContain("stateText(p, a, la)");
     const said = src("lib.js");
-    expect(said).toContain("starting: !x.status && stillStarting(x)");
+    // Both ways a terminal that has said nothing is read (the agent's page, the crew's table) use the first minute only.
+    expect(
+      said.split("starting: !x.status && stillStarting(x)").length - 1,
+    ).toBe(2);
     expect(said).toContain(
       'if (p && a?.name && agentStopping(p, a.name)) return "Stopping…";',
     );
