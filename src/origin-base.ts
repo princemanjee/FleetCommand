@@ -1,7 +1,8 @@
-// What a Task's branch is compared with (task P29.SS2.SH1.T1): origin's default branch, never this machine's local
-// one. On 25 Dec the PC's checkout was 41 commits behind and the ROG's 30: a branch that had merged origin's main then
-// seemed to change every file of those commits, and an honest accept was refused for window proof it did not need.
-import { defaultBase } from "./berth.ts";
+// Origin's default branch, read before a Task's branch is judged (task P29.SS2.SH1.T1). On 25 Dec the PC's checkout was
+// 41 commits behind and the ROG's 30: a branch that had merged origin's main then seemed to change every file of those
+// commits. Which ref a branch is compared with is `newestBase` (src/berth.ts); `originBase` answers only whether work
+// has landed, which this machine's own branch cannot say: only the owner or the First Mate moves origin's.
+import { defaultBase, fetchBase } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 
 /** An origin that does not answer holds a command up this long, once. */
@@ -15,7 +16,7 @@ const asked = new Map<string, { at: number; ok: boolean }>();
 /** The default branch's name, without `origin/`. */
 const baseName = (root: string) => defaultBase(root).replace(/^origin\//, "");
 
-/** The ref a branch is compared with: `origin/<default branch>`, or the local one in a repository origin has none of. */
+/** The branch work lands on: `origin/<default branch>`, or the local one in a repository origin has none of. */
 export function originBase(root: string): string {
   const name = baseName(root);
   const ref = `refs/remotes/origin/${name}`;
@@ -39,20 +40,9 @@ export function freshenOrigin(root: string): boolean {
   if (runGitHidden(root, ["remote", "get-url", "origin"]).code !== 0)
     return false;
   const name = baseName(root);
-  const r = runGitHidden(
-    root,
-    [
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "origin",
-      `+refs/heads/${name}:refs/remotes/origin/${name}`,
-    ],
-    FETCH_MS,
-    { GIT_TERMINAL_PROMPT: "0" },
-  );
-  asked.set(root, { at: Date.now(), ok: r.code === 0 });
-  return r.code === 0;
+  const ok = fetchBase(root, name, FETCH_MS) === undefined;
+  asked.set(root, { at: Date.now(), ok });
+  return ok;
 }
 
 /** What to say when the last fetch of a repository's default branch failed, or undefined when it did not. */

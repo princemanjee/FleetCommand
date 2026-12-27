@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -127,7 +127,7 @@ export const inputsVersion = () => S.version;
 /**
  * Keeps one input before anything else runs: resolves to its id once the backup holds it (read back), else rejects
  * with why. `fields`: { kind, text, to?, where?, task?, choice?, act? } — `act` is how to send it again:
- * { type: "fleetctl", argv } or { type: "decision", decision, pick, text }.
+ * { type: "fleetctl", argv }, { type: "decision", decision, pick, text } or { type: "first-mate", context } (mateline.js).
  */
 export async function keepInput(fields) {
   const now = Date.now();
@@ -192,6 +192,30 @@ export const markOf = (id) => inputMark(S.states.get(id));
 /** Inputs not yet delivered or not yet kept three times, oldest first; `pred` picks some (by kind, where). */
 export function waitingInputs(pred = () => true) {
   return [...S.states.values()].filter((s) => !s.superseded && (!s.delivered || (!s.kept && s.copyErr)) && pred(s.input)).sort((a, b) => a.input.at.localeCompare(b.input.at));
+}
+
+/**
+ * Task P30.SS1.SH1.T91: the owner's lines typed into a terminal from the chat of one of the spaces `wheres` (a Herdr space's
+ * slug), oldest first, as chat lines. They are in no ledger: the backup is their only record, so a chat that lists only
+ * what this window sent lost them at every restart (the owner's lines to the First Mate of 25 Dec 17:52 and 18:01). A line
+ * whose words went back into the box (superseded) is not listed; a proof window's lines only in a proof window.
+ */
+const TYPED = { key: null, list: [] };
+export function typedLines(wheres) {
+  const set = new Set((Array.isArray(wheres) ? wheres : [wheres]).filter(Boolean).map(String));
+  const key = `${S.version}|${S.states.size}|${[...set].join("|")}`;
+  if (TYPED.key === key) return TYPED.list;
+  let proofWindow = false;
+  try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
+  const list = [...S.states.values()]
+    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
+    .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
+    .map((s) => ({ type: "message", from: "ty", to: String(s.input.to ?? "all"), text: String(s.input.text ?? ""), ts: s.input.at, id: `input:${s.input.id}`, input: s.input.id, typed: true,
+      // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
+      ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) }));
+  TYPED.key = key;
+  TYPED.list = list;
+  return list;
 }
 
 /** At the window's start: reads the backup, and sends again whatever had not landed when the window last closed. */
@@ -309,6 +333,11 @@ async function resend(s) {
       trace(`send again ${id} (${s.input.kind}): ${r.ok ? "delivered" : `not delivered: ${r.err}`}`);
       if (r.ok) await sentOk(id);
       else sentFailed(id, r.err);
+    } else if (a.type === "terminal") {
+      // A line for an agent of a Herdr space (chat.js sendDirect): typed again once it runs.
+      const p = await loadProject(s.input.where), l = p ? liveAgent(p, s.input.to) : null;
+      const err = l ? await sendToAgent(p, s.input.to, l, s.input.text) : `${s.input.to} is not running`;
+      if (err) sentFailed(id, err); else await sentOk(id);
     } else if (a.type === "decision") {
       const { saveDecision } = await modOf("decisions", () => import("./decisions.js"));
       const err = await saveDecision(a.decision, a.pick, a.text, id);
@@ -324,7 +353,8 @@ async function resend(s) {
     s.busy = false;
   }
 }
-const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && !s.busy);
+// A line for a First Mate goes into its terminal, in order and only while it runs: the chat gives it those (mateline.js).
+const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && s.input.act.type !== "first-mate" && !s.busy);
 /** One pass: every input not yet delivered is sent again, and the copies brought up to date. */
 export async function retryNow() {
   await backUp();

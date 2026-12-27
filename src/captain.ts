@@ -1,7 +1,7 @@
 // The Captain of a Ship (plan task 59; every Ship since decision D18, plan task P1.SS2.SH1.T7).
 // The Captain is an orchestrator agent that owns the Ship's integration branch and bridge log, may
 // dispatch only the Ship's own Tasks, only up to a limit, and reports up the chain of command to
-// its Planet's Admiral (the First Mate for a Ship under no Planet). A Ship launched small before
+// its Space Station's Commodore (the First Mate for a Ship under none). A Ship launched small before
 // D18 is promoted when its Captain starts.
 // This module composes the bridge log, the Ship Class launch, the inbox and the ledger and adds no
 // second copy of any of them. Standard library only.
@@ -34,7 +34,7 @@ import {
   readBridgeLog,
   setCaptain,
 } from "./bridge-log.ts";
-import { admiralInbox, planetOf } from "./chain.ts";
+import { commodoreInbox, planetOf, stationOf } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -55,6 +55,12 @@ import {
 } from "./inbox.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import {
+  type LevelBuild,
+  type LevelReport,
+  levelBuiltLines,
+  levelLaunch,
+} from "./level-template.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   childrenOf,
@@ -81,13 +87,13 @@ export const DEFAULT_DISPATCH_LIMIT = 3;
 
 export const CAPTAIN_TO_FIRST_MATE = "first-mate";
 export const FIRST_MATE_TO_CAPTAIN = "captain";
-/** The Captain's report up the chain of command to its Planet's Admiral (decision D18). */
-export const CAPTAIN_TO_ADMIRAL = "admiral";
+/** The Captain's report up the chain of command to its Space Station's Commodore (D31). */
+export const CAPTAIN_TO_COMMODORE = "commodore";
 /** Who a message is for. */
 export type Party =
   | typeof CAPTAIN_TO_FIRST_MATE
   | typeof FIRST_MATE_TO_CAPTAIN
-  | typeof CAPTAIN_TO_ADMIRAL;
+  | typeof CAPTAIN_TO_COMMODORE;
 
 export class CaptainError extends Error {
   /**
@@ -156,23 +162,34 @@ export function captainLabels(a: {
 }
 
 /**
- * The inbox a party reads, by the name `fleetctl inbox` takes. The Admiral's is its Planet's
- * (`adm-<planet>`), shared with what the First Mate sends it.
+ * The inbox a party reads, by the name `fleetctl inbox` takes. The Commodore's is its Space
+ * Station's (`com-<station>`), shared with what the Admiral sends it.
  */
 export function inboxNameOf(
   sprint: string,
   reader: Party,
-  planet?: string,
+  station?: string,
 ): string {
-  if (reader === CAPTAIN_TO_ADMIRAL) {
-    if (planet === undefined)
+  if (reader === CAPTAIN_TO_COMMODORE) {
+    if (station === undefined)
       throw new CaptainError(
         "usage",
-        `Ship ${sprint} sits under no Planet, so it has no Admiral to report to; send to the first-mate`,
+        `Ship ${sprint} sits under no Space Station, so it has no Commodore to report to; send to the first-mate`,
       );
-    return admiralInbox(planet);
+    return commodoreInbox(station);
   }
   return reader === FIRST_MATE_TO_CAPTAIN ? sprint : `mate-${sprint}`;
+}
+
+/**
+ * Who a Captain reports to and is checked by, in the brief's words: the Commodore of its Space
+ * Station, else the First Mate. A message waits in the inbox for a Commodore not yet started.
+ */
+export function captainSuperior(plan: Plan, sprint: string): string {
+  const station = stationOf(plan, sprint);
+  return station === undefined
+    ? "the First Mate"
+    : `the Commodore of ${station.id}`;
 }
 
 /**
@@ -187,12 +204,14 @@ export function renderCaptainBrief(a: {
   charter: Charter;
   log: BridgeLog;
   limit: number;
+  /** The "How you are built" block of the Captain's template (task P28.SS2.SH1.T1). */
+  built?: readonly string[];
 }): string {
   const { ship, tasks, charter, log, limit } = a;
   const planet = planetOf(a.plan, ship.id);
-  const up =
-    planet === undefined ? "the First Mate" : `the Admiral of ${planet.id}`;
-  const upFlag = planet === undefined ? "first-mate" : "admiral";
+  const station = stationOf(a.plan, ship.id);
+  const up = captainSuperior(a.plan, ship.id);
+  const upFlag = station === undefined ? "first-mate" : "commodore";
   const budget =
     log.budget === undefined ? "none" : `${log.budget.shield_usd} USD`;
   const lines: string[] = [
@@ -207,15 +226,16 @@ export function renderCaptainBrief(a: {
     `  budget shield: ${budget}`,
   ];
   if (ship.desc !== "") lines.push(`  ${ship.desc.replace(/\r?\n/g, " ")}`);
+  if (a.built !== undefined && a.built.length > 0) lines.push("", ...a.built);
   lines.push(
     "",
     "What you own",
     `  You command this Ship: its integration branch ${log.branch}, its bridge log (fleetctl ship show ${ship.id}) and the order its Tasks are flown in.`,
     "  You are an orchestrator. You write no code and run no state-changing command in the project; Commanders change the project, in their own berths.",
     "  You never address the Fleet Admiral.",
-    planet === undefined
+    station === undefined
       ? "  Everything you report goes to the First Mate."
-      : `  Chain of command: Fleet Admiral (the owner) > Orchestrator > First Mate > the Admiral of ${planet.id} (${planet.title}) > you > a Commander for each Task. Everything you report goes to your Admiral, who reports to the First Mate; orders come to you from either.`,
+      : `  Chain of command: Fleet Admiral (the owner) > Orchestrator > First Mate > ${planet === undefined ? "" : `the Admiral of ${planet.id} (${planet.title}) > `}the Commodore of ${station.id} (${station.title}) > you > a Commander for each Task. Everything you report goes to your Commodore, and your orders come from your Commodore.`,
     "",
     "Tasks you may dispatch",
   );
@@ -238,16 +258,16 @@ export function renderCaptainBrief(a: {
     "  - The budget shield is used up, a credential or login is wanted, or anything is destructive, irreversible or security-sensitive.",
     "  - The ask of a Task is unclear or has to change.",
     "  Ask with one line, evidence first, then the options and your recommendation:",
-    `  fleetctl captain send ${ship.id} "<line>" --to ${upFlag}`,
+    `  fleetctl captain send ${ship.id} '<line>' --to ${upFlag}`,
     "",
     "Messages",
-    `  ${planet === undefined ? "The First Mate writes" : "Your Admiral and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
+    `  ${station === undefined ? "The First Mate writes" : "Your Commodore and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
     `  Acknowledge each message once you have acted on it: fleetctl captain ack ${ship.id} <number>`,
     "  The acknowledgement is a record in the ledger the First Mate reads.",
     "",
     "Definition of done",
     "  Every Task of the Ship is done and its work is on the Ship's branch.",
-    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} "<what the Ship delivered>" --to ${upFlag}`,
+    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} '<what the Ship delivered>' --to ${upFlag}`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -265,6 +285,12 @@ export interface CaptainStartInput {
   readyTimeoutMs?: number;
   /** Give the Captain a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: headless. */
   show?: boolean;
+  /**
+   * The Captain's agent template as this run uses it (task P28.SS2.SH1.T1): its effort, tools and
+   * MCP servers go on the launch and its six fields into the brief. `shipClass` and `model`
+   * are the run's own.
+   */
+  build?: LevelBuild;
 }
 
 export interface CaptainStarted {
@@ -278,6 +304,8 @@ export interface CaptainStarted {
   labels: Record<string, string>;
   event: string;
   warnings: string[];
+  /** The template the Captain was built from: its model and effort, what was set and what was not. */
+  template?: LevelReport;
 }
 
 function rootOf(repo: string, deps: CaptainDeps): string {
@@ -394,7 +422,17 @@ export async function startCaptain(
     charter: f.charter,
     log: f.log,
     limit,
+    ...(input.build === undefined
+      ? {}
+      : {
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
+        }),
   });
+  warnings.push(...(input.build?.warnings ?? []));
 
   const undone: string[] = [];
   const fail = async (stage: string, e: unknown): Promise<never> => {
@@ -434,7 +472,15 @@ export async function startCaptain(
   };
 
   let address: string;
+  let built: LevelReport | undefined;
   try {
+    const lim =
+      input.build === undefined
+        ? undefined
+        : levelLaunch(input.shipClass, input.build, { holds: f.ship.id });
+    built = lim?.report;
+    const model = lim?.model ?? input.model;
+    const env = { FLEET_SHIP: f.ship.id };
     const routed =
       deps.routing === undefined
         ? undefined
@@ -444,15 +490,19 @@ export async function startCaptain(
             ship: f.ship.id,
             task: f.ship.id,
           });
+    const extraArgs = [...(routed?.extraArgs ?? []), ...(lim?.extraArgs ?? [])];
     const launched = await launchAgent(
       client,
       input.shipClass,
       {
         cwd: f.root,
         name,
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
-        env: { FLEET_SHIP: f.ship.id, ...routed?.env },
+        ...(model === undefined ? {} : { model }),
+        ...(extraArgs.length === 0 ? {} : { extraArgs }),
+        env:
+          lim === undefined
+            ? { ...env, ...routed?.env }
+            : lim.env({ ...env, ...routed?.env }),
         labels: { ...labels, ...routed?.labels },
         message,
         ...(input.readyTimeoutMs === undefined
@@ -512,6 +562,13 @@ export async function startCaptain(
           class: input.shipClass.name,
           terminal: address,
           dispatch_limit: limit,
+          ...(built === undefined
+            ? {}
+            : {
+                template: built.template,
+                model: built.model,
+                effort: built.effort,
+              }),
         },
       },
       deps.ledger ?? p,
@@ -533,7 +590,36 @@ export async function startCaptain(
     labels: seen,
     event,
     warnings,
+    ...(built === undefined ? {} : { template: built }),
   };
+}
+
+/**
+ * The brief a Captain of this Ship is given, with its template's block; nothing is changed
+ * (`fleetctl captain brief`). The limit is the running Captain's, else the default.
+ */
+export function captainBrief(
+  input: { sprint: string; repo: string; build?: LevelBuild },
+  deps: CaptainDeps = {},
+): string {
+  const f = readShip(input.repo, input.sprint, deps);
+  return renderCaptainBrief({
+    plan: f.plan,
+    ship: f.ship,
+    tasks: f.tasks,
+    charter: f.charter,
+    log: f.log,
+    limit: f.log.captain?.dispatch_limit ?? DEFAULT_DISPATCH_LIMIT,
+    ...(input.build === undefined
+      ? {}
+      : {
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
+        }),
+  });
 }
 
 export interface CaptainStopped {
@@ -621,20 +707,20 @@ export async function sendCaptainMessage(
   const inbox = inboxNameOf(
     f.ship.id,
     input.to,
-    planetOf(f.plan, f.ship.id)?.id,
+    stationOf(f.plan, f.ship.id)?.id,
   );
   try {
     checkInboxLine(input.line);
     const from = input.to === FIRST_MATE_TO_CAPTAIN ? "first-mate" : "captain";
-    // The Admiral's inbox holds messages from the First Mate and from each of its Captains, so a
+    // The Commodore's inbox holds messages from the Admiral and from each of its Captains, so a
     // Captain's line names its Ship.
     const text =
-      input.to === CAPTAIN_TO_ADMIRAL
+      input.to === CAPTAIN_TO_COMMODORE
         ? `Captain of ${f.ship.id}: ${input.line}`
         : input.line;
     const sent = await sendInbox(f.root, inbox, text, {
       ...p,
-      ...(input.to === CAPTAIN_TO_ADMIRAL
+      ...(input.to === CAPTAIN_TO_COMMODORE
         ? { from: `captain ${f.ship.id}` }
         : {}),
     });
@@ -675,7 +761,7 @@ export async function ackCaptainMessage(
   const inbox = inboxNameOf(
     f.ship.id,
     input.reader,
-    planetOf(f.plan, f.ship.id)?.id,
+    stationOf(f.plan, f.ship.id)?.id,
   );
   try {
     const a = await ackInbox(f.root, inbox, input.num, p);

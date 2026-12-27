@@ -152,7 +152,7 @@ describe("what counts as private", () => {
     expect(off).toEqual(["README.md", "CHANGELOG.md", "my notes.md"]);
     expect(isPublic("my notes.md", off)).toBe(false);
     expect(isPublic("my page.md", off)).toBe(true);
-    expect(isPublic("CHANGELOG.md", off)).toBe(false);
+    expect(isPublic("CHANGELOG.md", off)).toBe(true);
     expect(isPublic("README.md", off)).toBe(true);
     expect(isPublic("about.md", off)).toBe(true);
   });
@@ -214,6 +214,61 @@ describe("private text", () => {
       "the owner's own words",
     ]);
     expect(said("the tide table is blue", typed)).toEqual([]);
+  });
+
+  // A decision's record as FleetView writes it: the pressed button in `choice`, what was typed beside it in `words`.
+  const typedIn = (...records: object[]) =>
+    typedHere(
+      repo({
+        "owner-inputs/copies.jsonl": records
+          .map((r) => `${JSON.stringify(r)}\n`)
+          .join(""),
+      }),
+    );
+  const button = "Paint every harbour buoy bright green";
+
+  test("a pressed answer button alone is not the owner's words", () => {
+    const typed = typedIn({
+      kind: "decision",
+      choice: button,
+      words: "",
+      text: button,
+    });
+    expect(typed).toEqual([]);
+    expect(said(`Press "${button}".`, typed)).toEqual([]);
+  });
+
+  test("words typed beside a pressed button are found, and the button is not", () => {
+    const words = "Leave the two old ones red";
+    const typed = typedIn({
+      kind: "decision",
+      choice: button,
+      words,
+      text: `${button}. ${words}`,
+    });
+    expect(said(`So: ${words}.`, typed)).toEqual(["the owner's own words"]);
+    expect(said(`Press ${button}.`, typed)).toEqual([]);
+  });
+
+  test("a decision answered in the owner's own words is found, also when its text is not the button's", () => {
+    const own = "Ask the harbour master about it";
+    for (const r of [
+      { choice: null, words: own, text: own },
+      { choice: null, text: own },
+      { choice: button, words: "", text: own },
+    ])
+      expect(said(`${own}.`, typedIn({ kind: "decision", ...r }))).toEqual([
+        "the owner's own words",
+      ]);
+  });
+
+  test("only a decision's button is left out: a typed chat line with the same words is found", () => {
+    const pressed = { kind: "decision", choice: button, words: "" };
+    const typed = typedIn(
+      { ...pressed, text: button },
+      { kind: "chat", choice: button, text: button },
+    );
+    expect(said(`Press ${button}.`, typed)).toEqual(["the owner's own words"]);
   });
 });
 

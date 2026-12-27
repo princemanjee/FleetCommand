@@ -8,10 +8,11 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { newestBase } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import { freshenOrigin, originBase } from "./origin-base.ts";
+import { freshenOrigin } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -164,7 +165,7 @@ export function branchChanges(
   root: string,
 ): BranchChanges | undefined {
   freshenOrigin(root);
-  const base = originBase(root);
+  const base = newestBase(root);
   const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
   if (fork === undefined || fork === "") return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);
@@ -272,7 +273,7 @@ export function quietLoopRun(
   const head = branchHead(root, task);
   return (
     head === undefined ||
-    git(root, ["diff", "--quiet", `${originBase(root)}...${head}`]) !==
+    git(root, ["diff", "--quiet", `${newestBase(root)}...${head}`]) !==
       undefined
   );
 }

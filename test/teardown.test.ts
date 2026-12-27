@@ -600,7 +600,9 @@ describe("teardown closes only this repo's agent (ticket 30)", () => {
     ]);
     const r = await teardownTask(core.client, { task: TASK, repo }, OPTS);
     expect(r.closed).toEqual(["t1"]);
-    expect(JSON.stringify(r)).not.toContain("t2");
+    // Not mentioned: a terminal is named in `closed` and `warnings` only. The whole result also holds
+    // the berth's path, and a random temp folder's name can hold the letters "t2".
+    expect(r.warnings).toEqual([]);
     expect(core.left().map((t) => [t.address, t.state])).toEqual([
       ["t2", "live"],
       ["mac/t1", "live"],

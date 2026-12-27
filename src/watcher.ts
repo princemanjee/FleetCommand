@@ -45,6 +45,7 @@ import {
   type DirtyTracker,
 } from "./berth-push.ts";
 import {
+  describeNeeds,
   ensureBaseline,
   firstMateIsHere,
   firstMateIsRemote,
@@ -70,6 +71,11 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import { startFeeds } from "./feeds.ts";
+import {
+  type BackDeps,
+  bringFirstMateBack,
+  FIRST_MATE_EVERY_MS,
+} from "./first-mate-back.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import {
@@ -112,6 +118,14 @@ import {
   newInboxTracker,
   readReceipts,
 } from "./inbox.ts";
+import {
+  type CarryCall,
+  type CarryRuntime,
+  carriedTasks,
+  carryStep,
+  fleetCall,
+  newCarryRuntime,
+} from "./inbox-carry.ts";
 import { tellUnread } from "./inbox-unread.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
@@ -146,9 +160,11 @@ import { ORIGIN_READ_EVERY_MS, readOrigin } from "./origin-read.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   HOME_PULL_EVERY_MS,
+  HOME_PULL_WATCHER_TIMEOUT_MS,
   type HomePullResult,
   pullFromHome,
 } from "./plan-home.ts";
+import { readPlan } from "./plan-store.ts";
 import {
   syncTaskVerifications,
   VERIFY_KIND,
@@ -177,6 +193,7 @@ import {
   DEFAULT_STALE_SCAN_MS,
   type StaleTracker,
   scanStale,
+  staleAgainMs,
   taskIsDone,
 } from "./stale.ts";
 import {
@@ -200,14 +217,19 @@ import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
+import { noteWakes, wakesWaiting, whyWaiting } from "./wake-late.ts";
 import {
+  type DeliveryResult,
   deliverWakes,
+  deliveryDue,
   enqueueWake,
+  giveBackClaims,
   type IdleTracker,
   pendingCount,
   wakeFromRecord,
   wakeQueuePaths,
 } from "./wake-queue.ts";
+import { createWakeGate } from "./wake-told.ts";
 import {
   BEAT_EVERY_MS,
   clearStopping,
@@ -581,6 +603,8 @@ export interface WatchOptions {
    * once it is idle, and a delivered one is completed (task P18.SS1.SH1.T1); `null` never. Default 5 s.
    */
   inboxMs?: number | null;
+  /** How another machine's inbox is reached (task P30.SS1.SH1.T85); tests pass a stand-in. */
+  carry?: CarryCall;
   /**
    * How long a Commander may stay idle (nothing queued, native session ready) before its terminal is closed and it
    * is asleep (task P16.SS2.SH1.T1, src/idle-sleep.ts); `null` never. Default: the fleet setting
@@ -612,6 +636,10 @@ export interface WatchOptions {
   autocommitAfterMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
+  /** How often a First Mate whose program was lost is looked for and started again (task P30.SS1.SH1.T95); `null` never. Default 5 s. */
+  firstMateMs?: number | null;
+  /** Its program and session files (tests). */
+  firstMateDeps?: BackDeps;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
   supervisorInitialDelayMs?: number;
   /** How often queued owner task-change nudges are checked; `null` never. Default 2.5 s. */
@@ -621,8 +649,8 @@ export interface WatchOptions {
   /** How often mailbox/chat nudges are checked; `null` never. Default 3 s. */
   chatPollMs?: number | null;
   /**
-   * How often the timed sweep runs (task P15.SS1.SH1.T1, src/change-check.ts): it wakes the First Mate only when what
-   * it watches changed since its last wake, and otherwise appends `supervisor.sweep_skipped`. `null` never. Default:
+   * How often the timed sweep runs (task P15.SS1.SH1.T1, src/change-check.ts): it wakes the First Mate only when
+   * something needs it that no wake has told, and otherwise appends `supervisor.sweep_skipped`. `null` never. Default:
    * the fleet setting `supervisor_sweep_minutes` (30 when unset, 0 off), read again each minute.
    */
   sweepMs?: number | null;
@@ -727,8 +755,24 @@ async function deliverQueued(
   o: WatchOptions,
   idle: IdleTracker,
 ): Promise<void> {
+  const back = giveBackClaims(wakes);
+  if (back > 0)
+    o.log?.(`${back} wake(s) back in the queue: claimed and never sent`);
   if (pendingCount(wakes) === 0) idle.since = undefined;
-  if (o.connect === null || pendingCount(wakes) === 0) return;
+  /** How many wait and why, for doctor and FleetView's bar; never stops a delivery. */
+  const note = (r: DeliveryResult | Error): void => {
+    try {
+      const home = o.fleetHome ?? getFleetHome();
+      noteWakes(home, wakesWaiting(home, whyWaiting(r)));
+    } catch (e) {
+      o.log?.(`wakes.json: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  if (o.connect === null) return;
+  if (!deliveryDue(wakes, idle)) {
+    note({ held: "nothing-queued" });
+    return;
+  }
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
@@ -738,11 +782,15 @@ async function deliverQueued(
       idle,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       lessons: () => lessonsWakeBlock(homeOpt(o)),
+      gate: createWakeGate(client, { ...homeOpt(o), log: o.log }),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
+    note(r);
+    if ("handed" in r)
+      o.log?.(`handed ${r.handed} wake(s) to the First Mate's machine`);
     if ("delivered" in r) {
       o.log?.(`delivered ${r.delivered} wake(s)`);
-      // The First Mate now knows the state: the change check's next sweep compares against this (task P15.SS1.SH1.T1).
+      // The state at this wake, for the sweep's records and log. It marks nothing as told (task P15.SS1.SH1.T1).
       try {
         const { terminals } = await client.call("terminal.list", {});
         setBaseline(
@@ -760,6 +808,7 @@ async function deliverQueued(
       }
     }
   } catch (e) {
+    note(e instanceof Error ? e : new Error(String(e)));
     o.log?.(
       `wake delivery: ${e instanceof Error ? e.message : String(e)}; will retry`,
     );
@@ -778,6 +827,7 @@ async function inboxDeliverPass(
   o: WatchOptions,
   tracker: InboxTracker,
   wakeTried: Map<string, number> = new Map(),
+  carrying: CarryRuntime = newCarryRuntime(),
 ): Promise<void> {
   const work: { root: string; task: string; spacedock: string }[] = [];
   for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
@@ -791,9 +841,10 @@ async function inboxDeliverPass(
     } catch {
       continue;
     }
+    const away = carriedTasks(receipts);
     for (const task of tasks) {
       try {
-        if (hasOpenMessage(s.path, task, receipts)) {
+        if (away.has(task) || hasOpenMessage(s.path, task, receipts)) {
           let name = s.name;
           try {
             name = spacedockNameOf(
@@ -820,8 +871,16 @@ async function inboxDeliverPass(
     const client = createHcClient(session);
     await client.hello();
     const ops = createTerminalOps(client);
+    // Each project's plan is read at most once a pass, and only for a message whose agent is not in sight.
+    const plans = new Map<string, ReturnType<typeof readPlan>>();
+    const call =
+      o.carry ??
+      fleetCall({
+        ...(o.connect === undefined ? {} : { connect: o.connect }),
+        ...homeOpt(o),
+      });
     for (const w of work) {
-      const { terminals } = await client.call("terminal.list", {
+      const { terminals, machines } = await client.call("terminal.list", {
         labels: {
           [LABEL_TASK]: w.task,
           [LABEL_SPACEDOCK]: w.spacedock,
@@ -829,6 +888,15 @@ async function inboxDeliverPass(
         },
       });
       const agent = commanderAmong(terminals);
+      // An agent on another machine is given its messages by that machine's inbox (task P30.SS1.SH1.T85).
+      carryStep(w, agent, machines ?? [], carrying, {
+        call,
+        plan: () => {
+          if (!plans.has(w.root)) plans.set(w.root, readPlan(w.root));
+          return plans.get(w.root);
+        },
+        ...(o.log === undefined ? {} : { log: o.log }),
+      });
       // A message to an asleep Commander resumes it first (task P16.SS2.SH1.T1); the message is typed on a later
       // pass, once the woken Commander is idle.
       if (agent === undefined) await wakeForInbox(client, w, o, wakeTried);
@@ -1015,6 +1083,8 @@ async function scanScreens(
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       ...homeOpt(o),
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      againMs: staleAgainMs(fleetHome),
+      keptFile: joinPath(PLAT, fleetHome, "watcher", "quiet.json"),
     });
     if (woken.length > 0) o.log?.(`stale agent(s): ${woken.join(", ")}`);
   } catch (e) {
@@ -1137,7 +1207,7 @@ async function coreTerminals(o: WatchOptions): Promise<readonly Terminal[]> {
 }
 
 /**
- * One timed sweep (task P15.SS1.SH1.T1): wakes the First Mate only when what it watches changed since its last wake.
+ * One timed sweep (task P15.SS1.SH1.T1): wakes the First Mate only when something needs it that no wake has told.
  * A core that cannot be reached skips the sweep (Commander states unknown) rather than reporting them all gone.
  */
 async function sweepOnce(
@@ -1155,7 +1225,7 @@ async function sweepOnce(
     return;
   }
   if (!firstMateIsHere(terminals)) {
-    // The baseline stays, so on the First Mate's own machine the next sweep once it is back tells the change.
+    // Nothing is marked as told, so on the First Mate's own machine the next sweep once it is back tells it.
     o.log?.(
       "sweep: no First Mate on this machine; the watcher beside it sweeps",
     );
@@ -1171,8 +1241,8 @@ async function sweepOnce(
   });
   o.log?.(
     r.woke
-      ? `sweep: woke the First Mate (${r.change})`
-      : `sweep: nothing changed; skipped (${r.skipped} skipped in all)`,
+      ? `sweep: woke the First Mate (${describeNeeds(r.told)})`
+      : `sweep: nothing new needs the First Mate${r.change === "" ? "" : ` (changed: ${r.change})`}; skipped (${r.skipped} skipped in all)`,
   );
 }
 
@@ -1200,6 +1270,26 @@ async function supervisePass(
     o.log?.(`supervisor: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
+  }
+}
+
+/** Starts this machine's First Mate again when its program was lost (task P30.SS1.SH1.T95). */
+async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  // Long enough for a first message the core holds while the screen is still drawn.
+  const session = await connectHc({ timeoutMs: 90_000, ...o.connect });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await bringFirstMateBack(client, dir, o.firstMateDeps);
+    if (r.did === "started")
+      o.log?.(
+        `first mate: started again as ${r.terminal.address}, ${r.how === "resume" ? `in its conversation ${r.session}` : "in a new conversation: none was found to go on with"}${r.warnings.map((w) => `; ${w}`).join("")}`,
+      );
+    else if (r.did !== "nothing")
+      o.log?.(`first mate: not started again: ${r.why}`);
+  } finally {
+    session.close();
   }
 }
 
@@ -1362,7 +1452,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   // Beside the loop too, so a long pass does not leave the live store down past its minute (task P30.SS1.SH1.T54).
   let guarding = false;
   const guard =
-    o.liveStoreMs === null || process.platform !== "darwin"
+    o.liveStoreMs === null // on a machine that never started one it does nothing
       ? undefined
       : setInterval(async () => {
           if (guarding || stop.signal.aborted) return;
@@ -1399,6 +1489,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
   let lastDirector = Date.now() - directorEvery + supDelay;
   let directorRun: Promise<void> | undefined;
+  let lastFirstMate = 0;
+  let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
   // fleet settings, read again each minute, unless `sweepMs` sets it.
   const sweepHome = o.fleetHome ?? getFleetHome();
@@ -1436,6 +1528,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastAnswers = 0;
   let lastInbox = 0;
   const inboxTracker = newInboxTracker();
+  const carrying = newCarryRuntime();
   const wakeTried = new Map<string, number>();
   const sleepHome = o.fleetHome ?? getFleetHome();
   let sleepAfter: number | null =
@@ -1474,9 +1567,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       // The containers' keepers install refs/fleet/main: keep it at origin's main (task P10.SS1.SH1.T216).
       if (
         o.fleetMainMs !== null &&
-        process.platform === "darwin" &&
         fleetMainRun === undefined &&
-        Date.now() - lastFleetMain >= (o.fleetMainMs ?? FLEET_MAIN_EVERY_MS)
+        Date.now() - lastFleetMain >= (o.fleetMainMs ?? FLEET_MAIN_EVERY_MS) &&
+        (process.platform === "darwin" ||
+          hostsLinux(o.fleetHome ?? getFleetHome()))
       ) {
         lastFleetMain = Date.now();
         const dock = listSpacedocks({ fleetHome: o.fleetHome }).find(
@@ -1559,7 +1653,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         Date.now() - lastInbox >= (o.inboxMs ?? INBOX_EVERY_MS)
       ) {
         lastInbox = Date.now();
-        await inboxDeliverPass(o, inboxTracker, wakeTried);
+        await inboxDeliverPass(o, inboxTracker, wakeTried, carrying);
       }
       // Idle sleep (task P16.SS2.SH1.T1): the setting is read again each minute unless `sleepAfterMs` sets it.
       if (
@@ -1580,8 +1674,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o, wakeIdle);
       }
-      // The change check (task P15.SS1.SH1.T1). A fleet home with no baseline takes one silently on the first pass,
-      // so a first start tells no backlog; then every sweep interval wakes the First Mate only on a change.
+      // The change check (task P15.SS1.SH1.T1). A fleet home with no baseline takes one on the first pass; then every
+      // sweep interval wakes the First Mate only for what needs it and was not told.
       if (o.sweepMs === undefined && Date.now() - lastSweepSettings >= 60_000) {
         lastSweepSettings = Date.now();
         sweepEvery = sweepEveryMs(sweepHome);
@@ -1598,7 +1692,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             ),
           );
         } catch (e) {
-          // No core yet: the first sweep compares against the baseline on file, or wakes once without one.
+          // No core yet: the first sweep takes it.
           o.log?.(
             `sweep baseline: ${e instanceof Error ? e.message : String(e)}`,
           );
@@ -1616,6 +1710,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (o.supervisorMs !== null && Date.now() - lastSupervisor >= supEvery) {
         lastSupervisor = Date.now();
         await supervisePass(wakes, supervisorRuntime, o);
+      }
+      // In the background too: a long conversation takes a while to load.
+      if (
+        o.firstMateMs !== null &&
+        o.connect !== null &&
+        firstMateRun === undefined &&
+        Date.now() - lastFirstMate >= (o.firstMateMs ?? FIRST_MATE_EVERY_MS)
+      ) {
+        firstMateRun = firstMatePass(paths.dir, o)
+          .catch((e) =>
+            o.log?.(
+              `first mate: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            lastFirstMate = Date.now();
+            firstMateRun = undefined;
+          });
       }
       // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
       if (
@@ -1801,6 +1913,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               ((root) =>
                 pullFromHome(root, {
                   force: true,
+                  timeoutMs: HOME_PULL_WATCHER_TIMEOUT_MS,
                   ...(o.fleetHome === undefined
                     ? {}
                     : { fleetHome: o.fleetHome }),
@@ -2293,13 +2406,31 @@ export async function servicesPass(
   return lines;
 }
 
+/** Whether the fleet's Linux containers were moved to this machine, so their repository is this one's. */
+function hostsLinux(fleetHome: string): boolean {
+  try {
+    const all = readServices(fleetHome);
+    return (
+      all !== undefined &&
+      localServices(all, fleetHome).services.some((s) => s.fleet_user)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs `fleetctl <args>` on this machine (this same program) and gives what it printed; never rejects. */
 function childCheck(fleetHome: string): Promise<Answer[]> {
   const [cmd, ...args] = selfCommand();
   return new Promise((res, rej) => {
     execFile(
       cmd as string,
-      [...args, "services", "check", "--json"],
+      // On a Mac launchd starts a program that is down; elsewhere this check does (task P27.SS1.SH2.T3).
+      [
+        ...args,
+        ...["services", "check", "--json"],
+        ...(process.platform === "darwin" ? [] : ["--start"]),
+      ],
       {
         env: { ...process.env, FLEET_HOME: fleetHome },
         timeout: 180_000,

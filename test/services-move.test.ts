@@ -114,7 +114,7 @@ describe("services move", () => {
     const svc = JSON.parse(
       readFileSync(join(t.fleetHome, "services.json"), "utf8"),
     );
-    expect(svc.services[0].host).toBe("pc");
+    expect(svc.services[0].primary).toBe("pc");
     const rec = records(t.ledgerRoot).at(-1);
     expect(rec.kind).toBe("service.move");
     expect(rec.data).toMatchObject({

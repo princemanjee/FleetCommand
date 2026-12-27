@@ -214,7 +214,7 @@ flowchart TD
 
 ### The agent is working but its screen has not changed
 
-**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. It only reads; it never types into an agent.
+**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. While the watcher can see that the agent's check, build or landing is running, it sends nothing; the time starts when that ends. The First Mate is told once. If the screen still has not changed, it is told again after 120 minutes; to change that wait, set `stale_again_minutes` in the fleet home's `settings.json` (`0` means never again). The watcher only reads; it never types into an agent.
 
 **What to do:**
 
@@ -261,6 +261,10 @@ fleetctl watch status
 It should print `running pid <n> since <time>`. A watcher that ended is started again within a minute while Herdr's terminal core runs (`fleetctl watch autostart` shows the timer that does it), and every FleetView page says when it is not running. One stopped with `fleetctl watch stop` stays stopped. If it does not come back, start it with `fleetctl hq` (or `fleetctl watch --terminal`). After an upgrade, `fleetctl watch restart` makes the watcher run the new code.
 
 **Past cause (2026-11-27):** on the Mac every wake failed with `status_mismatch` and stayed queued. The watcher sent wakes with the core's idle guard, which refuses a First Mate whose turn is `done`. Wakes to a `done` First Mate are now sent without that guard. The waiting wakes are in `<fleet home>/watcher/wake/`.
+
+**A wake you expected did not come:** a report or finding wakes the First Mate once, whichever machine tells it. It is dropped when its key or finding was resolved, or it was a `done` whose Task was accepted or landed, before the wake was sent. What the First Mate was told is in `<fleet home>/watcher/wake/told.json` on the First Mate's machine.
+
+**The same wake came twice:** in doubt a wake is sent. Either the sending machine could not ask the First Mate's machine what it was told (its watcher's log says so), or the machine that told it first could not say that it is still open. Run `fleetctl upgrade` on both machines if one has an older `fleetctl`.
 
 ### The First Mate is not shown in the Herdr window
 
@@ -392,8 +396,8 @@ fleetctl fleet ls
 ```
 
 ```text
-local                    0.10.2 (3210c34 2026-12-16)     reachable
-<machine>                0.10.2 (3210c34 2026-12-16)     reachable
+local                    0.10.3 (3210c34 2026-12-16)     reachable
+<machine>                0.10.3 (3210c34 2026-12-16)     reachable
 ```
 
 The part in brackets is the build's commit and date. Two builds of the same release work together, but the same commit on both is the safe state.
@@ -577,7 +581,7 @@ The first lines are the machine essentials, one line each, saying `ok` or what i
 $ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.10.2 (<build>)
+fleetctl: ok, ~/.local/bin/fleetctl 0.10.3 (<build>)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
@@ -732,7 +736,7 @@ flowchart TD
 - **still blocked after 60000 ms** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **stopped responding** — [The agent stopped responding](#the-agent-stopped-responding), [fleetctl recover](#fleetctl-recover)
 - **sync** — [Build mismatch between machines](#build-mismatch-between-machines)
-- **teardown --force** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
+- **`teardown --force`** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **Updating…** — [A page shows "Updating…" after an upgrade](#a-page-shows-updating-after-an-upgrade)
 - **verify:sectors** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **wait-approval** — [An approval request waits for you](#an-approval-request-waits-for-you)

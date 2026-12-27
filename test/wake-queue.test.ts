@@ -16,6 +16,7 @@ import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent, type LedgerRecord, makeRecord } from "../src/ledger.ts";
 import {
+  ANSWER_REASON,
   claimPending,
   deliverWakes,
   enqueueWake,
@@ -25,6 +26,7 @@ import {
   pendingCount,
   ROLE_LABEL,
   stopHookOutput,
+  type WakeEntry,
   wakeFromRecord,
   wakeQueuePaths,
 } from "../src/wake-queue.ts";
@@ -87,7 +89,7 @@ function term(over: Partial<Terminal>): Terminal {
   } as Terminal;
 }
 
-function scripted(t: Terminal | undefined, failSend = false) {
+function scripted(t: Terminal | undefined, failSend = false, text = "") {
   const sent: string[] = [];
   const guards: (string | undefined)[] = [];
   const client = {
@@ -95,6 +97,7 @@ function scripted(t: Terminal | undefined, failSend = false) {
     call: (async (method: string, params: any) => {
       if (method === "terminal.list")
         return { terminals: t ? [t] : [], hidden_finished: 0, machines: [] };
+      if (method === "terminal.read") return { text };
       if (method === "terminal.send") {
         if (failSend) throw new Error("refused");
         sent.push(params.text);
@@ -201,6 +204,119 @@ describe("delivery", () => {
     });
     const bad = scripted(term({ status: { state: "idle" } as never }), true);
     await expect(deliverWakes(bad.client, paths)).rejects.toThrow("refused");
+    expect(listPending(paths)).toHaveLength(1);
+  });
+});
+
+// Read from live Claude Code 2.1.358 sessions, 27 Dec 2026: with its turn ended and work left in the background the
+// core still says `working`. A shell or monitor is named in `status.msg`; a background agent only on the screen.
+describe("a First Mate whose turn has ended while background work runs (P30.SS1.SH1.T113)", () => {
+  const RULE = "─".repeat(80);
+  const screen = (last: string) =>
+    ["⏺ STARTED", "", last, "", RULE, "❯ ", RULE, "  ⏵⏵ auto mode on"].join(
+      "\n",
+    );
+  const AGENT = screen("✻ Waiting for 1 background agent to finish");
+  const mate = (msg?: string, records = true) =>
+    term({
+      status: {
+        app: "claude-code",
+        state: "working",
+        ...(msg === undefined ? {} : { msg }),
+      },
+      ...(records
+        ? { records: { b1: { app: "claude-code", state: "working" } } }
+        : {}),
+      labels: { [ROLE_LABEL]: FIRST_MATE_ROLE, [CLASS_LABEL]: "claude-code" },
+    });
+  const answer: WakeEntry = {
+    id: "answer-p-D1",
+    ts: "2026-12-26T17:21:00.000Z",
+    spacedock: "p",
+    state: "answered",
+    line: "the words",
+    reason: ANSWER_REASON,
+  };
+  const other: WakeEntry = {
+    ...answer,
+    id: "r1",
+    state: "done",
+    line: "built it",
+    reason: "x",
+  };
+  /** The seconds after which the queued wake is sent, looked at each second; undefined when it is not in 6 minutes. */
+  async function sentAfter(
+    name: string,
+    wake: WakeEntry,
+    t: Terminal,
+    text = "",
+  ) {
+    const paths = wakeQueuePaths(join(base, name));
+    enqueueWake(paths, wake);
+    const m = scripted(t, false, text);
+    const idle = {};
+    for (let s = 0; s <= 360; s++) {
+      const r = await deliverWakes(m.client, paths, {
+        idle,
+        now: () => 1000 + s * 1000,
+      });
+      if ("delivered" in r) {
+        // The core's own word is `working`, so its idle guard would refuse the text.
+        expect(m.guards).toEqual([undefined]);
+        expect(m.sent[0]).toContain(wake.line);
+        return s;
+      }
+    }
+    expect(m.sent).toEqual([]);
+    return undefined;
+  }
+
+  test("an answer goes in within a minute behind a shell, a monitor or an agent", async () => {
+    expect(
+      await sentAfter("b1", answer, mate("1 shell still running")),
+    ).toBeLessThan(45);
+    expect(
+      await sentAfter("b2", answer, mate("1 shell, 1 monitor still running")),
+    ).toBeLessThan(45);
+    expect(await sentAfter("b3", answer, mate(undefined), AGENT)).toBeLessThan(
+      45,
+    );
+  });
+  test("an answer to an idle First Mate goes in within a minute too", async () => {
+    const t = term({ status: { state: "done" } as never });
+    expect(await sentAfter("b4", answer, t)).toBeLessThan(45);
+  });
+  test("any other wake goes in within 5 minutes, after the usual quiet time", async () => {
+    const s = await sentAfter("b5", other, mate("2 shells still running"));
+    expect(s).toBeGreaterThanOrEqual(60);
+    expect(s).toBeLessThan(300);
+  });
+  test("a turn in progress is left to the Stop hook, whatever runs beside it", async () => {
+    const turn = screen("✻ Billowing… (12s · ↓ 1.2k tokens)");
+    // The line of an earlier turn, further up, says nothing of this one.
+    const later = `✻ Waiting for 1 background agent to finish\n\n❯ go on\n${turn}`;
+    expect(
+      await sentAfter("b6", answer, mate(undefined), turn),
+    ).toBeUndefined();
+    expect(
+      await sentAfter("b7", answer, mate(undefined), later),
+    ).toBeUndefined();
+    expect(
+      await sentAfter("b8", answer, mate(undefined, false), ""),
+    ).toBeUndefined();
+  });
+  test("a screen that cannot be read counts as a turn in progress", async () => {
+    const paths = wakeQueuePaths(join(base, "b9"));
+    enqueueWake(paths, answer);
+    const m = scripted(mate(undefined));
+    const call = m.client.call as (method: string, p: unknown) => unknown;
+    const client = {
+      call: (async (method: string, p: unknown) => {
+        if (method === "terminal.read") throw new Error("gone");
+        return call(method, p);
+      }) as never,
+    };
+    expect(await deliverWakes(client, paths)).toEqual({ held: "hook" });
     expect(listPending(paths)).toHaveLength(1);
   });
 });
@@ -315,6 +431,15 @@ describe("a backlog is one short summary (T22)", () => {
     expect(text).toContain("fleetctl events");
     expect(text.length).toBeLessThan(600);
     expect(text).not.toContain("number 7 ");
+  });
+  test("the newest ten are named, also when all came in at the same moment", () => {
+    const received = "2026-11-25T05:00:00.000Z";
+    for (const batch of [many, many.map((e) => ({ ...e, received }))]) {
+      const text = formatWakeMessage(batch);
+      expect(text).toContain("The newest 10: FleetCommand/T49 (done), ");
+      expect(text).toContain("FleetCommand/T40 (blocked). ");
+      expect(text).not.toContain("T39");
+    }
   });
   test("a few wakes are still listed in full", () => {
     expect(formatWakeMessage(many.slice(0, 2))).toContain("number 1 ");

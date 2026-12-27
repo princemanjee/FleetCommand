@@ -314,7 +314,7 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
    fleetctl --version
    ```
 
-   You should see one version line such as `0.10.2 (abc1234 2026-12-16)`.
+   You should see one version line such as `0.10.3 (abc1234 2026-12-16)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from Terminal, then confirm `fleetctl` can reach it:
 
    ```zsh
@@ -494,7 +494,7 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
    fleetctl --version
    ```
 
-   You should see one path ending in `fleetctl.exe` and a version line such as `0.10.2 (abc1234 2026-12-16)`.
+   You should see one path ending in `fleetctl.exe` and a version line such as `0.10.3 (abc1234 2026-12-16)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from PowerShell, then confirm `fleetctl` can reach it:
 
    ```powershell

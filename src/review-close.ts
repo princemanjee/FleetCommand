@@ -20,7 +20,8 @@
 //   * work that waits for the owner is never accepted (task P4.SS1.SH1.T11, `ownerWait` in src/review-hold-back.ts):
 //     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
-//     desc says never land on main. The first is not closed as done even when its branch is on main.
+//     desc says never land on main. The first is not closed as done even when its branch is on main, until it is
+//     accepted. A Task accepted or done is never named as waiting (task P30.SS1.SH1.T99).
 
 import { autoApproveHere } from "./auto-approve-home.ts";
 import { NO_BRANCH } from "./branch-head.ts";
@@ -32,16 +33,19 @@ import {
   OLD_AUTO_WORDS,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
+import { readRefQuick, symbolicRefQuick } from "./git-refs.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
-import { autoLandOn } from "./land.ts";
+import { autoLandOn, mergeLineClash } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
+  type MergedProof,
   type MergedProofInput,
   mergedProof,
+  type RepoSnapshot,
   repoSnapshot,
 } from "./merged-proof.ts";
-import { originFresh, readOriginRead } from "./origin-read.ts";
+import { originFresh, readOrigin, readOriginRead } from "./origin-read.ts";
 import {
   acceptItem,
   moveItem,
@@ -89,6 +93,9 @@ export function lackingProof(list: readonly Unproven[]): string[] {
   return list.filter((u) => u.lacks.includes("proof")).map((u) => u.task);
 }
 
+/** How long origin may take to answer about the Tasks a sweep is about to close; `fleetctl bearings` waits on it. */
+const CLOSE_READ_MS = 10_000;
+
 export interface SettleResult {
   /** Tasks whose work is proven to be on the default branch already: accepted and done. */
   closed: string[];
@@ -98,7 +105,11 @@ export interface SettleResult {
   waiting: Array<{ task: string; why: string }>;
   /** What an accept here said of a proof it could not run again. */
   said: string[];
-  /** Tasks something is not proven of, one entry each: left as they are, with why. */
+  /**
+   * Tasks something is not proven of, one entry each: left as they are, with why. `merge`: the branch looks merged
+   * here but is not proven to be (task P30.SS1.SH1.T67), or was merged and has a commit made after that which is not
+   * on the default branch (task P30.SS1.SH1.T89).
+   */
   unproven: Unproven[];
   /** When the watcher last read origin's default branch here, ISO; left out when it never did. */
   originRead?: string;
@@ -109,19 +120,23 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
   return { ok: r.code === 0, out: r.out.trim() };
 }
 
+// Task P10.SS1.SH1.T237: the watcher runs this for every Task in review on every pass. A ref is read from disk
+// (src/git-refs.ts) and git is asked only when the disk cannot say.
 function refSha(root: string, ref: string): string | undefined {
+  const quick = readRefQuick(root, ref);
+  if (quick !== null) return quick;
   const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return r.ok && r.out !== "" ? r.out : undefined;
 }
 
 /** The default branch's tips (local and origin's), whichever exist. */
-function defaultTips(root: string): string[] {
+export function defaultTips(root: string): string[] {
   let name: string | undefined;
-  const head = git(root, [
-    "symbolic-ref",
-    "--quiet",
-    "refs/remotes/origin/HEAD",
-  ]);
+  const quick = symbolicRefQuick(root, "refs/remotes/origin/HEAD");
+  const head =
+    quick !== null
+      ? { ok: quick !== undefined, out: quick ?? "" }
+      : git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (head.ok && head.out.startsWith("refs/remotes/origin/"))
     name = head.out.slice("refs/remotes/origin/".length);
   const names = name !== undefined ? [name] : ["main", "master"];
@@ -210,7 +225,7 @@ export async function settleReviews(
     said: [],
     unproven: [],
   };
-  const plan = readPlan(root, o);
+  let plan = readPlan(root, o);
   if (plan === undefined) return out;
   let records: readonly LedgerRecord[] = [];
   try {
@@ -218,7 +233,7 @@ export async function settleReviews(
   } catch {
     // no ledger here: the branches alone say what is known
   }
-  const tasks = reviewTasks(plan);
+  let tasks = reviewTasks(plan);
   const bare = withoutProof(
     root,
     tasks.filter((t) => t.accepted === undefined).map((t) => t.id),
@@ -232,21 +247,75 @@ export async function settleReviews(
         why: "no proof on record shows that it works",
         lacks: ["proof"],
       });
-  // The sweep never asks origin (task P30.SS1.SH1.T67): the watcher reads it, and what it read says what may be
-  // gone by here. With no reading, or an old one, a Task that is not proven merged is "cannot know".
+  // The sweep does not ask origin about every Task (task P30.SS1.SH1.T67): the watcher reads it, and what it read
+  // says what may be gone by here. With no reading, or an old one, a Task not proven merged is "cannot know".
   const seen = readOriginRead(root);
   const snap = tasks.length > 0 ? repoSnapshot(root) : undefined;
   if (tasks.length > 0 && seen.main !== undefined) out.originRead = seen.main;
-  for (const t of tasks) {
-    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
-    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).
-    const proof = mergedProof(root, t.id, {
+  const prove = (
+    t: PlanItem,
+    origin: { fresh: boolean; unreached?: string },
+    at: RepoSnapshot | undefined,
+  ) =>
+    mergedProof(root, t.id, {
       records,
       since: Date.parse(t.started ?? "") || 0,
-      ...originFresh(seen, t.id),
-      ...(snap === undefined ? {} : { snap }),
+      ...origin,
+      ...(at === undefined ? {} : { snap: at }),
     });
-    if (!proof.merged && proof.unknown) {
+  const proofs = new Map<string, MergedProof>();
+  for (const t of tasks)
+    proofs.set(t.id, prove(t, originFresh(seen, t.id), snap));
+  // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11). Once it is
+  // accepted that wait is over: it closes and is not reported (P30.SS1.SH1.T99).
+  const gateOf = (t: PlanItem) =>
+    t.accepted === undefined ? ownerGate(root, t) : undefined;
+  // That reading may be minutes old, and a commit pushed after the merge is not in it (task P30.SS1.SH1.T89): the
+  // Tasks about to be closed are read on origin once more, together, and judged on that.
+  const held = plan;
+  const closing = tasks.filter(
+    (t) =>
+      proofs.get(t.id)?.merged === true &&
+      openHoldsFor(held, t.id).length === 0 &&
+      gateOf(t) === undefined,
+  );
+  /** Tasks that looked merged on the old reading and are not closed on the new one. */
+  const kept = new Set<string>();
+  if (closing.length > 0 && snap?.hasOrigin !== false) {
+    const again = await readOrigin(root, {
+      tasks: closing.map((t) => t.id),
+      timeoutMs: CLOSE_READ_MS,
+      budgetMs: CLOSE_READ_MS,
+      record: false,
+    });
+    const now = repoSnapshot(root);
+    // Asking origin takes a moment: a Task moved, or a question put on it, meanwhile is as the plan has it now.
+    plan = readPlan(root, o);
+    if (plan === undefined) return out;
+    tasks = reviewTasks(plan).filter((t) => proofs.has(t.id));
+    for (const t of closing) {
+      const old = proofs.get(t.id) as MergedProof;
+      const proof: MergedProof = again.read.includes(t.id)
+        ? prove(t, { fresh: true }, now)
+        : {
+            merged: false,
+            unknown: true,
+            origin: "unreachable",
+            why: `it looked merged (${old.why}), but origin did not answer when its branch was read once more before closing it`,
+          };
+      proofs.set(t.id, proof);
+      if (!proof.merged) kept.add(t.id);
+    }
+  }
+  for (const t of tasks) {
+    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
+    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67), and
+    // one merged in part, with a commit after the merge, is named with that commit (task P30.SS1.SH1.T89).
+    const proof = proofs.get(t.id) as MergedProof;
+    if (
+      !proof.merged &&
+      (proof.unknown || proof.partly !== undefined || kept.has(t.id))
+    ) {
       const known = out.unproven.find((u) => u.task === t.id);
       if (known === undefined)
         out.unproven.push({ task: t.id, why: proof.why, lacks: ["merge"] });
@@ -257,12 +326,13 @@ export async function settleReviews(
     }
     if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
-      // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
-      const gate = ownerGate(root, t);
+      const gate = gateOf(t);
       if (gate !== undefined) {
         out.waiting.push({ task: t.id, why: gate });
         continue;
       }
+      // Not among those read again (its question was answered while origin was asked): the next sweep closes it.
+      if (!closing.some((c) => c.id === t.id)) continue;
       if (t.accepted === undefined) {
         // Its done report may be on the machine its agent ran on (task P29.SS2.SH1.T1).
         const reportedOn = bare.has(t.id)
@@ -328,6 +398,12 @@ export async function settleReviews(
       });
       continue;
     }
+    // (2) One that clashes with main or an accepted Task ahead of it waits for that (P30.SS1.SH1.T92).
+    const clash = await clashWait(root, t.id, o);
+    if (clash !== undefined) {
+      out.waiting.push({ task: t.id, why: clash });
+      continue;
+    }
     const proved = await proofAllows(root, t.id, o, out);
     if (!proved.ok) continue;
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
@@ -341,7 +417,31 @@ export async function settleReviews(
     });
     out.accepted.push(t.id);
   }
+  // A sweep over many Tasks takes a while. One accepted or done since the plan was read is not ready for review
+  // any more (task P30.SS1.SH1.T99).
+  if (out.waiting.length > 0) {
+    const now = readPlan(root, o);
+    const still = new Set(
+      (now === undefined ? [] : reviewTasks(now))
+        .filter((t) => t.accepted === undefined)
+        .map((t) => t.id),
+    );
+    out.waiting = out.waiting.filter((w) => still.has(w.task));
+  }
   return out;
+}
+
+/** Why `task` waits for the merge line, or undefined; a repository git cannot compare holds nothing up. */
+async function clashWait(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+): Promise<string | undefined> {
+  try {
+    return await mergeLineClash(root, task, o);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Why `task` waits for window proof before it can be accepted automatically, or undefined. */

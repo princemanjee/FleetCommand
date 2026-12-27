@@ -61,14 +61,14 @@ Found while proving it: Claude Code 2.1.353 asks "Trust this folder?" (or "Trust
 
 ## Codex on a local model (plan task 123)
 
-Codex 0.170 launched through its adapter on the local route (`docs/development.md`, Local models) against the oMLX server on the Mac Studio, serving `Qwen3.8-27B-Uncensored-oQ4e-mtp` through its OpenAI-compatible API. The task is a one-line bug (`add` subtracts) with a check script that fails; the agent was given one message to fix it.
+Codex 0.170 launched through its adapter on the local route (`docs/development.md`, Local models) against the oMLX server on the Mac, serving `Qwen3.8-27B-Uncensored-oQ4e-mtp` through its OpenAI-compatible API. The task is a one-line bug (`add` subtracts) with a check script that fails; the agent was given one message to fix it.
 
 ```
 proof local darwin: states=working -> idle check=check ok
 proof local win32 via my-mac: states=working -> idle check=check ok
 ```
 
-On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac Studio's destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system's secret store, deleted afterwards. The owner's rule since (2026-11-28): oMLX workers use its OpenAI-style API (`http://127.0.0.1:8000/v1`) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one `agent.local_model` record per run.
+On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac's destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system's secret store, deleted afterwards. The owner's rule since (2026-11-28): oMLX workers use its OpenAI-style API (`http://127.0.0.1:8000/v1`) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one `agent.local_model` record per run.
 
 Found while proving it: Codex 0.170 writes a snapshot of its shell environment into `shell_snapshots/` in its home folder on macOS while it runs, and that file held the key; `features.shell_snapshot=false` stops it. On Windows Codex stops at a sandbox menu unless `windows.sandbox` is set. The folder-trust prompt text changed (the adapter answers both). `herdr-core` recognises Codex and reports its status (`app: codex`, `idle`/`working`) with no configuration, so the launch wait works as for Claude Code. In one earlier Windows run the check passed but the agent had still not gone back to idle ten minutes later (the run was cut off there); the repeat went working -> idle as above. The cause was not found, so the proof waits for both.
 
@@ -146,7 +146,7 @@ What FleetCommand does now:
 
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 
-Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
+Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
 
 ```
 FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=my-mac bun test --timeout 600000 test/class-dispatch-proof.test.ts

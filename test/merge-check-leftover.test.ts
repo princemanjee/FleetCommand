@@ -18,15 +18,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { cancelChecks, processStarted } from "../src/check-procs.ts";
+import { cancelChecks } from "../src/check-procs.ts";
 import { runRepoCheck } from "../src/merge-guard.ts";
 import { processEnd } from "../src/proc.ts";
+import { type Noted, noteProcess, stillRuns } from "./same-process.ts";
 
 setDefaultTimeout(180_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-leftover-")));
-const started: number[] = [];
+const started: Noted[] = [];
 afterAll(async () => {
-  for (const pid of started) if (processStarted(pid)) processEnd(pid);
+  for (const p of started) if (stillRuns(p)) processEnd(p.pid);
   await Bun.sleep(500);
   rmSync(base, { recursive: true, force: true, maxRetries: 10 });
 });
@@ -82,11 +83,13 @@ async function until(what: () => boolean, ms = 60_000): Promise<void> {
   }
 }
 
-async function pidsIn(file: string, dir: string): Promise<number[]> {
+async function pidsIn(file: string, dir: string): Promise<Noted[]> {
   await until(
     () => existsSync(file) && readFileSync(file, "utf8").includes(" "),
   );
-  const pids = readFileSync(file, "utf8").split(" ").map(Number);
+  const pids = readFileSync(file, "utf8")
+    .split(" ")
+    .map((x) => noteProcess(Number(x)));
   started.push(...pids);
   // Until the check has noted what its step started, in the record it keeps beside its folder.
   const noted = () =>
@@ -95,13 +98,13 @@ async function pidsIn(file: string, dir: string): Promise<number[]> {
       .map((f) => readFileSync(join(dir, ".fleet", "merge-check", f), "utf8"));
   await until(() =>
     pids.every((p) =>
-      noted().some((text) => new RegExp(`"pid":\\s*${p}\\b`).test(text)),
+      noted().some((text) => new RegExp(`"pid":\\s*${p.pid}\\b`).test(text)),
     ),
   );
   return pids;
 }
 
-const alive = (pids: number[]) => pids.filter((p) => processStarted(p));
+const alive = (pids: Noted[]) => pids.filter(stillRuns);
 const checkFolders = (dir: string) =>
   readdirSync(join(dir, ".fleet", "merge-check"));
 
@@ -116,7 +119,7 @@ describe("merge check leftovers (P30.SS1.SH1.T22)", () => {
       ["-e", "console.log('up'); setInterval(() => {}, 1000)"],
       { cwd: left, stdio: ["ignore", "pipe", "ignore"] },
     );
-    started.push(holder.pid as number);
+    started.push(noteProcess(holder.pid as number));
     await new Promise((up) => holder.stdout?.once("data", up));
     try {
       const r = await runRepoCheck(dir, head, "t1");
@@ -171,7 +174,7 @@ describe("merge check leftovers (P30.SS1.SH1.T22)", () => {
       `import { runRepoCheck } from ${JSON.stringify(guard)};\nawait runRepoCheck(${JSON.stringify(dir)}, ${JSON.stringify(head)}, "t1");\n`,
     );
     const runner = spawn(process.execPath, [script], { stdio: "ignore" });
-    started.push(runner.pid as number);
+    started.push(noteProcess(runner.pid as number));
     const pids = await pidsIn(file, dir);
     // Only the runner, as a killed landing: what it started stays.
     const gone = new Promise((done) => runner.once("close", done));

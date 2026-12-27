@@ -27,6 +27,7 @@
 // First, so every module loaded after it sees the moved clock (FLEET_TEST_CLOCK_DAYS).
 import "./shifted-clock.ts";
 import { afterAll, afterEach, beforeEach } from "bun:test";
+import { standInTreeHost } from "../src/agent-tree.ts";
 import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
 import { gateDirectTestRun } from "../src/test-lock-direct.ts";
@@ -35,6 +36,11 @@ import { standInDisk } from "./disk-standin.ts";
 // No test reads the machine's real free disk space (task P30.SS1.SH1.T52): on a machine below the
 // 20 GB floor every dispatch in the run was refused. A test about the floor passes its own reading.
 standInDiskReader(standInDisk);
+
+// No test ends a real program's tree (task P30.SS2.SH5.T5): a scripted terminal says `pid: 1`
+// or `pid: 7`, and closing it must not look that number up on this machine. A test about
+// ending a tree passes its own host.
+standInTreeHost(() => undefined);
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
@@ -164,13 +170,23 @@ export const LIVE_FILES: readonly string[] = [
   "decision-suggestions.json",
   "fleet-members.json",
   "fleet-presence.json",
+  // Every open window rewrites the answers it shares (mods/fleet-view/sharedreads.js, task P10.SS1.SH1.T237).
+  "screen-reads.json",
 ];
+
+/**
+ * The temp file a running window writes for a moment beside the fleet home while it saves its live values
+ * (mods/fleet-view/livestore.js, localcopy.js): `live-last.<id>.tmp` and `live-last.<id>.<n>.tmp`. The same pattern
+ * as LIVE_PART_TMP in src/screen-helpers.ts, which clears stale ones.
+ */
+const LIVE_PART_TMP = /^live-last\.[A-Za-z0-9_-]+(\.\d+)?\.tmp$/;
 
 /**
  * Whether `name` is one of the live files (`LIVE_FILES`) or an atomic temp sibling written beside
  * one while replacing it (e.g. `usage-cache.json.5416.tmp`, `fleet-members.json.1234.1700000.tmp`).
  */
 export function isLiveFile(name: string): boolean {
+  if (LIVE_PART_TMP.test(name)) return true;
   return LIVE_FILES.some(
     (live) =>
       name === live ||
@@ -179,7 +195,13 @@ export function isLiveFile(name: string): boolean {
   );
 }
 
-/** Every top-level file of `folder` (not the live ones or their temp siblings) with its contents; empty when it is absent. */
+/**
+ * Files the system itself writes into a folder somebody looks at (Finder, Explorer): no write by a test. On 26 Dec
+ * 2026 a run failed on the Mac because Finder made a .DS_Store in the real fleet home meanwhile.
+ */
+const SYSTEM_FILES = new Set([".ds_store", "desktop.ini", "thumbs.db"]);
+
+/** Every top-level file of `folder` (not the live ones or their temp siblings, nor the system's own) with its contents; empty when it is absent. */
 export function snapshotFiles(folder: string): Map<string, string> {
   const files = new Map<string, string>();
   let names: string[];
@@ -189,7 +211,7 @@ export function snapshotFiles(folder: string): Map<string, string> {
     return files;
   }
   for (const name of names) {
-    if (isLiveFile(name)) continue;
+    if (isLiveFile(name) || SYSTEM_FILES.has(name.toLowerCase())) continue;
     const path = join(folder, name);
     try {
       if (!statSync(path).isFile()) continue;

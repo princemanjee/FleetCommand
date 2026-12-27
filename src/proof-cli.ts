@@ -2,7 +2,7 @@
 // accept makes first (`acceptProof`, task P29.SS2.SH1.T1). The proof itself is src/proof.ts.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
+import { BERTH_BRANCH_PREFIX, BERTH_PREFIX, newestBase } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isBuildTask, lastDispatch, quietLoopRun } from "./empty-done.ts";
 import { runGitHidden } from "./git-run.ts";
@@ -261,7 +261,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const unreached = originUnreached(root);
   if (unreached !== undefined) o.out(`note: ${unreached}`);
   const head = copyState(berth).head;
-  const main = originBase(root);
+  const main = newestBase(root);
   const ran = await prove(task, berth, head, main, list, {
     each: (c) => o.out(ranLine(c)),
     onMain: (c) => o.out(onMainLine(c, main)),
@@ -687,7 +687,7 @@ export async function acceptProof(
       return await refuse([
         `the isolated copy of ${task} is closed, its proof is not on this machine, and its try-it steps name no command that can run here, so nothing can show that it works`,
       ]);
-    const ran = await prove(task, root, head, originBase(root), commands, {
+    const ran = await prove(task, root, head, newestBase(root), commands, {
       each,
     });
     const bad = ran.filter((c) => c.exit !== 0);

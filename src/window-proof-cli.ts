@@ -162,8 +162,12 @@ export async function runTaskAccept(
     const { value: why, rest } = takeFlag(some, "proof-override");
     if (why !== undefined && why.trim() === "")
       throw new WindowProofError("--proof-override needs a reason");
-    const { value: rootArg } = takeFlag(rest, "root");
-    const task = rest.find((a) => !a.startsWith("--"));
+    const { value: rootArg, rest: noRoot } = takeFlag(rest, "root");
+    // The id and the words alone: a flag's value is neither.
+    const said = takeFlag(noRoot, "despite-clash").rest.filter(
+      (a) => !a.startsWith("--"),
+    );
+    const task = said[0];
     let commit: string | undefined;
     let kind: string | undefined;
     if (task !== undefined) {
@@ -178,7 +182,7 @@ export async function runTaskAccept(
       }
       for (const l of g.lines) o.out(l);
       // Only for an accept that would go on: a refused caller runs nothing.
-      if (rest.filter((a) => !a.startsWith("--")).length >= 2) {
+      if (said.length >= 2) {
         await assertNotAgent(
           "accept",
           o.cwd ?? ".",

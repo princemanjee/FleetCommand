@@ -24,8 +24,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
+import { newestBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
-import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
+import { freshenOrigin, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 
@@ -200,7 +201,7 @@ export function branchChange(root: string, task: string): BranchChange {
     throw new WindowProofError(`the branch ${branch} does not exist`);
   let base: string;
   try {
-    base = originBase(root);
+    base = newestBase(root);
   } catch (e) {
     throw new WindowProofError((e as Error).message);
   }

@@ -25,6 +25,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { readFleetSettings } from "./fleet-home.ts";
+import type { ActiveRecord, Voting } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export interface ServiceProbe {
@@ -48,6 +49,100 @@ export interface ServiceProbe {
   pidfile?: string;
 }
 
+/** Where a container's data is: a named volume, or a folder of the machine. */
+export interface ContainerVolume {
+  /** A volume's name, or a folder's path on the machine (`/...`, `~/...` or `C:\...`). */
+  name: string;
+  /** Where the container sees it. */
+  path: string;
+  /** `keep` (the default): the data must come along when the service moves. `fresh`: it may start empty there. */
+  data?: "keep" | "fresh";
+  read_only?: boolean;
+  /** It is one file of the machine, not a folder. */
+  file?: boolean;
+  /**
+   * `fleet`: a path that exists only where the definition was read; another machine keeps its copy in the fleet home.
+   * `repo`: `name` is a spacedock, and each machine uses its own copy's git folder.
+   */
+  place?: "fleet" | "repo";
+}
+
+/** What another container of the group must be before this one starts. */
+export interface StartsAfter {
+  name: string;
+  until: "started" | "healthy" | "done";
+}
+
+export interface ContainerHealth {
+  test: string[];
+  interval_ms?: number;
+  timeout_ms?: number;
+  start_ms?: number;
+  retries?: number;
+}
+
+/** How one container is made, on any machine (task P27.SS1.SH2.T1). */
+export interface ContainerDef {
+  name: string;
+  image: string;
+  /** `<machine port>:<container port>`, or `<address>:<machine port>:<container port>`. */
+  ports?: string[];
+  volumes?: ContainerVolume[];
+  env?: Record<string, string>;
+  /** Setting -> the name `fleetctl secret` keeps its value under. The value itself is never in the list. */
+  secrets?: Record<string, string>;
+  /** Arguments after the image. */
+  args?: string[];
+  extra_hosts?: string[];
+  /** Docker's restart rule while it is the running one. Default `unless-stopped`. */
+  restart?: string;
+  /** What follows is read from a running container (src/services-read.ts); it is there only where it differs. */
+  entrypoint?: string[];
+  user?: string;
+  workdir?: string;
+  hostname?: string;
+  cpus?: number;
+  /** How long it has to end by itself when it is stopped. */
+  stop_s?: number;
+  /** `linux/arm64`: the image is for this processor only. */
+  platform?: string;
+  memory_mb?: number;
+  shm_mb?: number;
+  cap_add?: string[];
+  cap_drop?: string[];
+  init?: boolean;
+  networks?: { name: string; aliases?: string[] }[];
+  health?: ContainerHealth;
+  after?: StartsAfter[];
+  /** It does one thing and ends; it has worked when it ended with 0. */
+  once?: boolean;
+}
+
+/** Where a service's definition is read: the containers of compose projects, or containers by name. */
+export interface ReadFrom {
+  compose?: string[];
+  containers?: string[];
+  /** Path in the container -> the spacedock whose git folder is mounted there. */
+  repo?: Record<string, string>;
+}
+
+/** What a program needs on a machine, and what to do when it is not there. */
+export interface Requirement {
+  program?: string;
+  path?: string;
+  /** A setting of the machine's own environment. */
+  env?: string;
+  secret?: string;
+  todo: string;
+}
+
+/** Which change of a service is the newer one: the higher `rev`; the time, then the name, break a tie. */
+export interface Changed {
+  rev: number;
+  at_ms: number;
+  by: string;
+}
+
 export interface ServiceDef {
   name: string;
   /** One line: what it is. */
@@ -59,8 +154,43 @@ export interface ServiceDef {
   start?: string[];
   /** Docker Desktop only: restart the app when its engine has not answered this long while it runs. */
   restartAfterMs?: number;
-  /** The Sector that runs it, or `every` for a per-machine service. Default `macos` (a legacy mac-services.json). */
+  /**
+   * The machine that runs it, or `every` for a per-machine service. Default `macos` (a legacy mac-services.json). The
+   * file calls it `primary` (task P27.SS1.SH2.T1); an older file's `host` is read as the primary.
+   */
   host?: string;
+  /** Only null, once read: it is set up on no machine yet. */
+  primary?: string | null;
+  /** The machine that stands ready to take over. */
+  backup?: string | null;
+  /** Which machine is currently in charge (only for services with a backup). */
+  active?: ActiveRecord;
+  /** Who votes on that and where it runs; without it the backup only stands ready (task P27.SS1.SH2.T2). */
+  voting?: Voting;
+  /** How its container is made on a machine. */
+  container?: ContainerDef;
+  /** The same for a group: they move together, and start in this order. */
+  containers?: ContainerDef[];
+  /** The definition is read from what runs, so nobody types it. */
+  read_from?: ReadFrom;
+  /** The machine `containers` was read on: the paths of `place: "fleet"` are that machine's. */
+  read_on?: string;
+  /** It is a part of this other service and moves with it. */
+  with?: string;
+  /** Services its containers reach at `host.docker.internal`, wherever those run. */
+  uses?: string[];
+  /** Its containers are machines of the fleet, signed in to as this user at the port that leads to their port 22. */
+  fleet_user?: string;
+  /** What a person still has to do after a move. */
+  after_move?: string;
+  /** A program's own launch agent on the Mac, when FleetCommand did not make it. */
+  agent?: string;
+  requires?: Requirement[];
+  /** What a machine must have free for it. */
+  needs?: { memory_mb?: number; disk_mb?: number };
+  /** Why it cannot be set up on another machine, when no lock and no check says it. */
+  fixed?: string;
+  changed?: Changed;
   /** The fleet setting that names the host (`plan_home_sector`), so the host has no second copy here. */
   host_setting?: string;
   /** The Sectors it may run on (`every` for a per-machine service). Default: just its host. */
@@ -71,9 +201,17 @@ export interface ServiceDef {
   planned?: string;
 }
 
+/** What a machine calls itself, so a list from another machine can be matched to it. */
+export interface MachineNames {
+  host: string;
+  sector: string;
+}
+
 export interface ServicesFile {
   /** The spacedock whose team chat the watcher posts in (default FleetCommand). */
   chat?: string;
+  /** The fleet's name of a machine -> what that machine calls itself. */
+  machines?: Record<string, MachineNames>;
   services: ServiceDef[];
 }
 
@@ -116,13 +254,123 @@ export function legacyServicesPath(fleetHome: string): string {
   return join(fleetHome, "mac-services.json");
 }
 
+/** Whether this fleet home has the fleet-wide list, not only the old Mac one. */
+export function hasServicesFile(fleetHome: string): boolean {
+  return existsSync(servicesPath(fleetHome));
+}
+
 /** The Sector the legacy list belongs to (ADR 0003's default name for the Mac). */
 export const MAC_SECTOR = "macos";
 /** A per-machine service (the watcher) has this for its host and its may_run_on. */
 export const EVERY = "every";
 
+/**
+ * The lock the lists before 26 Dec 2026 had on every container. The owner asked to choose, so it is read as the default
+ * choice (the Mac) and no longer as a lock. Agents still use Docker on the Mac only: that rule is the rule pack's.
+ */
+export const RULE_DOCKER =
+  "rule pack section 7: Docker and containers run on the Mac only";
+export const RULE_LOCAL_MODELS =
+  "local models run on the Mac only (rule pack section 7); for another machine the owner changes that rule first";
+export const RULE_LIVE_STORE =
+  "the live store runs on the Mac in Docker (ADR 0012, D6); it can have a backup: fleetctl livestore backup <machine>, on the Mac";
+const OLD_RULE_LIVE_STORE =
+  "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up";
+/** What older lists have for these two: they named the rule and not what to do about it. */
+const OLD_LOCKS: Record<string, string> = {
+  "rule pack section 7: local models run on the Mac first": RULE_LOCAL_MODELS,
+  "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2":
+    RULE_LIVE_STORE,
+  [OLD_RULE_LIVE_STORE]: RULE_LIVE_STORE,
+};
+
+/** The live store's row (container fleet-live-store, epic P26). */
+export const LIVE_STORE_ROW: ServiceDef = {
+  name: "live-store",
+  what: "the live store FleetView reads (epic P26)",
+  probe: { docker: "fleet-live-store" },
+  keeper:
+    "docker restart unless-stopped; the Mac's watcher (fleetctl livestore up)",
+  host: MAC_SECTOR,
+  may_run_on: [MAC_SECTOR],
+  locked: RULE_LIVE_STORE,
+};
+
+const CONTAINER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The containers of a service, in the order they start; none for a program. */
+export const boxesOf = (s: ServiceDef): ContainerDef[] =>
+  s.container ? [s.container] : (s.containers ?? []);
+
+/** Why a container's definition cannot be used, or undefined when it can. */
+export function containerProblem(s: ServiceDef): string | undefined {
+  if (s.containers !== undefined && !Array.isArray(s.containers))
+    return `${s.name}: its containers must be a list`;
+  for (const c of boxesOf(s)) {
+    const why = boxProblem(s, c);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+}
+
+function boxProblem(s: ServiceDef, c: ContainerDef): string | undefined {
+  const bad = (what: string) => `${s.name}: its container ${what}`;
+  if (typeof c.name !== "string" || !CONTAINER_NAME_RE.test(c.name))
+    return bad("needs a name (letters, digits, _ . -)");
+  if (typeof c.image !== "string" || !/^[^\s-]\S*$/.test(c.image))
+    return bad("needs an image");
+  for (const p of c.ports ?? [])
+    if (portOf(p) === undefined)
+      return bad(`has the port "${p}"; write <machine port>:<container port>`);
+  for (const v of c.volumes ?? []) {
+    if (!v?.name || !v.path?.startsWith("/") || /[,\n]/.test(v.name + v.path))
+      return bad("has a volume without a name and a path in the container");
+    if (v.data !== undefined && v.data !== "keep" && v.data !== "fresh")
+      return bad(`has a volume whose data is "${v.data}"; it is keep or fresh`);
+  }
+  for (const k of [
+    ...Object.keys(c.env ?? {}),
+    ...Object.keys(c.secrets ?? {}),
+  ])
+    if (!ENV_NAME_RE.test(k)) return bad(`has the setting name "${k}"`);
+  return undefined;
+}
+
+/** The machine's port in a container's `ports` line, or undefined when it is not one. */
+export function portOf(line: string): number | undefined {
+  const m =
+    /^(?:(?:[0-9.]+|\[[0-9a-fA-F:]+\]):)?(\d+):\d+(?:\/(?:tcp|udp))?$/.exec(
+      line,
+    );
+  const n = Number(m?.[1]);
+  return n > 0 && n < 65536 ? n : undefined;
+}
+
+/** One service of a list file, an older list's too, as the program uses it. */
+export function readRow(raw: ServiceDef): ServiceDef {
+  if (raw.name === LIVE_STORE_ROW.name && raw.planned !== undefined)
+    return { ...LIVE_STORE_ROW };
+  const s: ServiceDef = { ...raw, probe: { ...raw.probe } };
+  if (s.primary !== undefined) {
+    delete s.host;
+    if (s.primary !== null) {
+      s.host = s.primary;
+      delete s.primary;
+    }
+  }
+  if (s.backup === null) delete s.backup;
+  if (s.locked === RULE_DOCKER) {
+    delete s.locked;
+    delete s.may_run_on;
+  } else if (s.locked) s.locked = OLD_LOCKS[s.locked] ?? s.locked;
+  return s;
+}
+
 /** Why this service's host, may_run_on and lock do not fit, or undefined when they do. */
 export function hostProblem(s: ServiceDef): string | undefined {
+  if (s.backup && s.backup === s.host)
+    return `${s.name}: its primary and its backup are both ${s.backup}`;
   if (s.host_setting !== undefined && s.host !== undefined)
     return `${s.name}: names its host twice (host and host_setting); the setting is the one copy`;
   const host =
@@ -143,28 +391,41 @@ export function hostProblem(s: ServiceDef): string | undefined {
 export function readServices(fleetHome: string): ServicesFile | undefined {
   for (const f of [servicesPath(fleetHome), legacyServicesPath(fleetHome)]) {
     if (!existsSync(f)) continue;
-    const v = JSON.parse(readFileSync(f, "utf8")) as Partial<ServicesFile>;
-    if (!Array.isArray(v.services))
-      throw new Error(`${f}: "services" must be a list`);
-    for (const s of v.services)
-      if (
-        !s ||
-        typeof s.name !== "string" ||
-        !/^[a-z0-9][a-z0-9-]*$/.test(s.name) ||
-        !s.probe
-      )
-        throw new Error(
-          `${f}: every service needs a name (lower case, digits, -) and a probe`,
-        );
-    for (const s of v.services) {
-      const why = hostProblem(s);
-      if (why !== undefined) throw new Error(`${f}: ${why}`);
-    }
-    for (const s of v.services)
-      (s.probe as { [FLEET_HOME]?: string })[FLEET_HOME] = fleetHome;
-    return { chat: v.chat, services: v.services };
+    return parseServices(readFileSync(f, "utf8"), f, fleetHome);
   }
   return undefined;
+}
+
+/** A list's text as the program uses it; throws, naming `from`, when a service in it cannot be used. */
+export function parseServices(
+  text: string,
+  from: string,
+  fleetHome: string,
+): ServicesFile {
+  const v = JSON.parse(text) as Partial<ServicesFile>;
+  if (!Array.isArray(v?.services))
+    throw new Error(`${from}: "services" must be a list`);
+  for (const s of v.services)
+    if (
+      !s ||
+      typeof s.name !== "string" ||
+      !/^[a-z0-9][a-z0-9-]*$/.test(s.name) ||
+      !s.probe
+    )
+      throw new Error(
+        `${from}: every service needs a name (lower case, digits, -) and a probe`,
+      );
+  const services = v.services.map(readRow);
+  for (const s of services) {
+    const why = hostProblem(s) ?? containerProblem(s);
+    if (why !== undefined) throw new Error(`${from}: ${why}`);
+    (s.probe as { [FLEET_HOME]?: string })[FLEET_HOME] = fleetHome;
+  }
+  return {
+    chat: v.chat,
+    ...(v.machines ? { machines: v.machines } : {}),
+    services,
+  };
 }
 
 /** The plan home sector in the fleet settings of `fleetHome`, or undefined. */
@@ -284,11 +545,21 @@ export function probe(def: ServiceDef, run: Runner = realRun): Answer {
       return a(false, "no pid file");
     }
     if (!(pid > 0)) return a(false, "no pid in its file");
-    return run(["kill", "-0", String(pid)], 5000).code === 0
+    // Windows has no `kill`: every machine has the list now, so the PC looks at its own watcher here too.
+    return run(["kill", "-0", String(pid)], 5000).code === 0 ||
+      (process.platform === "win32" && pidRuns(pid))
       ? a(true, `running, pid ${pid}`)
       : a(false, `pid ${pid} is not running`);
   }
   return a(false, "no probe given");
+}
+function pidRuns(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code === "EPERM";
+  }
 }
 /** The fleet home a pid file under `<fleet home>/` is read from (set by readServices). */
 const FLEET_HOME = Symbol("fleetHome");
@@ -492,6 +763,8 @@ export function installAgents(file: ServicesFile, d: InstallDeps): number {
   let bad = 0;
   for (const s of file.services) {
     if (s.start === undefined && !s.probe.engine) continue;
+    // The program came with a launch agent of its own; two would start it twice.
+    if (s.agent !== undefined) continue;
     const label = agentLabel(s.name);
     const f = posix.join(dir, `${label}.plist`);
     if (d.dryRun) {

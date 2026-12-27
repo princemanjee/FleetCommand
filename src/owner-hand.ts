@@ -9,11 +9,10 @@
 //
 // What this does not stop: a program that makes the owner's desktop start the command for it. That takes a deliberate
 // step; leaving something out no longer does.
-import { spawnSync } from "node:child_process";
 import { processStarted } from "./check-procs.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { sampleProcessesWindows } from "./process-tree.ts";
+import { sampleParents } from "./process-tree.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -52,22 +51,6 @@ const plainName = (command: string) =>
     .replace(/^-/, "")
     .replace(/\.exe$/, "");
 
-function processes(): Map<number, { ppid: number; name: string }> | undefined {
-  if (process.platform === "win32") return sampleProcessesWindows();
-  const r = spawnSync("ps", ["-axo", "pid=,ppid=,comm="], {
-    encoding: "utf8",
-    timeout: 10_000,
-  });
-  if (r.error !== undefined || r.status !== 0) return undefined;
-  const out = new Map<number, { ppid: number; name: string }>();
-  for (const line of r.stdout.split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
-    if (m !== null)
-      out.set(Number(m[1]), { ppid: Number(m[2]), name: m[3] as string });
-  }
-  return out;
-}
-
 /** Windows keeps the id of a parent that has ended, and gives that id to a later program: that one is no parent. */
 function startedLater(parent: number, child: number): boolean {
   if (process.platform !== "win32") return false;
@@ -78,18 +61,19 @@ function startedLater(parent: number, child: number): boolean {
 
 /** The programs above this one, the nearest first; undefined when the system cannot say. */
 export function ancestors(): Ancestor[] | undefined {
-  const all = processes();
-  if (all === undefined) return undefined;
+  const names = new Map<number, string>();
+  const parents = sampleParents(names);
+  if (parents === undefined) return undefined;
   const out: Ancestor[] = [];
   const seen = new Set([process.pid]);
   let child = process.pid;
   for (;;) {
-    const pid = all.get(child)?.ppid;
-    const at = pid === undefined ? undefined : all.get(pid);
-    if (pid === undefined || at === undefined || seen.has(pid)) return out;
+    const pid = parents.get(child);
+    const name = pid === undefined ? undefined : names.get(pid);
+    if (pid === undefined || name === undefined || seen.has(pid)) return out;
     if (startedLater(pid, child)) return out;
     seen.add(pid);
-    out.push({ pid, name: plainName(at.name) });
+    out.push({ pid, name: plainName(name) });
     child = pid;
   }
 }

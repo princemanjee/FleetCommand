@@ -12,10 +12,13 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
   article,
   findItem,
-  findRepoRoot,
+  findPlanRoot,
+  lentPlanLine,
   type Plan,
   PlanError,
   type PlanItem,
@@ -281,7 +284,7 @@ export function renderBrief(input: BriefInput): string {
     `  ${rea ? "You are to study a program with REA's tools, plan, build and check what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
     `  id: ${item.id}`,
     `  title: ${item.title}`,
-    `  priority: ${item.priority ?? "normal"}`,
+    `  priority: ${countedPriority(plan, item).priority}`,
     `  status: ${item.status}`,
     `  depends on: ${dependenciesOf(plan, item)}`,
   ];
@@ -353,6 +356,8 @@ export interface BriefCommandOptions {
   sitrep?: SitrepFetch;
   /** Ledger options for the Sitrep's record. */
   ledger?: LedgerOptions;
+  /** Merges the project's plan with the plan home's first; tests pass a stand-in. */
+  homePull?: (root: string) => Promise<HomePullResult>;
 }
 
 interface BriefArgs {
@@ -414,11 +419,18 @@ export async function runBriefCommand(
     const { task, kind, root } = parseBriefArgs(args.slice(1));
     const platform = o.platform ?? (process.platform as Platform);
     const opts = { platform, home: o.home };
-    const repo = findRepoRoot(root, opts);
+    const from = findPlanRoot(root, opts);
+    const repo = from.root;
+    const lent = lentPlanLine(from);
+    if (lent !== undefined) o.err(`fleetctl brief render: ${lent}`);
     if (!existsSync(joinPath(opts, repo, SILO_DIR)))
       throw new BriefError(
         `${repo} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
       );
+    // Not the plan home: the home's plan first, as `task show` reads it (task P30.SS1.SH1.T87).
+    const pulled = await (o.homePull ?? pullFromHome)(repo);
+    if (pulled.state === "timed-out" || pulled.state === "failed")
+      o.err(`fleetctl brief render: ${pulled.line}`);
     const plan = requirePlan(repo, opts);
     const item = requireBriefTask(findItem(plan, task));
     const { charter } = loadCharter(repo, opts);

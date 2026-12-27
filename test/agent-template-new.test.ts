@@ -124,12 +124,12 @@ describe("template new --dry-run", () => {
     );
     expect(ok.out).toContain('rank = "lieutenant"');
     const bad = await run(
-      ["probe", "--from", "builder", "--rank", "admiral", "--dry-run"],
+      ["probe", "--from", "builder", "--rank", "ensign", "--dry-run"],
       home,
       root,
     );
     expect(bad.code).toBe(1);
-    expect(bad.out).toContain('rank "admiral" must be one of');
+    expect(bad.out).toContain('rank "ensign" must be one of');
   });
 
   test("a read-only kit on a template with write tools drops the write tools and says so", async () => {

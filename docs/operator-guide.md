@@ -52,7 +52,7 @@ The installer installs Herdr, `fleetctl`, FleetView and the agent programs, and 
 xattr -d com.apple.quarantine ~/.local/bin/fleetctl
 ```
 
-**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has the one-line installer (`install.sh`, above) and no download yet, so it clones and builds with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
+**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has the one-line installer (`install.sh`, above), which from release 0.10.2 downloads the Linux build for x64 or arm64 and otherwise clones and builds with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
 
 ### Verify `fleetctl` on `PATH`
 
@@ -123,7 +123,7 @@ fleetctl install ui
 herdr-app do layout.switch --name fleet-view
 ```
 
-- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
+- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working only while an agent works on it, started, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
 
 ### Upgrade FleetCommand (one command)
 
@@ -238,6 +238,15 @@ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --by fleet-admiral
 
 To start one Task without them, say so from your own terminal: `fleetctl dispatch <task> --owner-override "<your words>"`. The words are recorded on the Task.
 
+Say which files each Task will change, so two Tasks never change the same ones at once:
+
+```sh
+fleetctl plan set P1.SS1.SH1.T1 --files "src/camera.ts, docs/"   # none when it changes no file
+fleetctl clashes                                                  # which open branches clash, and the best merge order
+```
+
+A Task is not started while an unmerged Task changes the same files, and not accepted while its branch clashes with main or with a Task ahead of it in the merge line. The message names the Task and the files. Wait for that Task, or go on with a written reason, which the ledger keeps: `--despite-clash "<why>"` on `fleetctl dispatch`, `fleetctl task accept` or `fleetctl land retry`. The Director starts no build Task that has no list.
+
 ### Step 5: Launch the Ship and dispatch a Commander
 
 Launch the Ship (creates integration branch `fleet/ship/sprint-P1.SS1.SH1` without touching your checked-out working tree):
@@ -348,7 +357,7 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
 
 ### Steering Commanders, decisions, Captains, and Fighters
 
-- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts; a working Commander gets it at its next step, an idle one has it typed into its terminal, and `inbox list` says whether it was read):
+- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts; a working Commander gets it at its next step, an idle one has it typed into its terminal, and `inbox list` says whether it was read; for a Commander on another machine it goes into the inbox there, or the answer is `NOT SENT yet` with the reason):
   ```sh
   fleetctl inbox send <task-id> "Keep scope to src/auth.ts only."
   fleetctl inbox list <task-id>
@@ -367,7 +376,7 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
   fleetctl proof run
   fleetctl report done "Implemented and verified" --proof .fleet/proof/<task-id>.json
   ```
-  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
+  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` (the plan status `review`), and its agent `finished` in `fleetctl agent ls` once it stops working; it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
   ```sh
   fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --reason "Matches ops.toml" --option "JSON" --reason "Easier to parse" --recommend 1
@@ -499,7 +508,7 @@ The Decisions page lists what waits on you, by repository. Its behaviour:
 - A decision of another fleet, in a shared group, is recorded on that fleet, not on this one.
 - Open decisions recorded in the repository's `.scratch/` and `docs/adr/` files are held automatically, so they appear with the others. `fleetctl bearings` lists them.
 
-When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:
+When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. A new question offers three choices: **Publish this and later changes** (recommended, a yes that lasts), **Publish this once**, and **Not now**. Only an answer to such a question lasts; an answer given before this counts once. Your answer holds until you change it: after **Publish this and later changes**, later manuals changes publish with no new question; after **Not now**, nothing is published and you are not asked again. To change it, tell the First Mate (`fleetctl hold docs-answer publish|not-now|ask`). A First Mate's own answer does not hold. An answer you type in your own words stops publishing until the First Mate, who is told your words, sets which you meant. A deferred question stops publishing until it is answered. A stop given while the Mac builds holds back the push; a machine with GitHub access pushes by itself as soon as it has built, so a stop given during that build is too late. When the First Mate records your answer for you with `hold answer`, it adds `--owner-words`; without it the answer is the First Mate's own and does not hold. When you choose to publish:
 
 - `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
 - One publish runs at a time. A second one for the same commit says one is running, waits, and ends with the same result.
@@ -840,7 +849,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 
 | # | Step | Command | Expected outcome |
 | --- | --- | --- | --- |
-| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.10.2 (abc1234 2026-12-16)`), exit `0` |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.10.3 (abc1234 2026-12-16)`), exit `0` |
 | 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
 | 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
 | 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |
@@ -851,7 +860,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 8a | Break down and approve | `fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...`, then `fleetctl hold ... "Approve the spec <file> at commit <commit>?"` and `fleetctl answer <id> --option 1 --by fleet-admiral` | `fleetctl doctor` prints no `plan: no spec ...` line; without this step the dispatch of step 10 is refused |
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
-| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |
+| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`working`, `waiting for orders` or `asks a question`), berth `in-use`, `git status --porcelain` empty |
 | 12 | Report & clean up (optional) | `fleetctl proof run --command "git cat-file -e HEAD"`, then `fleetctl report done "..." --proof .fleet/proof/P1.SS1.SH1.T1.json` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
 
 ### Recorded Checklist Runs

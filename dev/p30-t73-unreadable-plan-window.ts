@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T73 proof: the Tasks tab and the Decisions page of a real, hidden Herdr window on a throwaway
 // home, core and project with a made-up plan: first with a normal plan, then after the project's shared copy
-// (`.fleet-plan/plan.json`) was made unreadable and a plan write was made on top. The Tasks and the decision must
+// (`.fleet-plan/v2/plan.json`) was made unreadable and a plan write was made on top. The Tasks and the decision must
 // still be there, the write must show, and the unreadable file must be byte for byte as it was left. The owner's
 // window, fleet home and projects are never touched; the chat pane is closed, so no chat is in a picture.
 //   bun dev/p30-t73-unreadable-plan-window.ts <out folder>
@@ -55,7 +55,7 @@ const home = join(tree, "home");
 const SD = "Lighthouse";
 const repo = join(tree, SD);
 const SH = "P1.SS1.SH1";
-const sharedFile = join(repo, ".fleet-plan", "plan.json");
+const sharedFile = join(repo, ".fleet-plan", "v2", "plan.json");
 mkdirSync(home);
 mkdirSync(repo);
 
@@ -245,7 +245,10 @@ try {
   ]);
   const decision = /(P\S+\.D\d+)/.exec(held)?.[1] ?? "";
   note(`decision held: ${decision}`);
-  check(existsSync(sharedFile), "the plan is shared (.fleet-plan/plan.json)");
+  check(
+    existsSync(sharedFile),
+    "the plan is shared (.fleet-plan/v2/plan.json)",
+  );
   check(listHasAll(), "plan list names the five Tasks");
 
   core = startCore(hc, home);

@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import {
   fsIsFile,
   needsShell,
@@ -158,6 +159,7 @@ function createRpc(
 ) {
   let nextId = 0;
   let buffer = "";
+  const decoder = new StringDecoder("utf8");
   const pending = new Map<number, Pending>();
   const notificationHandlers = new Set<NotificationHandler>();
   const closeHandlers: Array<(error: Error) => void> = [];
@@ -175,8 +177,10 @@ function createRpc(
     pending.clear();
   };
 
-  const feed = (text: string): void => {
-    buffer += text;
+  const feed = (chunk: Buffer): void => {
+    // A chunk may end in the middle of a letter: the decoder keeps its first bytes for the next chunk. Decoding
+    // each chunk alone damaged such a letter in a large reply, unseen (task P30.SS1.SH1.T108).
+    buffer += decoder.write(chunk);
     let at = buffer.indexOf("\n");
     while (at >= 0) {
       const line = buffer.slice(0, at).trim();
@@ -286,7 +290,7 @@ export function openHcSession(opts: HcSessionOptions = {}): HcStreamSession {
     () => closed,
   );
 
-  child.stdout?.on("data", (chunk: Buffer) => rpc.feed(chunk.toString("utf8")));
+  child.stdout?.on("data", (chunk: Buffer) => rpc.feed(chunk));
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString("utf8");
   });
@@ -406,7 +410,7 @@ export function openSocketSession(
       );
     }, timeoutMs);
 
-    socket.on("data", (chunk: Buffer) => rpc.feed(chunk.toString("utf8")));
+    socket.on("data", (chunk: Buffer) => rpc.feed(chunk));
     socket.on("error", (e: NodeJS.ErrnoException) => {
       if (!connected) {
         clearTimeout(connectTimer);

@@ -21,7 +21,7 @@ export function runGitHidden(
     encoding: "utf8",
     windowsHide: true,
     ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
-    // A shared plan read back from git (`git show :2:.fleet-plan/plan.json`) is over 1 MB, spawnSync's default
+    // A shared plan read back from git (`git show :2:.fleet-plan/v2/plan.json`) is over 1 MB, spawnSync's default
     // limit, for FleetCommand (task P8.SS1.SH1.T90).
     maxBuffer: 256 * 1024 * 1024,
     ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
@@ -46,6 +46,8 @@ export function runGitFree(
   args: string[],
   timeoutMs?: number,
   env?: Record<string, string>,
+  /** Text for git's standard input. */
+  input?: string,
 ): Promise<{ code: number; out: string; err: string; timedOut?: boolean }> {
   starts += 1;
   return new Promise((res) => {
@@ -78,6 +80,8 @@ export function runGitFree(
         });
       },
     );
-    child.stdin?.end();
+    // git may end before it has read everything; its exit code says why.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
 }

@@ -26,9 +26,13 @@ import {
 } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { planGateOf } from "./plan-gate.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
-  findSpacedockRoot,
+  findPlanRoot,
   forFirstMate,
+  lentPlanLine,
+  type Plan,
   PlanError,
   type PlanItem,
   readPlan,
@@ -235,6 +239,7 @@ function lastOrder(
 
 function taskStatus(
   root: string,
+  plan: Plan,
   i: PlanItem,
   reports: LedgerRecord[],
   o: StatusOptions,
@@ -245,7 +250,7 @@ function taskStatus(
     id: i.id,
     title: i.title,
     status: i.status,
-    priority: i.priority ?? "normal",
+    priority: countedPriority(plan, i).priority,
     ...(i.blocked_reason ? { blockedReason: i.blocked_reason } : {}),
     ...(r === undefined
       ? {}
@@ -286,7 +291,7 @@ export function readStatus(
   const inFlight = tasks
     .filter((t) => IN_FLIGHT.includes(t.status))
     .sort((a, b) => (a.ref ?? 0) - (b.ref ?? 0))
-    .map((t) => taskStatus(root, t, byTask.get(t.id) ?? [], o));
+    .map((t) => taskStatus(root, plan as Plan, t, byTask.get(t.id) ?? [], o));
   const queued = tasks.filter(
     (t) => t.status === "todo" || t.status === "backlog",
   ).length;
@@ -383,7 +388,7 @@ export function readTimeline(
   entries.sort((a, b) => a.at.localeCompare(b.at));
   return {
     spacedock: nameOf(root),
-    task: taskStatus(root, item, reports, o),
+    task: taskStatus(root, plan as Plan, item, reports, o),
     desc: item.desc,
     entries,
   };
@@ -553,6 +558,8 @@ export interface StatusCommandOptions {
    * unless FLEETCTL_NO_LIVESTORE_CHECK=1 (the test preload sets it), and then the answer has no `livestore`.
    */
   liveStore?: () => Promise<LiveStoreSummary>;
+  /** Merges the project's plan with the plan home's first; tests pass a stand-in. */
+  homePull?: (root: string) => Promise<HomePullResult>;
 }
 
 function summaryOptions(o: StatusCommandOptions, home: string): SummaryOptions {
@@ -615,8 +622,23 @@ export async function runStatusCommand(
   try {
     const docks: { name: string; path: string }[] = [];
     if (root !== undefined || task !== undefined) {
-      const top = findSpacedockRoot(root ?? ".", { platform, home });
+      const from = findPlanRoot(root ?? ".", { platform, home });
+      const top = from.root;
+      const lent = lentPlanLine(from);
+      if (lent !== undefined) o.err(`fleetctl status: ${lent}`);
       docks.push({ name: nameOf(top), path: top });
+      // Not the plan home: the home's plan first, as `task show` reads it (task P30.SS1.SH1.T87). The
+      // whole-fleet read stays files only; the watcher keeps those copies fresh.
+      const pulled = await (
+        o.homePull ??
+        ((r) =>
+          pullFromHome(
+            r,
+            o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome },
+          ))
+      )(top);
+      if (pulled.state === "timed-out" || pulled.state === "failed")
+        o.err(`fleetctl status: ${pulled.line}`);
     } else
       for (const d of listSpacedocks({
         platform,

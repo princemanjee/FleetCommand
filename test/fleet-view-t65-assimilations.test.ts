@@ -317,7 +317,7 @@ describe("wiring", () => {
       '{ id: "assimilations", icon: "box", img: "assimilations.png"',
     );
     expect(src("toolbar.js")).toContain(
-      'assimilations: { left: "rail", right: "hidden" }',
+      'assimilations: { left: "rail", right: "rail" }',
     );
     expect(src("workspace.js")).toContain(
       'v.kind === "assimilations") body = assimilationsView',

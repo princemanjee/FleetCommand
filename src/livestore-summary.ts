@@ -50,6 +50,7 @@ const TASK_FIELDS = [
   "agent",
   "assignee",
   "priority",
+  "order",
   "created",
   "started",
   "completed",
@@ -102,6 +103,7 @@ const AGENT_FIELDS = [
   "line",
   "reportAt",
   "asleep",
+  "sleptAt",
   "at",
 ];
 
@@ -183,7 +185,10 @@ export class Summaries {
       if (
         v !== null &&
         !v.gone &&
-        (isObj(v.live) || OPEN_REPORTS.includes(String(v.state)))
+        // One that sleeps is in every page's closed "Asleep" group, whatever it reported last (task P30.SS1.SH1.T63).
+        (isObj(v.live) ||
+          OPEN_REPORTS.includes(String(v.state)) ||
+          v.asleep === true)
       )
         d.agents.set(id, agentRow(v));
       else d.agents.delete(id);
@@ -294,7 +299,17 @@ export class Summaries {
       counts: Object.fromEntries(Object.entries(counts).sort(byKey)),
       tasks,
       undated,
-      agents: Object.fromEntries([...d.agents].sort(byKey)),
+      // An agent put to sleep whose Task is finished since sleeps no more: it is over.
+      agents: Object.fromEntries(
+        [...d.agents]
+          .filter(
+            ([, a]) =>
+              a.live !== undefined ||
+              OPEN_REPORTS.includes(String(a.state)) ||
+              d.tasks.get(String(a.task ?? ""))?.row.status !== "done",
+          )
+          .sort(byKey),
+      ),
       open: [...d.open].sort(),
       recent: [...d.answered]
         .sort((a, b) => b[1].localeCompare(a[1]))

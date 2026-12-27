@@ -129,7 +129,7 @@ describe("new task in an epic (t156)", () => {
 
   it("an engine epic with no tasks is not told to run hp epic plan", () => {
     expect(src("taskpanel.js")).toContain(
-      'isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." :',
+      "isEngineProject(p) ? `No tasks yet: Add task puts one in this ${word}.` :",
     );
   });
 });
@@ -163,8 +163,11 @@ describe("Plan tab task panel (t156)", () => {
       /function selectTask\(p, s, id\) \{[\s\S]*?InputState\.new\(/,
     );
     expect(pv).not.toContain("s.input ??= InputState.new");
-    // Task P10.SS1.SH1.T84: a work item is selected the same way, to show its detail.
-    expect(pv).toContain("if (isTask || isItem) selectTask(p, s, item.id);");
+    // Task P30.SS1.SH1.T62: a row of any level is selected the same way, by its click (planeditview.js planRow -> pick).
+    expect(pv).toContain("pick: (id) => selectItem(p, s, id),");
+    expect(pv).toMatch(
+      /function selectItem\(p, s, id\) \{\s*selectTask\(p, s, id\);/,
+    );
     expect(pv).toContain("selectTask(p, s, x.id); cx.notify();");
   });
 
@@ -255,7 +258,7 @@ describe("agent Remove ends its terminal (t156)", () => {
   it("the terminal is looked up when Remove is clicked, before the roster row goes", () => {
     const a = src("actions.js");
     expect(a).toContain("const term = liveAgent(p, name) ?? live;");
-    expect(a).toContain('run("terminal.kill", { terminal: term.address })');
+    expect(a).toContain("stopTreeSaid(term.address, name)");
   });
 });
 
@@ -265,7 +268,7 @@ describe("opening a task from a chat-less mode (t156)", () => {
     // a task panel that comes with the mode change makes applyMode open the chat (no rail slide racing it)
     expect(sb).toContain('applyMode(mode, cx, tpNew ? "open" : undefined)');
     expect(sb).toMatch(
-      /if \(modeMoved\) \{[^}]*\}\s*else if \(fresh\(tp\) && chatState\(\) === "hidden"\)/,
+      /if \(modeMoved\) \{[^}]*\}[\s\S]{0,160}?else if \(fresh\(tp\) && chatState\(\) !== "open"\)/,
     );
     const tb = src("toolbar.js");
     expect(tb).toContain("export function applyMode(mode, cx, right)");
@@ -375,7 +378,7 @@ describe("chat quick answers (t156)", () => {
     const ch = src("chat.js");
     expect(ch).toContain("this.item(t, e, i, list[i - 1], list)");
     expect(ch).toContain(
-      ".when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)",
+      ".when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)",
     );
   });
 });
@@ -400,7 +403,7 @@ describe("agent Remove (t156)", () => {
         '{ id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {',
       ),
     );
-    const kill = rm.indexOf('run("terminal.kill", { terminal: term.address })');
+    const kill = rm.indexOf("stopTreeSaid(term.address, name)");
     const roster = rm.indexOf('await change(["agent", "rm", name]');
     expect(kill).toBeGreaterThan(0);
     expect(roster).toBeGreaterThan(kill);

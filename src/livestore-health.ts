@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { BackupSetup } from "./livestore-backup.ts";
 import {
   connectNats,
   kvGet,
@@ -21,6 +22,12 @@ import { refuseRealWrite } from "./test-guard.ts";
 
 export const SECRET_FEED = "livestore-feed";
 export const SECRET_WINDOW = "livestore-window";
+/**
+ * On the two machines of a store with a backup only. Each has a name of its own: the fleet shares its secrets, and of two
+ * values under one name it keeps the newest on every machine (src/secret-sync.ts).
+ */
+export const keeperSecret = (machine: string): string =>
+  `livestore-keeper-${machine}`;
 export const JOIN_FILE = "join.json";
 export const TCP_PORT = 4222;
 export const WS_PORT = 8080;
@@ -82,6 +89,52 @@ export function writeJoin(fleetHome: string, j: JoinRecord): void {
   renameSync(tmp, joinPath(fleetHome));
 }
 
+/**
+ * Who is in charge of a store with a backup, as this machine last saw it (task P27.SS1.SH2.T2). Its feed and its windows
+ * read this file and start no program for it. A store without a backup has none.
+ */
+export interface Charge {
+  /** Null while no machine is known to be in charge. */
+  holder: string | null;
+  term: number;
+  since_ms: number;
+  reason: string;
+  /** Where the store in charge (or the last one that was) answers this machine. */
+  host: string;
+  tcpPort: number;
+  wsPort: number;
+  /** What is not as it should be now, for the page. */
+  notice: string | null;
+  setup: BackupSetup;
+}
+
+export const CHARGE_FILE = "charge.json";
+export const chargePath = (fleetHome: string): string =>
+  join(storeDir(fleetHome), CHARGE_FILE);
+
+export function readCharge(fleetHome: string): Charge | null {
+  try {
+    const c = JSON.parse(readFileSync(chargePath(fleetHome), "utf8")) as Charge;
+    return typeof c.host === "string" &&
+      c.host !== "" &&
+      Number.isInteger(c.term) &&
+      Array.isArray(c.setup?.voters)
+      ? c
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The join record with the address of the store in charge now: what every sign-in to the store uses. */
+export function storeNow(fleetHome: string): JoinRecord | null {
+  const j = readJoin(fleetHome);
+  const c = j === null ? null : readCharge(fleetHome);
+  return j === null || c === null
+    ? j
+    : { ...j, host: c.host, tcpPort: c.tcpPort, wsPort: c.wsPort };
+}
+
 export function tcpUrl(j: JoinRecord): string {
   return `nats://${j.host}:${j.tcpPort}`;
 }
@@ -135,7 +188,7 @@ export interface SelfHealth {
 
 /** This machine's own place: joined (a join record), reachable (the feed user signs in over TCP), its lag. */
 export async function selfHealth(o: HealthOptions): Promise<SelfHealth> {
-  const j = readJoin(o.fleetHome);
+  const j = storeNow(o.fleetHome);
   if (j === null) return { joined: false, reachable: false, lagSeconds: null };
   const connect = o.connect ?? connectNats;
   const now = o.now ?? Date.now;
@@ -227,7 +280,7 @@ export async function liveStoreSummary(
   o: SummaryOptions,
 ): Promise<LiveStoreSummary> {
   const grants = readGrants(o.fleetHome);
-  const self = readJoin(o.fleetHome);
+  const self = storeNow(o.fleetHome);
   const machines: LiveStoreSummary["machines"] = {};
   const connect = o.connect ?? connectNats;
   const now = o.now ?? Date.now;

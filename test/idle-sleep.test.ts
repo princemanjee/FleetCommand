@@ -250,12 +250,22 @@ const dockOf = (repo: string): SleepSpacedock => ({
   name: SPACEDOCK,
   records: ledgerOf(repo),
 });
-const pass = (c: ReturnType<typeof core>, repo: string, afterMs = 30 * MIN) =>
+/** What the agent left running: none, unless a test says otherwise (`null`: its programs cannot be read). */
+type Jobs = Array<{ pid: number; started: string; name?: string }> | null;
+const pass = (
+  c: ReturnType<typeof core>,
+  repo: string,
+  afterMs = 30 * MIN,
+  jobs: Jobs = [],
+  log: string[] = [],
+) =>
   sleepPass(c.client, [dockOf(repo)], {
     afterMs,
     now: () => NOW,
     home: base,
     ledger: LEDGER,
+    jobs: async () => jobs ?? undefined,
+    log: (line) => log.push(line),
   });
 
 describe("idle sleep", () => {
@@ -299,6 +309,28 @@ describe("idle sleep", () => {
     expect(await pass(quick, repo, MIN)).toHaveLength(1);
   });
 
+  test("an idle Commander that left a dev server or a job running is not put to sleep (ticket W5)", async () => {
+    // Closing it would end the job with it: everything an agent started ends with its terminal.
+    const { repo, berth } = await dispatchedRepo();
+    await withSession(repo, berth);
+    const busy = core(berth, "idle", NOW - 90 * MIN);
+    const log: string[] = [];
+    const server = [{ pid: 4242, started: "x", name: "bun" }];
+    expect(await pass(busy, repo, 30 * MIN, server, log)).toEqual([]);
+    expect(busy.killed).toEqual([]);
+    expect(log.join("\n")).toContain(
+      "not put to sleep, t1 still runs bun (4242)",
+    );
+    // Neither is one whose programs cannot be read: what it left is then not known.
+    const unread = core(berth, "idle", NOW - 90 * MIN);
+    expect(await pass(unread, repo, 30 * MIN, null, log)).toEqual([]);
+    expect(unread.killed).toEqual([]);
+    expect(log.at(-1)).toContain("could not be read");
+    expect(ledgerOf(repo).some((r) => r.kind === SLEEP_EVENT)).toBe(false);
+    // With nothing left running it sleeps as before.
+    expect(await pass(busy, repo)).toHaveLength(1);
+  });
+
   // Task P30.SS1.SH1.T71. Seen on the Mac on 25 Dec: seven agents waited for the machine's test lock
   // with nothing on their screens, were closed as idle after 30 minutes, and lost their place.
   test("a Commander whose test run waits in the machine's queue, or is going, is not idle", async () => {
@@ -311,6 +343,8 @@ describe("idle sleep", () => {
         now: () => NOW,
         home: base,
         ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
         testRun: (root, task) =>
           taskTestRun(lock, root, task, { alive: () => true }),
       });
@@ -377,6 +411,8 @@ describe("idle sleep", () => {
         now: () => NOW,
         home: base,
         ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
         testRun: () => undefined,
         readScreen,
         log: (l) => lines.push(l),
