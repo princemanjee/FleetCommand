@@ -26,13 +26,16 @@
 // While the Mac's screen is locked a hidden window is given no frames: it draws only when a picture is asked for, and
 // what a draw starts (a read, a command) shows at the next. So a frame is asked for every second while the proof waits.
 //
-// Usage (from a source checkout, on a Mac): bun dev/p21-comments-proof.ts <out folder> [numbers]
+// Usage (from a source checkout, on a Mac): bun dev/p21-comments-proof.ts <out folder> [numbers | pictures [lcars]]
 // `numbers` takes only 11 to 11e, with no agent, in about a minute.
+// `pictures` takes the pages for review in one look, with one real agent: plan, tasks and changes in <out>/comments, and the
+// dashboard with a notice over the full chat and after leaving it in <out>/dashboard. The window has a made-up, empty home.
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -76,6 +79,9 @@ const out = resolve(process.argv[2] ?? "p21-comments");
 mkdirSync(out, { recursive: true });
 /** Only pictures 11 to 11e, with no agent, in about a minute. */
 const onlyNumbers = process.argv[3] === "numbers";
+/** Only the pages for review, in one look. */
+const onlyPictures = process.argv[3] === "pictures";
+const look = process.argv[4] === "lcars" ? "fleet-view-lcars" : "fleet-view";
 const FAR_TASK = `${SHIP}.T7`;
 const started = Date.now();
 const say = (l: string): void =>
@@ -224,6 +230,13 @@ function addTyping(mod: string) {
   if (typed) { setShared("mp.planCmd", { id: typed[1], at: Date.now(), tab: "comments", typed: typed[2] }); const v = shared("mp.view"); setShared("mp.view", { ...v, at: Date.now() }); showCenter("mp-view"); return; }
 `,
   );
+  // A notice, raised by FleetView's own function, to see where it stands.
+  put(
+    "palette.js",
+    "  const ps = /^plan-(select",
+    `  if (c === "proof-notice") { toast("Comment sent", "Sent to T1's agent as message 0001", "success"); return; }
+`,
+  );
   put(
     "planview.js",
     "        if (pc.details)",
@@ -253,9 +266,13 @@ const drawn = (task: string): number | null | undefined =>
 /** Open the window on `m`'s project and wait until it has drawn the plan and measured this computer. */
 async function openWindow(m: Machine) {
   mkdirSync(appHome);
+  // The window reads a made-up, empty home, so no page shows this computer's own sessions or spending.
+  const user = join(root, "user");
+  mkdirSync(user, { recursive: true });
   // No update is offered in the pictures, and the running version's notes count as read.
   const env = {
     ...m.core.env,
+    ...(onlyPictures ? { HOME: user } : {}),
     HERDR_APP_HOME: appHome,
     HERDR_APP_PATH: app,
     HERDR_APP_NO_UPDATE: "1",
@@ -355,7 +372,7 @@ process.exit(await main(a));
   });
   say(`the window is opened (${win.how}), herdr-app ${version}`);
   await until("the window", 60, () => run("status").status === 0);
-  run("do", "layout.switch", "--name", "fleet-view");
+  run("do", "layout.switch", "--name", look);
   draw = () => void run("shot", join(root, "frame.png"));
   // Opened once: each opening of a page starts its read again.
   run("do", "fleet-view.go:project:dock@plan");
@@ -468,6 +485,35 @@ async function agentOn(m: Machine, task: string) {
     },
   };
 }
+/** The watcher on `m`, doing only what types a message to its agent. */
+const watch = (m: Machine) =>
+  runWatcher({
+    fleetHome: m.core.env.FLEET_HOME as string,
+    connect: { env: m.core.env },
+    signal: stop.signal,
+    log: (l) => say(`  watcher here: ${l}`),
+    verifyMs: null,
+    monitorMs: null,
+    tokensMs: null,
+    rosterMs: null,
+    clonesMs: null,
+    providerMs: null,
+    routeMs: null,
+    memoryMs: null,
+    kernelMs: null,
+    macSecurityMs: null,
+    brandMs: null,
+    servicesMs: null,
+    fleetMainMs: null,
+    unblockMs: null,
+    liveFeed: null,
+    deltaSync: null,
+    loopsMs: null,
+    answerMs: null,
+    standingMs: null,
+    sleepAfterMs: null,
+    landMs: null,
+  });
 async function everything() {
   const near = machine("near");
   const far = machine("far");
@@ -523,32 +569,7 @@ async function everything() {
   await wait(2000);
   await type(TASK, ask);
   w.shot("1-sent");
-  watching = runWatcher({
-    fleetHome: near.core.env.FLEET_HOME as string,
-    connect: { env: near.core.env },
-    signal: stop.signal,
-    log: (l) => say(`  watcher here: ${l}`),
-    verifyMs: null,
-    monitorMs: null,
-    tokensMs: null,
-    rosterMs: null,
-    clonesMs: null,
-    providerMs: null,
-    routeMs: null,
-    memoryMs: null,
-    kernelMs: null,
-    macSecurityMs: null,
-    brandMs: null,
-    servicesMs: null,
-    fleetMainMs: null,
-    unblockMs: null,
-    liveFeed: null,
-    deltaSync: null,
-    loopsMs: null,
-    answerMs: null,
-    sleepAfterMs: null,
-    landMs: null,
-  });
+  watching = watch(near);
   await until("the comment delivered", 60, () =>
     ["delivered", "completed"].includes(find(TASK, ask)?.receipt?.state ?? ""),
   );
@@ -627,6 +648,88 @@ async function everything() {
   await numbers(near, w);
 }
 
+/** The pages for review: see the head. */
+async function pictures() {
+  for (const d of ["comments", "dashboard"])
+    mkdirSync(join(out, d), { recursive: true });
+  const near = machine("near");
+  // The fleet is shown under a made-up name, never this computer's.
+  const home = near.core.env.FLEET_HOME as string;
+  const settings = join(home, "settings.json");
+  const had = existsSync(settings)
+    ? JSON.parse(readFileSync(settings, "utf8"))
+    : { schema_version: 1 };
+  writeFileSync(
+    settings,
+    JSON.stringify({ ...had, fleet_name: "proof-mac", name: "proof-mac" }),
+  );
+  writeFileSync(join(home, "fleet.name"), "proof-mac\n");
+  const agent = await agentOn(near, TASK);
+  const w = await openWindow(near);
+  await Promise.all([agent.firstTurn(), w.measured()]);
+  watching = watch(near);
+  const name = (page: string) =>
+    `${page}-${look === "fleet-view" ? "plain" : "lcars"}`;
+  const find = (text: string) =>
+    comments(near, TASK).find((c) => c.text === text);
+  const type = async (text: string) => {
+    w.do(`proof-type:${TASK}|${text}`);
+    await until(`"${text}" on the card`, 20, () => {
+      const c = find(text);
+      return c?.receipt !== undefined || c?.notSent !== undefined;
+    });
+  };
+  w.do(`plan-comments:${TASK}`);
+  await wait(2000);
+  const ask = `Please answer this comment on the card with the word ${word}`;
+  await type(ask);
+  await until("the agent's answer and the last receipt", 120, async () => {
+    await agent.nudge();
+    return (
+      comments(near, TASK).some(
+        (c) => c.kind === "agent" && c.text.includes(word),
+      ) && find(ask)?.receipt?.state === "completed"
+    );
+  });
+  // The watcher would start the ended agent again.
+  stop.abort();
+  await watching;
+  await agent.end();
+  await type("One more thing");
+  if (find("One more thing")?.notSent === undefined)
+    throw new Error("the ended agent was not said");
+  await wait(7000);
+  w.shot(join("comments", name("plan")));
+  const copy = join(near.repo, ".fleet", "spacedock", `cmd-${TASK}`);
+  writeFileSync(join(copy, "lantern.txt"), "a lantern\nits light\n");
+  near.fleetctl(
+    ...["task", "note", TASK, "Comment on lantern.txt:2: Which light?"],
+    ...["--by", "ty", "--no-send"],
+  );
+  w.do("go:project:dock@tasks");
+  await wait(7000);
+  w.shot(join("comments", name("tasks")));
+  w.do(`changes:dock|${TASK}|open`);
+  await wait(6000);
+  w.do(`changes:dock|${TASK}|pick|lantern.txt`);
+  await wait(4000);
+  w.shot(join("comments", name("changes")));
+
+  w.do("dashboard");
+  await wait(5000);
+  w.do("chat-full");
+  await wait(3000);
+  w.do("proof-notice");
+  await wait(2000);
+  w.shot(join("dashboard", name("notice-over-full-chat")));
+  w.do("chat-full");
+  await wait(2000);
+  w.shot(join("dashboard", name("after-leaving-full-chat")));
+  const errors = w.errors();
+  say(`the window reports ${errors}`);
+  if (errors !== '"errors": []') throw new Error("the window has errors");
+}
+
 /**
  * The number on a card whose tab is closed: the other card's tab is the open one. The window reads the store every 5
  * minutes and at once on a click, so the other card is clicked again after each change.
@@ -696,7 +799,8 @@ try {
     const near = machine("near");
     near.fleetctl("task", "note", TASK, "The first comment", "--by", "proof");
     await numbers(near, await openWindow(near));
-  } else await everything();
+  } else if (onlyPictures) await pictures();
+  else await everything();
   ok = true;
 } catch (e) {
   say(`FAILED: ${(e as Error).message}`);
