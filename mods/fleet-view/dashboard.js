@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
+  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions, engineHas,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -29,6 +29,7 @@ import { T } from "./tokens.js";
 import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
+import { limitPanel } from "./limitstext.js";
 
 const DAY = 86400000;
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2", OTHER = "#6f93c4";
@@ -852,20 +853,16 @@ function machinesPanel(t) {
 }
 function limits(t) {
   const L = shared("mp.limits");
-  const left = (w) => {
-    if (!w) return null;
-    const reset = w.resets_at ? ms(w.resets_at) : 0;
-    return reset && reset < Date.now() ? 100 : Math.max(0, Math.min(100, 100 - (Number(w.used) || 0)));
-  };
-  const win = (m) => (m === 300 ? "5h" : m === 10080 ? "week" : m >= 40000 ? "month" : m ? `${Math.round(m / 60)}h` : "");
-  const all = [];
-  if (L?.claude?.ok) all.push(["Claude 5h", left(L.claude.five_hour), CLAUDE], ["Claude week", left(L.claude.seven_day), CLAUDE]);
-  if (L?.codex?.ok) all.push([`Codex ${win(L.codex.primary?.window_minutes) || "limit"}`, left(L.codex.primary), CODEX], [`Codex ${win(L.codex.secondary?.window_minutes) || "week"}`, left(L.codex.secondary), CODEX]);
-  const shown = all.filter(([, v]) => v != null);
+  // Task P30.SS2.SH4.T5: a window that ended since it was read is not a bar at 100% (limitstext.js limitPanel); the
+  // heading says when the oldest reading shown was taken, once that is a while ago. Claude and Codex are always both
+  // there: one with no running window has a line in the status bar's words ("Claude limit: not read"), where the
+  // panel said nothing of it beside the other's bar (message 25).
+  const P = limitPanel(L, { canRead: engineHas("limits") });
   return v_flex().gap(T.sp.sm)
-    .child(head(t, "Limits left"))
-    .when(!shown.length, (e) => e.child(txt(T.text.xs, t.dim).child(L ? [L.claude?.err, L.codex?.err].filter(Boolean)[0] ?? "No limit data yet." : "Checking…")))
-    .children(shown.map(([lab, v, color]) => {
+    .child(head(t, "Limits left", P.read ?? undefined))
+    .children(P.rows.map((r) => {
+      if (r.text) return div().id(`mp-dk-lim-${r.key}`).tooltip(r.tip).child(txt(T.text.xs, t.dim).child(r.text));
+      const lab = r.label, v = r.pct, color = r.key === "claude" ? CLAUDE : CODEX;
       const c = v < 15 ? BAD : v < 35 ? WARN : color;
       return h_flex().gap(T.sp.md).items_center()
         .child(txt(T.text.xs, t.dim).w(84).flex_none().truncate().child(lab))

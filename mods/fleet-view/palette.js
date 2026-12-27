@@ -63,6 +63,8 @@ export const ACTIONS = [
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
   { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
+  // The header's First Mate terminal button, without the pointer (task P30.SS2.SH4.T5: a check shows a terminal over a page).
+  { cmd: "first-mate-terminal", title: "Show the First Mate's terminal", icon: "terminal", words: "first mate fm terminal show supervisor", go: () => modOf("lib", () => import("./lib.js")).then((m) => m.showFirstMate()) },
   { cmd: "focus-chat", title: "Focus chat composer", icon: "messages", words: "chat message type", go: () => runNav("focus-chat") },
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
   { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => modOf("tour", () => import("./tour.js")).then((m) => m.startTour()) },
@@ -82,7 +84,7 @@ export const VIEWS = [
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
-  { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
+  { cmd: "topology", title: "Fleet topology", icon: "network", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
@@ -110,6 +112,8 @@ export function runCommand(c) {
   const fm = /^failure:(.+)$/.exec(String(c));
   if (fm) { modOf("waste", () => import("./waste.js")).then((m) => m.openWasteDetail(fm[1].trim())); return; }
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
+  // What each part last drew, for a proof of the real window to read (lib.js seen; task P30.SS2.SH4.T5).
+  if (c === "probe") { modOf("lib", () => import("./lib.js")).then((m) => setShared("mp.devSeen", { ...m.seenParts(), at: Date.now() })); return; }
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.

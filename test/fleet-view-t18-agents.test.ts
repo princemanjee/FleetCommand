@@ -21,8 +21,9 @@ describe("Agents screens fixes (P1.SS2.SH1.T18 batch 2)", () => {
   });
 
   it("compacts hierarchical Commander names so narrow rows stay distinguishable while plain names stay whole", () => {
-    expect(lib.shortAgentName("cmd-p1.ss2.sh1.t18")).toBe("cmd-p1…t18");
-    expect(lib.shortAgentName("cmd-p8.ss1.sh1.t50")).toBe("cmd-p8…t50");
+    // Task P30.SS2.SH4.T5: the short id in full ("cmd-p1…t18" lost the Space Station and the Ship).
+    expect(lib.shortAgentName("cmd-p1.ss2.sh1.t18")).toBe("P1.2.1 T18");
+    expect(lib.shortAgentName("cmd-p8.ss1.sh1.t50")).toBe("P8.1.1 T50");
     expect(lib.shortAgentName("first-mate")).toBe("first-mate");
     expect(lib.shortAgentName("fleet-watcher")).toBe("fleet-watcher");
   });

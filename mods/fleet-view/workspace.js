@@ -1090,6 +1090,14 @@ export class Workspace {
   // Epics (project sub-view "Epics", Alt+4): one row per epic — green bar, EPIC, #id title, lead, plan state,
   // progress n/m, updated. Click / Enter opens the epic in the task panel; the chevron or → lists its tasks
   // (← folds them). Epics never sit in a board column (their status follows their tasks).
+  // The Epics page says once what the plan calls its epics (task P30.SS2.SH4.T5, message 7), on the tree and the table.
+  epicsWords(p) {
+    const epic = levelNames(p.labels).epic;
+    return epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`;
+  }
+  epicsNoteLine(t, p) {
+    return div().id("mp-epics-note").text_size(T.text.sm).text_color(t.muted).child(this.epicsWords(p));
+  }
   epicsTab(t, p) {
     const all = p.tasks.filter(isEpic);
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -1125,7 +1133,7 @@ export class Workspace {
     const head = h_flex().h(T.h.rowDense).pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).gap(T.sp.md).items_center().border_b_1().border_color(t.border)
       .text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().min_w(0).child("Epic"))
-      .child(div().flex_none().w(showLeadName ? 140 : 24).child("Lead"))
+      .child(div().flex_none().w(showLeadName ? 140 : 24).when(showLeadName, (el) => el.child("Lead")))
       .child(div().flex_none().w(planW).when(showPlanWords, (el) => el.child("Plan")))
       .child(div().flex_none().w(120).child("Progress"))
       .when(showWhen, (el) => el.child(div().flex_none().w(56).child("Updated")));
@@ -1179,6 +1187,7 @@ export class Workspace {
     };
     const list = [...open, ...(showDone ? done : [])];
     return v_flex().gap(12)
+      .when(Boolean(this.epicsWords(p)), (el) => el.child(this.epicsNoteLine(t, p)))
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).text_color(t.muted).child(`${open.length} open${done.length ? ` · ${done.length} done` : ""}`))
         .child(div().flex_1())

@@ -15,7 +15,7 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate,
+  readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
   pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
@@ -48,6 +48,12 @@ const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; 
 
 // A line the Fleet Admiral ("ty" on the screens) wrote to the whole team.
 export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && (!e.to || e.to === "all");
+// Which names the chat's header row shows (task P30.SS2.SH4.T5): the First Mate's pill alone while its conversation is
+// on show, else the project's name and the pill of the agent whose box is open. Never two for one conversation.
+export function chatHeads({ project, firstMate, filter }) {
+  const fm = Boolean(firstMate);
+  return { firstMate: fm, project: Boolean(project) && !fm, filter: Boolean(project) && Boolean(filter) && !fm };
+}
 // A message's words: every line shown, wrapped to the column's width, never cut off (task P4.SS1.SH1.T15: long
 // lines were one cut-off row). The width comes from the row (w_full, flex_1, min_w 0), so it wraps at any width.
 // `row`: beside other parts in a row, where it takes the room they leave; in a column it takes the column's width.
@@ -377,8 +383,8 @@ export class Chat {
     this.scroll = ScrollHandle.new();
     // Two composers: the team's, and the First Mate's while its pill is on (`input` picks the one shown). A placeholder
     // is fixed when the input is made, so the First Mate's has its own (task P8.SS1.SH1.T41: it said "Message the team").
-    this.teamInput = InputState.new({ placeholder: "Message the team… (@ to ask one agent)" });
-    this.fmInput = InputState.new({ placeholder: "Message the First Mate… (typed into its terminal)" });
+    this.teamInput = InputState.new({ placeholder: "Message the team… or @name" });
+    this.fmInput = InputState.new({ placeholder: "Message the First Mate…" });
     this.input = this.teamInput;
     for (const box of [this.teamInput, this.fmInput]) {
       // Enter: completes the highlighted @name while the popup is open, otherwise sends.
@@ -817,6 +823,7 @@ export class Chat {
       const now = liveFirstMate(this.fmTo);
       const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
       // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
+      seen("chatScreen", now ? screenContext() : "");
       return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
         .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : terminalsKnown() ? `No First Mate runs ${where} now · your line is kept and given to it when it is back` : `→ First Mate ${where}`);
     }
@@ -1026,7 +1033,10 @@ export class Chat {
   // It goes to that First Mate as it runs now (task P8.SS1.SH1.T41: the address kept from the press, saved across
   // restarts, still went to the old terminal after the First Mate was started again).
   // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
-  sendFirstMate(cx, text, scripted = false) {
+  // `typed`: the composer's own words when they went with files (send(), sendWithFiles): the line sent then carries the
+  // files' names too, and the saved draft is those words, not the line (task P30.SS2.SH4.T5).
+  sendFirstMate(cx, text, scripted = false, typed = null) {
+    const draftWords = scripted ? typed : text;
     // Task P30.SS1.SH1.T96: with no First Mate running the line is kept, and given to it when it is back.
     const now = liveFirstMate(this.fmTo);
     const f = { ...this.fmTo, ...(now ? { address: now.address, name: now.name } : {}), context: screenContext() };
@@ -1040,6 +1050,8 @@ export class Chat {
     // of the line still waiting is not sent twice (P1.SS2.SH1.T19).
     const busy = Boolean(now) && firstMateBusy(f.address);
     if (waitingLine(key, text, busy)) {
+      // The line is kept already (it waits for the First Mate's turn): its saved draft goes too.
+      if (draftWords != null) clearDraft("chat:first-mate", draftWords);
       cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, now ? "That line is queued for the First Mate's turn; it was not sent again." : "That line is kept and goes to the First Mate when it is back.", "info"); cx.notify(); });
       return;
     }
@@ -1054,7 +1066,10 @@ export class Chat {
       // a lookup of at most 1.5 s.
       let slug = typeof this.firstMateSlugNow === "function" ? this.firstMateSlugNow() : null;
       if (!slug && typeof this.firstMateSlug === "function")
-        slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+        // Task P30.SS2.SH4.T5: the wait is lib's `pause`. It was setTimeout, which the window does not have (it throws
+        // there): with no copy found yet the send stopped here, before the line was kept, so it stood on "Waiting"
+        // for good, was never typed, and its saved draft came back at the next start.
+        slug = await Promise.race([this.firstMateSlug().catch(() => null), pause(1500).then(() => null)]);
       // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed; a line that cannot be kept is not
       // sent. Task P30.SS1.SH1.T96: one that the First Mate does not have yet stays there and is typed again, in order,
       // until it has it (mateline.js); it went through the ledger before, which counted as delivered with nobody there.
@@ -1062,7 +1077,7 @@ export class Chat {
       try {
         input = await keepMateLine({ where: slug ?? null, to: f.name, machine: f.machine ?? null, text, context: f.context });
         line.input = input;
-        if (!scripted) clearDraft("chat:first-mate", text);
+        if (draftWords != null) clearDraft("chat:first-mate", draftWords);
       } catch (e) {
         line.wait = null;
         line.failed = `not saved on this computer, so not sent (${String(e?.message ?? e)})`;
@@ -1314,13 +1329,13 @@ export class Chat {
     if (this.sendingFiles) return; // the last message's files are still on their way
     // Staged files go with the composer's message (a scripted line leaves them staged).
     if (scripted == null && this.files?.length && (this.fmTo || this.project)) {
-      if (this.fmTo) { this.sendWithFiles(cx, text, (full, cx) => this.sendFirstMate(cx, full, true)); return; }
+      if (this.fmTo) { this.sendWithFiles(cx, text, (full, cx) => this.sendFirstMate(cx, full, true, text)); return; }
       if (!isEngineProject(this.project)) { toast("Files go to a FleetCommand team", "This project's agents are reached by typing into their terminals; attach files in a FleetCommand project's chat.", "info"); return; }
       this.draft = text;
       const to = this.target();
       const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
       this.replyTo = null;
-      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false), to);
+      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false, null, text), to);
       return;
     }
     if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
@@ -1365,7 +1380,8 @@ export class Chat {
   // owner-input backup holds it, read back (ownerkeep.js); a line that cannot be kept leaves the chat and goes back
   // into the box, and nothing is sent. A failed send stays marked "Not yet delivered, retrying" and is sent again
   // until it lands.
-  sayNow(cx, to, text, task, thread, inRender = false, after = null) {
+  // `typed`: the composer's own words when the line carries files too (the saved draft is those words).
+  sayNow(cx, to, text, task, thread, inRender = false, after = null, typed = null) {
     const p = this.project;
     const tr = traceSend(text, to);
     const line = sentLine(this.events, to, text, task);
@@ -1388,7 +1404,7 @@ export class Chat {
         cx.notify();
         return;
       }
-      if (!inRender) clearDraft("chat:team", text);
+      if (!inRender) clearDraft("chat:team", typed ?? text);
       line.saving = false;
       line.input = input;
       cx.notify();
@@ -1636,7 +1652,7 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children(seen("strip", p ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
@@ -1660,6 +1676,7 @@ export class Chat {
     const p = this.project;
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
     const { names, more } = stripPage(stripAgents(p, this.events, this.filter), !this.shortDraw && this.stripAll === p?.slug, on, this.shortDraw ? STRIP_LIGHT : STRIP_PAGE);
+    seen("strip", names);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
@@ -1849,6 +1866,7 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
+    const heads = chatHeads({ project: p, firstMate: this.fmTo, filter: fLabel });
     const home = this.firstMateHome(), hint = p || this.fmTo ? this.teamHint(t) : null;
     const empty = list.length === 0 ? this.emptyText(note) : null;
     // Task P30.SS1.SH1.T96: a note that comes in over the lines after a start takes its room from them, and the newest (the
@@ -1867,15 +1885,18 @@ export class Chat {
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))
         .child(iconButton(t, "mp-chat-full", full ? "minimize" : "maximize", (_e, cx) => this.toggleFull(cx), full ? "Restore width" : "Expand to full width", { color: full ? t.accent : undefined }))
         .child(div().text_size(T.text.sm).font_semibold().child("Chat"))
-        .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
+        // Task P30.SS2.SH4.T5: one name per conversation. While the First Mate's is on show its pill names it; the
+        // project's name and the agent's filter pill (both "First Mate" on its own page) stood beside it, and the row
+        // ran over the icon after it.
+        .when(heads.project, (el) => el.child(div().id("mp-chat-of").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
         .when(!p && this.openingList(), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${parseSpacedockSlug(this.eventsSlug)?.name ?? this.eventsSlug}`)))
         // A saved list drawn before a read worked (task P10.SS1.SH1.T176, live store D10).
         .when(Boolean(this.oldAs()), (el) => el.child(div().id("mp-chat-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).items_center().flex()
           .bg(`${t.dim}1f`).text_size(T.text.xs).text_color(t.dim).tooltip("The lines this window saved last; they are replaced as soon as a read works.")
           .child(this.oldAs())))
-        .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
+        .when(heads.firstMate, (el) => el.child(h_flex().id("mp-chat-fm").flex_shrink_1().min_w(0).overflow_hidden().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
-          .on_click((_e, cx) => { this.leaveFirstMate(); this.reload(cx); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
+          .on_click((_e, cx) => { this.leaveFirstMate(); this.reload(cx); cx.notify(); }).child(div().flex_shrink_1().min_w(0).max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         // Task P30.SS1.SH1.T91: with no project and no First Mate running, the header still names the conversation.

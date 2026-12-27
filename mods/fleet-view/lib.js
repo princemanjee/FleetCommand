@@ -29,6 +29,12 @@ export const demo = () => Boolean(shared("mp.demo"));
 // Live sizes of the parts the tutorial points at (filled by on_size_change in each part).
 export const tourSizes = () => (globalThis.__fvRects ??= {});
 export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, h: size.height }; };
+// What each part of the window last drew, in words: the header's crumbs, the explorer's rows, the status bar's cells,
+// the chat strip's agents, each pane's name. A part notes it as it draws (an assignment, no more); the palette
+// command "probe" copies the notes to shared "mp.devSeen", where a proof of the real window reads them. A check of
+// the window could read only the app's saved state, never what a part showed (task P30.SS2.SH4.T5, review point 5).
+export const seenParts = () => (globalThis.__fvSeen ??= {});
+export const seen = (part, value) => { seenParts()[part] = value; return value; };
 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
@@ -3266,6 +3272,10 @@ export function withCommanders(agentList, fleet, spacedock, list) {
 // Plan task 159: every live agent terminal herdr-core knows, on every machine, as fleetctl read it with the
 // fleet-wide refresh (`screen fleet` -> terminals: { address, machine, name, app, state, folder, fleet, spacedock,
 // launched, role, task }). null while fleetctl has not answered (or is older than this FleetView).
+/** Whether fleetctl has answered with the fleet's lists at all: until then a list built from them is empty, not read (task P30.SS2.SH4.T5). */
+export const fleetAnswered = () => Boolean(ST.fleet?.val);
+/** Whether a list of the fleet's agents and projects can be a count: from the copy, or after fleetctl's first answer. */
+export const listsKnown = () => demo() || liveUsable() || fleetAnswered();
 export function fleetTerminals() { const t = ST.fleet?.val?.terminals; return Array.isArray(t) ? t : null; }
 const hereName = () => HERE.m?.name ?? (typeof ST.fleet?.val?.here?.name === "string" && ST.fleet.val.here.name.trim() ? ST.fleet.val.here.name.trim() : "this-machine");
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
@@ -4562,10 +4572,15 @@ export function agentMachine(p, a, live, ix = turnIndex()) {
 // Compact label for hierarchical Commander names ("cmd-p1.ss2.sh1.t18" -> "cmd-p1…t18") in narrow rows where
 // right-truncation makes every Commander in a sprint identical ("cmd-p1.ss2.sh..."). Full name stays in tooltips
 // and wide tables (P1.SS2.SH1.T18).
+// Task P30.SS2.SH4.T5: the short id in full, as the chat strip writes it ("cmd-p28.ss1.sh1.t2" -> "P28.1.1 T2"). The
+// label was "cmd-p28…t2": the Space Station and the Ship were lost, so P28.SS1.SH1.T2 and P28.SS2.SH1.T2 read the same.
+// It is as short as the old one (the level letters go, the numbers stay).
 export function shortAgentName(name) {
   const s = String(name ?? "");
-  const m = /^(cmd-[a-z0-9]+)\.(?:ss\d+\.)?(?:sh\d+\.)([a-z0-9]+)$/i.exec(s);
-  return m ? `${m[1]}…${m[2]}` : s;
+  const m = /^cmd-p(\d+)\.ss(\d+)\.sh(\d+)\.t(\d+)(@.*)?$/i.exec(s);
+  if (m) return `P${m[1]}.${m[2]}.${m[3]} T${m[4]}`;
+  const old = /^(cmd-[a-z0-9]+)\.(?:ss\d+\.)?(?:sh\d+\.)([a-z0-9]+)$/i.exec(s);
+  return old ? `${old[1]}…${old[2]}` : s;
 }
 // This computer (no machine) is named by its own system: "PC" only on Windows (task 154: a Mac called itself PC).
 export const thisMachineShort = (os = hostOs()) => (os === "windows" ? "PC" : os === "macos" ? "Mac" : "Linux");
@@ -5073,6 +5088,13 @@ export function screenContext(v = view(), over = null) {
   const page = v?.kind === "project" ? (v.tab ?? "overview") : [v?.kind ?? "dashboard", v?.tab].filter(Boolean).join(" ");
   const bits = [];
   if (fleet && fleet !== "all") bits.push(`fleet ${fleet}`);
+  // One truth with the header (task P30.SS2.SH4.T5, review point 3): with a terminal on show the header says
+  // "Terminals › space › tab", and this line said "page templates" for the page hidden behind it.
+  let term = o.term;
+  if (term === undefined) try { term = terminalOnShow(); } catch { term = null; }
+  // A terminal area with no space and no tab names nothing to say: the page's line stands.
+  const where = term ? terminalCrumbs(term).slice(1).join(" › ") : "";
+  if (where) return `[Screen: ${[...bits, `terminal ${where}`].join(" · ")}]`;
   if (project) bits.push(`spacedock ${project}`);
   bits.push(`page ${page}`);
   if (v?.kind === "vm" && v.name) bits.push(`machine ${v.name}`);
@@ -5363,6 +5385,28 @@ export const projectSpace = (project) => (project?.fm ? spaces().find((s) => s.i
 // repo in it, by whichever repo had that id first; once its terminal has ended it is no repo's task and is left out.
 const BARE_TASK_TAB = /^(?:[^/:]+\/)?P\d+(?:\.[A-Z]+\d+)+$/;
 export const tabsShown = (space) => arr(space?.tabs).filter((tab) => !BARE_TASK_TAB.test(String(tab.id ?? "")) || tabHasTerminal(tab));
+/**
+ * The terminal the centre shows, or null while a page is on show (task P30.SS2.SH4.T5): { space, tab, address }, each
+ * null when not known. The owner's header read "Agents > Templates, How each kind of agent is built" and Templates was
+ * marked in the explorer while the body showed the First Mate's terminal: the header and the explorer followed the page
+ * under the terminal. Both ask this now, so header, explorer and body name the same thing.
+ */
+export function terminalOnShow() {
+  if (centerShown() !== "mp-terms") return null;
+  const sp = activeSpace();
+  const tab = sp ? tabsShown(sp).find((c) => c.active) ?? null : null;
+  let address = null;
+  if (tab) try {
+    const ps = (panes() ?? []).filter((x) => x.tab === tab.id && x.terminal);
+    const pn = ps.find((x) => x.focused) ?? ps[0];
+    if (pn) address = String(pn.terminal);
+  } catch {}
+  return { space: sp?.name ?? null, tab: tab?.name ?? null, address };
+}
+/** The header's breadcrumb for a terminal on show: "Terminals", its space, its tab (the parts that are known). */
+export const terminalCrumbs = (term) => ["Terminals", term?.space, term?.tab].filter((x) => x != null && String(x) !== "").map(String);
+/** An explorer row is marked while a terminal is on show only when it is that terminal's agent. */
+export const rowShowsTerminal = (row, term) => Boolean(term?.address) && row?.addr != null && String(row.addr) === String(term.address);
 export function openProjectSpace(project) {
   const sp = projectSpace(project);
   if (sp) run("space.select", { id: sp.id });

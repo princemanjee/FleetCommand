@@ -5,11 +5,12 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
-import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
+import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
+import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
 
 const KSM = new WeakMap();
 const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; };
@@ -139,8 +140,18 @@ export function liveEntry(lv, at) {
   return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
 }
 
+/** No left cell of the status bar gives way below this width: its dot or icon and a few letters before the "…". */
+export const GIVE_MIN = 56;
+/**
+ * How readily a left cell gives way when the bar is too long: the larger, the sooner. The project's "N working in …"
+ * first (its project is named in the cell before it), the agents cell last, the others between. A cell that has
+ * reached GIVE_MIN gives no more, and the next one does.
+ */
+export const leftGive = (id) => (id === "work" ? 1000 : id === "fleet" ? 1 : 30);
+
 export class Status {
   init(cx) {
+    cx.spawn(async (cx) => { await loadNote().catch(() => null); cx.notify(); });
     this.s = null;
     this.busy = 0; // when this computer's figures were asked for; 0: no answer awaited
     const kept = keptLists(); // what the window last listed, until this copy's own read is in
@@ -287,7 +298,6 @@ export class Status {
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
-    if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
     // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
@@ -299,6 +309,9 @@ export class Status {
     const known = live > 0 || liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
     const old = known ? oldText() : ""; // counts of the last values say how old they are (task P30.SS1.SH1.T32)
     const oldLive = crew.running.some((r) => r.terminal) ? "" : old; // the terminals are read live, store or no store
+    // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
+    // alone, with no "0 working" of the project and no second "reading" beside it.
+    if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
@@ -311,7 +324,9 @@ export class Status {
     }
     const late = demo() ? null : shared("mp.wakes"); // task P30.SS1.SH1.T66: written by watcherdown.js
     if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders${old ? ` ${old}` : ""}` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
+    // One state (task P30.SS2.SH4.T5, review message 1): while the counts are read "agents: reading…" says so alone; no
+    // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
@@ -321,10 +336,11 @@ export class Status {
       tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
-      const main = r.wins[0]?.[1];
-      const signedOut = Boolean(r.err) && r.err !== "Checking…";
-      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: `${r.name} ${signedOut ? "log in" : main ? `${Math.round(main.pct)}%` : "–"}`, color: signedOut ? WARN : main ? limitColor(main.pct, t) : t.dim,
-        tip: `${r.name} usage left\n${limitTip(r)}\nEnter: ${signedOut ? "log in" : "refresh"}`, go: () => (signedOut ? loginProvider(r.key) : refreshLimits()) });
+      // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
+      // when it was read once that is a while ago (limitstext.js).
+      const f = limitText(r);
+      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: f.text, color: f.signedOut ? WARN : f.pct != null && !f.stale ? limitColor(f.pct, t) : t.dim,
+        tip: `${f.tip}\nEnter: ${f.signedOut ? "log in" : "refresh"}`, go: () => (f.signedOut ? loginProvider(r.key) : refreshLimits()) });
     }
     out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ mode: "keys" })) });
     return out;
@@ -358,24 +374,35 @@ export class Status {
     if (KS(this).fh) (globalThis.__fvFH ??= {}).status = KS(this).fh;
     const kbOn = Boolean(KS(this).fh?.is_focused?.());
     const items = this.items(t);
+    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
     KS(this).items = items;
     if (!items.some((x) => x.id === this.sel)) this.sel = items[0]?.id;
-    const cell = (x) => h_flex().id(`mp-sb-${x.id}`).flex_none().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).cursor_pointer()
+    // `gives`: how readily a left cell gives way when the bar is too long for the window (0: never, a right cell). Its
+    // text then ends in "…". Cut bare at the edge, "4 agents · 0 working" ran into the next cell and read "4 agents ·
+    // 0 waiting for orders"; with one cell alone giving way, "0 working i" was still cut bare and the agents cell was
+    // gone (task P30.SS2.SH4.T5, message 25). Every left cell gives way, none below GIVE_MIN: `leftGive` has the order.
+    const cell = (x, gives = 0) => h_flex().id(`mp-sb-${x.id}`).when(!gives, (el) => el.flex_none()).when(gives > 0, (el) => el.flex_shrink(gives).min_w(GIVE_MIN).overflow_hidden())
+      .h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).cursor_pointer()
       .border_1().border_color(kbOn && this.sel === x.id ? t.accent : clear)
       .hover((s) => s.bg(t.hover)).tooltip(x.tip)
       .on_mouse_down("left", (_e, cx) => { this.sel = x.id; cx.notify(); })
       .on_click(() => x.go())
       .when(Boolean(x.icon), (el) => el.child(iconEl(x.icon, t.dim, 12)))
       .when(Boolean(x.dot), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(x.dot)))
-      .child(div().text_size(T.text.xs).text_color(x.color ?? t.muted).child(x.text))
+      .child(div().when(gives > 0, (el) => el.flex_shrink_1().min_w(0).truncate()).text_size(T.text.xs).text_color(x.color ?? t.muted).child(x.text))
       .when(Boolean(x.bars), (el) => el.child(liveBars(`mp-sb-bars-${x.id}`, x.bars[0]?.length > 1 ? x.bars[0] : [0, 0], x.bars[1], 20, 10, { max: 100 })));
     return h_flex().id("mp-status").size_full().pl(T.sp.sm).pr(T.sp.sm).gap(T.sp.xxs).items_center().bg(t.chrome).border_t_1().border_color(t.border)
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
       // Too long for the window, the left end is cut, never the right one pushed out of it (task P30.SS1.SH1.T64).
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map(cell)))
-      .children(items.filter((x) => x.side === "r").map(cell));
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map((x) => cell(x, leftGive(x.id)))))
+      .children(items.filter((x) => x.side === "r").map((x) => cell(x)))
+      // Herdr's "Updated to" note sits over this corner for a launch after an update: the bar leaves it room
+      // (updatenote.js; task P30.SS2.SH4.T5, review point 1).
+      // In the LCARS look the note sits below this bar, over the frame's bottom strip, which leaves the room (lcars.js).
+      .when(shared("layout") !== "fleet-view-lcars" && noteRoom(noteState()) > 0, (el) => el.child(div().id("mp-sb-note-room").flex_none().w(noteRoom(noteState())).h(20).tooltip(NOTE_ROOM_TIP)
+        .on_click((_e, cx) => { giveRoomBack(); cx.notify(); })));
   }
 }
 
