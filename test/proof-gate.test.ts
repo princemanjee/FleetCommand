@@ -867,10 +867,12 @@ test("a step's program is looked for in the shell that runs it, not on this proc
 
 test("an origin that does not answer is asked once, for 5 seconds at most, and that is said", async () => {
   const s = await sample();
-  // A merge brought another Task's page in; origin's own main cannot be fetched to tell.
+  // A merge brought another Task's page in, which is on origin's main now; it cannot be fetched to tell.
+  git(s.repo, "switch", "-q", "-c", "theirs");
   commit(s.repo, "mods/fleet-view/decisions.js", "// theirs\n");
-  git(s.berth, "merge", "-q", "--no-edit", "main");
-  git(s.repo, "update-ref", "refs/remotes/origin/main", "main~1");
+  git(s.repo, "switch", "-q", "main");
+  git(s.berth, "merge", "-q", "--no-edit", "theirs");
+  git(s.repo, "update-ref", "refs/remotes/origin/main", "main");
   git(s.repo, "remote", "add", "origin", "https://10.255.255.1/x.git");
   const t = Date.now();
   expect(freshenOrigin(s.repo)).toBe(false);
@@ -888,7 +890,7 @@ test("an origin that does not answer is asked once, for 5 seconds at most, and t
   expect(a.err).toContain("could not be fetched");
   expect(a.code).toBe(1);
   // As soon as that commit is known to be origin's, the page is no longer this branch's.
-  git(s.repo, "update-ref", "refs/remotes/origin/main", "main");
+  git(s.repo, "update-ref", "refs/remotes/origin/main", "theirs");
   expect((await accept(s.repo)).code).toBe(0);
 });
 
