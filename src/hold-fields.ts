@@ -90,6 +90,11 @@ export const ownersOnly = (h: { category?: Category }): boolean =>
 /** Whether a hold waits for the owner, and not for a level below. */
 export const waitsForOwner = (h: { with?: HoldLevel }): boolean =>
   h.with === undefined || h.with === "owner";
+/** Whether the level that held a question gave its answer; the owner may answer one that a level holds. */
+export const answeredByLevel = (
+  h: { with?: HoldLevel },
+  by: string | undefined,
+): boolean => by === "first-mate" && !waitsForOwner(h);
 
 /** How far a question has come. Of two copies of one open question the further one stands. */
 export const holdProgress = (h: HoldLevelFields): number =>

@@ -21,7 +21,7 @@ import {
   heldByName,
   openHolds,
 } from "./hold.ts";
-import { waitsForOwner } from "./hold-fields.ts";
+import { answeredByLevel, waitsForOwner } from "./hold-fields.ts";
 import { inboxHistory } from "./inbox.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
@@ -305,10 +305,9 @@ export function readStatus(
       decided.push({
         task: a.id,
         at: a.at,
-        by: a.with === undefined || a.with === "owner" ? "owner" : "level",
-        ...(a.with === undefined || a.with === "owner"
-          ? {}
-          : { level: heldByName(a) }),
+        ...(answeredByLevel(a, a.by)
+          ? { by: "level", level: heldByName(a) }
+          : { by: "owner" }),
         line: `${a.prompt} -> ${a.option}${a.words && a.words !== a.option ? ` (${a.words})` : ""}`,
       });
   const finished: Finished[] = [];

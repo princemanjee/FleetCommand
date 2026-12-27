@@ -26,12 +26,12 @@ import {
 import { DOCS_PROMPT, openDocsQuestion } from "./docs-publish.ts";
 import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
+  answeredByLevel,
   type Category,
   categoryFor,
   holderName,
   holdersAbove,
   isCategory,
-  waitsForOwner,
 } from "./hold-levels.ts";
 import {
   appendEvent,
@@ -302,7 +302,7 @@ async function resolveReport(
       data: {
         state: RESOLVED,
         line: short(
-          `answered ${waitsForOwner(hold) ? "on the Decisions page" : `by ${holderName({ level: hold.with ?? "owner", item: hold.holder })}`}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
+          `answered ${answeredByLevel(hold, hold.answer?.by) ? `by ${holderName({ level: hold.with ?? "owner", item: hold.holder })}` : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
         ),
         key: d.key,
         status: "resolved",

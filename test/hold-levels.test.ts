@@ -412,6 +412,10 @@ describe("who answers", () => {
         );
     expect(f.hold().state).toBe("open");
     expect((await f.answer(["--by", "owner"])).code).toBe(0);
+    // It is the owner's answer, not the Captain's that held it.
+    expect(renderStatus(readStatus(f.root), new Date()).join("\n")).toContain(
+      "you decided",
+    );
   });
 
   test("the owner's question is not closed as not needed, and never approved by itself", async () => {
