@@ -192,12 +192,12 @@ export async function runTaskAccept(
           o.platform ?? (process.platform as Platform),
           o,
         );
-        // The retro's rule first (task P29.SS3.SH1.T2), on the plan home's plan: nothing is run for a refused accept.
+        // The plan home's plan: another machine's retro and proof are on the Task there.
+        await (
+          o.homePull ?? ((r) => pullFromHome(r, { env: o.env ?? process.env }))
+        )(root);
+        // The retro's rule first (task P29.SS3.SH1.T2): nothing is run for a refused accept.
         if (!args.some((a) => /^--(retro|owner)-override\b/.test(a))) {
-          await (
-            o.homePull ??
-            ((r) => pullFromHome(r, { env: o.env ?? process.env }))
-          )(root);
           const unready = retroRefusal(
             readPlan(root, { platform: o.platform, home: o.home }),
             task,
@@ -221,6 +221,14 @@ export async function runTaskAccept(
         if (!p.ok) {
           o.err(`fleetctl task: not accepted: ${task} is as it was`);
           return 1;
+        }
+        // The gate above looked at what was here before the branch came from origin (task P29.SS2.SH1.T2).
+        if (p.elsewhere === true) {
+          const now = await passGate(root, task, "accept", override, o, "pass");
+          if (!now.ok) {
+            for (const l of now.lines) o.err(`fleetctl task: ${l}`);
+            return 1;
+          }
         }
         commit = p.commit;
         kind = p.kind;
