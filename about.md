@@ -21,7 +21,7 @@ This site describes FleetCommand **0.10.3**.
 
 ## Where it runs
 
-| | Mac | PC |
+| Item | Mac | PC |
 | --- | --- | --- |
 | System | macOS (Apple silicon or Intel) | Windows (x64 or ARM) |
 | Program | `fleetctl` | `fleetctl.exe` |

@@ -11,7 +11,7 @@
   </header>
   <div class="hyp-panel-body">
     <div class="home-value-head">
-      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
+      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from 13 to 20 December 2026. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
       {% include home-art.html slot="value-16x9" icon="cache" %}
     </div>
 
@@ -19,10 +19,10 @@
 {%- if rows and rows.size > 0 %}
 {%- assign max_per = 0 -%}
 {%- for r in rows -%}{%- assign per = r.usd | times: 1.0 | divided_by: r.tasks -%}{%- if per > max_per -%}{%- assign max_per = per -%}{%- endif -%}{%- endfor -%}
-{%- assign first = rows | first -%}{%- assign last = rows | last -%}
+{%- assign first = rows | first -%}{%- assign last = rows | where: "id", "dec-18" | first -%}
 {%- assign first_per = first.usd | times: 1.0 | divided_by: first.tasks -%}
 {%- assign last_per = last.usd | times: 1.0 | divided_by: last.tasks -%}
-{%- assign drop = last_per | divided_by: first_per | times: 100 | minus: 100 | times: -1 | round: 0 -%}
+{%- assign drop = last_per | divided_by: first_per | times: 100 | minus: 100 | times: -1 | floor -%}
     <figure class="hyp-card hyp-m-card home-chart" aria-labelledby="value-chart-title">
       <figcaption class="home-chart-head">
         <h3 id="value-chart-title" class="hyp-label home-chart-title">Cost per finished task</h3>

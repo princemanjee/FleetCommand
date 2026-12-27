@@ -577,31 +577,73 @@ body.hyp-env.home {
     margin-inline: auto;
   }
 }
-.home-art-ph {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--primary-strong);
-  background:
-    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
-    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
-    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+/* On a phone a floating button covers the text, so the theme button sits at the end of the page instead. */
+@media (max-width: 900px) {
+  .home-prism .hyp-prism-trigger {
+    position: relative;
+    inset: auto;
+    display: grid;
+    margin: var(--space-4) auto;
+  }
 }
-.home-art-ph .home-icon {
-  width: 34%;
-  max-width: 120px;
-  height: auto;
-  opacity: 0.45;
-  stroke-width: 1.1;
+/* Phones: every card takes the one column, the whole replayed run shows (nothing clipped), big figures fit their
+   cards, and the ratio table reads as blocks, so no column is off the screen. */
+@media (max-width: 900px) {
+  .look-bento > .look-bento-item {
+    grid-column: 1 / -1;
+  }
+  .home-hero .demo-static {
+    max-height: none;
+  }
 }
-.home-art-name {
-  position: absolute;
-  left: var(--space-2);
-  bottom: var(--space-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
+@media (max-width: 640px) {
+  .home-numbers .home-count {
+    font-size: 32px;
+  }
+  .home-bars .home-bar {
+    flex: 0 1 var(--w);
+    min-width: 0;
+  }
+  .home-bar-value {
+    flex: none;
+  }
+  .home-calc .hyp-table,
+  .home-calc .hyp-table :is(caption, tbody, tr, td) {
+    display: block;
+    width: auto;
+    white-space: normal;
+  }
+  .home-calc .hyp-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* One picture left beside the headline takes the row at a readable width. */
+.home-hero-shots:not(:has(.home-art)) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 880px;
+  width: 100%;
+  margin-inline: auto;
+}
+/* A slot with no picture draws nothing: its wrapper takes no room and the words take the full width. */
+.look-cards-art:not(:has(*)),
+.look-bento-art:not(:has(*)),
+.look-rows-art:not(:has(*)),
+.home-compare-art:not(:has(*)),
+.home-stack-art:not(:has(*)),
+.home-timeback-art:not(:has(*)),
+.home-ranks-art:not(:has(*)) {
+  display: none;
+}
+.home-value-head:not(:has(.home-art)),
+.home-install-head:not(:has(.home-art)),
+.look-rows > .look-rows-item:not(:has(.home-art)),
+.look-bento > .look-bento-item:not(:has(.home-art)),
+.home-stack-grid:not(:has(.home-art)) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Product shots: real FleetView screens framed as a window, with a caption and the Sample data label. */
@@ -636,6 +678,7 @@ body.hyp-env.home {
   background: #3a3f4d;
 }
 .home-shot-bar b {
+  color: #c9d1e3;
   margin-left: var(--space-2);
   font-weight: 600;
 }
