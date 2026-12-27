@@ -10,7 +10,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { suggestTemplate } from "./agent-suggest.ts";
+import { DEFAULT_TEMPLATE, suggestTemplate } from "./agent-suggest.ts";
 import {
   type AgentTemplate,
   loadTemplates,
@@ -469,7 +469,7 @@ export function analyseStories(
     slug,
     title,
     role: `Agent for {task}: serves ${roles.join(", ")} in ${stories.length} stor${stories.length === 1 ? "y" : "ies"} and proves each one's acceptance criteria.`,
-    startFrom: start,
+    startFrom: { slug: start.slug ?? DEFAULT_TEMPLATE, words: start.words },
     class: "claude-code",
     model,
     modelWhy,

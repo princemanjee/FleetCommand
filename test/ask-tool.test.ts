@@ -119,7 +119,8 @@ const callOpts = (berth: string) => ({
 async function answer(root: string, ...args: string[]) {
   const err: string[] = [];
   const code = await main(
-    ["answer", ...args, "--root", root],
+    // As the Decisions page sends it: the owner may answer a question that a level holds (task P28.SS5.SH1.T1).
+    ["answer", ...args, "--by", "fleet-admiral", "--root", root],
     () => {},
     (l) => err.push(l),
   );

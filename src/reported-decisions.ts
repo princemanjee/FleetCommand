@@ -26,6 +26,14 @@ import {
 import { DOCS_PROMPT, openDocsQuestion } from "./docs-publish.ts";
 import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
+  answeredByLevel,
+  type Category,
+  categoryFor,
+  holderName,
+  holdersAbove,
+  isCategory,
+} from "./hold-levels.ts";
+import {
   appendEvent,
   type LedgerOptions,
   type LedgerRecord,
@@ -52,6 +60,9 @@ export interface ReportedDecision {
   line: string;
   options: DecisionOption[];
   multi: boolean;
+  category?: Category;
+  /** The Target of the Fighter that asked; its Commander asked when there is none. */
+  target?: string;
   at: string;
   /** The `resolved` record that closed its key after it, if one did. */
   resolved?: { line: string; at: string };
@@ -104,6 +115,8 @@ export function reportedDecisions(
       line,
       options: normalizeOptions(raw),
       multi: r.data?.multi === true,
+      ...(isCategory(r.data?.category) ? { category: r.data.category } : {}),
+      ...(typeof r.data?.target === "string" ? { target: r.data.target } : {}),
       at: r.ts,
       source:
         key === ""
@@ -210,6 +223,12 @@ async function pass(
       // The check is made again inside the plan's lock: another pass (a report's own hold, a hold sync, bearings)
       // may have held it since the plan was read above (task P10.SS1.SH1.T160).
       let reused = false;
+      // It goes to the level right above who asked (task P28.SS5.SH1.T1).
+      const [to] = holdersAbove(
+        plan,
+        d.task,
+        d.target === undefined ? "commander" : "fighter",
+      );
       const item = await holdTask(
         root,
         {
@@ -219,6 +238,13 @@ async function pass(
           ...(d.multi ? { multi: true } : {}),
           reasons: recommendedReasons(d.options),
           source: d.source,
+          levels: {
+            with: to?.level,
+            holder: to?.item,
+            category: categoryFor(d.category, d.line, d.options),
+            asker: d.target,
+            asked: d.at,
+          },
           reuse: (p) => {
             const h = holdOfReport(p, d);
             if (h !== undefined) reused = true;
@@ -276,7 +302,7 @@ async function resolveReport(
       data: {
         state: RESOLVED,
         line: short(
-          `answered on the Decisions page: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
+          `answered ${answeredByLevel(hold, hold.answer?.by) ? `by ${holderName({ level: hold.with ?? "owner", item: hold.holder })}` : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
         ),
         key: d.key,
         status: "resolved",

@@ -65,6 +65,7 @@ fallback = "opencode"                      # the next route when every cloud rou
 fallback_model = "omniroute/qwen3-coder"   # a local model through OmniRoute
 login_check_minutes = 15                   # real login checks of each machine this often
 director_wait_minutes = 30                 # a Task no machine can take this long is asked about (the Orchestrator's question)
+prepare_wait_minutes = 10                  # a ready Task nobody prepared this long wakes its Captain, once
 
 [director.caps]                            # agents at once, all machines together
 claude-code = 15

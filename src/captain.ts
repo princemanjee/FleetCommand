@@ -248,6 +248,7 @@ export function renderCaptainBrief(a: {
   }
   lines.push(
     `  Dispatch one with: fleetctl dispatch <task>   (only a Task listed above, never one of another Ship)`,
+    "  Prepare each Task before it starts: fleetctl task prepare <task> --agent <template> --read <path> --try '<step>'   (also --model <model> and --target '<work item>'; --read, --target and --try may be given more than once). The Director starts by itself only prepared Tasks, and wakes you once for one that waits.",
     "  Dispatch a Task once every Task it waits on is done. Do not dispatch one that is done or already has a Commander.",
     `  Dispatch limit: at most ${limit} Commander${limit === 1 ? "" : "s"} active at once (active_commanders in the bridge log). Do not dispatch past it; wait for a Commander to finish.`,
     "",

@@ -209,7 +209,7 @@ export const HELP_LINES: readonly string[] = [
 
 const REPORT_USAGE = [
   "Usage: fleetctl report <state> <line> [--key <slug>]",
-  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
 ].join("\n");
 
 async function runReport(
@@ -223,6 +223,7 @@ async function runReport(
   const reasons: string[] = [];
   const recommend: string[] = [];
   let multi = false;
+  let category: string | undefined;
   const lists: Record<string, string[]> = {
     "--option": texts,
     "--reason": reasons,
@@ -246,7 +247,13 @@ async function runReport(
         return 1;
       }
     } else if (a.startsWith("--key=")) key = a.slice(6);
-    else rest.push(a);
+    else if (flag === "--category") {
+      category = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
+      if (category === undefined) {
+        err(REPORT_USAGE);
+        return 1;
+      }
+    } else rest.push(a);
   }
   if (rest.length !== 2) {
     err(REPORT_USAGE);
@@ -289,13 +296,18 @@ async function runReport(
       key,
       options,
       multi,
+      ...(category === undefined ? {} : { category }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
-    for (const id of r.held ?? [])
-      out(`held ${id}: on the Decisions page for the owner`);
+    if (r.held !== undefined) {
+      const { heldByName, openHolds } = await import("./hold.ts");
+      const open = openHolds(r.root);
+      for (const id of r.held)
+        out(`held ${id} by ${heldByName(open.find((h) => h.id === id) ?? {})}`);
+    }
     for (const id of r.closed ?? [])
       out(`closed ${id}: the decision is closed`);
     if (r.holdWarning !== undefined)

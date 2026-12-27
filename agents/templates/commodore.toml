@@ -18,6 +18,8 @@ allow = [
   "Bash(fleetctl plan:*)",
   "Bash(fleetctl task:*)",
   "Bash(fleetctl inbox:*)",
+  "Bash(fleetctl answer:*)",
+  "Bash(fleetctl hold up:*)",
   "Bash(fleetctl report:*)",
   "Bash(fleetctl status:*)",
   "Bash(fleetctl agent ls:*)",
