@@ -252,6 +252,8 @@ describe("start, stop and messages against a scripted core", () => {
     );
     expect(r.labels["fleet.role"]).toBe("commodore");
     expect(r.labels["fleet.rank"]).toBe("commodore");
+    // The plan's rights (task P28.SS2.SH1.T3) tell a Commodore's Space Station by this label.
+    expect(r.labels["fleet.station"]).toBe(SS);
     const sent = core.calls.find((c) => c.method === "terminal.send")?.params
       .text as string;
     expect(sent).toContain(`Commodore's brief: ${SS}`);
