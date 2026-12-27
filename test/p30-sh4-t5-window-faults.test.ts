@@ -871,6 +871,20 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
     expect(src("sidebar.js")).not.toContain("shownLimitRows");
   });
 
+  // Read in the picture with the limits back: the bar was too long, the left end was cut bare at "4 agents ·" and ran
+  // into the next cell, so it read "4 agents · 0 waiting for orders". The last cell on the left ends in "…" instead.
+  it("2: the cell that gives way when the bar is too long ends in an ellipsis, and only that one", () => {
+    const s = src("status.js");
+    expect(s).toContain(
+      ".when(gives, (el) => el.flex_shrink_1().min_w(0).overflow_hidden())",
+    );
+    expect(s).toContain(
+      "div().when(gives, (el) => el.flex_shrink_1().min_w(0).truncate())",
+    );
+    expect(s).toContain(".map((x, i, all) => cell(x, i === all.length - 1))");
+    expect(s).toContain('.filter((x) => x.side === "r").map((x) => cell(x))');
+  });
+
   it("5: what the header draws and what the explorer marks, with a terminal over Templates", async () => {
     const side = await import(url("sidebar.js"));
     const bar = await import(url("toolbar.js"));
