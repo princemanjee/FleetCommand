@@ -563,7 +563,7 @@
       <td>task handoff</td>
       <td>&lt;id&gt;</td>
       <td>text: handed #&lt;id&gt; to &lt;agent&gt; (m&lt;id&gt;, ack requested)</td>
-      <td>fleetctl task handoff &lt;id&gt; --to &lt;agent&gt; [--note &lt;text&gt;] [--by &lt;agent&gt;]</td>
+      <td>fleetctl task handoff &lt;id&gt; --to &lt;agent&gt; [--note &lt;text&gt;] [--by &lt;agent&gt;] [--input &lt;owner input id&gt;]</td>
       <td>text: handed over &lt;id&gt; to &lt;agent&gt;</td>
       <td>implemented</td>
       <td>assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note</td>
@@ -572,10 +572,10 @@
       <td>task note</td>
       <td>&lt;id&gt; &lt;text&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl task note &lt;id&gt; &lt;line&gt; [--by &lt;agent&gt;]</td>
-      <td>text: ok</td>
+      <td>fleetctl task note &lt;id&gt; &lt;line&gt; [--by &lt;agent&gt;] [--no-send] [--at &lt;time&gt;] [--input &lt;owner input id&gt;]</td>
+      <td>text: ok; then, for the owner’s own comment (--by admiral), <code class="language-plaintext highlighter-rouge">sent to &amp;lt;id&gt;'s agent as message &amp;lt;n&gt;</code> or <code class="language-plaintext highlighter-rouge">not sent: &amp;lt;why&gt;</code></td>
       <td>implemented</td>
-      <td>appends a comment (time, author, text) to the task in the plan store</td>
+      <td>appends a comment (time, author, text) to the task in the plan store; with --by admiral it also goes to the Task’s running agent, here or on a linked machine, through its inbox, except with --no-send (the Changes tab’s line comments, already said to the agent)</td>
     </tr>
     <tr>
       <td>task rm</td>
