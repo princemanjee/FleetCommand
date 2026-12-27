@@ -18,7 +18,7 @@
 // A test container (a Linux box reached through the Mac) has no plan home set, so its copy never syncs into the one
 // plan, and the plans page never lists a hosted container's copy.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -119,6 +119,33 @@ export function homeBasePath(root: string): string {
   return join(root, ".fleet", "ledger", "plan.v2-home-base.json");
 }
 
+/** When this machine's copy last matched the home's, in ms: the age a command gives when the home is away. */
+export function homeAgreedPath(root: string): string {
+  return join(root, ".fleet", "home-agreed-at");
+}
+
+/** How old this machine's copy is against the home's, in words. */
+function copyAge(root: string, now: number): string {
+  let at = Number(readText(homeAgreedPath(root)) ?? Number.NaN);
+  if (!Number.isFinite(at))
+    try {
+      // From before the time was kept: the file of the last merge that changed anything.
+      at = statSync(homeBasePath(root)).mtimeMs;
+    } catch {
+      return "never matched with it yet";
+    }
+  const min = Math.max(0, Math.floor((now - at) / 60_000));
+  const words =
+    min < 1
+      ? "less than 1 min"
+      : min < 60
+        ? `${min} min`
+        : min < 48 * 60
+          ? `${Math.floor(min / 60)} h`
+          : `${Math.floor(min / 1440)} days`;
+  return `last matched with it ${words} ago`;
+}
+
 function readText(file: string): string | undefined {
   try {
     return stripBom(readFileSync(file, "utf8"));
@@ -190,6 +217,7 @@ async function writeHereIfUnchanged(
     also: () => {
       if (readText(homeBasePath(root)) !== text)
         writeAtomic(homeBasePath(root), text);
+      writeAtomic(homeAgreedPath(root), String(Date.now()));
     },
   });
   return wrote === "written";
@@ -455,7 +483,9 @@ export function clearHomeSyncPending(root: string): void {
 // the same on a timer, so the plans page and the standing order see the home's plan too.
 
 /** How long a command waits for the plan home before it reads this machine's copy. */
-export const HOME_PULL_TIMEOUT_MS = 8_000;
+export const HOME_PULL_TIMEOUT_MS = 3_000;
+/** How long the watcher waits: nobody waits on it, so a slow home still gets through. */
+export const HOME_PULL_WATCHER_TIMEOUT_MS = 8_000;
 /** A pull this recent is fresh enough: a burst of commands waits on the home once. */
 export const HOME_PULL_FRESH_MS = 15_000;
 /** How often the watcher refreshes each project's plan from the home. */
@@ -482,7 +512,7 @@ export interface HomePullResult {
   line: string;
 }
 
-/** Where the time of this project's last pull from the home is kept. */
+/** Where the time of this project's last pull from the home is kept, with ` failed` after it when it did not answer. */
 export function homePullMarkPath(root: string): string {
   return join(root, ".fleet", "home-pull-at");
 }
@@ -550,31 +580,38 @@ export async function pullFromHome(
   if (!existsSync(join(root, ".fleet"))) return skip("not a fleetctl project");
   const now = o.now ?? Date.now;
   const mark = homePullMarkPath(root);
+  const using = () =>
+    `using this machine's copy of the plan, ${copyAge(root, now())}`;
+  const away = () =>
+    `could not reach the plan home ${home} (fleetctl plan sync --home says why): ${using()}`;
   if (!o.force) {
+    const [at, failed] = (readText(mark) ?? "").trim().split(" ");
+    if (at && now() - Number(at) < HOME_PULL_FRESH_MS)
+      return failed === undefined
+        ? skip("pulled just now")
+        : { state: "failed", line: away() };
+  }
+  const note = (text: string) => {
     try {
-      const at = Number(readFileSync(mark, "utf8"));
-      if (now() - at < HOME_PULL_FRESH_MS) return skip("pulled just now");
+      writeFileSync(mark, text);
     } catch {
-      // never pulled
+      // a read-only silo still pulls
     }
-  }
-  try {
-    writeFileSync(mark, String(now()));
-  } catch {
-    // a read-only silo still pulls
-  }
+  };
+  note(String(now()));
   const timeoutMs = o.timeoutMs ?? HOME_PULL_TIMEOUT_MS;
   const argv = ["plan", "sync", "--home", "--root", root];
   const r = await (o.run ?? ((a, t) => runSelf(a, t, env)))(argv, timeoutMs);
+  if (r.timedOut || r.code !== 0) note(`${now()} failed`);
   if (r.timedOut)
     return {
       state: "timed-out",
-      line: `the plan home ${home} did not answer within ${Math.round(timeoutMs / 1000)} s: using this machine's copy of the plan`,
+      line: `the plan home ${home} did not answer within ${Math.round(timeoutMs / 1000)} s: ${using()}`,
     };
   if (r.code !== 0)
     return {
       state: "failed",
-      line: `could not reach the plan home ${home} (fleetctl plan sync --home says why): using this machine's copy of the plan`,
+      line: away(),
     };
   return { state: "pulled", line: `merged with ${home}'s plan` };
 }
