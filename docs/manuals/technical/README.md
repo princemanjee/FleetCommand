@@ -5,7 +5,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the [Development Manual](../development/README.md).
 
 Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
-The owner's recorded choices (D1 to D26) are in [`docs/decisions.md`](../../decisions.md).
+The owner's recorded choices (D1 to D35) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:
 [`docs/development.md`](../../development.md) has the full detail of every command and check, and
@@ -76,8 +76,11 @@ flowchart TB
   watcher -- wakes --> agents
 ```
 
-In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
+This is the FleetView window on a Mac, with a made-up fleet.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.
+
+![The FleetView window on a Mac: spend, open tasks, today's activity and the running agents](img/mac-fleetview-overview.png)
 
 ## 2. herdr-core
 
@@ -212,8 +215,8 @@ A release build is one file with no Bun needed on the machine that runs it.
 | `dist/fleetctl-linux-x64` | Linux x64 |
 | `dist/fleetctl-linux-arm64` | Linux arm64 |
 
-`fleetctl --version` prints the version, the commit and the date, for example `0.10.2 (abc1234 2026-12-16)`.
-A run from source prints `0.10.2 (source checkout)`.
+`fleetctl --version` prints the version, the commit and the date, for example `0.10.3 (abc1234 2026-12-16)`.
+A run from source prints `0.10.3 (source checkout)`.
 
 `bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
 It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. All six binaries are published (decision D27). `bun run release:stage` builds and packs the same files and writes a draft release text without tagging or publishing anything.
@@ -534,10 +537,12 @@ The table is `src/chain.ts`.
 ```mermaid
 flowchart TB
   FA[Fleet Admiral - the owner] --> O[Orchestrator - one]
-  O --> FM1[First Mate - Mac fleet]
-  O --> FM2[First Mate - PC fleet]
+  O --> DI[Director - code, not a model]
+  DI --> FM1[First Mate - Mac fleet]
+  DI --> FM2[First Mate - PC fleet]
   FM1 --> AD[Admiral - one per Planet]
-  AD --> CA[Captain - one per Ship]
+  AD --> CM[Commodore - one per Space Station]
+  CM --> CA[Captain - one per Ship]
   CA --> CO[Commander - one per Task]
   CO --> FI[Fighter - one per Target, on request]
 ```
@@ -545,8 +550,10 @@ flowchart TB
 | Rank | Holds | Start it |
 | --- | --- | --- |
 | Orchestrator | What the owner says, and one status line per fleet | `fleetctl orchestrator start` |
+| Director | Which machine has room; it places work there | `fleetctl director show` |
 | First Mate | Its own fleet | `fleetctl hq` |
 | Admiral | The Planet's brief; Ships by title and status | `fleetctl admiral start <planet>` |
+| Commodore | The Space Station; its Ships by title and status | No agent is started for this rank yet |
 | Captain | Its Ship and the Ship's Tasks | `fleetctl captain start <ship>` |
 | Commander | One Task and its Targets | `fleetctl dispatch <task>` |
 | Fighter | One Target | `fleetctl fighter launch --target <id>` |
@@ -608,6 +615,8 @@ flowchart LR
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked "also on This fleet". `fleetctl shipslog --all` reads the Ship's Log of every spacedock in one call; `--root <path>` names one.
 
+![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
+
 ### Sectors
 
 A Sector is named by its herdr-core machine name (`fleetctl sector ls` shows the names; [ADR 0003](../../adr/0003-sectors-past-two-machines.md)).
@@ -638,16 +647,19 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 
 ## 15. On Windows (PC)
 
-On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
+This is the Fleet topology panel on the PC, with a made-up fleet.
+"This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
+
+![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
 
 ### Paths on the PC
 
 | What | Windows path |
 | --- | --- |
-| Fleet root | `W:\Code\Github` |
-| Fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
-| First Mate folder | `W:\Code\Github\FleetCommand\.fleet\home\first-mate` |
-| Berths | `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>` |
+| Fleet root | `C:\Code` (an example; `$env:FLEET_ROOT` names it) |
+| Fleet home | `C:\Code\FleetCommand\.fleet\home` |
+| First Mate folder | `C:\Code\FleetCommand\.fleet\home\first-mate` |
+| Berths | `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>` |
 | Old fleet home (before task P8.SS1.SH1.T43) | `%LOCALAPPDATA%\FleetCommand`, still used while it holds the fleet |
 | Old work folder | `C:\fc-work`, copied by `fleetctl fleet move-home` to `<FleetCommand>\.fleet\fc-work` |
 | Herdr home | `%USERPROFILE%\.config\herdr-app` (`HERDR_APP_HOME` overrides) |
@@ -657,7 +669,7 @@ On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mat
 | Insignia backups | `<fleet home>\insignia\backups\` |
 | askpass helper for `fleetctl git` and `run` | `<fleet home>\tmp\` |
 
-The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
+The fleet root is the folder `$FLEET_ROOT` names, else `~/Documents/GitHub`.
 The release build is `dist/fleetctl-windows-x64.exe`.
 
 ### The secret store on the PC
@@ -726,7 +738,7 @@ flowchart TD
 
 ### The failure log
 
-`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md` and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
+`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`) and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
 
 ### On a Mac
 
@@ -734,7 +746,7 @@ flowchart TD
 
 ### On Windows (PC)
 
-- With no `failure_log` setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+- With no `failure_log` setting, the log is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`).
 
 ## Index
 

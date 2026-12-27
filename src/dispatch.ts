@@ -69,6 +69,7 @@ import type {
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { ClashError, passClash, startClash } from "./clashes.ts";
 import {
   COMMANDER_ENV,
   installGuard,
@@ -372,6 +373,8 @@ export interface DispatchInput {
    * sure they are the owner's (`dispatch --owner-override`); they are recorded only when the plan gate would refuse.
    */
   ownerOverride?: string;
+  /** Why this start goes on though an unmerged Task changes the same files (task P30.SS1.SH1.T92); kept in the ledger. */
+  clashReason?: string;
 }
 
 /** A dispatch's limits as its ledger record keeps them; `limitsOfRecord` (src/resume.ts) reads them. */
@@ -481,7 +484,15 @@ export interface Dispatched {
   /** The terminal's name in the core. */
   name: string;
   class: string;
-  berth: { path: string; branch: string | null; action: string };
+  berth: {
+    path: string;
+    branch: string | null;
+    action: string;
+    /** The commit the Berth stands on at the start (task P30.SS1.SH1.T110). */
+    commit: string;
+    /** The ref that commit was taken from; absent when the Berth was held or its branch was kept. */
+    base?: string;
+  };
   /** Every label on the terminal, as the core reported them. */
   labels: Record<string, string>;
   space: string;
@@ -639,6 +650,34 @@ export async function dispatchTask(
     warnings.push(
       `started without an approved plan on the owner's word (recorded): "${input.ownerOverride.trim()}"`,
     );
+  }
+  // The clash gate (task P30.SS1.SH1.T92): not beside an unmerged Task that changes the same files. A scout changes
+  // none, a fixed brief is a landing's catch-up worker, and a fork is a copy of its source's work on purpose.
+  if (
+    input.brief === undefined &&
+    input.fork === undefined &&
+    !isScoutStart(repo, item, how)
+  ) {
+    const clash = await startClash(repo, plan, item);
+    if (clash.noList !== undefined) warnings.push(clash.noList);
+    if (clash.refusal !== undefined)
+      try {
+        warnings.push(
+          await passClash(
+            repo,
+            item.id,
+            "dispatch",
+            clash.refusal,
+            input.clashReason,
+            { ...popts, ...deps.ledger },
+          ),
+        );
+      } catch (e) {
+        throw new DispatchError(
+          e instanceof ClashError ? "clash" : "ledger",
+          problem(e),
+        );
+      }
   }
   // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
   // because this system has no boundary (task P9.SS2.SH3.T1).
@@ -923,6 +962,7 @@ export async function dispatchTask(
   // --- Act: from here on, a failure is undone.
   let berth: Berth;
   let action: string;
+  let startedFrom: string | undefined;
   try {
     const got = getBerth(repo, item.id, {
       ...popts,
@@ -931,6 +971,9 @@ export async function dispatchTask(
     });
     berth = got.berth;
     action = got.action;
+    startedFrom = got.base;
+    // Origin away, or commits missing: the agent may be building on old code (task P30.SS1.SH1.T110).
+    if (got.baseNote !== undefined) warnings.push(got.baseNote);
     // A berth started from the default branch because the task's Ship is not launched is the
     // normal case for one task, so it brings no warning.
   } catch (e) {
@@ -1368,6 +1411,7 @@ export async function dispatchTask(
           name,
           berth: berth.path,
           branch: berth.branch,
+          commit: berth.head,
           space,
           tab,
           ...(runModel === undefined ? {} : { model: runModel }),
@@ -1482,7 +1526,13 @@ export async function dispatchTask(
     address: launched.address,
     name,
     class: input.shipClass.name,
-    berth: { path: berth.path, branch: berth.branch, action },
+    berth: {
+      path: berth.path,
+      branch: berth.branch,
+      action,
+      commit: berth.head,
+      ...(startedFrom === undefined ? {} : { base: startedFrom }),
+    },
     labels,
     space,
     tab,

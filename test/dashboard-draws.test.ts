@@ -74,4 +74,16 @@ describe("the Dashboard page draws its own content (P4.SS1.SH1.T13)", () => {
     expect(r.next.series).toBe(0);
     expect(shows(r.next)).toEqual(OWN);
   });
+
+  test("a short draw has one half of the page, a click shows the other, and a full draw has it all", () => {
+    const [top, lower] = [shows(r.top), shows(r.lower)];
+    expect(top).toEqual(expect.arrayContaining(["Needs you", "Activity"]));
+    expect(top).not.toContain("Tokens per day");
+    expect(r.top.ids).toContain("mp-dk-main");
+    expect(lower).toContain("Tokens per day");
+    expect(r.lower.ids).toContain("mp-dk-side");
+    expect(r.lower.ids).not.toContain("mp-dk-main");
+    expect(shows(r.whole)).toEqual(OWN);
+    expect(r.whole.ids).not.toContain("mp-dk-half");
+  });
 });

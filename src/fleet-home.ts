@@ -287,6 +287,11 @@ export interface FleetSettings {
    */
   supervisor_sweep_minutes?: number;
   /**
+   * Minutes before the First Mate is told again of an agent whose screen still has not changed (task P30.SS1.SH1.T77;
+   * src/stale.ts). Unset: 120. 0 tells it once for each quiet stretch and never again.
+   */
+  stale_again_minutes?: number;
+  /**
    * Minutes a Commander may stay idle, with nothing queued and a ready native session, before the watcher puts it
    * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
    */
@@ -477,6 +482,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.supervisor_sweep_minutes) &&
       parsed.supervisor_sweep_minutes >= 0
         ? { supervisor_sweep_minutes: parsed.supervisor_sweep_minutes }
+        : {}),
+      ...(typeof parsed.stale_again_minutes === "number" &&
+      Number.isFinite(parsed.stale_again_minutes) &&
+      parsed.stale_again_minutes >= 0
+        ? { stale_again_minutes: parsed.stale_again_minutes }
         : {}),
       ...(typeof parsed.sleep_after_minutes === "number" &&
       Number.isFinite(parsed.sleep_after_minutes) &&

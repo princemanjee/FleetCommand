@@ -194,4 +194,33 @@ describe("doctor reports a berth write into the installed mod", () => {
     expect(f[0]?.line).toContain("fleet-view/lib.js");
     expect(f[0]?.fixable).toBe(false);
   });
+
+  // Seen on the Mac on f7301a0f (task P30.SS1.SH1.T86): the main folder had another branch checked
+  // out, so a file main has had since its Task was accepted was reported as never on main.
+  test("main is asked, not the branch the main folder has checked out", () => {
+    git(root, "checkout", "-q", "-b", "feat/other");
+    try {
+      put(mod, "unaccepted\n");
+      expect(found()).toHaveLength(1);
+      // The Task lands on main; the main folder stays on its other branch.
+      git(berth, "commit", "-qam", "T9");
+      git(root, "branch", "-f", "main", "fleet/cmd/T9");
+      expect(found()).toEqual([]);
+      // Main moves on; what it had before still counts.
+      put(join(berth, "mods", "fleet-view"), "newer\n");
+      git(berth, "commit", "-qam", "T9 again");
+      put(join(berth, "mods", "fleet-view"), "unaccepted\n");
+      git(root, "branch", "-f", "main", "fleet/cmd/T9");
+      expect(found()).toEqual([]);
+      // Landed on origin, and the local main is behind it.
+      git(root, "update-ref", "refs/remotes/origin/main", "fleet/cmd/T9");
+      git(root, "branch", "-f", "main", "feat/other");
+      expect(found()).toEqual([]);
+      // On the Task's own branch only: main never had it.
+      git(root, "update-ref", "-d", "refs/remotes/origin/main");
+      expect(found()).toHaveLength(1);
+    } finally {
+      git(root, "checkout", "-q", "main");
+    }
+  });
 });

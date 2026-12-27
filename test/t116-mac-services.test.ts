@@ -223,7 +223,11 @@ describe("services check: does each service answer", () => {
       join(import.meta.dir, "..", "docs", "development.md"),
       "utf8",
     );
-    for (const n of names) expect(doc).toContain(`\`${n}\``);
+    // The page is public, so the owner's own projects' services stand there under made-up names (P24.SS3.SH1.T6).
+    for (const n of names)
+      expect(doc).toContain(
+        `\`${n.replace(/^gambit-/, "shop-").replace(/^apex(null)?-/, "notes-")}\``,
+      );
   });
   it("the command lists each service, exits 1 when one does not answer, and --json gives the answers", async () => {
     const home = tmp();

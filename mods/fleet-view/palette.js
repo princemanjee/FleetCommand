@@ -16,6 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
+  agentsText,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -111,6 +112,16 @@ export function runCommand(c) {
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.
+  const wm = /^words:(.+)$/.exec(String(c));
+  // With them the app's own list of pages (the views below, a spacedock's tabs, a machine's tabs): the check holds its
+  // rows against this list, so a page added here and not checked there is said.
+  if (wm) {
+    Promise.all([modOf("words", () => import("./words.js")), modOf("toolbar", () => import("./toolbar.js"))])
+      .then(([m, tb]) => m.sayWords(wm[1], { pages: { views: VIEWS.map((v) => ({ cmd: v.cmd, title: v.title })), project: tb.PROJECT_TABS, vm: tb.VM_TABS } }))
+      .catch(() => {});
+    return;
+  }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
   const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
   if (ga) {
@@ -481,7 +492,7 @@ export class Palette {
       const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(agentsText(p)), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {

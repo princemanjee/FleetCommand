@@ -196,6 +196,10 @@ t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     <repo>/.flee
 
 In FleetView, a repository's **Tasks** page shows the same. The **Blocked** and **Waiting** filters along the top count the tasks that wait on someone.
 
+![A repository's Tasks page with four tasks in progress](img/tasks.png)
+
+*The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.*
+
 ```mermaid
 flowchart TD
   A["fleetctl agent ls"] --> W["working"]
@@ -210,7 +214,7 @@ flowchart TD
 
 ### The agent is working but its screen has not changed
 
-**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. It only reads; it never types into an agent.
+**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. While the watcher can see that the agent's check, build or landing is running, it sends nothing; the time starts when that ends. The First Mate is told once. If the screen still has not changed, it is told again after 120 minutes; to change that wait, set `stale_again_minutes` in the fleet home's `settings.json` (`0` means never again). The watcher only reads; it never types into an agent.
 
 **What to do:**
 
@@ -257,6 +261,10 @@ fleetctl watch status
 It should print `running pid <n> since <time>`. A watcher that ended is started again within a minute while Herdr's terminal core runs (`fleetctl watch autostart` shows the timer that does it), and every FleetView page says when it is not running. One stopped with `fleetctl watch stop` stays stopped. If it does not come back, start it with `fleetctl hq` (or `fleetctl watch --terminal`). After an upgrade, `fleetctl watch restart` makes the watcher run the new code.
 
 **Past cause (2026-11-27):** on the Mac every wake failed with `status_mismatch` and stayed queued. The watcher sent wakes with the core's idle guard, which refuses a First Mate whose turn is `done`. Wakes to a `done` First Mate are now sent without that guard. The waiting wakes are in `<fleet home>/watcher/wake/`.
+
+**A wake you expected did not come:** a report or finding wakes the First Mate once, whichever machine tells it. It is dropped when its key or finding was resolved, or it was a `done` whose Task was accepted or landed, before the wake was sent. What the First Mate was told is in `<fleet home>/watcher/wake/told.json` on the First Mate's machine.
+
+**The same wake came twice:** in doubt a wake is sent. Either the sending machine could not ask the First Mate's machine what it was told (its watcher's log says so), or the machine that told it first could not say that it is still open. Run `fleetctl upgrade` on both machines if one has an older `fleetctl`.
 
 ### The First Mate is not shown in the Herdr window
 
@@ -311,6 +319,10 @@ fleetctl reject <id> --words "Not this way"
 
 An agent waiting with `fleetctl wait-approval <id>` exits 0 on approval, 1 on rejection and 2 on its timeout.
 
+![The Mailbox with an open approval request](img/mailbox.png)
+
+*The Mailbox. The line at the top counts the open decisions; the items below it are grouped by kind. The keys are shown along the top.*
+
 ### A pop-up asks to Hold or Run now
 
 **What you see:** a small pop-up in the bottom-right corner counts down 30 seconds before a step that opens a window or takes a screenshot.
@@ -338,6 +350,10 @@ fleetctl exec --on <machine> -- git --version   # can it run a program?
 | Listed, but `fleet ls` does not show it | Its `fleetctl` is not on its PATH | Install it there; or set `FLEETCTL_REMOTE_PROGRAM` here to its path |
 | Listed as incompatible | Different release | [Build mismatch between machines](#build-mismatch-between-machines) |
 
+![Fleet topology showing both fleets](img/topology.png)
+
+*Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.*
+
 ### On a Mac
 
 The PC reaches the Mac through **Remote Login**. Turn it on in **System Settings > General > Sharing > Remote Login**. `scripts/new-machine.sh` tries to do it and prints the line to add this Mac on the other machine:
@@ -355,9 +371,17 @@ hc machine add <user>@<mac name>.local --install
 - `ssh` from the PC to the Mac fails with exit code 255: the Mac's `.local` name often does not resolve from Windows. Give the Mac a host block in `%USERPROFILE%\.ssh\config` with `HostName` set to its LAN address and `BatchMode yes` (ssh never asks for a password, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`). Then check:
 
   ```powershell
-  ssh macstudios-mac-studio "echo ok"
+  ssh my-mac "echo ok"
   hc machine ls
   ```
+
+![The PC's own page on the Machines screen](img/pc-machine-windows.png)
+
+*The Machines page on the PC: `pc-desk` is this machine, the Mac (`my-mac`) is listed under it, and the status bar reads `2/2 online`.*
+
+![Fleet topology seen from the PC](img/pc-topology.png)
+
+*Fleet topology on the PC. `pc-desk` is the PC; the Mac's fleet, `my-mac`, is listed below it with its own agents.*
 
 ## Build mismatch between machines
 
@@ -372,8 +396,8 @@ fleetctl fleet ls
 ```
 
 ```text
-local                    0.10.2 (3210c34 2026-12-16)     reachable
-<machine>                0.10.2 (3210c34 2026-12-16)     reachable
+local                    0.10.3 (3210c34 2026-12-16)     reachable
+<machine>                0.10.3 (3210c34 2026-12-16)     reachable
 ```
 
 The part in brackets is the build's commit and date. Two builds of the same release work together, but the same commit on both is the safe state.
@@ -430,7 +454,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 
 ### On Windows (PC)
 
-**Past cause (2026-11-28):** on the PC the fixed fleet root `W:\Code\Github` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
+**Past cause (2026-11-28):** on the PC the fixed fleet root `C:\Code` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
 
 ## A merge was refused
 
@@ -532,7 +556,7 @@ fleetctl recover
 hc machine ls             # is the Mac connected?
 ```
 
-- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `W:\Code\Github\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
+- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `C:\Code\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
 - For a fault in the window, `herdr-app feedback "<what happened>"` drafts a report for you to review and send. It sends nothing by itself.
 - **Before you share anything:** screenshots and logs from the PC show `C:\Users\<name>\…` paths, the Mac's LAN address and agent conversations. Check them first. A secret value is never printed: secrets stay in Windows Credential Manager, and `fleetctl secret` shows only their names.
 
@@ -557,7 +581,7 @@ The first lines are the machine essentials, one line each, saying `ok` or what i
 $ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.10.2 (<build>)
+fleetctl: ok, ~/.local/bin/fleetctl 0.10.3 (<build>)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
@@ -712,7 +736,7 @@ flowchart TD
 - **still blocked after 60000 ms** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **stopped responding** — [The agent stopped responding](#the-agent-stopped-responding), [fleetctl recover](#fleetctl-recover)
 - **sync** — [Build mismatch between machines](#build-mismatch-between-machines)
-- **teardown --force** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
+- **`teardown --force`** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **Updating…** — [A page shows "Updating…" after an upgrade](#a-page-shows-updating-after-an-upgrade)
 - **verify:sectors** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **wait-approval** — [An approval request waits for you](#an-approval-request-waits-for-you)
