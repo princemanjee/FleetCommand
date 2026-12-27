@@ -432,6 +432,12 @@ nav.side summary{display:none}
 `;
 
 /** The page script: the platform filter and the full-text search over window.SEARCH_INDEX. */
+// Each diagram opens large; the site's own layout loads the same file.
+const DIAGRAM_ZOOM = readFileSync(
+  join(import.meta.dir, "..", "assets", "js", "diagram-zoom.js"),
+  "utf8",
+);
+
 const SCRIPT = `
 (function(){
   var KEY="fleet-manuals-only";
@@ -634,7 +640,7 @@ export function buildSite(o: {
   rmSync(o.out, { recursive: true, force: true });
   mkdirSync(join(o.out, "assets"), { recursive: true });
   writeFileSync(join(o.out, "assets", "site.css"), STYLE);
-  writeFileSync(join(o.out, "assets", "site.js"), SCRIPT);
+  writeFileSync(join(o.out, "assets", "site.js"), `${SCRIPT}\n${DIAGRAM_ZOOM}`);
   cpSync(o.mermaidJs, join(o.out, "assets", "mermaid.min.js"));
 
   const entries: SearchEntry[] = [];

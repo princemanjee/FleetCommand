@@ -65,4 +65,24 @@ describe("phones, keys and footers", () => {
     expect(html).toContain('name="viewport"');
     expect(html).not.toContain("375 Providers");
   });
+
+  test("a diagram opens large, on the site and in the manuals", () => {
+    expect(read("_layouts/default.html")).toContain(
+      "assets/js/diagram-zoom.js",
+    );
+    expect(read("scripts/docs-site.ts")).toContain("DIAGRAM_ZOOM");
+    expect(read("assets/js/diagram-zoom.js")).toContain("showModal()");
+  });
+
+  test("an index term that is a command option keeps both dashes", () => {
+    for (const slug of ["faq", "support"])
+      expect(read(`docs/manuals/${slug}/README.md`)).not.toMatch(
+        /^- \*\*[^`*]*--/m,
+      );
+  });
+
+  test("the phase 0 report publishes no spend, token count or memory size", () => {
+    const report = read("docs/qpu/phase0-report.md");
+    expect(report).not.toMatch(/\$\d|billion|GiB|\d{1,3}(,\d{3}){2,}/);
+  });
 });
