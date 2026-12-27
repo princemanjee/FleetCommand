@@ -65,7 +65,7 @@ There is no "resume". If the primary fails after step 2, or its answers are lost
 
 ## Turning it on (not done in this Task)
 
-`fleetctl livestore backup <machine>` on the primary, and `fleetctl livestore backup none` to turn it off. It makes a keeper user on both machines (`fleetctl secret`; only hashes travel), starts both stores with the guard, and gives the row to every machine. On the page the live store stays locked, with this command as the way.
+`fleetctl livestore backup <machine>` on the primary, and `fleetctl livestore backup none` to turn it off. It makes a keeper user on both machines (`fleetctl secret`, a name for each: the fleet shares its secrets and keeps the newest of two values under one name; the command itself sends only hashes), starts both stores with the guard, and gives the row to every machine. On the page the live store stays locked, with this command as the way.
 
 ## Known limits
 

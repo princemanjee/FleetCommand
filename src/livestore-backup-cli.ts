@@ -1,6 +1,6 @@
 // `fleetctl livestore backup <machine>|none` (task P27.SS1.SH2.T2): give the live store a backup, or take it away. Run on
 // the machine that runs the store. Two more, `backup-facts` and `take-grants -`, are what it asks the other machines.
-// Between machines go only bcrypt hashes; each keeper's password stays in `fleetctl secret` on its own machine.
+// What it sends to them holds bcrypt hashes only; the passwords are in `fleetctl secret`.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -17,9 +17,9 @@ import {
 import { CONTAINER_NAME, reloadArgs } from "./livestore-guard.ts";
 import {
   type Connect,
+  keeperSecret,
   readCharge,
   readJoin,
-  SECRET_KEEPER,
   TCP_PORT,
   WS_PORT,
 } from "./livestore-health.ts";
@@ -72,10 +72,13 @@ interface Facts {
 }
 
 async function facts(o: BackupCommandOptions, keeper: boolean): Promise<Facts> {
+  const machine = readJoin(o.fleetHome)?.machine ?? null;
   return {
-    machine: readJoin(o.fleetHome)?.machine ?? null,
+    machine,
     host: o.tailscaleIp(),
-    ...(keeper ? { hash: await o.hash(await o.password(SECRET_KEEPER)) } : {}),
+    ...(keeper && machine !== null
+      ? { hash: await o.hash(await o.password(keeperSecret(machine))) }
+      : {}),
   };
 }
 
@@ -319,7 +322,7 @@ async function forgetTerm(
         `nats://127.0.0.1:${setup.stores[setup.primary]?.tcpPort}`,
         {
           user: `${setup.primary}-keeper`,
-          pass: await o.password(SECRET_KEEPER),
+          pass: await o.password(keeperSecret(setup.primary)),
         },
       );
       for (const k of [TERM_KEY, LEASE_KEY, RELEASED_KEY, COPY_KEY])

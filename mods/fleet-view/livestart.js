@@ -10,7 +10,7 @@
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
-import { createLiveClient, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
+import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
 import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
@@ -272,7 +272,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     if (!copyDir(home) || pages.baseReady()) return false;
     const from = Date.now();
     try {
-      const join = await joinOf(home);
+      const join = parseJoin(await joinText(home, "join.json")); // its name only: nothing else is waited for
       if (join && !liveHere()) setLiveWho({ here: join.machine });
       if (join && !liveState()?.phase) setLiveState({ phase: "loading", error: null }); // so the first page drawn says how old it is
       trace(`join read: ${join?.machine ?? "none"}`);

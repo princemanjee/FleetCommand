@@ -22,8 +22,12 @@ import { refuseRealWrite } from "./test-guard.ts";
 
 export const SECRET_FEED = "livestore-feed";
 export const SECRET_WINDOW = "livestore-window";
-/** On the two machines of a store with a backup only. */
-export const SECRET_KEEPER = "livestore-keeper";
+/**
+ * On the two machines of a store with a backup only. Each has a name of its own: the fleet shares its secrets, and of two
+ * values under one name it keeps the newest on every machine (src/secret-sync.ts).
+ */
+export const keeperSecret = (machine: string): string =>
+  `livestore-keeper-${machine}`;
 export const JOIN_FILE = "join.json";
 export const TCP_PORT = 4222;
 export const WS_PORT = 8080;

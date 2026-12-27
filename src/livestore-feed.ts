@@ -471,6 +471,7 @@ class LiveFeed implements Feed {
 
   pass(): Promise<void> {
     if (this.busy !== undefined) return this.busy;
+    this.followCharge();
     if (this.now() < this.retryAt) return Promise.resolve();
     this.busy = this.run().finally(() => {
       this.busy = undefined;

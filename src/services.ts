@@ -232,7 +232,9 @@ export function listRows(
           },
           s.name === "live-store"
             ? (charge?.notice ??
-                (nobody ? "pages keep the last values until one is" : null))
+                (nobody
+                  ? "this machine reaches no live store in charge"
+                  : null))
             : null,
         )
       : null;

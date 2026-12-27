@@ -269,6 +269,29 @@ export function voterNow(
   };
 }
 
+/**
+ * A voter without a record that can be read starts its wait now, and not when it is first asked. Its loop calls this, so
+ * that a new voter is ready one lease after the backup was set up.
+ */
+export async function startWait(
+  fleetHome: string,
+  service: string,
+  leaseMs: number,
+  known?: Pick<ActiveRecord, "term">,
+): Promise<void> {
+  const file = voterStatePath(fleetHome, service);
+  const read = () => voterNow(fleetHome, service, leaseMs, steadyMs(), known);
+  if (!read().lost) return;
+  await withLedgerLock(
+    file,
+    { lockTimeoutMs: 5_000, staleMs: 2 * leaseMs },
+    () => {
+      const { state, lost } = read();
+      if (lost) writeState(file, state);
+    },
+  );
+}
+
 export interface VoterOptions {
   leaseMs: number;
   /** Whether the machine that asks is the service's primary. */

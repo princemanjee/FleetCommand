@@ -52,7 +52,7 @@ export function serviceRows(json, thisHost = null) {
 export function activeLine(row) {
   const a = row?.active;
   if (!a) return "";
-  if (!a.holder) return ["no machine in charge", a.notice ?? a.reason].filter(Boolean).join(" · ");
+  if (!a.holder) return a.notice ?? a.reason; // nobody that this machine can see
   const who = `${a.holder}${a.role ? ` (${a.role})` : ""} in charge`;
   const parts = [who];
   if (a.reason && !a.reason.startsWith(who)) parts.push(a.reason);

@@ -39,8 +39,8 @@ import {
   type Connect,
   feedUser,
   type JoinRecord,
+  keeperSecret,
   SECRET_FEED,
-  SECRET_KEEPER,
 } from "./livestore-health.ts";
 import { nameToken } from "./livestore-keys.ts";
 import {
@@ -63,6 +63,7 @@ import {
   nextTerm,
   quorumFor,
   type Said,
+  startWait,
   usableMsOf,
   voterNow,
 } from "./services-backup.ts";
@@ -71,6 +72,8 @@ import { steadyMs } from "./steady-clock.ts";
 
 /** A store that does not answer a sign-in within this is taken as not there. */
 const TRY_MS = 2_500;
+/** The longest one round of votes waits: a voter tries the holder itself first (TRY_MS), and starts fleetctl. */
+const ANSWER_MS = 6_000;
 /** So many looks in a row without the store in charge before anyone asks for its place. */
 export const MISSES = 3;
 
@@ -153,14 +156,24 @@ export interface Keeper {
   stop(): Promise<void>;
 }
 
+interface Asked {
+  tick: Tick;
+  at: number;
+}
+
 /** This machine is in charge, or was and still tries to be under the same term. */
 interface Hold {
   term: number;
   since: number;
   reason: string;
-  /** The number last given out, and the container's time when each was. */
+  /** The number last given out, and when each was: the container's time, and this machine's. */
   n: number;
-  asked: Map<number, Tick>;
+  asked: Map<number, Asked>;
+  /**
+   * Until when its store may be active, by this machine's clock. The container has the same time by its own, but a Docker
+   * that sleeps with its machine (a Mac) does not count the sleep.
+   */
+  until: number;
   /** The highest number a majority answered, and when that was seen. */
   ok: number;
   okAt: number;
@@ -200,7 +213,7 @@ export function startKeeper(o: KeeperOptions): Keeper {
     if (own !== undefined && own.closed !== true) return own;
     own = await connectNats(
       `nats://127.0.0.1:${s.stores[me()]?.tcpPort}`,
-      { user: `${me()}-keeper`, pass: await password(SECRET_KEEPER) },
+      { user: `${me()}-keeper`, pass: await password(keeperSecret(me())) },
       TRY_MS,
     );
     await ensureBucket(own, CHARGE_BUCKET);
@@ -250,10 +263,13 @@ export function startKeeper(o: KeeperOptions): Keeper {
     term: number,
     enough: number,
   ): Promise<{ yes: number; said: Said[] }> {
-    const fleet = await (o.fleet ?? (() => openFleet(home)))();
     const said: Said[] = [];
     let yes = 0;
+    const open: ServicesFleet[] = [];
+    // Each over a connection of its own: on one, a frozen machine holds up every question after the one to it.
     const ask = async (voter: string) => {
+      const fleet = await (o.fleet ?? (() => openFleet(home)))();
+      open.push(fleet);
       const m = fleet.machines.find((x) => nameToken(x.name) === voter);
       if (m === undefined || m.away) return;
       const r = await fleet.fleetctl(
@@ -262,7 +278,7 @@ export function startKeeper(o: KeeperOptions): Keeper {
           ...["services", "vote", LIVE_STORE, "--ask", kind],
           ...["--machine", me(), "--term", String(term), "--json"],
         ],
-        { timeoutMs: Math.max(5_000, Math.min(20_000, s.leaseMs)) },
+        { timeoutMs: ANSWER_MS },
       );
       const line = r.out.split(/\r?\n/).find((l) => l.startsWith("{"));
       if (line === undefined) return;
@@ -272,19 +288,22 @@ export function startKeeper(o: KeeperOptions): Keeper {
     };
     const others = s.voters.filter((v) => v !== me());
     asking++;
-    await new Promise<void>((resolve) => {
-      let open = others.length;
+    // A frozen machine answers nothing for as long as its connection is believed in, and must not hold the others up.
+    const enoughOfWaiting = Bun.sleep(ANSWER_MS);
+    const heard = new Promise<void>((resolve) => {
+      let left = others.length;
       for (const v of others)
         ask(v)
           .catch(() => {})
           .finally(() => {
-            open--;
-            if (yes >= enough || open === 0) resolve();
+            left--;
+            if (yes >= enough || left === 0) resolve();
           });
     });
+    await Promise.race([heard, enoughOfWaiting]);
     asking--;
-    fleet.close();
-    return { yes, said };
+    for (const f of open) f.close();
+    return { yes, said: [...said] };
   }
 
   const voteOwn = (kind: AskKind, machine: string, term: number) =>
@@ -320,7 +339,9 @@ export function startKeeper(o: KeeperOptions): Keeper {
     }
     if (seen === undefined) {
       if (misses++ === 0) missedSince = steadyMs();
-      if (!leads(s)) notice = "this machine reaches no live store in charge";
+      // One of the two that could take over says more (maybeTake).
+      if (!leads(s) || notice === null)
+        notice = `${me()} reaches no live store that is in charge; its pages keep the last values`;
       if (misses >= MISSES) tell(s);
       return;
     }
@@ -373,18 +394,19 @@ export function startKeeper(o: KeeperOptions): Keeper {
       : null;
   }
 
-  function take(s: BackupSetup, term: number, reason: string, tick: Tick) {
+  function take(s: BackupSetup, term: number, reason: string, asked: Asked) {
     hold = {
       term,
       since: Date.now(),
       reason,
       n: 0,
-      asked: new Map([[0, tick]]),
+      asked: new Map([[0, asked]]),
+      until: asked.at + usableMsOf(s.leaseMs),
       ok: 0,
       okAt: steadyMs(),
       told: false,
     };
-    grantStore(home, tick, usableMsOf(s.leaseMs), term);
+    grantStore(home, asked.tick, usableMsOf(s.leaseMs), term);
     say(`this machine is in charge (term ${term}): ${reason}`);
   }
 
@@ -404,11 +426,15 @@ export function startKeeper(o: KeeperOptions): Keeper {
       return;
     }
     const now = steadyMs();
-    const active = tick.mode === "active" && tick.term === h.term;
+    let active = tick.mode === "active" && tick.term === h.term;
+    if (active && now >= h.until) {
+      stopStore(home);
+      active = false;
+    }
     if (now - renewedAt >= Math.min(3_000, s.leaseMs / 10)) {
       renewedAt = now;
       h.n++;
-      h.asked.set(h.n, tick);
+      h.asked.set(h.n, { tick, at: now });
       for (const n of h.asked.keys()) if (n < h.ok) h.asked.delete(n);
       const mine = await voteOwn("renew", me(), h.term);
       if (!mine.ok && mine.term > h.term)
@@ -481,7 +507,9 @@ export function startKeeper(o: KeeperOptions): Keeper {
     if (n <= h.ok || asked === undefined) return;
     h.ok = n;
     h.okAt = steadyMs();
-    grantStore(home, asked, usableMsOf(s.leaseMs), h.term);
+    h.until = asked.at + usableMsOf(s.leaseMs);
+    if (h.okAt < h.until)
+      grantStore(home, asked.tick, usableMsOf(s.leaseMs), h.term);
   }
 
   async function maybeHandBack(
@@ -524,6 +552,7 @@ export function startKeeper(o: KeeperOptions): Keeper {
   async function maybeTake(s: BackupSetup): Promise<void> {
     const v = known(s);
     const tick = storeRuns();
+    const at = steadyMs();
     if (tick === null) {
       if (seen === undefined) notice = `${me()} does not run its store`;
       return;
@@ -546,6 +575,7 @@ export function startKeeper(o: KeeperOptions): Keeper {
         reason: was.reason,
         n: l.n,
         asked: new Map(),
+        until: steadyMs() + usableMsOf(s.leaseMs),
         ok: l.ok,
         okAt: steadyMs(),
         told: true,
@@ -576,7 +606,8 @@ export function startKeeper(o: KeeperOptions): Keeper {
       return;
     const need = quorumFor(s.voters.length) - 1;
     const term = nextTerm(v.term, me() === s.primary);
-    // The container's time is read before anyone is asked: the lease runs from here.
+    // Read before anyone is asked: the lease runs from here.
+    const asked: Asked = { tick, at };
     const { yes, said } = await askOthers(s, "take", term, need);
     if (stopped) return;
     const later = Math.max(0, ...said.map((x) => x.term));
@@ -596,7 +627,7 @@ export function startKeeper(o: KeeperOptions): Keeper {
               : last
                 ? `${me()} is in charge again after a break; ${agreed}`
                 : `${v.holder ?? other} stopped answering; ${agreed}`,
-          tick,
+          asked,
         );
         notice = null;
         handover = undefined;
@@ -637,7 +668,10 @@ export function startKeeper(o: KeeperOptions): Keeper {
           machine: other,
           conn: await connectNats(
             `nats://${at?.host}:${at?.tcpPort}`,
-            { user: `${me()}-keeper`, pass: await password(SECRET_KEEPER) },
+            {
+              user: `${me()}-keeper`,
+              pass: await password(keeperSecret(me())),
+            },
             TRY_MS,
           ),
         };
@@ -714,6 +748,13 @@ export function startKeeper(o: KeeperOptions): Keeper {
       }
       joined = j?.joined;
       setup = j?.setup ?? null;
+      if (setup !== null && setup.voters.includes(me()))
+        await startWait(
+          home,
+          LIVE_STORE,
+          setup.leaseMs,
+          listedActive(home),
+        ).catch(() => {}); // the first question does it too
       await Bun.sleep(1_000);
     }
   };

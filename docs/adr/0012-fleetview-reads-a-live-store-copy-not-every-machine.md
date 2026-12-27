@@ -62,5 +62,11 @@ The alternatives were:
 ## Optional backup (P27.SS1.SH2.T2)
 
 - A backup is **optional**, never required. Without one, the live store stays as described above, healthy and without a warning.
-- When a backup is configured (Mac primary, ROG backup), a strict majority of the three feeding machines decides a takeover using monotonic-clock leases, each store carries its fenced term (`_.term`) so a stale restarted container is rejected, the backup holds a running copy so each machine replays from the backup's cursor, the backup listens on its Tailscale address only, and windows find the active holder from `services.json` on their own disk without spawning a program.
-- While no store answers or only one machine is left (no majority), D4 still applies: pages draw their last saved values marked "as of <time>".
+- `fleetctl livestore backup <machine>` sets one up and `fleetctl livestore backup none` takes it away. A takeover needs at least three machines that vote; with fewer the command refuses.
+- A loop in the feeds' thread of each machine's watcher (`src/livestore-keeper.ts`) decides who is in charge. The holder's lease runs only while a majority keeps answering it, each voter tries the holder itself, and a term is odd for the primary and even for the backup, so no term belongs to two machines. A voter that lost its record gives no vote for one whole lease.
+- Both servers run under a guard (`containers/live-store/guard.sh`) that lets feeds and windows in only until the lease ends, by the container's own clock. A holder whose fleetctl is dead or frozen stops by itself, and that ends the connections it had.
+- A feed counts what it sent only while the holder's lease was confirmed after it connected (`LeaseFence`), so a write into a store that lost its place is sent again to the one in charge.
+- The store in standby keeps a copy of the other one, with each machine's position in it. After a change each feed goes on from the position the new store holds, never from its own.
+- The primary comes back in standby, copies what it missed and only then asks for control. The backup stops its store before it gives the term up. If the primary is lost at that moment, the backup asks for a new term like any other.
+- Who is in charge is in `live-store/charge.json` on each machine's own disk; its feed and its windows read it and start no program for it.
+- While no store answers, or only one machine is left (no majority), D4 still applies: pages draw their last saved values marked "as of <time>".
