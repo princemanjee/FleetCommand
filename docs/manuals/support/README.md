@@ -214,7 +214,7 @@ flowchart TD
 
 ### The agent is working but its screen has not changed
 
-**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. It only reads; it never types into an agent.
+**What happens:** every 30 seconds the watcher reads the screen of each agent that reports `working`. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code's "1 shell still running" or its spinner line, Codex's "Working (… esc to interrupt)", OpenCode's "esc interrupt") is an agent waiting on its own running check, so it gets 45 minutes instead. While the watcher can see that the agent's check, build or landing is running, it sends nothing; the time starts when that ends. The First Mate is told once. If the screen still has not changed, it is told again after 120 minutes; to change that wait, set `stale_again_minutes` in the fleet home's `settings.json` (`0` means never again). The watcher only reads; it never types into an agent.
 
 **What to do:**
 

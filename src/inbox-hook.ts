@@ -8,8 +8,22 @@
 // they have them. The hook fails open: whatever goes wrong, the agent's work goes on and the message stays unread.
 // Only the Task's own agent is given its messages: never a subagent, a Fighter in the same isolated copy, or another
 // session started there, since the agent itself would then never see them. Standard library only.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+import { BERTH_PREFIX, berthRootOf } from "./berth.ts";
+import { loadCharter } from "./charter.ts";
 import {
   COMMANDER_ENV,
   excludeFromCommits,
@@ -18,10 +32,22 @@ import {
   readJsonObject,
   shellWord,
 } from "./command-guard-hook.ts";
-import { giveUnread, hasUnclaimed, type InboxOptions } from "./inbox.ts";
+import { spacedockNameOf } from "./dispatch.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import {
+  formatNumber,
+  giveUnread,
+  hasUnclaimed,
+  type InboxMessage,
+  type InboxOptions,
+  tellDoubtOnce,
+} from "./inbox.ts";
+import { UNREAD_REASON } from "./inbox-unread.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import { SESSION_EVENT } from "./native-session.ts";
+import type { Platform } from "./paths.ts";
 import { selfCommand } from "./self-command.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 export const INBOX_HOOK_USAGE =
   "fleetctl inbox hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]";
@@ -37,6 +63,9 @@ const OWNED = /\binbox hook\b/;
 interface HookInput {
   hook_event_name?: unknown;
   session_id?: unknown;
+  /** The session's own file, named after its id. */
+  transcript_path?: unknown;
+  cwd?: unknown;
   /** Set when the call is a subagent's. */
   agent_id?: unknown;
   /** Antigravity's spelling. */
@@ -45,28 +74,150 @@ interface HookInput {
   rootConversationId?: unknown;
 }
 
-/** Whether `session` is the one recorded for the Task's agent; yes when either is not known. */
-function agentsSession(repo: string, task: string, session: unknown): boolean {
+/** Whether `folder` is the Task's isolated copy or lies in it. */
+function inTasksCopy(repo: string, task: string, folder: unknown): boolean {
+  if (typeof folder !== "string" || folder === "") return false;
+  try {
+    const root = berthRootOf(repo, process.platform as Platform);
+    const copy = realpathSync(join(root, `${BERTH_PREFIX}${task}`));
+    const way = relative(copy, realpathSync(folder));
+    // Another drive on Windows gives a whole path back.
+    return !/^\.\.(?:[\\/]|$)|^[A-Za-z]:/.test(way);
+  } catch {
+    return false;
+  }
+}
+
+/** The end of a transcript that is read: far more than one step. */
+const TAIL_BYTES = 1024 * 1024;
+/** Claude Code may still finish the old session's file as the new one begins. */
+const HANDOVER_MS = 5_000;
+
+/**
+ * Whether the recorded session still works beside the one that calls: it waits for a tool, or its file was written
+ * after the caller's began. Then the caller is a program the agent started, not the agent under a new id.
+ */
+function recordedWorks(transcript: unknown, recorded: string): boolean {
+  if (typeof transcript !== "string" || transcript === "") return false;
+  let fd: number;
+  try {
+    fd = openSync(join(dirname(transcript), `${recorded}.jsonl`), "r");
+  } catch {
+    return false; // no such session here
+  }
+  try {
+    const { size, mtimeMs } = fstatSync(fd);
+    const began = statSync(transcript, { throwIfNoEntry: false })?.birthtimeMs;
+    if (began && mtimeMs > began + HANDOVER_MS) return true;
+    const buf = Buffer.alloc(Math.min(size, TAIL_BYTES));
+    const got = readSync(fd, buf, 0, buf.length, size - buf.length);
+    const open = new Set<unknown>();
+    for (const l of buf.toString("utf8", 0, got).split("\n")) {
+      let said: { type?: string; message?: { content?: unknown } };
+      try {
+        said = JSON.parse(l);
+      } catch {
+        continue; // cut at the start, or empty
+      }
+      const content = said?.message?.content;
+      const parts = (Array.isArray(content) ? content : []) as {
+        type?: string;
+        id?: unknown;
+        tool_use_id?: unknown;
+      }[];
+      if (said?.type === "assistant") {
+        for (const p of parts) if (p.type === "tool_use") open.add(p.id);
+      } else if (said?.type === "user") {
+        const results = parts.filter((p) => p.type === "tool_result");
+        // Words of the owner's: whatever was left open before them was stopped.
+        if (results.length === 0) open.clear();
+        for (const p of results) open.delete(p.tool_use_id);
+      }
+    }
+    return open.size > 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Whether the call comes from the Task's own agent: its session is the recorded one, or either is not known. After a
+ * `/clear` the id is a new one (task P30.SS1.SH1.T84); the agent is then the session in the Task's isolated copy, unless
+ * the recorded one still works.
+ */
+function agentsSession(
+  repo: string,
+  task: string,
+  input: HookInput,
+  env: Record<string, string | undefined>,
+): boolean {
+  const session = input.session_id;
   if (typeof session !== "string" || session === "") return true;
   const file = ledgerPath(repo);
   if (!existsSync(file)) return true;
   const last = readLedger(file)
     .records.filter((r) => r.kind === SESSION_EVENT && r.data?.task === task)
     .at(-1)?.data?.session;
-  return typeof last !== "string" || last === session;
+  if (typeof last !== "string" || last === session) return true;
+  // The folder the program was started in, where it says so: its shell may have gone elsewhere since.
+  return (
+    inTasksCopy(repo, task, env.CLAUDE_PROJECT_DIR ?? input.cwd) &&
+    !recordedWorks(input.transcript_path, last)
+  );
 }
 
-/** Answer one hook call: what to print on standard output for the harness. */
+/** Wake the First Mate, once per message, for those the agent was shown with no record that it read them. */
+function tellStuck(
+  repo: string,
+  task: string,
+  stuck: InboxMessage[],
+  fleetHome: string,
+  o: InboxOptions,
+): void {
+  let spacedock = basename(repo);
+  try {
+    const platform = process.platform as Platform;
+    spacedock = spacedockNameOf(loadCharter(repo).charter, repo, platform);
+  } catch {
+    // the folder's name stands
+  }
+  for (const m of stuck)
+    tellDoubtOnce(
+      repo,
+      task,
+      m.num,
+      () =>
+        enqueueWake(wakeQueuePaths(fleetHome), {
+          id: `doubt-${m.request}`,
+          ts: new Date().toISOString(),
+          spacedock,
+          actor: task,
+          state: "unread",
+          line: `its turn ended and there is no record that it read message ${formatNumber(m.num)}, which it was shown; the ledger may not be writable (fleetctl inbox list ${task})`,
+          reason: UNREAD_REASON,
+        }),
+      o,
+    );
+}
+
+/**
+ * Answer one hook call: what to print on standard output for the harness. With `print` the messages are put out through
+ * it before they are recorded as read; the same answer is returned.
+ */
 export async function runInboxHook(
   stdin: string,
   a: { repo: string; task: string; harness: string },
-  o: InboxOptions & { env?: Record<string, string | undefined> } = {},
+  o: InboxOptions & {
+    env?: Record<string, string | undefined>;
+    print?: (answer: string) => void;
+  } = {},
 ): Promise<string> {
+  const env = o.env ?? process.env;
   const agy = a.harness === "antigravity";
   const nothing = agy ? "{}" : "";
   try {
     const input = JSON.parse(stdin) as HookInput;
-    if ((o.env ?? process.env)[COMMANDER_ENV] !== a.task) return nothing;
+    if (env[COMMANDER_ENV] !== a.task) return nothing;
     if (
       input.agent_id !== undefined ||
       (agy &&
@@ -78,35 +229,64 @@ export async function runInboxHook(
     const ending = event === "Stop";
     // Most steps have nothing waiting: say so without reading the ledger.
     if (!ending && !hasUnclaimed(a.repo, a.task, o)) return nothing;
-    if (!agentsSession(a.repo, a.task, input.session_id)) return nothing;
-    const { text } = await giveUnread(a.repo, a.task, "hook", {
+    if (!agentsSession(a.repo, a.task, input, env)) return nothing;
+    let answer = nothing;
+    const { stuck } = await giveUnread(a.repo, a.task, "hook", {
       lockTimeoutMs: LOCK_WAIT_MS,
       ...o,
       doubtful: ending,
+      once: ending,
+      print: (text) => {
+        answer = answerOf(text, event, a.harness);
+        o.print?.(answer);
+      },
     });
-    if (text === "") return nothing;
-    if (agy)
-      return JSON.stringify(
-        ending
-          ? { decision: "continue", reason: text }
-          : { injectSteps: [{ userMessage: text }] },
-      );
-    if (a.harness === "opencode") return text;
-    return JSON.stringify(
-      ending
-        ? { decision: "block", reason: text }
-        : {
-            // Shown on the agent's screen too: a hook's context alone is seen only by the model.
-            systemMessage: text,
-            hookSpecificOutput: {
-              hookEventName: event,
-              additionalContext: text,
-            },
-          },
-    );
+    if (stuck.length > 0)
+      try {
+        tellStuck(a.repo, a.task, stuck, getFleetHome({ env }), o);
+      } catch {
+        // tried again at the end of the next turn
+      }
+    return answer;
   } catch {
     return nothing;
   }
+}
+
+/** The messages in the shape the harness reads. */
+function answerOf(text: string, event: string, harness: string): string {
+  const ending = event === "Stop";
+  if (harness === "antigravity")
+    return JSON.stringify(
+      ending
+        ? { decision: "continue", reason: text }
+        : { injectSteps: [{ userMessage: text }] },
+    );
+  if (harness === "opencode") return text;
+  return JSON.stringify(
+    ending
+      ? { decision: "block", reason: text }
+      : {
+          // Shown on the agent's screen too: a hook's context alone is seen only by the model.
+          systemMessage: text,
+          hookSpecificOutput: {
+            hookEventName: event,
+            additionalContext: text,
+          },
+        },
+  );
+}
+
+/** Write one line to standard output, all of it before this returns; throws when nobody can read it. */
+function printNow(line: string): void {
+  const bytes = Buffer.from(`${line}\n`);
+  for (let at = 0; at < bytes.length; )
+    try {
+      at += writeSync(1, bytes, at);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EAGAIN") throw e;
+      Bun.sleepSync(5); // the pipe is full; the harness ends a hook that takes too long
+    }
 }
 
 /** `fleetctl inbox hook`; reads the harness's JSON from standard input. */
@@ -125,12 +305,18 @@ export async function runInboxHookCommand(
     return 1;
   }
   const harness = flag("harness") ?? "claude-code";
-  const text = await runInboxHook(await Bun.stdin.text(), {
-    repo,
-    task,
-    harness,
-  });
-  if (text !== "") io.out(text);
+  let tried = false;
+  const answer = await runInboxHook(
+    await Bun.stdin.text(),
+    { repo, task, harness },
+    {
+      print: (l) => {
+        tried = true;
+        printNow(l);
+      },
+    },
+  );
+  if (!tried && answer !== "") io.out(answer);
   return 0;
 }
 

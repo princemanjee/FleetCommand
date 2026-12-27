@@ -454,15 +454,24 @@ function keptDir(path: string): string {
 }
 
 /**
- * What makes two tickets the same run: its Task and its kind. The folder does not say it: a
- * landing check gets a new folder each time (`<task>+<unique>`), so a killed landing's retry
- * would never have found its place. Only a run that names no Task goes by its folder.
+ * What makes two tickets the same run: its repository, its Task and its kind. Without the repository
+ * two projects with a Task of the same number shared one place (task P30.SS1.SH1.T86). It is the one
+ * the run names, else the one its folder is in. The folder itself does not say it: a landing check
+ * gets a new folder each time (`<task>+<unique>`), so a killed landing's retry would never have
+ * found its place. Only a run that names no Task goes by its folder.
  */
-function runKey(t: { cwd: string; task?: string; kind?: string }): string {
+function runKey(t: {
+  cwd: string;
+  repo?: string;
+  task?: string;
+  kind?: string;
+}): string {
+  const fold = (s: string) => s.replaceAll("\\", "/").toLowerCase();
+  const repo = fold(t.repo ?? repoOfFolder(t.cwd) ?? "").replace(/\/+$/, "");
   const who =
     t.task !== undefined && t.task !== ""
-      ? `task ${t.task.toLowerCase()}`
-      : `folder ${t.cwd.replaceAll("\\", "/").toLowerCase()}`;
+      ? `repo ${repo}|task ${t.task.toLowerCase()}`
+      : `folder ${fold(t.cwd)}`;
   return createHash("sha256")
     .update(`${who}|${t.kind ?? ""}`)
     .digest("hex")
@@ -511,13 +520,13 @@ function keepPlace(path: string, t: QueueTicket, now: number): void {
 }
 
 /**
- * Since when the run `me` has waited, if a run of the same folder, Task and kind was killed while
+ * Since when the run `me` has waited, if a run of the same repository, Task and kind was killed while
  * it waited, at most KEPT_PLACE_MS ago: a killed and retried run keeps its place in the line. The
  * note is used up. Undefined when there is none.
  */
 export function takeKeptPlace(
   path: string,
-  me: { cwd: string; task?: string; kind?: string },
+  me: { cwd: string; repo?: string; task?: string; kind?: string },
   o: { alive?: (pid: number) => boolean; bornOf?: BornOf; now?: number } = {},
 ): string | undefined {
   const now = o.now ?? Date.now();
@@ -731,8 +740,11 @@ export async function takeTestLock(
     ...who,
     // A run that was killed while it waited, and is tried again, has its place in the line back.
     since:
-      takeKeptPlace(path, { cwd, ...who }, { alive, bornOf, now: start }) ??
-      new Date(start).toISOString(),
+      takeKeptPlace(
+        path,
+        { cwd, repo: root, ...who },
+        { alive, bornOf, now: start },
+      ) ?? new Date(start).toISOString(),
     ...(born === undefined ? {} : { born }),
     ...(o.root === undefined ? {} : { repo: o.root }),
   };
