@@ -51,6 +51,11 @@ import {
 import type { PlanConflict } from "./plan-merge.ts";
 import { countedPriority, type Place } from "./plan-order.ts";
 import {
+  type RightsIo,
+  refuseOthersItem,
+  refuseWholePlan,
+} from "./plan-rights.ts";
+import {
   acknowledgedConflicts,
   clearedConflicts,
   finishUnmergedPlan,
@@ -61,10 +66,10 @@ import {
 import {
   acceptItem,
   addItem,
-  checkTitle,
   article,
   assignItem,
   authorizeItems,
+  checkTitle,
   childrenOf,
   closeItemsUnderDone,
   findItem,
@@ -98,10 +103,10 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
-  TITLE_MAX,
   settleStatuses,
   statusWords,
   syncPlan,
+  TITLE_MAX,
   updatePlan,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
@@ -125,6 +130,8 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /** The labels of the terminal this command runs in (src/plan-rights.ts). Tests pass a stand-in. */
+  callerLabels?: RightsIo["callerLabels"];
   /** `task delegate` starts the agent through the dispatch command; tests pass its stand-ins. */
   dispatch?: (args: string[]) => Promise<{ code: number; err: string[] }>;
   /** `plan home <sector>` sets the home on every other machine this way (task P10.SS1.SH1.T92); tests pass a stand-in. */
@@ -167,6 +174,75 @@ function onlyReads(verb: string, p: Parsed): boolean {
   return ["list", "show", "next", "detail", "export"].includes(verb);
 }
 
+/** The verbs that change the item they name; accept, reject and authorize are no agent's at all (src/agent-guard.ts). */
+const CHANGES_ITEM = [
+  "set",
+  "move",
+  "start",
+  "done",
+  "block",
+  "note",
+  "assign",
+  "delegate",
+  "handoff",
+  "rm",
+];
+
+/** What a command does to the whole plan, or undefined when it does not change it as a whole. */
+function changesWholePlan(verb: string, p: Parsed): string | undefined {
+  if (p.flags.get("dry-run") === true) return undefined;
+  switch (verb) {
+    case "import":
+      return "imports a plan";
+    case "fold":
+      return "folds another plan in";
+    case "needs-plan":
+      return "says whether a project needs a plan";
+    case "settle":
+      return "settles every status";
+    case "close-items":
+      return "closes the work items of every done Task";
+    case "backfill-agents":
+      return "names the agent template of every open Task";
+    case "mine":
+      return p.flags.has("task") ? undefined : "fills in every Task's detail";
+    case "conflicts":
+      return onlyReads(verb, p) ? undefined : "clears the plan's conflicts";
+    case "home":
+      return p.positional.length > 0 || p.flags.get("clear") === true
+        ? "sets the plan home"
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** Refuse an agent's change to what it does not hold in the chain of command (task P28.SS2.SH1.T3). */
+async function refuseBeyondOwn(
+  verb: string,
+  p: Parsed,
+  root: string,
+  so: { platform: Platform; home?: string },
+  o: PlanCommandOptions,
+): Promise<void> {
+  const whole = changesWholePlan(verb, p);
+  if (whole !== undefined) return refuseWholePlan(whole, root, o);
+  const id = CHANGES_ITEM.includes(verb)
+    ? p.positional[0]
+    : verb === "mine" && p.flags.get("dry-run") !== true
+      ? str(p, "task")
+      : undefined;
+  if (id === undefined) return;
+  const plan = readPlan(root, so);
+  // Only the owner or the supervisor sets a Task done; an agent still closes its Task's work items.
+  if (
+    (verb === "done" || (verb === "set" && str(p, "status") === "done")) &&
+    plan?.items.some((i) => i.id === id && i.level === "task")
+  )
+    await refuseAgent("sets a Task done", o);
+  await refuseOthersItem(plan, root, id, o);
+}
+
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
  * (a linked worktree) and in a terminal labelled with its role; where either cannot be told,
@@ -201,17 +277,6 @@ export async function assertNotAgent(
     throw new PlanError(
       `${agent.why}, and only the owner or the supervisor ${verb}; run it from ${agent.from}`,
     );
-}
-
-/** Only the owner or the supervisor sets a Task done; an agent still closes its Task's work items. */
-async function refuseAgentDone(
-  root: string,
-  id: string,
-  so: { platform: Platform; home?: string },
-  o: PlanCommandOptions,
-): Promise<void> {
-  if (findItem(requirePlan(root, so), id).level === "task")
-    await refuseAgent("sets a Task done", o);
 }
 
 /**
@@ -870,7 +935,9 @@ export async function runPlanCommand(
     // The plan home is a fleet setting, not a project's (tasks P10.SS1.SH1.T91 and T92): it is read and set from any
     // folder. FleetView's `screen fleet` asks for it from the app's folder, which is no repository; it got null, so
     // each machine's pages showed its own copies. Setting it also sets it on every other machine (T92) unless --here.
-    if (verb === "home")
+    if (verb === "home") {
+      const sets = changesWholePlan(verb, p);
+      if (sets !== undefined) await refuseWholePlan(sets, undefined, o);
       return await runPlanHomeEverywhere(
         p.positional,
         {
@@ -887,6 +954,7 @@ export async function runPlanCommand(
             : { spread: o.planHomeSpread }),
         },
       );
+    }
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
@@ -898,6 +966,13 @@ export async function runPlanCommand(
         rootArg !== undefined
           ? [writablePlanRoot(rootArg, pathOpts)]
           : (o.spacedocks ?? defaultSpacedocks)();
+      const names = changesWholePlan(verb, p);
+      if (names !== undefined)
+        await refuseWholePlan(
+          names,
+          rootArg === undefined ? undefined : roots[0],
+          o,
+        );
       return await runBackfillAgents(
         roots,
         {
@@ -935,6 +1010,7 @@ export async function runPlanCommand(
       if (pulled.state === "timed-out" || pulled.state === "failed")
         o.err(`fleetctl ${group}: ${pulled.line}`);
     }
+    await refuseBeyondOwn(verb, p, root, so, o);
     const resolve = (file: string): string =>
       isAbsolutePath(file, { ...pathOpts, home: o.home ?? "~" })
         ? normalizePath(file, pathOpts)
@@ -1476,7 +1552,6 @@ export async function runPlanCommand(
           throw new PlanError("set needs at least one option to change");
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
-        if (changes.status === "done") await refuseAgentDone(root, id, so, o);
         const r = await setItem(root, id, changes, {
           ...so,
           byHand:
@@ -1703,7 +1778,6 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
-        if (verb === "done") await refuseAgentDone(root, id, so, o);
         const r = await moveItem(root, id, verb as StatusVerb, {
           ...so,
           reason: verb === "block" ? str(p, "reason") : undefined,

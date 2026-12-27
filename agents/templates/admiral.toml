@@ -26,7 +26,7 @@ allow = [
   "Bash(fleetctl admiral send:*)",
   "Bash(fleetctl admiral ack:*)",
   "Bash(fleetctl admiral brief:*)",
-  "Bash(fleetctl captain send:*)",
+  "Bash(fleetctl commodore send:*)",
   "Bash(git status:*)",
   "Bash(git log:*)",
   "Bash(git diff:*)",

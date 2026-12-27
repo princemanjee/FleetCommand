@@ -87,6 +87,8 @@ export function topologyRows(fleets) {
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: does(a),
       });
       for (const a of arr(d.admirals)) agent(a, 2, `Admiral${a.planet ? ` of ${a.planet}` : ""}`);
+      // The Commodore of each Space Station, between the Admiral and the Captains (decision D31).
+      for (const a of arr(d.commodores)) agent(a, 3, `Commodore${a.station ? ` of ${a.station}` : ""}`);
       for (const s of arr(d.ships)) {
         const verify = shipVerification(s);
         rows.push({

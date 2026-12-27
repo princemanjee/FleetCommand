@@ -4,7 +4,7 @@
 // bun test test/agent-tree.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,8 +14,6 @@ import { runAgentCommand } from "../src/agent-cli.ts";
 import { stopRefusal } from "../src/agent-guard.ts";
 import {
   endTree,
-  HOLD_GUARD,
-  HOLD_MAX_S,
   holdGuard,
   JOB_AFTER_MS,
   kinFamily,
@@ -23,7 +21,11 @@ import {
   localTreeHost,
   parseNames,
   parseProcessList,
+  REMOTE_ASK,
+  REMOTE_FORCE,
   REMOTE_HOLD,
+  REMOTE_RELEASE,
+  REMOTE_WATCH,
   remoteTreeHost,
   seeTree,
   spareOf,
@@ -343,7 +345,8 @@ describe("ending what is left of a noted tree", () => {
       { log },
     );
     let born = false;
-    m.host.freeze = async (pids) => {
+    m.host.freeze = async (seen) => {
+      const pids = seen.map((p) => p.pid);
       log.push(`hold ${pids.join(",")}`);
       // Started in the instant before its parent was held still.
       if (!born) {
@@ -538,7 +541,7 @@ describe("another machine's processes", () => {
     return { client, calls, told };
   }
 
-  test("a Mac is asked with ps, then told with kill -15 and after that kill -9, on that machine", async () => {
+  test("a Mac is asked with ps, then told to end and after that forced, on that machine, each by number and start", async () => {
     const f = far(
       [
         "100 1 S Fri Dec 25 10:00:01 2026 claude",
@@ -553,12 +556,19 @@ describe("another machine's processes", () => {
     const r = await endTree(host, seen, { ...fast, passes: 1 });
     expect(f.calls.every((c) => c.on === "mac")).toBe(true);
     // Held still first, so none starts another while the rest is told; asked, then let go again.
+    const both = [
+      "100 Fri Dec 25 10:00:01 2026",
+      "101 Fri Dec 25 10:00:02 2026",
+    ];
+    const hold = ["sh", "-c", REMOTE_HOLD, "60", REMOTE_WATCH, ...both];
+    const release = ["sh", "-c", REMOTE_RELEASE, "2", ...both];
     expect(f.told()).toEqual([
-      ["sh", "-c", REMOTE_HOLD, "sh", "100", "101"],
-      ["kill", "-15", "100", "101"],
-      ["kill", "-CONT", "100", "101"],
-      ["sh", "-c", REMOTE_HOLD, "sh", "100", "101"],
-      ["kill", "-9", "100", "101"],
+      hold,
+      ["sh", "-c", REMOTE_ASK, "sh", ...both],
+      release,
+      hold,
+      ["sh", "-c", REMOTE_FORCE, "sh", ...both],
+      release,
     ]);
     expect(r.left.map((p) => `${p.name} ${p.pid}`)).toEqual([
       "claude 100",
@@ -1478,48 +1488,247 @@ describe("on this machine, with real programs", () => {
     },
   );
 
-  test("what is held still is watched over first, and let go by its own machine if the stop dies", async () => {
-    // The watcher waits for the stopping program to be gone, at most a minute, then lets them go.
-    expect(HOLD_GUARD).toContain('kill -0 "$0"');
-    expect(HOLD_GUARD).toContain(`-lt ${HOLD_MAX_S * 5}`);
-    expect(HOLD_GUARD.trim().endsWith('kill -CONT "$@" 2>/dev/null')).toBe(
-      true,
-    );
-    // Another machine lets them go by itself after the same time, apart from the shell that held them.
-    expect(REMOTE_HOLD).toContain(`sleep ${HOLD_MAX_S}; kill -CONT "$@"`);
-    expect(REMOTE_HOLD.trim().endsWith("&")).toBe(true);
-    // The watcher is started before anything is held still.
-    const code = readFileSync(
-      join(import.meta.dir, "..", "src", "agent-tree.ts"),
-      "utf8",
-    );
-    const freeze = code.slice(
-      code.indexOf("freeze: async (pids: number[]) => {"),
-    );
-    expect(freeze.indexOf("holdGuard(pids)")).toBeGreaterThan(0);
-    expect(freeze.indexOf("holdGuard(pids)")).toBeLessThan(
-      freeze.indexOf('"SIGSTOP"'),
-    );
-    expect(typeof holdGuard).toBe("function");
+  /** A program that idles, started apart, and its number. */
+  const idler = (): number => {
+    const p = spawn("sleep", ["300"], { stdio: "ignore", detached: true });
+    p.unref();
+    started.push(p.pid as number);
+    return p.pid as number;
+  };
+  const isHeld = (pid: number) => states([pid])[0]?.startsWith("T") === true;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-    // The watching is dropped once they are told, and kept when the telling failed.
+  test.skipIf(onWindows)(
+    "the watcher holds on while the stop works, and ends by itself, never by its number",
+    async () => {
+      const pid = idler();
+      const sent: Array<[number, unknown]> = [];
+      const kill = process.kill;
+      process.kill = ((p: number, signal?: string | number) => {
+        sent.push([p, signal]);
+        return kill.call(process, p, signal);
+      }) as typeof process.kill;
+      try {
+        const guard = holdGuard([pid]);
+        kill.call(process, pid, "SIGSTOP");
+        await wait(1000);
+        expect(isHeld(pid)).toBe(true);
+        expect(states([guard?.pid as number]).length).toBe(1);
+        // Told: the watcher goes and lets nothing go (what was told is no longer its business).
+        guard?.over(true);
+        expect(
+          await until(() => states([guard?.pid as number]).length === 0, 5000),
+        ).toBe(true);
+        expect(isHeld(pid)).toBe(true);
+        // Not told: it lets them go at once.
+        const second = holdGuard([pid]);
+        second?.over(false);
+        expect(await until(() => !isHeld(pid), 5000)).toBe(true);
+
+        // A whole stop sends its signals to the programs of the tree and to no other number.
+        const host = localTreeHost();
+        const r = await endTree(host, (await seeTree(host, pid)) ?? [], {
+          graceMs: 200,
+        });
+        expect(r.left).toEqual([]);
+        expect(sent.length).toBeGreaterThan(0);
+        expect(sent.filter(([p]) => p !== pid)).toEqual([]);
+      } finally {
+        process.kill = kill;
+      }
+    },
+  );
+
+  test.skipIf(onWindows)(
+    "a number that is another program's by the time of the ending is left alone",
+    async () => {
+      const pid = idler();
+      const host = localTreeHost();
+      const other = [{ pid, started: "Thu Jan 1 00:00:01 1970" }];
+      await host.end([pid], false, other);
+      await host.end([pid], true, other);
+      await wait(200);
+      expect(states([pid]).length).toBe(1);
+      const now = (await host.started([pid])).get(pid) as string;
+      await host.end([pid], true, [{ pid, started: now }]);
+      expect(await until(() => states([pid]).length === 0, 5000)).toBe(true);
+    },
+  );
+
+  /**
+   * This machine reached the way another one is. Each command runs for real, and after it what
+   * is left of it is ended the way herdr-core does (seen with private cores): its process group,
+   * and on Linux every program that still carries the command's environment. The real core is
+   * tried by `bun dev/p30-w5-tree-probe.ts long`. `watchers`: what the holding commands printed.
+   */
+  function core() {
+    const watchers: number[] = [];
+    const ran: string[] = [];
+    const mark = `T8_COMMAND=${process.pid}-${Math.random()}`;
+    const marked = (): number[] =>
+      process.platform !== "linux"
+        ? []
+        : readdirSync("/proc")
+            .filter((n) => /^\d+$/.test(n))
+            .filter((n) => {
+              try {
+                return readFileSync(`/proc/${n}/environ`, "utf8").includes(
+                  mark,
+                );
+              } catch {
+                return false;
+              }
+            })
+            .map(Number);
+    const client = {
+      call: (async (
+        _: string,
+        q: { argv: string[]; env?: Record<string, string> },
+      ) => {
+        const p = spawn(q.argv[0] as string, q.argv.slice(1), {
+          stdio: ["ignore", "pipe", "ignore"],
+          detached: true,
+          env: {
+            ...process.env,
+            ...q.env,
+            T8_COMMAND: mark.slice("T8_COMMAND=".length),
+          },
+        });
+        const out: Buffer[] = [];
+        p.stdout.on("data", (d) => out.push(d));
+        const code = await new Promise((r) => p.on("exit", r));
+        try {
+          process.kill(-(p.pid as number), "SIGKILL");
+        } catch {
+          // none of it is left
+        }
+        for (const pid of marked()) processEnd(pid, { alone: true });
+        await wait(20);
+        const text = Buffer.concat(out).toString("utf8");
+        ran.push(q.argv[2] ?? "");
+        if (q.argv[2] === REMOTE_HOLD)
+          watchers.push(...text.split("\n").filter(Boolean).map(parseFloat));
+        return { code, stdout: Buffer.from(text).toString("base64") };
+      }) as never,
+    };
+    return { client, watchers, ran };
+  }
+
+  test.skipIf(onWindows)(
+    "another machine: a stop ends the tree and its own watchers, and leaves a neighbour alone",
+    async () => {
+      const c = core();
+      const file = join(dir, "far.txt");
+      const top = spawn(process.execPath, [fixture, "2", file], {
+        stdio: "ignore",
+        detached: true,
+      });
+      expect(await until(() => pidsIn(file).length === 4)).toBe(true);
+      started.push(...pidsIn(file));
+      const neighbour = idler();
+      const host = remoteTreeHost(c.client, "far", false);
+      const seen = (await seeTree(host, top.pid as number)) ?? [];
+      expect(seen.length).toBe(4);
+      const r = await endTree(host, seen, { graceMs: 1000 });
+      expect(r.left).toEqual([]);
+      expect(states(pidsIn(file)).filter((s) => !s.startsWith("Z"))).toEqual(
+        [],
+      );
+      expect(c.watchers.length).toBeGreaterThan(0);
+      expect(await until(() => states(c.watchers).length === 0, 3000)).toBe(
+        true,
+      );
+      expect(states([neighbour])[0]?.startsWith("S")).toBe(true);
+    },
+  );
+
+  test.skipIf(onWindows)(
+    "another machine: the watcher outlives the core's ending of the command, and lets go when nobody says the stop still works",
+    async () => {
+      const c = core();
+      const pid = idler();
+      const host = remoteTreeHost(c.client, "far", false, {
+        holdS: 3,
+        renewMs: 60_000,
+      });
+      await host.freeze?.((await seeTree(host, pid)) ?? []);
+      expect(c.watchers.length).toBe(1);
+      expect(isHeld(pid)).toBe(true);
+      expect(states(c.watchers).length).toBe(1);
+      expect(await until(() => !isHeld(pid), 10_000)).toBe(true);
+      expect(states([pid]).length).toBe(1);
+      expect(await until(() => states(c.watchers).length === 0, 3000)).toBe(
+        true,
+      );
+      await host.release?.(false);
+    },
+  );
+
+  test.skipIf(onWindows)(
+    "another machine: a stop that takes longer than the watcher waits keeps the tree held until it is over",
+    async () => {
+      const c = core();
+      const pid = idler();
+      const host = remoteTreeHost(c.client, "far", false, {
+        holdS: 3,
+        renewMs: 500,
+      });
+      await host.freeze?.((await seeTree(host, pid)) ?? []);
+      for (let i = 0; i < 14; i++) {
+        await wait(500);
+        expect(isHeld(pid)).toBe(true);
+      }
+      await host.release?.(false);
+      expect(isHeld(pid)).toBe(false);
+      expect(await until(() => states(c.watchers).length === 0, 3000)).toBe(
+        true,
+      );
+      // And nothing goes on being said after it.
+      const n = c.ran.length;
+      await wait(1200);
+      expect(c.ran.length).toBe(n);
+    },
+  );
+
+  test.skipIf(onWindows)(
+    "another machine: a number that became another program's is neither held, asked, forced nor let go",
+    async () => {
+      const c = core();
+      const pid = idler();
+      const host = remoteTreeHost(c.client, "far", false);
+      const other = [{ pid, started: "Fri Dec 25 10:00:01 2026" }];
+      await host.freeze?.(other);
+      expect(isHeld(pid)).toBe(false);
+      await host.end([pid], false, other);
+      await host.end([pid], true, other);
+      expect(states([pid]).length).toBe(1);
+      process.kill(pid, "SIGSTOP");
+      await host.release?.(true);
+      expect(isHeld(pid)).toBe(true);
+      expect(await until(() => states(c.watchers).length === 0, 3000)).toBe(
+        true,
+      );
+    },
+  );
+
+  test("the watching is over once they are told; when the telling failed they are let go", async () => {
     const m = machine({ 100: { ppid: 1, started: "b" } });
     const log: string[] = [];
     m.host.freeze = async () => {
       log.push("hold");
     };
-    m.host.release = () => {
-      log.push("release");
+    m.host.release = (told) => {
+      log.push(told ? "told" : "let go");
     };
     await endTree(m.host, (await seeTree(m.host, 100)) ?? [], fast);
-    expect(log).toEqual(["hold", "release", "hold", "release"]);
+    expect(log).toEqual(["hold", "told", "hold", "told"]);
     const bad = machine({ 100: { ppid: 1, started: "b" } });
     const kept: string[] = [];
     bad.host.freeze = async () => {
       kept.push("hold");
     };
-    bad.host.release = () => {
-      kept.push("release");
+    bad.host.release = (told) => {
+      kept.push(told ? "told" : "let go");
     };
     bad.host.end = async () => {
       throw new Error("could not tell them");
@@ -1527,7 +1736,7 @@ describe("on this machine, with real programs", () => {
     await endTree(bad.host, (await seeTree(bad.host, 100)) ?? [], fast).catch(
       () => {},
     );
-    expect(kept).toEqual(["hold"]);
+    expect(kept).toEqual(["hold", "let go"]);
   });
 
   test.skipIf(!onWindows)(
@@ -1561,7 +1770,10 @@ describe("on this machine, with real programs", () => {
       expect(jobs.add(pid, processStarted(pid) as string)).toBe(true);
       expect(jobs.members()).toContain(pid);
       // It starts programs from here on; then it is ended, and they name a parent that is gone.
-      expect(await until(() => jobs.members().length >= 4)).toBe(true);
+      // Windows ends the ones not started apart together with it, so one started apart must be there.
+      const apart = () =>
+        pidsIn(`${file}.apart`).filter((x) => jobs.members().includes(x));
+      expect(await until(() => apart().length >= 1)).toBe(true);
       processEnd(pid, { alone: true });
       expect(await until(() => !processAlive(pid))).toBe(true);
       await new Promise((r) => setTimeout(r, 500));

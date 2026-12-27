@@ -16,10 +16,10 @@ import { agentsInWindow } from "./agent-window.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
-  captainBrief,
-  CAPTAIN_TO_ADMIRAL,
+  CAPTAIN_TO_COMMODORE,
   CAPTAIN_TO_FIRST_MATE,
   CaptainError,
+  captainBrief,
   FIRST_MATE_TO_CAPTAIN,
   type Party,
   sendCaptainMessage,
@@ -47,8 +47,8 @@ import type { PluginInstaller } from "./template-skills.ts";
 
 export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]
        fleetctl captain stop <sprint-id> [--repo DIR] [--json]
-       fleetctl captain send <sprint-id> <line> [--to captain|admiral|first-mate] [--repo DIR]
-       fleetctl captain ack <sprint-id> <number> [--as captain|admiral|first-mate] [--repo DIR]
+       fleetctl captain send <sprint-id> <line> [--to captain|commodore|first-mate] [--repo DIR]
+       fleetctl captain ack <sprint-id> <number> [--as captain|commodore|first-mate] [--repo DIR]
        fleetctl captain brief <sprint-id> [--class C] [--model M] [--repo DIR]
   start: the Captain is built from the captain agent template (fleetctl agent template show captain;
   the project's copy wins). --class and --model change this run only.
@@ -124,12 +124,18 @@ function party(v: string | undefined, flag: string, dflt: Party): Party {
   if (
     v === FIRST_MATE_TO_CAPTAIN ||
     v === CAPTAIN_TO_FIRST_MATE ||
-    v === CAPTAIN_TO_ADMIRAL
+    v === CAPTAIN_TO_COMMODORE
   )
     return v;
+  // A Captain started before the Commodore was in the chain may still name its Admiral.
+  if (v === "admiral")
+    throw new CaptainError(
+      "usage",
+      `--${flag} admiral: a Captain reports to its Commodore now; use --${flag} commodore`,
+    );
   throw new CaptainError(
     "usage",
-    `--${flag}: expected captain, admiral or first-mate, got "${v}"`,
+    `--${flag}: expected captain, commodore or first-mate, got "${v}"`,
   );
 }
 
