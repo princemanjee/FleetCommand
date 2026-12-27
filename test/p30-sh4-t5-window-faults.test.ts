@@ -688,7 +688,7 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
     const hints = [
       ...src("chat.js").matchAll(/placeholder: "(Message [^"]+)"/g),
     ].map((m) => m[1]);
-    expect(hints.length).toBe(2);
+    expect(hints.length).toBe(3);
     for (const h of hints) expect(String(h).length).toBeLessThanOrEqual(26);
   });
 

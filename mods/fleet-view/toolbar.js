@@ -50,27 +50,28 @@ function slidePx(cx, id, from, to, done) {
 
 // ------------------------------------------------------------ modes (activity bar)
 // The activity bar picks a mode; each mode decides whether the explorer (left) and the chat column (right)
-// are shown. VS Code model: the lit icon = the mode of the open view (derived from shared "mp.view", so the
+// are open or folded to their strips. Task P30.SS2.SH4.T7: the chat's strip stands on every page (most pages hid the whole
+// column, so nothing of the chat's own was there to click). VS Code model: the lit icon = the mode of the open view (derived from shared "mp.view", so the
 // palette, dashboard links and keys all land in the right mode). Manual changes (Ctrl+Shift+B, the panel
 // buttons) are remembered per mode in shared "mp.modeLayout" = { mode: { left: "open"|"rail", right: "open"|"rail"|"hidden" } }.
 export const MODES = {
-  dash: { left: "rail", right: "hidden" },
+  dash: { left: "rail", right: "rail" },
   projects: { left: "open", right: "open", section: "projects" },
-  vms: { left: "open", right: "hidden", section: "vms" },
+  vms: { left: "open", right: "rail", section: "vms" },
   agents: { left: "open", right: "open", section: "agents" },
-  mailbox: { left: "rail", right: "hidden" },
-  tokens: { left: "rail", right: "hidden" },
-  map: { left: "rail", right: "hidden" },
-  assimilations: { left: "rail", right: "hidden" },
-  bugs: { left: "rail", right: "hidden" },
-  topology: { left: "rail", right: "hidden" },
-  "tasks-page": { left: "rail", right: "hidden" },
-  "projects-page": { left: "rail", right: "hidden" },
-  clipboard: { left: "rail", right: "hidden" },
-  artifacts: { left: "rail", right: "hidden" },
-  decisions: { left: "rail", right: "hidden" },
-  shipslog: { left: "rail", right: "hidden" },
-  settings: { left: "rail", right: "hidden" },
+  mailbox: { left: "rail", right: "rail" },
+  tokens: { left: "rail", right: "rail" },
+  map: { left: "rail", right: "rail" },
+  assimilations: { left: "rail", right: "rail" },
+  bugs: { left: "rail", right: "rail" },
+  topology: { left: "rail", right: "rail" },
+  "tasks-page": { left: "rail", right: "rail" },
+  "projects-page": { left: "rail", right: "rail" },
+  clipboard: { left: "rail", right: "rail" },
+  artifacts: { left: "rail", right: "rail" },
+  decisions: { left: "rail", right: "rail" },
+  shipslog: { left: "rail", right: "rail" },
+  settings: { left: "rail", right: "rail" },
 };
 // Loose agents are projects of their own (slug agent-<name>); the sidebar keeps the exact set.
 export const isLooseSlug = (slug) => globalThis.__fvLoose?.has?.(slug) ?? String(slug ?? "").startsWith("agent-");
@@ -103,6 +104,13 @@ export function setChat(state, cx) {
   const cur = chatState();
   if (cur === state) return;
   const id = RIGHT.id;
+  // A chat that closes gives its full width up: opened later, it stood over the page unasked (task P30.SS2.SH4.T7).
+  if (state === "rail" && cur === "open" && shared("mp.chatFull")) {
+    const from = layoutPxOf(id) ?? RIGHT.open;
+    setShared("mp.chatFull", false);
+    togglePanel(RIGHT, cx, from);
+    return;
+  }
   if (state === "hidden") {
     const from = cur === "rail" ? RIGHT.rail : shared("mp.chatFull") ? layoutPxOf(id) ?? RIGHT.open : RIGHT.open;
     setShared("mp.chatHidden", true); // the chat draws an empty panel while it slides away
@@ -125,8 +133,35 @@ export function setChat(state, cx) {
 // so the button shows the column itself; the chat then puts the First Mate in its composer.
 export function talkFromHeader(fm, cx) {
   const r = talkToFirstMate(fm);
-  if (r === "opened" && chatState() === "hidden") setChat("open", cx);
+  // Kept for the page, so a restart shows the chat as it was left (task P30.SS2.SH4.T7).
+  if (r === "opened") { rememberLayout("right", "open"); if (chatState() === "hidden") setChat("open", cx); }
   return r;
+}
+/** Opens the closed chat as it was: a click on its strip. */
+export function openChat(cx) {
+  if (chatState() === "open") return;
+  rememberLayout("right", "open");
+  setChat("open", cx);
+}
+/**
+ * The chat full width, or back to its column (its button, the button on its strip, the command "chat-full"): from any page
+ * and from a terminal tab, whatever state the chat is in. Task P30.SS2.SH4.T7: the command only set a flag, which a hidden or
+ * closed chat never looked at, so the full chat opened through the First Mate button alone.
+ */
+export function toggleFullChat() {
+  const state = chatState();
+  if (state === "open") {
+    const on = !shared("mp.chatFull");
+    if (on) rememberLayout("right", "open");
+    setShared("mp.chatFull", on);
+    return;
+  }
+  rememberLayout("right", "open");
+  setShared("mp.chatFull", true);
+  if (state === "hidden") run("layout.show", { id: RIGHT.id });
+  run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); // the chat's next draw makes it full (chat.js syncFull)
+  setShared(RIGHT.key, false);
+  setShared("mp.chatHidden", false);
 }
 // The page keeps at least this much width; below it the chat, then the explorer, fold to their rails (task 154:
 // at half the window's width both columns kept their full widths and the page and its header got none).

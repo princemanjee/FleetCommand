@@ -16,10 +16,10 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
-  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
+  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
-import { keepMateLine, mateLines, giveMateLines } from "./mateline.js";
+import { keepMateLine, mateLines, giveMateLines, laneOf, ORCHESTRATOR_LANE } from "./mateline.js";
 import { plainError } from "./ownerinputs.js";
 import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
@@ -29,7 +29,7 @@ import { loadConversation, loadFirstMateConversation, forgetConversation, conver
 import { decisionsNow } from "./decisions.js";
 import { routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
-import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
+import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, windowWidth, openChat, toggleFullChat } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
@@ -64,15 +64,20 @@ export const wrapText = (row = true) => (row ? div().flex_1() : div()).w_full().
 // team lines, which the First Mate answers); every other agent's lines are in that agent's own box, opened from its
 // icon in the side strip, which stays on screen while the chat is open or full width.
 export const DIRECTOR = "director";
-// The names of the main chat's voices: the First Mate, the Director, and any roster agent marked as a First Mate.
+// The names of the main chat's voices: the First Mate, the Director, the Orchestrator (the owner, 27 Dec: its lines were left
+// out, task P30.SS2.SH4.T7), and any roster agent marked as a First Mate.
 export function mainVoices(project) {
-  const out = new Set([FIRST_MATE, DIRECTOR]);
+  const out = new Set([FIRST_MATE, DIRECTOR, ORCHESTRATOR]);
   for (const a of project?.agents ?? []) if (a?.firstMate || a?.role === FIRST_MATE || a?.role === DIRECTOR) out.add(a.name);
   return out;
 }
 // A line the main chat lists: the owner's own lines and lines from the First Mate or the Director (task
 // P10.SS1.SH1.T136: a Commander's line to the First Mate showed in the main chat; it is in that Commander's box).
-export const mainLine = (e, voices) => e?.from === "ty" || voices.has(e?.from);
+// Task P30.SS2.SH4.T7: what the First Mate and the Orchestrator say to each other is agents talking: it is in the Orchestrator's box.
+export const mainLine = (e, voices) => e?.from === "ty" || ((voices.has(e?.from) || sameName(e?.from, ORCHESTRATOR)) && !betweenMates(e));
+const MATES = new Set([FIRST_MATE, DIRECTOR, ORCHESTRATOR]);
+export const betweenMates = (e) => MATES.has(String(e?.from ?? "").toLowerCase()) && MATES.has(String(e?.to ?? "").toLowerCase())
+  && (sameName(e.from, ORCHESTRATOR) || sameName(e.to, ORCHESTRATOR));
 // Task P30.SS1.SH1.T91: the one conversation with the First Mate. With the First Mate's own space open (its terminal, or
 // its agent page), or no project, the chat lists what FleetCommand's main chat lists: the First Mate writes there, and the
 // owner's lines to it are kept there. The saved list (chatsaved.js) goes under this name.
@@ -213,7 +218,8 @@ export function shortLabel(project, events, name) {
   const task = boxTask(project, events, name);
   const m = task ? /^P(\d+)\.SS(\d+)\.SH(\d+)\.T(\d+)$/i.exec(task) : null;
   if (m) return [`P${m[1]}.${m[2]}.${m[3]}`, `T${m[4]}`];
-  return [String(name ?? "").slice(0, 7)];
+  const n = String(name ?? "");
+  return [n.length > 7 ? `${n.slice(0, 6)}…` : n];
 }
 /**
  * The icons of the strip and the rail: sideAgents without the agents that do not run (task P30.SS1.SH1.T63: T1 and T7 stood
@@ -261,7 +267,7 @@ export function sideAgents(project, events) {
   const kept = SIDE.get(list);
   if (kept && kept.project === project) return kept.out;
   const seen = new Set(["", "ty", "all"]);
-  for (const v of mainVoices(project)) seen.add(String(v).toLowerCase());
+  for (const v of mainVoices(project)) if (!sameName(v, ORCHESTRATOR)) seen.add(String(v).toLowerCase()); // it has a box of its own too
   const out = [];
   const add = (n) => {
     if (typeof n !== "string" || seen.has(n) || seen.has(n.toLowerCase())) return;
@@ -366,7 +372,9 @@ export function syncOwnerLines(v) {
 
 export class Chat {
   // The composer shown (`this.input`): the First Mate's while talking to a First Mate, else the team's.
-  pickInput() { if (this.teamInput) this.input = this.fmTo ? this.fmInput : this.teamInput; }
+  pickInput() { if (this.teamInput) this.input = !this.fmTo ? this.teamInput : this.fmTo.role === ORCHESTRATOR ? this.orchInput ?? this.fmInput : this.fmInput; }
+  // The name the shown composer's unsent words are kept under.
+  draftKey() { return !this.fmTo ? "chat:team" : this.fmTo.role === ORCHESTRATOR ? "chat:orchestrator" : "chat:first-mate"; }
   init(cx) {
     this.project = null;
     this.events = [];
@@ -385,8 +393,9 @@ export class Chat {
     // is fixed when the input is made, so the First Mate's has its own (task P8.SS1.SH1.T41: it said "Message the team").
     this.teamInput = InputState.new({ placeholder: "Message the team… or @name" });
     this.fmInput = InputState.new({ placeholder: "Message the First Mate…" });
+    this.orchInput = InputState.new({ placeholder: "Message the Orchestrator…" });
     this.input = this.teamInput;
-    for (const box of [this.teamInput, this.fmInput]) {
+    for (const box of [this.teamInput, this.fmInput, this.orchInput]) {
       // Enter: completes the highlighted @name while the popup is open, otherwise sends.
       box.on("submit", (_e, cx) => {
         if (this.atOpen()) { this.completeAt(this.atMatches()[this.atIdx]?.name, cx); return; }
@@ -401,6 +410,7 @@ export class Chat {
     // An unsent draft survives a page switch and a window restart (task P10.SS1.SH1.T234).
     bindDraft(this.teamInput, "chat:team", (d) => { if (this.input === this.teamInput) this.draft = d; });
     bindDraft(this.fmInput, "chat:first-mate", (d) => { if (this.input === this.fmInput) this.draft = d; });
+    bindDraft(this.orchInput, "chat:orchestrator", (d) => { if (this.input === this.orchInput) this.draft = d; });
     this.files = []; // staged attachments: { id, name, size, path, image } on this machine
     this.thumbs = new Map(); // a file's local copy -> whether it is there (thumbnails of sent pictures)
     this.draft = "";
@@ -445,6 +455,8 @@ export class Chat {
     repeat(cx, 3000, (cx) => {
       this.mateTick(cx); // before the test: a kept line goes out with the chat hidden too (task P30.SS1.SH1.T96)
       if (chatHidden() || isCollapsed(RIGHT)) return;
+      // A line on its way says so by the clock (lib.js sentLineState).
+      if ((this.drawn ?? []).some((e) => e?.wait)) { cx.notify(); return; }
       if (shared("mp.taskPanel")?.slug ? taskNoteMoved(this) : this.drawn && this.note(this.drawn) !== this.noted) cx.notify();
     }, isCurrentBuild);
     cx.spawn(async () => this.ensureRoom());
@@ -485,7 +497,10 @@ export class Chat {
     // Layout sizes are in unzoomed px; the window is measured zoomed (Ctrl +/- zoom) — convert.
     let zoom = 1;
     try { zoom = Number(settings()?.zoom) || 1; } catch {}
-    if (vw > 0) return Math.max(RIGHT.open, Math.floor((vw - side - 1) / zoom - 10));
+    // The status bar spans the sidebar, the page and the chat. The LCARS frame stands beside them, and is not theirs (task
+    // P30.SS2.SH4.T7: the full chat ran out of the window on the right, "Earlier" with it).
+    const bar = windowWidth(), room = bar > 0 && bar < vw ? bar : vw;
+    if (vw > 0) return Math.max(RIGHT.open, Math.floor((room - side - 1) / zoom - 10));
     const center = z.center?.w ?? 0;
     return Math.round(this.curPx() + Math.max(0, center) + 10);
   }
@@ -522,6 +537,7 @@ export class Chat {
   toggleFull(cx) {
     const on = !this.fullOn;
     this.fullOn = on;
+    if (on) rememberLayout("right", "open"); // so that a restart shows it again
     setShared(FULL, on);
     this.slide(cx, this.curPx(), on ? this.fullPx() : RIGHT.open);
   }
@@ -613,8 +629,11 @@ export class Chat {
   // Task P30.SS1.SH1.T91: whether the chat is the one conversation with the First Mate: its own space is open (its
   // terminal or its agent page: both are that space), or no project is. Not after the pill's × (`fmLeft`), which goes
   // back to the space's own list (or the list of projects) until another project opens or the window starts again.
+  // Task P30.SS2.SH4.T7: the Orchestrator's lines are kept in the same conversation, whatever project is open.
   firstMateHome() {
-    if (this.fmLeft || demo()) return false;
+    if (demo()) return false;
+    if (this.fmTo?.role === ORCHESTRATOR) return true;
+    if (this.fmLeft) return false;
     const s = currentSlug(), p = this.project;
     return p ? p.slug === s && isFirstMateSpace(p) : !s || isFirstMateSpace(s);
   }
@@ -633,8 +652,8 @@ export class Chat {
   emptyText(note = null) {
     const p = this.project;
     if (this.firstMateHome()) {
-      const h = this.homeChat, what = "This is your conversation with the First Mate";
-      const send = Chat.prototype.mateAway.call(this) ? "" : this.fmTo ? " Write below: it is typed into the First Mate's terminal with the screen you are on, and kept here."
+      const h = this.homeChat, what = this.mateBox ? "These are the Orchestrator's own lines" : "This is your conversation with the First Mate";
+      const send = Chat.prototype.mateAway.call(this) ? "" : this.fmTo ? ` Write below: it is typed into ${this.fmTo.role === ORCHESTRATOR ? "the Orchestrator" : "the First Mate"}'s terminal with the screen you are on, and kept here.`
         : " No First Mate runs on this machine now: start it with the First Mate button.";
       if (this.eventsSlug !== FM_CHAT || !h) return `${what}. Reading its messages…`;
       if (h.why === "none") return `${what}, which the FleetCommand project keeps. It is empty because FleetCommand is not a project on this computer, so there is no kept line to read.${send}`;
@@ -665,7 +684,7 @@ export class Chat {
     this.eventsSlug = slug;
     this.asOf = saved.at;
     this.savedFrom = saved;
-    this.savedVoices = new Set(saved.voices);
+    this.savedVoices = new Set(saved.voices.length ? [...saved.voices, ORCHESTRATOR] : []); // saved before it was a voice
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
   }
   // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of"
@@ -716,7 +735,7 @@ export class Chat {
       if (switched && project) this.fmLeft = false;
       // Task P30.SS1.SH1.T91: the First Mate's own space, or no project: the one conversation with the First Mate, read
       // where FleetCommand keeps it. A Herdr space has no log of its own, so its chat stood empty over 341 messages.
-      const home = !this.fmLeft && !demo() && (project ? isFirstMateSpace(project) : !slug || isFirstMateSpace(slug));
+      const home = !demo() && (this.fmTo?.role === ORCHESTRATOR || (!this.fmLeft && (project ? isFirstMateSpace(project) : !slug || isFirstMateSpace(slug))));
       const key = home ? FM_CHAT : slug;
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
@@ -821,11 +840,11 @@ export class Chat {
     // Talking to a First Mate: the line says which one gets it (task P8.SS1.SH1.T41: it said "→ team").
     if (this.fmTo) {
       const now = liveFirstMate(this.fmTo);
-      const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
+      const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine", who = this.fmTo.role === ORCHESTRATOR ? "Orchestrator" : "First Mate";
       // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
       seen("chatScreen", now ? screenContext() : "");
       return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
-        .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : terminalsKnown() ? `No First Mate runs ${where} now · your line is kept and given to it when it is back` : `→ First Mate ${where}`);
+        .child(now ? `→ ${who} ${where} · typed into its terminal with ${screenContext()}` : terminalsKnown() ? `No ${who} runs ${where} now · your line is kept and given to it when it is back` : `→ ${who} ${where}`);
     }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
@@ -912,7 +931,7 @@ export class Chat {
 
   visible() {
     // Another conversation, or a line just sent, goes back to the newest lines.
-    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.sent?.length ?? 0].join("|");
     if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
     const page = chatPage(Chat.prototype.lines.call(this), this.back, this.shortDraw && !this.back ? PAGE_LIGHT : PAGE);
     this.page = page;
@@ -938,7 +957,7 @@ export class Chat {
     const p = this.project, mine = this.fmTo ? localChat(`fm:${this.fmTo.name}`) : NONE;
     const typed = typedLines(home && this.eventsSlug === FM_CHAT ? [FIRST_MATE_SPACE_SLUG, p?.slug]
       : isFirstMateHomeProject(p) ? [FIRST_MATE_SPACE_SLUG] : !this.fmTo && p && !isEngineProject(p) ? [p.slug] : []);
-    return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine,
+    return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine, this.mateBox,
       mine.map((l) => l.ids?.join() ?? "").join("|"), typed, this.tab, this.pair?.join("|"), this.filter, this.boxInbox?.[this.filter]?.lines],
     () => answersOnce(Chat.prototype.listNow.call(this, home, events, mine, typed)));
   }
@@ -955,7 +974,9 @@ export class Chat {
       // the lines typed in the First Mate's space, which only the owner-input backup holds; and this window's own lines
       // to the First Mate until the ledger read has them.
       const voices = withIt(this.homeVoices ?? (this.savedVoices?.size ? this.savedVoices : mainVoices(null)));
-      const led = events.filter((e) => CHAT_KINDS.has(e.type) && mainLine(e, voices));
+      // The Orchestrator's own box: every line from it and to it, the First Mate's too.
+      const led = events.filter((e) => CHAT_KINDS.has(e.type) && (this.mateBox ? boxLine(e, ORCHESTRATOR) : mainLine(e, voices)));
+      if (this.mateBox) return withTyped(newestOf(unrecordedLocal(local, events), led), typed.filter((e) => sameName(e.to, ORCHESTRATOR))).slice(-SHOW);
       return withTyped(newestOf(unrecordedLocal(local, events), led), typed).slice(-SHOW);
     }
     if (this.fmTo) {
@@ -971,7 +992,7 @@ export class Chat {
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
       const answerer = leadFor(this.project) ?? FIRST_MATE;
       const toIt = answerer === FIRST_MATE || answerer === n;
-      const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
+      const led = events.filter((e) => e.type === "message" && !betweenMates(e) && ((same && (sameName(e.from, ORCHESTRATOR) || sameName(e.to, ORCHESTRATOR))) || e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
       if (same) {
         const voices = withIt(mainVoices(this.project));
         return withTyped(newestOf(mine, led.filter((e) => mainLine(e, voices))), typed).slice(-SHOW);
@@ -1013,6 +1034,7 @@ export class Chat {
     if (!f) return "none";
     const now = liveFirstMate(f);
     if (now) return showFirstMate({ ...now, remote: Boolean(f.machine), label: f.label });
+    if (f.role === ORCHESTRATOR) { toast("The Orchestrator is not running", "Start it with fleetctl orchestrator start.", "info"); return "none"; }
     return f.machine ? showFirstMate({ ...f, none: true, remote: true }) : noFirstMate();
   }
 
@@ -1022,9 +1044,58 @@ export class Chat {
     // (task P30.SS1.SH1.T91): the space's own list of typed lines, until another project opens.
     this.fmLeft = !this.project || Chat.prototype.firstMateHome.call(this);
     this.fmTo = null;
+    this.mateBox = false;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+  }
+
+  /**
+   * Task P30.SS2.SH4.T7: who gets what is written, picked with one click over the box: "first-mate", "orchestrator" or "team"
+   * (the open project's). The unsent words go along. Kept for the next start in "mp.fmTalk", as the header's button does.
+   */
+  writeTo(who, cx) {
+    const words = this.input?.value?.() ?? "", from = this.draftKey();
+    const homeWas = this.firstMateHome();
+    if (who === "team") { this.leaveFirstMate(); this.fmLeft = Boolean(this.project && isFirstMateSpace(this.project)); setShared("mp.fmTalk", null); }
+    else {
+      const at = Date.now();
+      this.fmTo = { ...(who === ORCHESTRATOR ? orchestratorTalk() : firstMateTalk() ?? awayFirstMate()), at };
+      this.fmLeft = false;
+      this.mateBox = false;
+      this.ftAt = at; // taken: nothing opens or moves for it
+      setShared("mp.fmTalk", this.fmTo);
+    }
+    this.pickInput();
+    if (this.draftKey() !== from && words.trim() && !this.input.value().trim()) {
+      this.input.set_value(words);
+      draftsStore().set(this.draftKey(), words);
+      const old = from === "chat:team" ? this.teamInput : from === "chat:orchestrator" ? this.orchInput : this.fmInput;
+      old?.set_value("");
+      clearDraft(from, words);
+    }
+    this.draft = this.input.value();
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    try { this.input.focus(); } catch {}
+    if (homeWas !== this.firstMateHome()) this.reload(cx);
+    cx.notify();
+  }
+  // The row over the box: "To" and one button for each who can get the line; the lit one does.
+  recipients(t) {
+    if (demo()) return null;
+    const p = this.project;
+    const team = Boolean(p) && isEngineProject(p) && !p.loose;
+    const to = this.fmTo ? null : this.target();
+    const on = this.fmTo ? (this.fmTo.role === ORCHESTRATOR ? ORCHESTRATOR : FIRST_MATE) : "team";
+    const chip = (id, label, lit, tip, go) => h_flex().id(`mp-chat-to-${id}`).flex_none().h(24).px(10).rounded(T.r.ctrl).items_center().cursor_pointer().border_1()
+      .border_color(lit ? t.accent : t.border).when(lit, (el) => el.bg(`${t.accent}26`)).text_size(T.text.xs).font_medium().text_color(lit ? t.accent : t.muted)
+      .hover((s) => s.border_color(t.accent)).tooltip(tip).on_click((_e, cx) => go(cx)).child(label);
+    return h_flex().id("mp-chat-to").w_full().flex_wrap().gap(6).items_center()
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("To"))
+      .child(chip(FIRST_MATE, this.fmTo?.machine ? this.fmTo.label : "First Mate", on === FIRST_MATE, "What you write goes to the First Mate", (cx) => this.writeTo(FIRST_MATE, cx)))
+      .child(chip(ORCHESTRATOR, "Orchestrator", on === ORCHESTRATOR, "What you write goes to the Orchestrator", (cx) => this.writeTo(ORCHESTRATOR, cx)))
+      .when(team, (el) => el.child(chip("team", `${p.name} team`, on === "team" && to === "all", `What you write goes to the team of ${p.name}`, (cx) => { this.pick(null); this.replyTo = null; this.writeTo("team", cx); })))
+      .when(!this.fmTo && Boolean(to) && to !== "all", (el) => el.child(chip("agent", String(to), true, `What you write goes to ${to}`, () => {})));
   }
 
   // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen you
@@ -1039,6 +1110,7 @@ export class Chat {
     const draftWords = scripted ? typed : text;
     // Task P30.SS1.SH1.T96: with no First Mate running the line is kept, and given to it when it is back.
     const now = liveFirstMate(this.fmTo);
+    const orch = this.fmTo.role === ORCHESTRATOR, mateKey = orch ? "chat:orchestrator" : "chat:first-mate";
     const f = { ...this.fmTo, ...(now ? { address: now.address, name: now.name } : {}), context: screenContext() };
     this.fmTo = { ...this.fmTo, context: f.context };
     if (f.address !== this.fmTo.address) { this.fmTo = f; if (shared("mp.fmTalk")) setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
@@ -1051,8 +1123,9 @@ export class Chat {
     const busy = Boolean(now) && firstMateBusy(f.address);
     if (waitingLine(key, text, busy)) {
       // The line is kept already (it waits for the First Mate's turn): its saved draft goes too.
-      if (draftWords != null) clearDraft("chat:first-mate", draftWords);
-      cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, now ? "That line is queued for the First Mate's turn; it was not sent again." : "That line is kept and goes to the First Mate when it is back.", "info"); cx.notify(); });
+      if (draftWords != null) clearDraft(mateKey, draftWords);
+      const whose = orch ? "the Orchestrator" : "the First Mate";
+      cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, now ? `That line is queued for ${whose}'s turn; it was not sent again.` : `That line is kept and goes to ${whose} when it is back.`, "info"); cx.notify(); });
       return;
     }
     const line = logLocalChat(key, { to: f.name, text, wait: !now ? "away" : busy ? "queued" : "sending" });
@@ -1077,7 +1150,7 @@ export class Chat {
       try {
         input = await keepMateLine({ where: slug ?? null, to: f.name, machine: f.machine ?? null, text, context: f.context });
         line.input = input;
-        if (draftWords != null) clearDraft("chat:first-mate", draftWords);
+        if (draftWords != null) clearDraft(mateKey, draftWords);
       } catch (e) {
         line.wait = null;
         line.failed = `not saved on this computer, so not sent (${String(e?.message ?? e)})`;
@@ -1086,9 +1159,9 @@ export class Chat {
         cx.notify();
         return;
       }
-      await Chat.prototype.giveKeptLines.call(this, cx, f.machine ?? null);
+      await Chat.prototype.giveKeptLines.call(this, cx, laneOf(f.name, f.machine));
       if (line.wait === "away" && !line.waitWhy)
-        toast(`${f.label} is not running`, `Your line is kept. It gets every kept line, in order, when it is back.${f.machine ? "" : " You can start it from the chat."}`, "info");
+        toast(`${f.label} is not running`, `Your line is kept. It gets every kept line, in order, when it is back.${f.machine || orch ? "" : " You can start it from the chat."}`, "info");
       else if (line.failed) toast(`Not delivered to ${f.label} yet`, `${line.failed}. It is kept and sent again until it lands.`, "error");
       cx.notify();
     });
@@ -1101,13 +1174,14 @@ export class Chat {
   // One kept line into the First Mate's terminal as it runs now: { ok }, true only when it has the line.
   async typeKeptLine(cx, s) {
     const { id, text, where: slug, act } = s.input, machine = s.input.machine ?? null;
+    const lane = laneOf(s.input.to, machine), role = lane === ORCHESTRATOR_LANE ? ORCHESTRATOR : null, who = role ?? FIRST_MATE;
     const line = keptLine(s), key = `fm:${line.to}`;
     // Also a terminal where the last look found nobody: this looks again.
-    const now = liveFirstMate({ machine }, { empty: true });
+    const now = liveFirstMate({ machine, role }, { empty: true });
     // The ones behind it wait for the same reason.
-    const away = (why = null) => { for (const x of mateLines(machine)) Object.assign(keptLine(x), { wait: "away", waitWhy: why, failed: null }); cx.notify(); return { ok: false }; };
+    const away = (why = null) => { for (const x of mateLines(lane)) Object.assign(keptLine(x), { wait: "away", waitWhy: why, failed: null }); cx.notify(); return { ok: false }; };
     if (!now) { if (terminalsKnown()) return away(); line.wait = "sending"; line.failed = null; cx.notify(); return { ok: false }; }
-    const f = { address: now.address, name: now.name, machine, label: now.label ?? "First Mate" };
+    const f = { address: now.address, name: now.name, machine, label: role ? "Orchestrator" : now.label ?? "First Mate" };
     // One already shown as kept stays so until an agent is found there: each look would say "Sending" for a moment.
     const typing = () => { line.wait = firstMateBusy(f.address) ? "queued" : "sending"; cx.notify(); };
     if (line.wait !== "away") typing();
@@ -1127,13 +1201,13 @@ export class Chat {
     line.delivered = new Date().toISOString();
     line.queued = queued;
     toast(`Sent to ${f.label}`, shown, "success");
-    const kept = this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text, { slug });
+    const kept = this.keepFirstMateLine(cx, line, "ty", who, text, { slug, input: id });
     // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6). It goes in
     // the thread of the line, written only when the First Mate's Stop hook has not written it already (T164).
     watchFirstMateReply(cx, f, context, (answer, cx) => {
       line.queued = false; // it answered, so the line has been read
       const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
-      this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer, { slug, after: kept, once: true });
+      this.keepFirstMateLine(cx, said, who, "admiral", answer, { slug, after: kept, once: true });
       if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
     });
@@ -1144,11 +1218,11 @@ export class Chat {
   // Every 3 s, also while the chat is hidden: lines still kept go to their First Mate as soon as it runs again. One whose
   // terminal held nobody at the last look is looked at again every MATE_LOOK_MS (the look may start a program).
   mateTick(cx, at = Date.now()) {
-    const machines = new Set(mateLines().filter((s) => !s.busy).map((s) => s.input.machine ?? null));
+    const lanes = new Set(mateLines().filter((s) => !s.busy).map((s) => laneOf(s.input.to, s.input.machine)));
     const f = this.fmTo;
-    if (f && foundEmpty(liveFirstMate(f, { empty: true })?.address)) machines.add(f.machine ?? null);
-    for (const m of machines) {
-      const now = liveFirstMate({ machine: m }, { empty: true });
+    if (f && foundEmpty(liveFirstMate(f, { empty: true })?.address)) lanes.add(laneOf(f.name, f.machine));
+    for (const m of lanes) {
+      const now = liveFirstMate(m === ORCHESTRATOR_LANE ? { role: ORCHESTRATOR } : { machine: m }, { empty: true });
       if (!now) continue;
       const looks = (this.mateLooks ??= {}), k = m ?? "";
       if (foundEmpty(now.address) && at - (looks[k] ?? 0) < MATE_LOOK_MS) continue;
@@ -1164,7 +1238,8 @@ export class Chat {
   // At the window's start its terminals are not listed yet, which is no answer.
   mateAway() { return Boolean(this.fmTo) && !demo() && terminalsKnown() && !liveFirstMate(this.fmTo); }
   awayNote() {
-    const f = this.fmTo, n = mateLines(f.machine ?? null).length;
+    const f = this.fmTo, n = mateLines(laneOf(f.name, f.machine)).length;
+    if (f.role === ORCHESTRATOR) return `The Orchestrator is not running on this machine. What you write is kept here, and it gets every line in order when it is back. Start it with fleetctl orchestrator start.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
     return `The First Mate is not running${f.machine ? ` on ${f.machine}` : ""}. What you write is kept here, and it gets every line in order when it is back.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
   }
   startMate(cx) {
@@ -1190,7 +1265,7 @@ export class Chat {
   async firstMateSlug() {
     const p = this.project;
     // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
-    if (p && !p.loose && isEngineProject(p)) return this.destSlug(FIRST_MATE);
+    if (p && !p.loose && isEngineProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
     const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
     const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
     if (!fc) return null;
@@ -1201,7 +1276,7 @@ export class Chat {
   firstMateSlugNow() {
     const p = this.project;
     // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
-    if (p && !p.loose && isEngineProject(p)) return this.destSlug(FIRST_MATE);
+    if (p && !p.loose && isEngineProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
     return this.fmSlugSeen ?? null;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
@@ -1218,7 +1293,7 @@ export class Chat {
       if (!slug) { line.unkept = "Not kept in any project's history: no project is open and FleetCommand is not listed."; toast("First Mate line not kept", line.unkept, "error"); cx.notify(); done(null); return; }
       const first = o.after ? await o.after : null;
       const thread = first?.ok ? first.thread : null;
-      const r = await recordChatLine(slug, from, to, text, { thread, once: Boolean(o.once && thread) });
+      const r = await recordChatLine(slug, from, to, text, { thread, once: Boolean(o.once && thread), input: o.input });
       if (r.ok) line.ids = r.ids;
       else { line.unkept = `Not kept in the history: ${r.err}`; toast("First Mate line not kept", r.err, "error"); }
       forgetConversation();
@@ -1558,6 +1633,7 @@ export class Chat {
   }
 
   filterTo(name, cx) {
+    if (sameName(name, ORCHESTRATOR)) { this.openBox(this.mateBox ? null : name, cx); cx.notify(); return; }
     this.pick(this.filter === name && !this.pair ? null : name);
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     cx.notify();
@@ -1583,7 +1659,8 @@ export class Chat {
       // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed into the terminal.
       let input = null;
       try {
-        input = await keepInput({ kind: "terminal", where: slug, to: name, text });
+        input = await keepInput({ kind: "terminal", where: slug, to: name, text, act: { type: "terminal" } });
+        cx.notify(); // on screen from here (ownerkeep.js typedLines), marked as being sent
         clearDraft("chat:team", text);
       } catch (e) {
         toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is back in the box.`, "error");
@@ -1593,10 +1670,9 @@ export class Chat {
       }
       const err = await sendToAgent(p, name, l, text);
       if (err) {
-        // Not sent again by itself (it goes into a terminal): kept, and the words go back in the box.
-        sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
-        toast(`Not delivered to ${name}`, err, "error", { live: l });
-        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        // Task P30.SS2.SH4.T7: it stays in the chat, marked, and is typed again until it lands (ownerkeep.js).
+        sentFailed(input, err);
+        toast(`Not delivered to ${name} yet`, `${err}. It is kept and sent again until it lands.`, "error", { live: l });
       } else { sentOk(input); logLocalChat(slug, { to: name, text, input }); } // `input`: the backup's line is this one (lines)
       this.reload(cx);
     });
@@ -1646,28 +1722,71 @@ export class Chat {
     const p = this.project;
     // Without a project the rail lists the projects (click opens one; the panel then expands again).
     const projects = p ? [] : (this.pickList ?? []);
+    // A click anywhere on the strip opens the chat; what has an action of its own keeps the press to itself.
+    const own = (el) => div().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(el);
+    const mate = this.firstMateHome() && this.hasOrchestrator();
     return v_flex().id("mp-chat").size_full().items_center().gap(8).py(12).bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border)
-      .child(iconButton(t, "mp-chat-expand", "chevron-left", (_e, cx) => { this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); }, p ? "Expand conversation" : "Expand panel", { size: 32 }))
+      .cursor_pointer().hover((s) => s.border_color(t.accent)).on_click((_e, cx) => { this.unread = 0; openChat(cx); })
+      .child(own(iconButton(t, "mp-chat-expand", "chevron-left", (_e, cx) => { this.unread = 0; openChat(cx); }, "Open the chat", { size: 32 })))
+      .child(own(iconButton(t, "mp-chat-rail-full", "maximize", () => { this.unread = 0; toggleFullChat(); }, "Open the chat full width", { size: 32 })))
       .child(div().relative().child(h_flex().size(28).rounded(T.r.panel).bg(t.raised).items_center().justify_center().child(iconEl("messages", t.accent, 14)))
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children(seen("strip", p ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
-        .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
+      .when(mate, (el) => el.child(own(div().id("mp-cr-orchestrator").cursor_pointer().tooltip("The Orchestrator: its own messages")
+        .on_click((_e, cx) => { this.openBox(ORCHESTRATOR, cx); this.unread = 0; openChat(cx); }).child(this.mateFace(t, false, "mp-cr-label-orchestrator")))))
+      .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+        .on_click((_e, cx) => { if (!p.loose) this.openBox(name, cx); this.unread = 0; openChat(cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
-          .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
-      .children(projects.map((x) => div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
+          .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`)))))))
+      .children(projects.map((x) => own(div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
-        .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 }))));
+        .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 })))));
   }
 
   // Opens one box: an agent's own (its name) or the main chat (null), leaving a First Mate conversation.
-  openBox(name) {
+  // The Orchestrator's box is in the First Mate's conversation, which FleetCommand keeps, and what is written in it goes to
+  // the Orchestrator (task P30.SS2.SH4.T7).
+  openBox(name, cx = null) {
+    if (sameName(name, ORCHESTRATOR)) {
+      const was = this.firstMateHome();
+      this.pick(null);
+      this.fmTo = { ...orchestratorTalk(), at: Date.now() };
+      this.fmLeft = false;
+      this.mateBox = true;
+      this.pickInput();
+      try { this.draft = this.input.value(); } catch {}
+      if (!was && cx) this.reload(cx);
+      try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+      return;
+    }
+    if (this.mateBox && name == null && cx) { this.mateBox = false; this.writeTo(FIRST_MATE, cx); return; }
     if (this.fmTo) this.leaveFirstMate();
     this.pick(name ?? null);
     this.selMsg = null;
     this.hoverMsg = null;
     try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+  }
+  // Whether there is an Orchestrator to show a box for: one runs here, or the lines held name it.
+  hasOrchestrator() {
+    if (this.mateBox || this.fmTo?.role === ORCHESTRATOR) return true;
+    try { if (orchestratorTerminal()) return true; } catch {}
+    return keptWhile(this, "keptOrch", [this.events, this.events?.length], () => (this.events ?? []).some((e) => sameName(e?.from, ORCHESTRATOR) || sameName(e?.to, ORCHESTRATOR)));
+  }
+  mateFace(t, lit, id) {
+    let live = null;
+    try { const at = orchestratorTerminal(); live = at ? { status: firstMateBusy(at.address) ? "working" : "idle" } : null; } catch {}
+    return v_flex().items_center().gap(2).child(agentAvatar(t, ORCHESTRATOR, live, 24)).child(labelLines(t, lit, shortLabel(null, [], ORCHESTRATOR), id));
+  }
+  // The strip beside the First Mate's conversation: the main chat, and the Orchestrator's box.
+  mateStrip(t) {
+    const entry = (id, tip, lit, face, go) => div().id(id).flex_none().cursor_pointer().tooltip(tip).on_click((_e, cx) => { go(cx); cx.notify(); })
+      .child(div().p(2).rounded_full().border_2().border_color(lit ? t.accent : clear).child(face));
+    return v_flex().id("mp-chat-side").flex_none().w(60).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
+      .child(entry("mp-cs-main", "First Mate, Director and Orchestrator: the main chat", !this.mateBox,
+        h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", !this.mateBox ? t.accent : t.muted, 13)), (cx) => { if (this.mateBox) this.openBox(null, cx); }))
+      .child(div().flex_none().w(24).h(1).bg(t.border))
+      .child(entry("mp-cs-orchestrator", "The Orchestrator: its own messages, and the First Mate's to it", Boolean(this.mateBox), this.mateFace(t, Boolean(this.mateBox), "mp-cs-label-orchestrator"), (cx) => { if (!this.mateBox) this.openBox(ORCHESTRATOR, cx); }));
   }
   // The side strip of the open (or full-width) chat (task P10.SS1.SH1.T133: the owner saw "no icons just the chat
   // window" once it was expanded; the avatars were drawn by the collapsed rail only). The top icon is the main chat
@@ -1679,10 +1798,10 @@ export class Chat {
     seen("strip", names);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
-      .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
+      .on_click((_e, cx) => { this.openBox(name, cx); cx.notify(); })
       .child(ring(lit, div().child(face)));
     return v_flex().id("mp-chat-side").flex_none().w(60).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
-      .child(entry("mp-cs-main", "First Mate and Director: the main chat", on === null, null,
+      .child(entry("mp-cs-main", "First Mate, Director and Orchestrator: the main chat", on === null, null,
         h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", on === null ? t.accent : t.muted, 13))))
       .child(div().flex_none().w(24).h(1).bg(t.border))
       .child(scrollY("mp-chat-side-scroll", v_flex().id("mp-chat-side-list").flex_1().min_h(0).w_full().items_center().gap(8).pb(12)
@@ -1762,19 +1881,24 @@ export class Chat {
     // Task P30.SS1.SH1.T91: in the First Mate's own space too, where the lines went to its terminal and into no history.
     if (!this.fmTo && !this.fmLeft && (this.project ? this.firstMateHome() : !this.openingList())) {
       // Task P30.SS1.SH1.T96: with none running the conversation is open too: what is written waits for it.
+      this.mateBox = false;
       const f = firstMateTalk() ?? (!demo() && terminalsKnown() ? awayFirstMate() : null);
       if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
     }
     const ft = shared("mp.fmTalk");
     if (ft && ft.at !== this.ftAt) {
+      // One kept from before this window started: who gets the lines, and nothing more. It opened a chat they had closed.
+      const old = this.ftAt === undefined && this.madeAt && ft.at < this.madeAt;
       this.ftAt = ft.at;
       this.fmTo = ft;
+      this.mateBox = false;
       // Task P30.SS1.SH1.T91: the button opens the conversation again after the pill's ×, with its kept lines.
       const back = Boolean(this.fmLeft);
       this.fmLeft = false;
       this.pickInput();
       this.draft = this.input.value();
       cx.spawn(async (cx) => {
+        if (old) { if (ft.role === ORCHESTRATOR) this.reload(cx); cx.notify(); return; }
         if (back) this.reload(cx);
         if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
         // A hidden column is opened by the button (toolbar.js talkFromHeader); while it slides in, mp.chatHidden is
@@ -1812,7 +1936,7 @@ export class Chat {
         else if (cf.op === "type") {
           this.input.set_value(String(cf.arg ?? ""));
           this.draft = this.input.value();
-          draftsStore().set(this.input === this.fmInput ? "chat:first-mate" : "chat:team", this.draft);
+          draftsStore().set(this.draftKey(), this.draft);
           cx.notify();
         } else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
       });
@@ -1843,7 +1967,7 @@ export class Chat {
 
     // The side strip stays beside the conversation, open or full width (task P10.SS1.SH1.T133).
     // Not over the First Mate conversation (task P30.SS1.SH1.T91): its lines name FleetCommand's agents, not this space's.
-    const strip = Boolean(p) && !p.loose && !this.homeLines();
+    const strip = Boolean(p) && !p.loose && !this.firstMateHome();
     return h_flex().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
       .on_size_change((size, cx) => { measure("chat")(size); if (Math.abs((this.w ?? 0) - size.width) > 6) { this.w = size.width; cx.notify(); } })
       // A click anywhere in the panel makes "chat" the last keyboard zone (an overlay closing gives it back).
@@ -1851,7 +1975,8 @@ export class Chat {
       // Files dropped anywhere on the chat are attached to the next message (task P4.SS1.SH1.T21).
       .on_drop((ev, cx) => this.attachPaths(cx, ev?.paths))
       .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
-      .when(strip, (el) => el.child(this.agentStrip(t)));
+      .when(strip, (el) => el.child(this.agentStrip(t)))
+      .when(this.firstMateHome() && this.hasOrchestrator(), (el) => el.child(this.mateStrip(t)));
   }
   // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
   pager(t) {
@@ -1911,7 +2036,7 @@ export class Chat {
       // Task P30.SS1.SH1.T96: said plainly, with a button that starts it.
       .when(this.mateAway(), (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
         .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
-        .when(!this.fmTo?.machine, (el) => el.child(this.startMateButton(t)))))
+        .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         // Task P30.SS1.SH1.T91: an empty chat says which conversation it is and why it is empty (emptyText).
@@ -1927,6 +2052,8 @@ export class Chat {
         .when((this.files?.length ?? 0) > 0 || Boolean(this.staging) || Boolean(this.sendingFiles), (el) => el.child(h_flex().id("mp-chat-files").w_full().flex_wrap().gap(6)
           .children((this.files ?? []).map((f, k) => this.fileChip(t, `mp-chat-file-${k}`, f, (_e, cx) => { this.files = this.files.filter((x) => x !== f); cx.notify(); })))
           .when(Boolean(this.staging) || Boolean(this.sendingFiles), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(this.sendingFiles ? `Sending ${this.sendingFiles === 1 ? "the file" : `${this.sendingFiles} files`}…` : "Attaching…")))))
+        // Who gets it, over the box, and one click to change it (task P30.SS2.SH4.T7).
+        .children([this.recipients(t)].filter(Boolean))
         // Composer; "@par" opens the agent popup above it (keys: see init).
         .child(div().relative().w_full()
           .when(at, (el) => el.child(this.atPopup(t)))

@@ -1,0 +1,342 @@
+// Task P30.SS2.SH4.T7: the chat, used as the owner uses it. 27 Dec 09:17, the owner's words: "chat is broken in lotws of
+// ways i have to click onthe first mate button at the top to open the full chat etc". Each break of
+// .scratch/chat-breaks/breaks.md that the window makes has its test here; src/typed-lines.ts has its own. All data is made up.
+import { beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import { type Drawn, walk } from "../src/screen-check-host.ts";
+import {
+  runCalls,
+  setRecordElements,
+  setTerminalsList,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
+type Any = any;
+const load = (f: string): Promise<Any> =>
+  import(pathToFileURL(joinPath(p, modDir, f)).href);
+let chat: Any;
+let lib: Any;
+let bar: Any;
+let mate: Any;
+let palette: Any;
+beforeAll(async () => {
+  chat = await load("chat.js");
+  lib = await load("lib.js");
+  bar = await load("toolbar.js");
+  mate = await load("mateline.js");
+  palette = await load("palette.js");
+});
+const KEYS = [
+  "mp.chatHidden",
+  "mp.chatFull",
+  "mp.rightCollapsed",
+  "mp.modeLayout",
+  "mp.fmTalk",
+  "mp.view",
+  "mp.project",
+  "mp.winW",
+];
+beforeEach(() => {
+  for (const k of KEYS) sharedStore.delete(k);
+  runCalls.length = 0;
+  setTerminalsList([]);
+});
+const cx = {
+  notify() {},
+  spawn: (f: (c: Any) => Any) => f(cx),
+  timer: { after: (_ms: number, f: (c: Any) => void) => f(cx) },
+};
+const T = new Proxy({}, { get: () => "#888" });
+const box = () => {
+  let v = "";
+  return {
+    value: () => v,
+    set_value: (x: string) => {
+      v = x;
+    },
+    focus() {},
+  };
+};
+const say = (i: number, from: string, to: string, text: string) => ({
+  v: 1,
+  id: `made-up-${i}`,
+  ts: `2026-12-27T15:${String(10 + i)}:00.000Z`,
+  kind: "message.say",
+  actor: from,
+  data: { from, to, text },
+});
+const LEDGER = [
+  say(0, "ty", "first-mate", "is the pier lit?"),
+  say(1, "first-mate", "admiral", "The pier is lit."),
+  say(2, "orchestrator", "first-mate", "Order: light the quay."),
+  say(3, "first-mate", "orchestrator", "Report: the quay is lit."),
+  say(4, "orchestrator", "admiral", "Both are lit, Fleet Admiral."),
+  say(5, "ty", "orchestrator", "and the buoy?"),
+  say(6, "cmd-P1.SS1.SH1.T1", "first-mate", "The pier is drawn."),
+];
+const PROJECT = {
+  slug: "local:FleetCommand",
+  name: "FleetCommand",
+  agents: [],
+};
+function view(o: Record<string, unknown> = {}): Any {
+  const c = Object.create(chat.Chat.prototype);
+  Object.assign(c, {
+    project: null,
+    events: lib.mapLedgerEvents(LEDGER),
+    eventsSlug: chat.FM_CHAT,
+    fmTo: { name: "first-mate", machine: null, label: "First Mate" },
+    tab: "chat",
+    filter: null,
+    pair: null,
+    w: 380,
+    draft: "",
+    scroll: { scroll_to_item() {} },
+    teamInput: box(),
+    fmInput: box(),
+    orchInput: box(),
+    reload() {},
+    ...o,
+  });
+  c.pickInput();
+  return c;
+}
+const words = (l: Any[]) => l.map((e) => e.text);
+const drawn = <R>(f: () => R): R => {
+  setRecordElements(true);
+  try {
+    return f();
+  } finally {
+    setRecordElements(false);
+  }
+};
+const byId = (root: unknown, id: string): Drawn | undefined =>
+  walk(root).find((el) =>
+    ((el as Drawn).__ops ?? []).some(
+      ([n, v]) => n === "id" && String(v) === id,
+    ),
+  ) as Drawn | undefined;
+const click = (el: Drawn | undefined) => {
+  const f = [(el?.__ops ?? []).find(([n]) => n === "on_click")?.[1]].flat()[0];
+  if (typeof f !== "function") throw new Error("nothing to click");
+  f({}, cx);
+};
+
+describe("1: the full chat opens from the chat itself, on every page", () => {
+  it("the closed chat's strip stands on every kind of page", () => {
+    for (const [mode, want] of Object.entries(bar.MODES))
+      expect([mode, (want as Any).right]).not.toEqual([mode, "hidden"]);
+  });
+  for (const state of ["hidden", "rail"])
+    it(`the command opens a ${state} chat full width, and the page remembers it`, async () => {
+      sharedStore.set("mp.chatHidden", state === "hidden");
+      sharedStore.set("mp.rightCollapsed", true);
+      await palette.ACTIONS.find((a: Any) => a.cmd === "chat-full").go();
+      expect(sharedStore.get("mp.chatFull")).toBe(true);
+      expect(bar.chatState()).toBe("open");
+      expect(bar.wantedLayout("dash").right).toBe("open");
+      if (state === "hidden")
+        expect(runCalls.map((c) => c.name)).toContain("layout.show");
+    });
+  it("the strip opens the chat with one click anywhere on it, and has a full-width button", () => {
+    sharedStore.set("mp.rightCollapsed", true);
+    const rail = drawn(() => view().rail(T));
+    click(byId(rail, "mp-chat"));
+    expect(bar.chatState()).toBe("open");
+    sharedStore.set("mp.rightCollapsed", true);
+    click(byId(rail, "mp-chat-rail-full"));
+    expect(bar.chatState()).toBe("open");
+    expect(sharedStore.get("mp.chatFull")).toBe(true);
+  });
+  it("12: a full chat that closes gives its full width up", () => {
+    sharedStore.set("mp.chatFull", true);
+    bar.setChat("rail", cx);
+    expect(sharedStore.get("mp.chatFull")).toBe(false);
+    expect(bar.chatState()).toBe("rail");
+  });
+  it("10: the First Mate button's chat is remembered for the page", () => {
+    sharedStore.set("mp.rightCollapsed", true);
+    bar.talkFromHeader(null, cx);
+    expect(bar.wantedLayout("dash").right).toBe("open");
+  });
+});
+
+describe("9: the full chat stays inside the window", () => {
+  it("leaves the LCARS frame's columns out", () => {
+    const g = globalThis as Any;
+    const had = g.window;
+    g.window = { viewport_size: () => ({ width: 4096 }) };
+    sharedStore.set("mp.winW", 3750);
+    try {
+      expect(view().fullPx()).toBeLessThanOrEqual(3750);
+    } finally {
+      g.window = had;
+    }
+  });
+});
+
+describe("2 and 6: what the main chat lists", () => {
+  const MAIN = [
+    "is the pier lit?",
+    "The pier is lit.",
+    "Both are lit, Fleet Admiral.",
+    "and the buoy?",
+  ];
+  it("the Orchestrator's words to the owner, and nothing the two say to each other", () => {
+    expect(words(view().visible())).toEqual(MAIN);
+  });
+  it("the same on FleetCommand's own page, with and without the First Mate picked", () => {
+    const o = { project: PROJECT, eventsSlug: PROJECT.slug };
+    expect(words(view(o).visible())).toEqual(MAIN);
+    expect(words(view({ ...o, fmTo: null }).visible())).toEqual(MAIN);
+  });
+  it("a list saved before the Orchestrator was a voice shows it after a restart", () => {
+    const c = view({ events: [], homeVoices: null });
+    c.showSaved(
+      {
+        at: "2026-12-27T15:30:00.000Z",
+        voices: ["first-mate", "director"],
+        events: lib.mapLedgerEvents(LEDGER),
+      },
+      chat.FM_CHAT,
+    );
+    expect(words(c.visible())).toEqual(MAIN);
+  });
+  it("the Orchestrator's own box has all of it, and what is written there goes to it", () => {
+    const c = view();
+    c.openBox("orchestrator", cx);
+    expect(words(c.visible())).toEqual([
+      "Order: light the quay.",
+      "Report: the quay is lit.",
+      "Both are lit, Fleet Admiral.",
+      "and the buoy?",
+    ]);
+    expect(c.fmTo.role).toBe("orchestrator");
+    c.openBox(null, cx);
+    expect(words(c.visible())).toEqual(MAIN);
+  });
+  it("no other agent's line is there", () => {
+    expect(
+      chat.mainLine({ from: "cmd-x", to: "ty" }, chat.mainVoices(null)),
+    ).toBe(false);
+  });
+});
+
+describe("8: who gets the line", () => {
+  it("one click over the box changes it, and the unsent words go along", () => {
+    const c = view();
+    c.input.set_value("made-up words");
+    const row = drawn(() => c.recipients(T));
+    click(byId(row, "mp-chat-to-orchestrator"));
+    expect(c.fmTo.role).toBe("orchestrator");
+    expect(c.input).toBe(c.orchInput);
+    expect(c.input.value()).toBe("made-up words");
+    expect(c.fmInput.value()).toBe("");
+    expect((sharedStore.get("mp.fmTalk") as Any).role).toBe("orchestrator");
+    click(byId(row, "mp-chat-to-first-mate"));
+    expect(c.fmTo.role).toBeUndefined();
+    expect(c.input.value()).toBe("made-up words");
+  });
+  it("a project page offers its team as well", () => {
+    const c = view({ project: PROJECT, eventsSlug: PROJECT.slug });
+    click(
+      byId(
+        drawn(() => c.recipients(T)),
+        "mp-chat-to-team",
+      ),
+    );
+    expect(c.fmTo).toBeNull();
+    expect(c.input).toBe(c.teamInput);
+  });
+});
+
+describe("a line for the Orchestrator goes to the Orchestrator", () => {
+  const terms = [
+    {
+      address: "t1",
+      name: "first-mate",
+      labels: { "fleet.role": "first-mate" },
+    },
+    {
+      address: "t2",
+      name: "orchestrator",
+      labels: { "fleet.role": "orchestrator" },
+    },
+  ];
+  it("each is found by its own role, and the one never stands in for the other", () => {
+    setTerminalsList(terms);
+    expect(lib.firstMateTerminal()?.address).toBe("t1");
+    expect(lib.orchestratorTerminal()?.address).toBe("t2");
+    expect(lib.liveFirstMate({ role: "orchestrator" })?.address).toBe("t2");
+    setTerminalsList([terms[1] as Any]);
+    expect(lib.firstMateTerminal()).toBeNull();
+  });
+  it("its lines wait in a queue of their own", () => {
+    expect(mate.laneOf("orchestrator")).not.toBe(mate.laneOf("first-mate"));
+    expect(mate.laneOf("first-mate", "other")).toBe("other");
+  });
+});
+
+describe("7: a line's state", () => {
+  const now = Date.parse("2026-12-27T15:30:00.000Z");
+  const line = (o: Any) =>
+    lib.sentLineState({ ts: new Date(now - 31_000).toISOString(), ...o }, now);
+  it("says not delivered when no terminal has taken it in time", () => {
+    const s = line({ wait: "sending", to: "first-mate" });
+    expect(s.kind).toBe("failed");
+    expect(s.text).toStartWith("Not delivered yet");
+  });
+  it("a line queued for the Orchestrator's turn says whose turn", () => {
+    expect(line({ wait: "queued", to: "orchestrator" }).text).toContain(
+      "the Orchestrator's turn",
+    );
+  });
+  it("a failed one stays, says so, and is tried again", async () => {
+    const keep = await load("ownerkeep.js");
+    const id = await keep.keepInput({
+      kind: "terminal",
+      where: "herdr-made-up",
+      to: "helper",
+      text: "made-up line for a helper",
+      act: { type: "terminal" },
+    });
+    const shown = () =>
+      keep.typedLines(["herdr-made-up"]).find((l: Any) => l.input === id);
+    expect(shown().wait).toBe("sending");
+    keep.sentFailed(id, "its terminal is gone");
+    expect(lib.sentLineState(shown()).text).toContain(
+      "Not yet delivered, retrying",
+    );
+    await keep.sentSuperseded(id, "test over");
+  });
+});
+
+describe("4: a tool's name on the screen is no answer", () => {
+  const ctx = "[Screen: page dashboard]";
+  it("the reader waits for the words", () => {
+    const at = (more: string) =>
+      lib.firstMateReply(`❯ ${ctx}\n  made up\n\n${more}`, ctx).text;
+    expect(at("● Read\n")).toBeNull();
+    expect(at("● Read\n\n● The real answer.\n")).toBe("The real answer.");
+  });
+});
+
+describe("one line, once", () => {
+  it("a ledger line carries its input, so the backup's copy of it is not listed too", () => {
+    const e = lib.mapLedgerEvent({
+      ...say(7, "ty", "orchestrator", "typed"),
+      data: { from: "ty", to: "orchestrator", text: "typed", input: "oi-1" },
+    });
+    expect(e.input).toBe("oi-1");
+    expect(
+      chat.withTyped([e], [{ input: "oi-1", ts: e.ts, text: "typed" }]).length,
+    ).toBe(1);
+  });
+  it("11: a name cut short says so", () => {
+    expect(chat.shortLabel(null, [], "orchestrator")[0]).toEndWith("…");
+  });
+});

@@ -38,7 +38,7 @@ export function sharedSaved(slug) {
     return null;
   }
 }
-const MAIN = new Set(["ty", "first-mate", "director"]);
+const MAIN = new Set(["ty", "first-mate", "director", "orchestrator"]);
 const CHAT_TYPES =new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;

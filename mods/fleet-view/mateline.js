@@ -14,11 +14,17 @@ export const MATE_ACT = "first-mate";
 export const HOLD_MS = 90000;
 
 const Q = (globalThis.__fvMateLines ??= { keeping: new Set(), running: new Map() });
-const machineOf = (input) => input?.machine ?? null;
+/**
+ * Whose queue a line is in: the machine of the First Mate it is for (null: this one), or the Orchestrator's own (task
+ * P30.SS2.SH4.T7): a line for the one never waits behind a line for the other.
+ */
+export const ORCHESTRATOR_LANE = "orchestrator:";
+export const laneOf = (to, machine = null) => (String(to ?? "").toLowerCase() === "orchestrator" ? ORCHESTRATOR_LANE : machine ?? null);
+const machineOf = (input) => laneOf(input?.to, input?.machine);
 
 /** Keeps a line for the First Mate on `machine` (null: this one): keepInput, with its place in the order held meanwhile. */
 export function keepMateLine({ machine = null, context = null, ...fields }) {
-  const k = { at: Date.now(), machine };
+  const k = { at: Date.now(), machine: laneOf(fields.to, machine) };
   k.done = keepInput({ kind: "first-mate", machine, ...fields, act: { type: MATE_ACT, context } });
   Q.keeping.add(k);
   const over = () => Q.keeping.delete(k);

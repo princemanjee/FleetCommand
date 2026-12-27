@@ -296,7 +296,6 @@ async function openWindow() {
   }
   if (opened === 1) {
     run(["do", "layout.switch", "--name", look]);
-    run(["do", "app.theme", "--name", "hyper-view-dark"]);
     // The owner's window is 4096x2112 at 150%.
     for (let i = 0; i < 8; i++) {
       const z = Number(JSON.parse(run(["status"]).stdout || "{}").zoom);
@@ -437,6 +436,15 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, w, h] }),
   );
+  // The layouts follow the system's light or dark; the owner's window is dark, so the theme is named.
+  for (const f of ["fleet-view-lcars.json", "fleet-view.json"]) {
+    const file = join(appHome, "layouts", f);
+    const layout = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...layout, theme: "hyper-view-dark" }),
+    );
+  }
   await openWindow();
   note(`open; steps are read from ${steps}`);
   let idle = Date.now();
