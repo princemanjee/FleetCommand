@@ -18,7 +18,9 @@ import {
 import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
+import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
+import { parseRoute, routeInForce, syncLadder } from "./route-ladder.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
 import {
   isWellFormedSkillName,
@@ -36,6 +38,8 @@ export type TemplateSource = "flag" | "task" | "card" | "fallback" | "level";
 export interface TemplateChoice {
   slug: string;
   source: TemplateSource;
+  /** The model the Task was prepared with for this template: somebody's own choice, so no route record applies. */
+  prepared?: string;
 }
 
 /**
@@ -44,11 +48,18 @@ export interface TemplateChoice {
  */
 export function chooseTemplateSlug(
   flag: string | undefined,
-  item: Pick<PlanItem, "agent" | "assignee">,
+  item: Pick<PlanItem, "agent" | "assignee" | "prepared">,
   roster: readonly RosterAgent[],
 ): TemplateChoice | undefined {
   if (flag !== undefined) return { slug: flag, source: "flag" };
-  if (item.agent !== undefined) return { slug: item.agent, source: "task" };
+  if (item.agent !== undefined)
+    return {
+      slug: item.agent,
+      source: "task",
+      ...(item.prepared?.model === undefined
+        ? {}
+        : { prepared: item.prepared.model }),
+    };
   if (item.assignee !== undefined) {
     const card = roster.find((a) => a.name === item.assignee);
     if (card?.template !== undefined && card.template !== "")
@@ -135,7 +146,82 @@ export function loadChosenTemplate(
     choice.source === "fallback"
       ? { missing: [], installed: [], installFailed: [] }
       : settleTemplateSkills(names, found.slug, o);
-  return { template: toAgentTemplate(found), skills };
+  const template = toAgentTemplate(found);
+  return {
+    template:
+      o.templates === undefined && o.repoRoot !== undefined
+        ? onItsRoute(template, o.repoRoot, { ...o, prepared: choice.prepared })
+        : template,
+    skills,
+  };
+}
+
+/**
+ * The template with the class and model of the route in force (task P29.SS4.SH1.T1), read from the plan home's route
+ * record. A template with no `routes` whose mode was never set comes back as it is. No other route is ever tried.
+ */
+export function onItsRoute(
+  template: AgentTemplate,
+  repoRoot: string,
+  o: {
+    home?: string;
+    platform?: SkillsLibraryOptions["platform"];
+    /** The Task's prepared model: the template keeps its own class and model and says why. */
+    prepared?: string;
+  } = {},
+): AgentTemplate {
+  const at = { home: o.home, platform: o.platform };
+  // An isolated copy has no record of its own: it is the plan home's.
+  let root = repoRoot;
+  try {
+    root = resolveSpacedock(repoRoot, o.platform, o.home).root;
+  } catch {
+    // not a repository: the folder itself
+  }
+  const routes = template.routes ?? [];
+  let now: ReturnType<typeof routeInForce>;
+  try {
+    const state = syncLadder(root, template.slug, routes, at);
+    now =
+      state === undefined
+        ? undefined
+        : routeInForce(state, routes, template.rank);
+  } catch (e) {
+    throw new DispatchError(
+      "bad_route",
+      e instanceof Error ? e.message : String(e),
+    );
+  }
+  const route = now === undefined ? undefined : parseRoute(now.route);
+  if (now === undefined || route === undefined) return template;
+  return o.prepared !== undefined
+    ? {
+        ...template,
+        route: {
+          why: `the Task was prepared with model ${o.prepared}, so the route record is out for this start and it counts neither up nor down`,
+          off: o.prepared,
+        },
+      }
+    : {
+        ...template,
+        class: route.class,
+        model: route.model,
+        route: { why: now.why },
+      };
+}
+
+/** Whether a run is on the template's route, so its outcome counts for the ladder. */
+export function onLadderRoute(
+  template: Pick<AgentTemplate, "class" | "model" | "route">,
+  className: string,
+  model: string | undefined,
+): boolean {
+  return (
+    template.route !== undefined &&
+    template.route.off === undefined &&
+    className === template.class &&
+    model === template.model
+  );
 }
 
 /** Whether a class can hold a tool list that keeps a worker read-only (spec section 6). */
@@ -476,7 +562,13 @@ export function builtBlockLines(b: BuiltBlock): string[] {
     "How you are built",
     `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
     `  1. rank and role: ${t.rank}. ${role}`,
-    `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}`,
+    `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}${
+      t.route === undefined
+        ? ""
+        : onLadderRoute(t, b.className, b.model) || t.route.off === b.model
+          ? `; ${t.route.why}`
+          : "; named for this run with --class or --model, so it does not count for the ladder"
+    }`,
     `  3. effort: ${t.effort}`,
     `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}${
       missing.length > 0

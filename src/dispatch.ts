@@ -76,6 +76,7 @@ import {
   readGuardSetting,
 } from "./command-guard-hook.ts";
 import { SILO_DIR } from "./commission.ts";
+import { readLoginBook } from "./director.ts";
 import {
   checkDiskGuard,
   DISK_BLOCKED_KEY,
@@ -86,6 +87,8 @@ import {
   builtBlockLines,
   fighterTemplateLines,
   hasTrySteps,
+  onLadderRoute,
+  sameMachine,
   startKind,
   type TemplateSource,
   writingTemplateFor,
@@ -841,6 +844,35 @@ export async function dispatchTask(
     if (gate.note !== undefined) warnings.push(gate.note);
   }
 
+  // A route from the record whose class is signed out here waits; no other route is taken (task P29.SS4.SH1.T1).
+  const onRoute =
+    input.template !== undefined &&
+    input.localRoute === undefined &&
+    onLadderRoute(input.template.template, input.shipClass.name, model);
+  if (onRoute) {
+    const here = deps.machine ?? thisSector();
+    const books = readLoginBook(
+      getFleetHome({
+        ...popts,
+        ...(skillsFleetHome === undefined
+          ? {}
+          : { fleetHome: skillsFleetHome }),
+      }),
+    ).machines;
+    for (const [machine, classes] of Object.entries(books)) {
+      const login = classes[input.shipClass.name];
+      if (
+        sameMachine(machine, here) &&
+        login?.signedIn === false &&
+        login.unchecked !== true
+      )
+        throw new DispatchError(
+          "route_waits",
+          `${item.id} waits: its route is ${input.shipClass.name}:${model} and ${input.shipClass.name} is signed out on ${machine} (${login.detail}); sign in there and dispatch again`,
+        );
+    }
+  }
+
   // A Task has one live Commander. A Task is known by its project and its id: every new
   // project numbers its first Task P1.SS1.SH1.T1, so the id alone is not enough (bug B1).
   const taskLabels = { [LABEL_TASK]: item.id, [LABEL_SPACEDOCK]: spacedock };
@@ -1438,6 +1470,8 @@ export async function dispatchTask(
             : {
                 template: input.template.template.slug,
                 template_source: input.template.source,
+                // Its outcome counts for the template's route ladder.
+                ...(onRoute ? { route_ladder: true } : {}),
                 ...((input.template.missingSkills ?? []).length === 0
                   ? {}
                   : { skills_missing: input.template.missingSkills }),
