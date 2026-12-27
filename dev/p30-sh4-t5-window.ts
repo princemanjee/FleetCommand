@@ -52,7 +52,11 @@ const app = findHerdrApp({ includeDefault: true }) as string;
 const repoRoot = resolve(import.meta.dir, "..");
 const cli = join(repoRoot, "src", "cli.ts");
 const log: string[] = [];
-const note = (s: string) => {
+// The checks file is committed to a public repository: no line of it names this PC's home or its temporary folder.
+const HOME_PATH =
+  /[A-Za-z]:[\\/]+Users[\\/]+[^\\/"\s]+([\\/]+AppData[\\/]+Local[\\/]+Temp[\\/]+fc-p30t5-\w+)?/g;
+const note = (line: string) => {
+  const s = line.replace(HOME_PATH, "<proof>");
   log.push(s);
   console.log(s);
 };

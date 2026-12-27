@@ -1,0 +1,83 @@
+commission FleetCommand: mirrored the charter to the fleet home
+commission repo: mirrored the charter to the fleet home
+spacedock ls --strays: ok
+plan init: ok
+plan add --level epic: ok
+plan add --level feature: ok
+plan add --level sprint: ok
+plan add --level task: ok
+plan add --level task: ok
+say all: ok
+the made-up plan's first Task is written as done (test data)
+say: said 3bd7b711 in thread 3bd7b711
+say: said c806480c in thread c806480c
+say: said ba91a432 in thread ba91a432
+---- 1. a line sent to the First Mate (fleet-view)
+PASS the First Mate's conversation is open (1 ms)
+frame: 0-first-seconds-reading-fleet-view.png 
+frame: 1-first-mate-chat-history-fleet-view.png 
+status bar: {"cells":[{"id":"proj","text":"No project"},{"id":"fleet","text":"4 agents · 0 working"},{"id":"wait","text":"0 waiting for orders"},{"id":"cpu","text":"CPU 10%"},{"id":"ram","text":"RAM 55%"},{"id":"disk","text":"Disk 85%"},{"id":"vms","text":"1/1 online"},{"id":"keys","text":"F6"}],"noteRoom":392}
+PASS 1 (review): on a launch that shows Herdr's Updated note, the status bar leaves 392 wide free under it
+PASS 2 (review): the status bar shows no Claude or Codex limit, since no command reads them
+PASS 9: the status bar counts the agents waiting for orders, and nothing still says reading (0 waiting for orders)
+PASS the typed line is saved as the box's draft (753 ms)
+frame: 2-typed-with-a-file-fleet-view.png 
+PASS the sent line is in the window's backup (503 ms)
+PASS the line went with its file
+PASS the sent line's saved draft is cleared (752 ms)
+frame: 3-sent-fleet-view.png 
+window closed
+PASS after the restart no draft is saved for the box
+frame: 4-after-restart-box-empty-line-in-chat-fleet-view.png 
+PASS 1 (review): on a later launch no room is kept for the note (0)
+PASS an unsent line is saved as the box's draft (754 ms)
+window closed
+PASS after the restart the unsent line is still saved
+frame: 5-after-restart-unsent-line-back-fleet-view.png 
+---- the plan's words
+frame: 8-plan-tab-board-fleet-view.png 
+frame: 9-epics-page-fleet-view.png 
+frame: 10-artifacts-fleet-view.png 
+---- 5. the chat strip
+chat strip: ["cmd-p28.ss1.sh1.t2","cmd-p28.ss2.sh1.t2"]
+PASS 5: the chat strip lists the running agents and not cmd-p1.ss1.sh1.t1, whose Task is done
+frame: 11-chat-strip-without-the-ended-agent-fleet-view.png 
+---- 3. the Agents explorer
+explorer (agents, 0 working): [[1,"Templates","agt:templates"],[1,"Limits","agt:limits"],[1,"Loose agents","agp:*loose"],[2,"first-mate","ag:loose-t1:first-mate"],[1,"FleetCommand","agp:local:FleetCommand"],[2,"P28.1.1 T2","ag:local:FleetCommand:cmd-p28.ss1.sh1.t2"],[2,"P28.2.1 T2","ag:local:FleetCommand:cmd-p28.ss2.sh1.t2"],[2,"P28.3.1 T2","ag:local:repo:cmd-p28.ss3.sh1.t2"]]
+PASS 3: the Agents explorer names every agent by its short id in full (P28.1.1 T2, P28.2.1 T2, P28.3.1 T2)
+PASS 3: no agent name in the explorer is cut or carries the cmd- form
+PASS 8: the agent of the copy in the folder "repo" stands under FleetCommand; no group is named repo (Templates, Limits, Loose agents, FleetCommand)
+frame: 12-agents-explorer-fleet-view.png 
+---- 2. Templates, then a terminal
+PASS the Templates page is open
+frame: 6-templates-page-fleet-view.png 
+spaces: { "spaces": [ { "id": "fleet-hq", "name": "fleet-hq", "folder": "<proof>\\user\\fleet-hq", "machine": null, "active": true, "tabs": [ { "id": "first-mate", "name": "1", "active": true, "settled": false, "terminals": [ { "terminal": "t1", "pane": "adopt:p:t1", "status": null, "app": null, "name": "first-mate", "sub_agents": [] } ] } ] }, { "id": "Flee
+PASS a terminal is on show
+PASS the page under it is still Templates
+over Templates: header ["Terminals","fleet-hq","1"], panes {"t1":"First Mate"}, chat [Screen: terminal fleet-hq › 1]
+PASS 2: the header names the terminal on show (Terminals › fleet-hq › 1)
+PASS 2: Templates is not marked in the explorer (marked: first-mate)
+PASS 4 (message 6): the pane's header names the First Mate, not a program's path
+PASS 3 (review): the chat's screen line names the same terminal ([Screen: terminal fleet-hq › 1])
+frame: 7-terminal-over-templates-fleet-view.png 
+an agent's terminal: header ["Terminals","FleetCommand","1"], panes {"t1":"First Mate","t2":"P28.1.1 T2"}, chat [Screen: terminal FleetCommand › 1]
+PASS 4 (review): the header names the agent's terminal (Terminals › FleetCommand › 1)
+PASS 4 (review): the pane's header names the agent by its short id
+PASS 2: the explorer marks the agent whose terminal is on show (P28.1.1 T2)
+frame: 13-an-agents-terminal-fleet-view.png 
+
+window status: {
+  "zoom": 1.2,
+  "font_size": 15.6,
+  "ui_font_size": 15.6,
+  "space": "FleetCommand",
+  "tab": "FleetCommand:P28.SS1.SH1.T2",
+  "focused_pane": "adopt:p:t2",
+  "layout": "fleet-view",
+  "agent": null,
+  "floats": {},
+  "overlays": [],
+  "errors": []
+}
+
+all checks passed

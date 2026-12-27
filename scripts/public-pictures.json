@@ -308,6 +308,174 @@
       "words": "tesseract"
     },
     {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/0-first-seconds-reading-fleet-view-lcars.png",
+      "sha256": "1a8f8ad0d2490bd69430c03020eca45a82c8f28fc812f6a22ff36e35c16e335a",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/0-first-seconds-reading-fleet-view.png",
+      "sha256": "422cbf591b044450188fa8d96c17850efd0484459a6e13c5677f25b3df443b01",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/1-first-mate-chat-history-fleet-view-lcars.png",
+      "sha256": "2a1b22c5829ad755d2338fcaa63947dc6994d5d38e4104767d85e0c1ba6fbdc3",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/1-first-mate-chat-history-fleet-view.png",
+      "sha256": "ce0c37ae19858c395c38d772f47c1117b99cc75b376582b60f9112f4f84a5ba7",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/10-artifacts-fleet-view-lcars.png",
+      "sha256": "30fdb3e713d0539690fc23fa1d639b8f0cd29c5d48bea1cff6bf96ecd60773a3",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/10-artifacts-fleet-view.png",
+      "sha256": "92fe6ff86eb467c0fc42c0168a732560b7334cd5f7dc446fac4f4768547a74c2",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/11-chat-strip-without-the-ended-agent-fleet-view-lcars.png",
+      "sha256": "09bb5fc16743fc6db3c907324d158b94a2fe78d9908d243e8273006f76527203",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/11-chat-strip-without-the-ended-agent-fleet-view.png",
+      "sha256": "f612127af15326af6b11d00151f591da6bf978129524c9a7a1a544db24e89c9c",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/12-agents-explorer-fleet-view-lcars.png",
+      "sha256": "e43721a5ecbde049e1231113f3f8ac7c15350d2dc7cde86e4e9c62d0fc2e35b8",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/12-agents-explorer-fleet-view.png",
+      "sha256": "1d29a92cc6ce407612dc146c75d19759efb7059e690c845219518605b32c7398",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/13-an-agents-terminal-fleet-view-lcars.png",
+      "sha256": "cbeb99100091cf8ae951a72eeed9f24047fb5f65b31f8e1a820d73efa1349ad2",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/13-an-agents-terminal-fleet-view.png",
+      "sha256": "9464f04628dff36905cd7b84ca41d3773580af20f2f59ec9ff8096477183f902",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/2-typed-with-a-file-fleet-view-lcars.png",
+      "sha256": "98a1146ffc50cf997fe5b426d363197f8032f846a02d50ff520635cee81911ea",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/2-typed-with-a-file-fleet-view.png",
+      "sha256": "2c0dbe7adfffa952f26d7bd8632e786341f66ec08bdd1adf3cc09f50940dedb2",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/3-sent-fleet-view-lcars.png",
+      "sha256": "e3a296700918af1ad088ece638455efbcf6e36e16fb065ef2321b627f0bcbb79",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/3-sent-fleet-view.png",
+      "sha256": "70ffca2a2dd53c5c03e156abdde7659e8a6eaaddd51c3aec007aa8babc09fa5b",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/4-after-restart-box-empty-line-in-chat-fleet-view-lcars.png",
+      "sha256": "6a606ec1be371452537c00fc30c4abc1bdf69a31a7d2791487f4f0c9f86f6d88",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/4-after-restart-box-empty-line-in-chat-fleet-view.png",
+      "sha256": "4466eb805e1596d400bf49bbf5f14672513bc2cff382c351269ed24414192d6e",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/5-after-restart-unsent-line-back-fleet-view-lcars.png",
+      "sha256": "ded8b3fb377cb49ac72740bc70ad765df450fc3767110c529b5e3ba4894d5020",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/5-after-restart-unsent-line-back-fleet-view.png",
+      "sha256": "95127be57ca8a8e29b2cb3573d4cf1831283e955c9b8d0cb2739f2e870be32d4",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/6-templates-page-fleet-view-lcars.png",
+      "sha256": "39ebed3d04bd90164d410677df4bab57d165d4de060c6bf765718d61f8b4a2fb",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/6-templates-page-fleet-view.png",
+      "sha256": "f895cc7ec7340509d22ffb01a5e21c9e5aedd066816adef72f1f71b65d205061",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/7-terminal-over-templates-fleet-view-lcars.png",
+      "sha256": "dd99f883773f71a3af3ffdbb9c53276888cebf748cdebea44b4d72520568e8ac",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/7-terminal-over-templates-fleet-view.png",
+      "sha256": "978b63d5c3be1f00024d467df39621c51d197b12724dbc4979370c2cabbec970",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/8-plan-tab-board-fleet-view-lcars.png",
+      "sha256": "f800b44f6b12fa44866d39a10327149a6b572e9efcaeacdeec9432e54d8ffecb",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/8-plan-tab-board-fleet-view.png",
+      "sha256": "f6d5d4a8600a6aff32a6705cba77c2e39dfdc592e9ca2b215fd87b93bb4096d1",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/9-epics-page-fleet-view-lcars.png",
+      "sha256": "ae9e980f888b33156ad97642686a3357e18cd88ac4af3feab88dfe1895a52e2b",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/P30.SS2.SH4.T5/9-epics-page-fleet-view.png",
+      "sha256": "10568910aff019dbf932dfedbdb7be181a845aaf4c7ab3d193e749da2da0492e",
+      "made_by": "dev/p30-sh4-t5-window.ts",
+      "words": "tesseract"
+    },
+    {
       "file": ".scratch/proof/T232/empty-fleet/2-after-clicking-agents.png",
       "sha256": "8a5615d84427498a0776ba619bffb629a52a49a5c10bd38fabb6109eb964d14e",
       "why": "an empty fleet: no machine name, project or spend shows",
