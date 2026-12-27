@@ -123,6 +123,24 @@ export function utf8Decode(bytes, start = 0, end = bytes.length) {
   return out;
 }
 
+const B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Decode base64 text to UTF-8 (no Buffer/atob in the Herdr mod runtime). */
+export function decodeBase64Utf8(b64) {
+  const s = String(b64 || "").replace(/[^A-Za-z0-9+/]/g, "");
+  const out = [];
+  for (let i = 0; i < s.length; i += 4) {
+    const a = B64_CHARS.indexOf(s[i]);
+    const b = B64_CHARS.indexOf(s[i + 1]);
+    const c = i + 2 < s.length ? B64_CHARS.indexOf(s[i + 2]) : -1;
+    const d = i + 3 < s.length ? B64_CHARS.indexOf(s[i + 3]) : -1;
+    if (a < 0 || b < 0) break;
+    out.push((a << 2) | (b >> 4));
+    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
+    if (d >= 0) out.push(((c & 3) << 6) | d);
+  }
+  return utf8Decode(Uint8Array.from(out));
+}
+
 function asBytes(data) {
   if (data instanceof Uint8Array) return data;
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -384,6 +402,18 @@ export function parseJoin(text) {
   return { machine: j.machine, host: j.host, wsPort: Number(j.wsPort) > 0 ? Number(j.wsPort) : 8080 };
 }
 
+/**
+ * Task P27.SS1.SH2.T2: the join record with the address of the machine whose store is in charge now, for a store with a
+ * backup (<fleet home>/live-store/charge.json, which fleetctl keeps). `term` is 0 for a store without one.
+ */
+export function joinNow(text, chargeText) {
+  const j = parseJoin(text);
+  let c = null;
+  try { c = JSON.parse(String(chargeText ?? "").replace(/^\uFEFF/, "")); } catch {}
+  if (!j || typeof c?.host !== "string" || !c.host || !(Number(c.term) > 0)) return j;
+  return { ...j, host: c.host, wsPort: Number(c.wsPort) > 0 ? Number(c.wsPort) : j.wsPort, term: Number(c.term) };
+}
+
 /** A store on this computer only (127.0.0.1, ::1, localhost). */
 export const isLoopbackHost = (host) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\]|localhost)$/i.test(String(host ?? "").trim());
 
@@ -484,7 +514,7 @@ export function createLiveClient(o) {
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
   // `linked`: the link this one goes on from ({ liveAt }), after a switch of the look: it is live until a poll says otherwise.
-  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
+  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, term: join.term ?? 0, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
@@ -759,6 +789,22 @@ export function createLiveClient(o) {
       await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), silent(() => written || failed, () => new Error("no answer to CONNECT"))]);
       written = true;
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
+      // Task P27.SS1.SH2.T2: a store that lost its place to a later one is not read.
+      const expectedTerm = join.term ?? 0;
+      if (expectedTerm > 0) {
+        const tm = await ask("$JS.API.STREAM.MSG.GET.KV_charge", JSON.stringify({ last_by_subj: "$KV.charge._.term" }), (m) => m);
+        let actualTerm = 0;
+        try {
+          const j = JSON.parse(tm.data || "{}");
+          if (j.message?.data) {
+            const rec = JSON.parse(decodeBase64Utf8(j.message.data));
+            if (typeof rec?.term === "number") actualTerm = rec.term;
+          }
+        } catch {}
+        if (actualTerm < expectedTerm) {
+          throw new Error(`it is not in charge any more: term ${actualTerm}, and ${expectedTerm} is known`);
+        }
+      }
       // Task P30.SS1.SH1.T64: a store that answers again is being read, not down, though all of it may take a while.
       if (state.phase === "down") setState({ phase: "loading", error: null });
       if (reads) {
@@ -789,6 +835,15 @@ export function createLiveClient(o) {
       fail(failed ?? new Error("closed"));
       await Promise.race([pump.catch(() => {}), sleep(50)]);
     }
+  }
+
+  // Read again where the store is; true when the next poll goes somewhere else, or to a later term.
+  async function follow() {
+    const j = o.rejoin ? await o.rejoin().catch(() => null) : null;
+    if (!j || (j.host === join.host && j.wsPort === join.wsPort && (j.term ?? 0) === (join.term ?? 0))) return false;
+    join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
+    setState({ host, term: j.term ?? 0 });
+    return true;
   }
 
   let missed = 0; // failed polls in a row
@@ -825,21 +880,17 @@ export function createLiveClient(o) {
     } catch (e) {
       if (stopped) return { ok: false, changed: false, error: e };
       try { sock?.close(); } catch {}
-      if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-      const error = plainError(e, { host, user, pass });
+      // Task P27.SS1.SH2.T2: a store in standby refuses every window, so with a backup that is no wrong password.
+      const refused = e instanceof AuthError && !join.term;
+      if (refused) pass = null; // a join made since may have changed it: read it again next time
+      const error = plainError(e instanceof AuthError && !refused ? new Error("it is not in charge now") : e, { host, user, pass });
       // Task P10.SS1.SH1.T227: the sentence is set at the first failed poll (the status bar says it), but the phase, and
       // with it the link and the values, stays until DOWN_AFTER in a row (a sign-in that cannot work is down at once).
-      const down = ++missed >= DOWN_AFTER || e instanceof AuthError || Boolean(e?.noPassword);
+      const down = ++missed >= DOWN_AFTER || refused || Boolean(e?.noPassword);
       // Task P30.SS1.SH1.T64: the plain sentence hides which wait or socket failed; `cause` keeps the last one's own words.
       const said = String(e?.message ?? e).split(/\r?\n/)[0];
       const cause = `${pass ? said.replaceAll(pass, "…") : said}`.slice(0, 160);
-      if (o.rejoin && !(e instanceof AuthError) && !e?.noPassword && !e?.slowPassword) {
-        const j = await o.rejoin().catch(() => null);
-        if (j && (j.host !== join.host || j.wsPort !== join.wsPort)) {
-          join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
-          setState({ host });
-        }
-      }
+      if (!refused && !e?.noPassword && !e?.slowPassword) await follow();
       setState({ ...(down ? { phase: "down" } : {}), quiet: !e?.slowPassword && !e?.noPassword, error, cause, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     } finally { over = true; }
@@ -860,6 +911,7 @@ export function createLiveClient(o) {
   return {
     run,
     pollOne,
+    follow,
     state: () => ({ ...state }),
     /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
     heardAt: () => heard,

@@ -355,7 +355,9 @@ export async function startAdmiral(
     const lim =
       input.build === undefined
         ? undefined
-        : levelLaunch(input.shipClass, input.build);
+        : levelLaunch(input.shipClass, input.build, {
+            holds: f.planet.id,
+          });
     built = lim?.report;
     const model = lim?.model ?? input.model;
     const env = { FLEET_PLANET: f.planet.id };

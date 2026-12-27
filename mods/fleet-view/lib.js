@@ -5441,7 +5441,12 @@ export function pill(t, text, color, { dot = true } = {}) {
     .when(dot, (el) => el.child(div().size(T.dot).rounded_full().bg(color))).child(text);
 }
 const stop = (_e, cx) => cx.stop_propagation();
-export function button(t, id, label, onClick, { primary = false, danger = false, small = false, iconName = null, ghost = false } = {}) {
+export function button(t, id, label, onClick, { primary = false, danger = false, small = false, iconName = null, ghost = false, disabled = false } = {}) {
+  // Off: grey, no hover and no click. Say why beside it.
+  if (disabled) return h_flex().id(id).flex_none().gap(6).items_center().h(small ? T.h.btnSm : T.h.btn).px(small ? T.sp.md : T.sp.lg).rounded(T.r.ctrl)
+    .border_1().border_color(t.border).bg(clear).text_color(t.dim).text_size(T.text.sm).font_medium().cursor_not_allowed().on_mouse_down("left", stop)
+    .when(Boolean(iconName), (el) => el.child(iconEl(iconName, t.dim, small ? T.icon.sm : T.icon.row)))
+    .when(Boolean(label), (el) => el.child(label));
   const bg = primary ? t.accent : danger ? `${BAD}22` : ghost ? clear : t.raised;
   const fg = primary ? t.accent_foreground : danger ? BAD : t.foreground;
   return h_flex().id(id).flex_none().gap(6).items_center().h(small ? T.h.btnSm : T.h.btn).px(small ? T.sp.md : T.sp.lg).rounded(T.r.ctrl)

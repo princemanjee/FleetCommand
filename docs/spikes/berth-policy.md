@@ -24,12 +24,12 @@ Median of 3 runs, milliseconds.
 
 | Measurement | Windows | macOS |
 |---|---|---|
-| Fresh: `git worktree add` | 9180 (runs 8231, 9180, 9458) | _to fill_ |
-| Fresh: `npm ci` | 94612 (runs 80216, 94612, 97735) | _to fill_ |
-| Fresh total | about 103800 | _to fill_ |
-| Reused: reset, clean, `npm install` | 8737 (runs 11631, 7818, 8737) | _to fill_ |
-| `git status --porcelain` empty on the Planetary Surface | PASS | _to fill_ |
-| Test command finds no files under `.fleet/` | PASS | _to fill_ |
+| Fresh: `git worktree add` | 9180 (runs 8231, 9180, 9458) | not recorded |
+| Fresh: `npm ci` | 94612 (runs 80216, 94612, 97735) | not recorded |
+| Fresh total | about 103800 | not recorded |
+| Reused: reset, clean, `npm install` | 8737 (runs 11631, 7818, 8737) | not recorded |
+| `git status --porcelain` empty on the Planetary Surface | PASS | not recorded |
+| Test command finds no files under `.fleet/` | PASS | not recorded |
 
 The status check ran while a berth existed under `.fleet/spacedock/`. The test check expands the quoted globs of the repository's `test:unit` script (4 patterns, 7120 files) from the repository root and counts matches containing `.fleet/`: 0. This is a discovery check only; the test suite itself was not run.
 
@@ -45,4 +45,6 @@ The script appends `/.fleet/` to `.git/info/exclude` (the common git directory, 
 
 ## Recommendation
 
-Reuse berths, one per Commander lane, and reset them between tasks with checkout and clean, running install only when the lockfile changed. On OmniRoute that costs about 9 seconds against about 104 seconds fresh on Windows, and the saving is almost entirely the dependency install. Reuse needs two guards: reset with `git clean -fd` (which keeps ignored `node_modules`) and re-run install when `package-lock.json` differs from the one last installed; a berth whose install fails or whose state looks dirty should be discarded and made fresh. Fresh berths remain the right choice for the first berth of a lane and for any task that changes dependencies. The macOS column is still to be filled before this recommendation is final.
+Built since: a returned Berth is kept and reused (`fleetctl berth return`, `src/berth.ts`). The macOS figures above were never recorded.
+
+Reuse berths, one per Commander lane, and reset them between tasks with checkout and clean, running install only when the lockfile changed. On OmniRoute that costs about 9 seconds against about 104 seconds fresh on Windows, and the saving is almost entirely the dependency install. Reuse needs two guards: reset with `git clean -fd` (which keeps ignored `node_modules`) and re-run install when `package-lock.json` differs from the one last installed; a berth whose install fails or whose state looks dirty should be discarded and made fresh. Fresh berths remain the right choice for the first berth of a lane and for any task that changes dependencies. This recommendation rests on the Windows figures alone.

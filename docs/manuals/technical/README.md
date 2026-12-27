@@ -5,7 +5,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the [Development Manual](../development/README.md).
 
 Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
-The owner's recorded choices (D1 to D26) are in [`docs/decisions.md`](../../decisions.md).
+The owner's recorded choices (D1 to D35) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:
 [`docs/development.md`](../../development.md) has the full detail of every command and check, and
@@ -215,8 +215,8 @@ A release build is one file with no Bun needed on the machine that runs it.
 | `dist/fleetctl-linux-x64` | Linux x64 |
 | `dist/fleetctl-linux-arm64` | Linux arm64 |
 
-`fleetctl --version` prints the version, the commit and the date, for example `0.10.2 (abc1234 2026-12-16)`.
-A run from source prints `0.10.2 (source checkout)`.
+`fleetctl --version` prints the version, the commit and the date, for example `0.10.3 (abc1234 2026-12-16)`.
+A run from source prints `0.10.3 (source checkout)`.
 
 `bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
 It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. All six binaries are published (decision D27). `bun run release:stage` builds and packs the same files and writes a draft release text without tagging or publishing anything.
@@ -537,10 +537,12 @@ The table is `src/chain.ts`.
 ```mermaid
 flowchart TB
   FA[Fleet Admiral - the owner] --> O[Orchestrator - one]
-  O --> FM1[First Mate - Mac fleet]
-  O --> FM2[First Mate - PC fleet]
+  O --> DI[Director - code, not a model]
+  DI --> FM1[First Mate - Mac fleet]
+  DI --> FM2[First Mate - PC fleet]
   FM1 --> AD[Admiral - one per Planet]
-  AD --> CA[Captain - one per Ship]
+  AD --> CM[Commodore - one per Space Station]
+  CM --> CA[Captain - one per Ship]
   CA --> CO[Commander - one per Task]
   CO --> FI[Fighter - one per Target, on request]
 ```
@@ -548,8 +550,10 @@ flowchart TB
 | Rank | Holds | Start it |
 | --- | --- | --- |
 | Orchestrator | What the owner says, and one status line per fleet | `fleetctl orchestrator start` |
+| Director | Which machine has room; it places work there | `fleetctl director show` |
 | First Mate | Its own fleet | `fleetctl hq` |
 | Admiral | The Planet's brief; Ships by title and status | `fleetctl admiral start <planet>` |
+| Commodore | The Space Station; its Ships by title and status | No agent is started for this rank yet |
 | Captain | Its Ship and the Ship's Tasks | `fleetctl captain start <ship>` |
 | Commander | One Task and its Targets | `fleetctl dispatch <task>` |
 | Fighter | One Target | `fleetctl fighter launch --target <id>` |

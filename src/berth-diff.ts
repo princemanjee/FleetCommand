@@ -12,8 +12,8 @@ import {
   BerthError,
   type BerthOptions,
   checkTaskName,
-  defaultBase,
   listBerths,
+  newestBase,
 } from "./berth.ts";
 import {
   collectDiff,
@@ -94,7 +94,7 @@ export function berthDiff(
     throw new BerthError(
       `There is no branch for ${task} yet (no berth and no branch ${own}), so there is nothing to review; fleetctl dispatch ${task} gives it one`,
     );
-  const target = defaultBase(root);
+  const target = newestBase(root);
   const base = runGit(dir, ["merge-base", target, tip]).trim();
   const [behind, ahead] = runGit(dir, [
     "rev-list",

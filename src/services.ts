@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { type FleetHomeOptions, thisSector } from "./fleet-home.ts";
+import { readCharge } from "./livestore-health.ts";
 import {
   type Answer,
   EVERY,
@@ -20,6 +21,7 @@ import {
   type ServicesFile,
 } from "./mac-services.ts";
 import { isPlanHome } from "./plan-home.ts";
+import { type ActiveSummary, activeSummary } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const canon = (s: string | undefined) =>
@@ -27,6 +29,22 @@ export const canon = (s: string | undefined) =>
     .trim()
     .toLowerCase()
     .replace(/\.local$/, "");
+
+/** What the fleet calls a machine named by its Sector (`macos`) or host, when one machine matches it. */
+function fleetLabelOf(
+  name: string,
+  machines: Record<string, MachineNames> | undefined,
+): string {
+  const all = Object.entries(machines ?? {});
+  if (name === EVERY || all.some(([n]) => canon(n) === canon(name)))
+    return name;
+  const byHost = all.filter(([, m]) => canon(m.host) === canon(name));
+  if (byHost.length === 1) return (byHost[0] as [string, MachineNames])[0];
+  const bySector = all.filter(([, m]) => canon(m.sector) === canon(name));
+  return bySector.length === 1
+    ? (bySector[0] as [string, MachineNames])[0]
+    : name;
+}
 
 /** What the fleet calls this machine, from the list's own machines; else its Sector name. */
 export function hereIn(
@@ -163,6 +181,8 @@ export interface ServiceRow {
   host: string | null;
   /** The machine that stands ready to take over, or null. */
   backup: string | null;
+  /** Who is in charge and why (only when a backup is configured; null otherwise). */
+  active?: ActiveSummary | null;
   /** The machines it may run on; empty: any. */
   may_run_on: string[];
   /** The rule that locks it to its Sectors (a locked service is not movable). */
@@ -188,14 +208,46 @@ export function listRows(
     if (!cache.has(host)) cache.set(host, readCheck(fleetHome, host));
     return cache.get(host);
   };
+  // What this machine's loop last saw of the live store's two machines (src/livestore-keeper.ts).
+  const charge = readCharge(fleetHome);
   return file.services.map((s): ServiceRow => {
-    const host = hostOf(s, fleetHome) ?? null;
+    const rawHost = hostOf(s, fleetHome) ?? null;
+    const host = rawHost ? fleetLabelOf(rawHost, file.machines) : null;
+    const backup = s.backup ? fleetLabelOf(s.backup, file.machines) : null;
+    const nobody = s.name === "live-store" && charge?.holder === null;
+    const said = backup
+      ? activeSummary(
+          {
+            ...s,
+            primary: host,
+            backup,
+            ...(s.active
+              ? {
+                  active: {
+                    ...s.active,
+                    holder: fleetLabelOf(s.active.holder, file.machines),
+                  },
+                }
+              : {}),
+          },
+          s.name === "live-store"
+            ? (charge?.notice ??
+                (nobody
+                  ? "this machine reaches no live store in charge"
+                  : null))
+            : null,
+        )
+      : null;
+    // The list still names the last one.
+    const active =
+      said && nobody ? { ...said, holder: null, role: null } : said;
     const may = s.may_run_on ?? (host === EVERY ? [EVERY] : []);
     const base = {
       name: s.name,
       what: s.what,
       host,
-      backup: s.backup ?? null,
+      backup,
+      ...(active ? { active } : {}),
       may_run_on: may,
       locked: s.locked ?? null,
       movable:

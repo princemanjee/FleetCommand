@@ -12,13 +12,20 @@
 // shows a long group is still running, because Bun prints nothing for passing files when its output
 // is not a terminal.
 //
+// A group whose Bun loops without end (task P30.SS1.SH1.T111: on 26 Dec one held a landing for 16
+// minutes) is ended after a few minutes of a whole core with no output and no program started, and
+// is then handled as a crash: split and run again.
+//
 // One run at a time on a machine (task P10.SS1.SH1.T235, src/test-lock.ts): a run waits, saying
 // whose run it waits for, while another holds the machine's test lock. Test files named on the
 // command line run instead of all of them.
 // The groups run side by side (task P10.SS1.SH1.T236): one after another they took 25.7 minutes on the
 // PC, against the landing check's 30-minute limit. Each group's output is printed whole, in order.
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { Glob } from "bun";
 import { processTreeEnd } from "../src/proc.ts";
+import { sampleParents } from "../src/process-tree.ts";
 import {
   TEST_LOCK_HELD_ENV,
   takeTestLock,
@@ -52,6 +59,14 @@ export const TIMEOUT_MS = "120000";
  */
 export const GROUP_LIMIT_MINUTES = 20;
 /**
+ * How long a group's Bun may use a whole core with no output and no program started before it is
+ * taken to loop without end; FLEET_TEST_STALL_MINUTES changes it. Longer than one test may take
+ * (TIMEOUT_MS), as Bun prints nothing for a passing file.
+ */
+export const STALL_MINUTES = 3;
+/** The part of the window's time a looping Bun has used the processor for: a loaded machine gives less than all. */
+export const WHOLE_CORE = 0.8;
+/**
  * How many groups run at once; FLEET_TEST_PARALLEL changes it (1 runs them one after another).
  * Task P10.SS1.SH1.T236: one after another, the four groups took 25.7 minutes on the PC, too close
  * to the landing's 30. Each group is its own Bun process with its own temporary fleet home.
@@ -68,8 +83,12 @@ export type GroupResult = {
   counts: Counts | null;
   /** How many times a crashed group was split in two and run again. */
   splits?: number;
-  /** Single files that crashed Bun when run on their own. */
+  /** Single files that crashed Bun, or made it loop without end, when run on their own. */
   crashedFiles?: string[];
+  /** Those of `crashedFiles` that made Bun loop without end. */
+  loopedFiles?: string[];
+  /** Bun looped without end and was ended; handled as a crash. */
+  stalled?: boolean;
   /** The group ran past its time limit and was ended; it is not run again. */
   timedOut?: boolean;
   /** Bun ended but a process it started still held the output open; reading stopped. */
@@ -80,6 +99,115 @@ export type GroupResult = {
 export function groupLimitMs(env: Record<string, string | undefined>): number {
   const n = Number(env.FLEET_TEST_GROUP_MINUTES);
   return (Number.isFinite(n) && n > 0 ? n : GROUP_LIMIT_MINUTES) * 60_000;
+}
+
+/** The stall window in milliseconds: FLEET_TEST_STALL_MINUTES when it is a positive number. */
+export function stallMsFrom(env: Record<string, string | undefined>): number {
+  const n = Number(env.FLEET_TEST_STALL_MINUTES);
+  return (Number.isFinite(n) && n > 0 ? n : STALL_MINUTES) * 60_000;
+}
+
+/** What a process has done so far: its own processor time, and the programs it started that run now. */
+export type Activity = { cpuSeconds: number; children: number[] };
+
+/** The activity of `pid`; undefined when it is gone or the system cannot tell. */
+export function processActivity(pid: number): Activity | undefined {
+  const cpuSeconds = processCpuSeconds(pid);
+  const parents = sampleParents();
+  if (cpuSeconds === undefined || parents === undefined) return undefined;
+  const children = [...parents].filter(([, p]) => p === pid).map(([c]) => c);
+  return { cpuSeconds, children };
+}
+
+function processCpuSeconds(pid: number): number | undefined {
+  if (process.platform === "win32") return cpuSecondsWindows(pid);
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      // The state (field 3) is first here; user and system time are fields 14 and 15, 100 a second.
+      return (Number(fields[11]) + Number(fields[12])) / 100;
+    } catch {
+      return undefined;
+    }
+  }
+  const r = spawnSync("ps", ["-o", "time=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 5_000,
+  });
+  // [hours:]minutes:seconds
+  const text = (r.stdout ?? "").trim();
+  if (r.status !== 0 || !/^[\d:.]+$/.test(text)) return undefined;
+  return text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+}
+
+let kernel: ReturnType<typeof openKernel> | undefined;
+
+function openKernel() {
+  // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
+  const { dlopen, FFIType, ptr } =
+    require("bun:ffi") as typeof import("bun:ffi");
+  const k = dlopen("kernel32.dll", {
+    OpenProcess: {
+      args: [FFIType.u32, FFIType.i32, FFIType.u32],
+      returns: FFIType.ptr,
+    },
+    GetProcessTimes: {
+      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+  });
+  return { symbols: k.symbols, ptr };
+}
+
+function cpuSecondsWindows(pid: number): number | undefined {
+  kernel ??= openKernel();
+  const { symbols: k, ptr } = kernel;
+  const h = k.OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+  if (h === null || Number(h) === 0) return undefined;
+  try {
+    // Started, ended, kernel time, user time; each in units of 100 ns.
+    const times = new BigUint64Array(4);
+    const at = (i: number) => ptr(times, i * 8);
+    if (!k.GetProcessTimes(h, at(0), at(1), at(2), at(3))) return undefined;
+    return (Number(times[2]) + Number(times[3])) / 1e7;
+  } finally {
+    k.CloseHandle(h);
+  }
+}
+
+/**
+ * Tells a group that loops without end from one that works or waits. `sample` is true once the
+ * process has used a whole core for `windowMs` with no output (`output`) and no new program.
+ */
+export function stallWatch(
+  windowMs: number,
+  now: () => number = Date.now,
+): { output(): void; sample(a: Activity | undefined): boolean } {
+  let from: { at: number; cpuSeconds: number } | undefined;
+  let known = new Set<number>();
+  return {
+    output() {
+      from = undefined;
+    },
+    sample(a) {
+      if (a === undefined) {
+        from = undefined;
+        return false;
+      }
+      const started = a.children.some((c) => !known.has(c));
+      known = new Set(a.children);
+      const at = now();
+      const ms = from === undefined ? 0 : at - from.at;
+      const usedMs = (a.cpuSeconds - (from?.cpuSeconds ?? 0)) * 1000;
+      if (from === undefined || started || usedMs < ms * WHOLE_CORE) {
+        from = { at, cpuSeconds: a.cpuSeconds };
+        return false;
+      }
+      return ms >= windowMs;
+    },
+  };
 }
 
 /** How many groups run at once: FLEET_TEST_PARALLEL when it is a whole number of 1 or more. */
@@ -140,14 +268,18 @@ export function halves(files: string[]): [string[], string[]] | null {
 }
 
 /**
- * Run a group. If Bun crashes (no totals printed), run it again as two halves, splitting further
+ * Run a group. If Bun crashes (no totals printed) or is ended for looping, run it again as two halves, splitting further
  * down to single files, and add the totals up. A single file that still crashes is named in
  * `crashedFiles`. A group that reports failing tests is never run again.
  */
 export async function runSplitting(
   files: string[],
   run: (files: string[]) => Promise<GroupResult>,
-  onSplit: (files: string[], exitCode: number | null) => void = () => {},
+  onSplit: (
+    files: string[],
+    exitCode: number | null,
+    stalled?: boolean,
+  ) => void = () => {},
 ): Promise<GroupResult> {
   const r = await run(files);
   if (r.counts !== null || r.timedOut)
@@ -160,9 +292,11 @@ export async function runSplitting(
       counts: null,
       splits: 0,
       crashedFiles: [...files],
+      loopedFiles: r.stalled ? [...files] : [],
+      stalled: r.stalled,
     };
   }
-  onSplit(files, r.exitCode);
+  onSplit(files, r.exitCode, r.stalled);
   const sub: GroupResult[] = [];
   for (const part of parts) sub.push(await runSplitting(part, run, onSplit));
   const counts: Counts = { pass: 0, fail: 0, skip: 0 };
@@ -180,6 +314,8 @@ export async function runSplitting(
     counts,
     splits: 1 + sub.reduce((n, x) => n + (x.splits ?? 0), 0),
     crashedFiles,
+    loopedFiles: sub.flatMap((x) => x.loopedFiles ?? []),
+    stalled: r.stalled || sub.some((x) => x.stalled),
     timedOut: sub.some((x) => x.timedOut),
     heldOpen: sub.some((x) => x.heldOpen),
   };
@@ -252,12 +388,14 @@ export function summarize(results: GroupResult[]): {
     const name = `group ${i + 1} of ${results.length} (${r.files.length} files: ${r.files.join(" ")})`;
     if (r.splits) {
       notes.push(
-        `group ${i + 1} crashed Bun and was split into smaller runs (${r.splits} split(s)); totals are added up`,
+        `group ${i + 1} ${r.stalled ? "looped without end in Bun, was ended" : "crashed Bun"} and was split into smaller runs (${r.splits} split(s)); totals are added up`,
       );
     }
     for (const f of r.crashedFiles ?? []) {
       problems.push(
-        `${f} crashed Bun on its own (run alone, no totals printed)`,
+        r.loopedFiles?.includes(f)
+          ? `${f} made Bun loop without end on its own (run alone, ended with no totals printed)`
+          : `${f} crashed Bun on its own (run alone, no totals printed)`,
       );
     }
     if (r.heldOpen) {
@@ -322,7 +460,8 @@ export function strayProblems(before: string[], after: string[]): string[] {
 
 /**
  * Run `argv` as one group: copy its output through, stop reading `drainMs` after it ends, and end
- * it with its process tree after `limitMs`. `heartbeat` is called every `heartbeatMs` with the
+ * it with its process tree after `limitMs`, or once it has looped for `stallMs` (`stallWatch`;
+ * never looked for when it is not given). `heartbeat` is called every `heartbeatMs` with the
  * minutes it has run.
  */
 export async function runCommandGroup(
@@ -331,6 +470,8 @@ export async function runCommandGroup(
   opts: {
     limitMs: number;
     drainMs?: number;
+    stallMs?: number;
+    onStall?: () => void;
     heartbeatMs?: number;
     heartbeat?: (minutes: number) => void;
     stdout?: (s: string) => void;
@@ -351,6 +492,20 @@ export async function runCommandGroup(
     timedOut = true;
     processTreeEnd(proc.pid);
   }, opts.limitMs);
+  let stalled = false;
+  const watch =
+    opts.stallMs === undefined ? undefined : stallWatch(opts.stallMs);
+  const look = setInterval(
+    () => {
+      if (stalled || timedOut || !watch?.sample(processActivity(proc.pid)))
+        return;
+      stalled = true;
+      opts.onStall?.();
+      processTreeEnd(proc.pid);
+    },
+    Math.min(5_000, (opts.stallMs ?? 60_000) / 10),
+  );
+  if (watch === undefined) clearInterval(look);
   const beat = setInterval(
     () => opts.heartbeat?.(Math.round((Date.now() - started) / 60_000)),
     opts.heartbeatMs ?? HEARTBEAT_MS,
@@ -361,6 +516,7 @@ export async function runCommandGroup(
   let text = "";
   const sink = (write?: (s: string) => void) => (s: string) => {
     text += s;
+    watch?.output();
     write?.(s);
   };
   try {
@@ -372,12 +528,14 @@ export async function runCommandGroup(
     return {
       files,
       exitCode,
-      counts: timedOut ? null : parseCounts(text),
+      counts: timedOut || stalled ? null : parseCounts(text),
       timedOut,
+      stalled,
       heldOpen: ended.includes(false),
     };
   } finally {
     clearTimeout(limit);
+    clearInterval(look);
     clearInterval(beat);
   }
 }
@@ -393,6 +551,11 @@ function runGroup(
       files,
       {
         limitMs: groupLimitMs(process.env),
+        stallMs: stallMsFrom(process.env),
+        onStall: () =>
+          console.log(
+            `... ${label}: Bun looped without end (a whole core, no output, no program started for ${stallMsFrom(process.env) / 60_000} min) running ${files.length} files; ended: ${files.join(" ")}`,
+          ),
         // Straight out, not kept: it shows the run is alive while the groups' output waits.
         heartbeat: (m) =>
           console.log(
@@ -492,10 +655,13 @@ if (import.meta.main) {
       kept[i] += s;
     };
     write(`\n=== ${label}: ${g.length} files ===\n`);
-    const r = await runSplitting(g, runGroup(label, write), (f, code) =>
-      write(
-        `\nBun crashed (exit code ${code}) running ${f.length} files; running them again as two halves\n`,
-      ),
+    const r = await runSplitting(
+      g,
+      runGroup(label, write),
+      (f, code, stalled) =>
+        write(
+          `\nBun ${stalled ? "looped without end" : `crashed (exit code ${code})`} running ${f.length} files; running them again as two halves\n`,
+        ),
     );
     write(
       `=== ${label} ended in ${Math.round((Date.now() - started) / 1000)} s ===\n`,
