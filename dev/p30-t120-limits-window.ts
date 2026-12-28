@@ -4,13 +4,13 @@
 // A window that cannot be seen reads no limits, so this one says it is seen ("mp.devSeen"). With --unseen it does not, and
 // the script checks that it reads nothing in 40 s.
 //   1. The window reads the limits by itself; at that moment `claude -p /usage` is asked, and both must say the same.
-//   2. Pictures of the status bar. The Dashboard above it stays on its grey lines: a window with no live store joined
+//   2. A picture of the status bar. The Dashboard above it stays on its grey lines: a window with no live store joined
 //      never ends that page's first refresh (so without this Task's change too). dev/p30-t64-slow-store-window.ts has a
 //      made-up store and pictures the Dashboard (`--steps 6 --pages dashboard`).
-//   3. The proof window never has the focus: for 75 s it reads nothing more. With --long the script waits for the reading
-//      such a window makes by itself after 10 minutes, and pictures it.
+//   3. The proof window never has the focus: for 75 s it reads nothing more. The reading after 10
+//      minutes and the one when the focus is back are tested in test/limits-pages.test.ts.
 // The pictures show this machine's own figures: they are not for the repository.
-//   bun dev/p30-t120-limits-window.ts <out folder> [--long | --unseen]
+//   bun dev/p30-t120-limits-window.ts <out folder> [--unseen]
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -172,24 +172,14 @@ try {
     shot("status-bar");
 
     const t0 = c?.ok ? c.at : null;
-    const newer = (ms: number) =>
-      until(() => {
-        const n = held()?.claude;
-        return n?.ok && n.at !== t0 ? n.at : null;
-      }, ms);
-    const soon = await newer(75_000);
+    const soon = await until(() => {
+      const n = held()?.claude;
+      return n?.ok && n.at !== t0 ? n.at : null;
+    }, 75_000);
     check(
       soon === null,
       `without the focus the window reads nothing more for 75 s: ${soon ?? "none"}`,
     );
-    if (process.argv.includes("--long")) {
-      const at = await newer(10 * 60_000);
-      check(
-        at !== null,
-        `without the focus a newer reading came by itself: ${t0}, then ${at ?? "none"}`,
-      );
-      shot("status-bar-a-reading-later");
-    }
   }
 } finally {
   writeFileSync(join(out, "checks.txt"), `${lines.join("\n")}\n`);
