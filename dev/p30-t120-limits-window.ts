@@ -1,13 +1,16 @@
 // Task P30.SS1.SH1.T120 proof: the real Herdr window with this checkout's FleetView and fleetctl shows the Claude Code
 // and Codex limits as the programs themselves say them. The window is hidden and has a fleet, a herdr-core and a Herdr
 // home of its own; only the two programs' own sign-in on this machine is used, by the programs themselves.
+// A window that cannot be seen reads no limits, so this one says it is seen ("mp.devSeen"). With --unseen it does not, and
+// the script checks that it reads nothing in 40 s.
 //   1. The window reads the limits by itself; at that moment `claude -p /usage` is asked, and both must say the same.
 //   2. Pictures of the status bar. The Dashboard above it stays on its grey lines: a window with no live store joined
 //      never ends that page's first refresh (so without this Task's change too). dev/p30-t64-slow-store-window.ts has a
 //      made-up store and pictures the Dashboard (`--steps 6 --pages dashboard`).
-//   3. A minute later the window has a newer reading, with nothing pressed.
+//   3. The proof window never has the focus: for 75 s it reads nothing more. With --long the script waits for the reading
+//      such a window makes by itself after 10 minutes, and pictures it.
 // The pictures show this machine's own figures: they are not for the repository.
-//   bun dev/p30-t120-limits-window.ts <out folder>
+//   bun dev/p30-t120-limits-window.ts <out folder> [--long | --unseen]
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -69,6 +72,7 @@ const run = (a: string[]) =>
     timeout: 30_000,
     windowsHide: true,
   });
+const unseen = process.argv.includes("--unseen");
 const lines: string[] = [];
 const note = (l: string) => {
   lines.push(l);
@@ -121,6 +125,7 @@ try {
     JSON.stringify({
       "frame.welcomed": "finished",
       layout: "fleet-view",
+      ...(unseen ? {} : { "mp.devSeen": true }),
     }),
   );
   writeFileSync(
@@ -141,37 +146,51 @@ try {
     throw new Error("no window");
   run(["do", "layout.switch", "--name", "fleet-view"]);
 
-  const first = await until(held, 60_000);
-  const usage = spawnSync(
-    claude,
-    ["-p", "/usage", "--safe-mode", "--no-session-persistence"],
-    { cwd: tree, encoding: "utf8", input: "", timeout: 30_000 },
-  ).stdout;
-  const said = /Current week \(all models\): (\d+)% used/.exec(usage)?.[1];
-  const c = first?.claude;
-  const week = c?.ok ? c.seven_day : null;
-  note(
-    `window: Claude week ${week?.used}% used, ${week?.left}% left, taken ${c?.ok ? c.at : "-"}; /usage at ${new Date().toISOString()}: ${said}% used`,
-  );
-  check(
-    said !== undefined && week != null && String(week.used) === said,
-    "the window's figure is what /usage says at the same moment",
-  );
-  const x = first?.codex;
-  note(`window: Codex ${x?.ok ? JSON.stringify(x) : `not read: ${x?.err}`}`);
+  if (unseen) {
+    const read = await until(held, 40_000);
+    check(read === null, "a window that cannot be seen reads no limits");
+  } else {
+    const first = await until(held, 60_000);
+    const usage = spawnSync(
+      claude,
+      ["-p", "/usage", "--safe-mode", "--no-session-persistence"],
+      { cwd: tree, encoding: "utf8", input: "", timeout: 30_000 },
+    ).stdout;
+    const said = /Current week \(all models\): (\d+)% used/.exec(usage)?.[1];
+    const c = first?.claude;
+    const week = c?.ok ? c.seven_day : null;
+    note(
+      `window: Claude week ${week?.used}% used, ${week?.left}% left, taken ${c?.ok ? c.at : "-"}; /usage at ${new Date().toISOString()}: ${said}% used`,
+    );
+    check(
+      said !== undefined && week != null && String(week.used) === said,
+      "the window's figure is what /usage says at the same moment",
+    );
+    const x = first?.codex;
+    note(`window: Codex ${x?.ok ? JSON.stringify(x) : `not read: ${x?.err}`}`);
 
-  shot("status-bar");
+    shot("status-bar");
 
-  const t0 = c?.ok ? c.at : null;
-  const newer = await until(() => {
-    const n = held()?.claude;
-    return n?.ok && n.at !== t0 ? n.at : null;
-  }, 150_000);
-  check(
-    newer !== null,
-    `a newer reading came by itself: ${t0}, then ${newer ?? "none"}`,
-  );
-  shot("status-bar-a-reading-later");
+    const t0 = c?.ok ? c.at : null;
+    const newer = (ms: number) =>
+      until(() => {
+        const n = held()?.claude;
+        return n?.ok && n.at !== t0 ? n.at : null;
+      }, ms);
+    const soon = await newer(75_000);
+    check(
+      soon === null,
+      `without the focus the window reads nothing more for 75 s: ${soon ?? "none"}`,
+    );
+    if (process.argv.includes("--long")) {
+      const at = await newer(10 * 60_000);
+      check(
+        at !== null,
+        `without the focus a newer reading came by itself: ${t0}, then ${at ?? "none"}`,
+      );
+      shot("status-bar-a-reading-later");
+    }
+  }
 } finally {
   writeFileSync(join(out, "checks.txt"), `${lines.join("\n")}\n`);
   run(["do", "app.quit"]);

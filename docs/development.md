@@ -98,7 +98,8 @@ The check is `bun test test/fleet-view-p27-limits.test.ts` (the calls run for re
 
 - **The age of a Claude figure** is the server's own time (`seven_day_breakdown.as_of`), because Claude Code keeps an answer for about a minute. With no such time the entry is `undated` and the status bar says "age not known".
 - **One read a minute at most on a machine.** The last one is kept in `<fleet home>/limits.json`, and `limits.lock` keeps a second read from starting while one runs.
-- **A window** reads every 65 seconds, also without the keyboard's focus; not in the demo, and not while another layout shows.
+- **A window** (`limitsTurn` in `mods/fleet-view/sidebar.js`) reads 61 seconds after the last read ended; without the keyboard's focus after 10 minutes, and at once when the focus is back and the last read is older than that minute. Not in the demo, not while another layout shows, and not while the window cannot be seen (`window().visible`).
+- **Its turn.** The read starts only when no other fleetctl program runs or waits, so one of the two places stays free for an urgent program. After 30 seconds of waiting it takes a free place beside one other program, never a third. `test/fleet-view-t157.test.ts` counts it with all the others.
 - **An entry that was not read** is `{ ok: false, err }`. Only one with `signed_out: true` offers a login. Codex signed in with an API key has no windows.
 - `FLEETCTL_NO_LIMITS=1` turns the reading off (the test preload sets it).
 

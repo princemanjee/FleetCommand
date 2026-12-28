@@ -15,8 +15,9 @@ import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
+import * as herdrApp from "herdr"; // `window` from the namespace: an app without it means "seen"
 import {
-  demo, primeFleetctl, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber } from "./lib.js";
@@ -30,9 +31,49 @@ import { loadMailbox, publishCount } from "./mailbox.js";
 import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
-// Task P30.SS1.SH1.T120: a little over the minute `fleetctl limits` keeps a reading for, so each turn gets a new one. The
-// command reads once for every window on the machine.
-const LIMITS_EVERY = 65 * 1000;
+// Task P30.SS1.SH1.T120: the limits are read again this long after the last read ended: a little over the minute `fleetctl
+// limits` keeps a reading for, so each turn gets a new one. The command reads once for every window on the machine.
+export const LIMITS_EVERY = 61 * 1000;
+/** In a window without the focus: seldom, for each read starts programs. The first turn with the focus back reads. */
+export const LIMITS_AWAY = 10 * 60 * 1000;
+/** A read waits this long for a moment when nothing else runs; then a free place beside one other program will do. */
+export const LIMITS_PATIENCE = 30 * 1000;
+const LR = (globalThis.__fvLimitsRead ??= { at: 0, busyAt: 0, since: 0, asked: false });
+/**
+ * The window cannot be seen at all (minimised, covered). `active` is only the keyboard's focus. A hidden proof window that
+ * pictures the limits sets "mp.devSeen" in its own shared values.
+ */
+const unseen = () => { try { return shared("mp.devSeen") !== true && herdrApp.window?.()?.visible === false; } catch { return false; } };
+/**
+ * One turn of the limits read; true when a read may start now. It takes a place only when no other fleetctl program runs or
+ * waits: an urgent program (an answer being kept) starts at once beside the running ones, and would be the third.
+ */
+function limitsPlace(now) {
+  LR.since ||= now;
+  const { alive, waiting } = fleetctlAlive();
+  return alive + waiting === 0 || (now - LR.since > LIMITS_PATIENCE && alive < MAX_ALIVE && waiting === 0);
+}
+export function limitsTurn(cx) {
+  // Demo data and a layout that is not FleetView's show no figure of this machine; an unseen window shows none at all.
+  if (!engineHas("limits") || demo() || storePaused() || unseen()) return;
+  const now = Date.now();
+  if (LR.busyAt && now - LR.busyAt < 90000) return; // one at a time; a read a reload cut off never ends
+  if (!LR.asked && LR.at && now - LR.at < (windowHidden() ? LIMITS_AWAY : LIMITS_EVERY)) return;
+  LR.busyAt = now;
+  cx.spawn(async (cx) => {
+    try {
+      // The read must go to the recorded fleetctl: one that fails has no figure until the next turn.
+      await primeFleetctl();
+      if (!limitsPlace(Date.now())) return; // the next turn asks again
+      LR.asked = false;
+      LR.since = 0;
+      const r = await hp(["limits"], { json: true }, 60000);
+      LR.at = Date.now();
+      try { if (r.ok) setSharedIf("mp.limits", { ...JSON.parse(r.out), checked: Date.now() }, ["checked"]); } catch {}
+      cx.notify();
+    } finally { LR.busyAt = 0; }
+  });
+}
 function until(ms) {
   if (!ms) return "";
   const m = Math.max(0, Math.round((ms - Date.now()) / 60000));
@@ -273,8 +314,7 @@ export class Sidebar {
     K(this).kbList = [];
     this.focusAt = shared("mp.focus")?.at;
     globalThis.__fvOaSeen ??= shared("mp.openAgent")?.at ?? 0;
-    this.loadLimits(cx);
-    repeat(cx, LIMITS_EVERY, (cx) => { if (!storePaused()) this.loadLimits(cx); }, claimJob("sidebar.limits")); // plan task 159: also unfocused
+    repeat(cx, 1000, limitsTurn, claimJob("sidebar.limits")); // a turn only looks; limitsTurn says when it reads
     // Task P30.SS1.SH1.T13: the local copy's watchdog. On 23 Dec the PC window's fill stood still for five hours (its
     // timers had gone with their view): a fill that stalls is started again on this view's timers.
     repeat(cx, 15000, (cx) => { modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
@@ -338,17 +378,10 @@ export class Sidebar {
     });
   }
 
-  // Claude Code and Codex usage limits (fleetctl limits). Stored shared so every copy sees them. Demo data and a layout
-  // that is not FleetView's show no figure of this machine, so nothing is read for them.
+  /** The owner asked for the limits now: read at the next free place, whatever the last read's age. */
   loadLimits(cx) {
-    if (!engineHas("limits") || demo() || storePaused()) return;
-    cx.spawn(async (cx) => {
-      // The window's first read must go to the recorded fleetctl: one that fails has no figure until the next turn.
-      await primeFleetctl();
-      const r = await hp(["limits"], { json: true }, 60000);
-      try { if (r.ok) setSharedIf("mp.limits", { ...JSON.parse(r.out), checked: Date.now() }, ["checked"]); } catch {}
-      cx.notify();
-    });
+    LR.asked = true;
+    limitsTurn(cx);
   }
 
   // ------------------------------------------------------------ tree model

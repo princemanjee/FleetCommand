@@ -7,12 +7,16 @@ import {
   describe,
   expect,
   it,
+  setSystemTime,
 } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
+  keepModState,
   resetSharedStore,
+  resetWindowState,
   setExecHandler,
+  setWindowState,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
@@ -34,8 +38,26 @@ beforeAll(async () => {
 beforeEach(() => {
   resetSharedStore();
   lib.resetReads();
+  fresh();
 });
+/** As in a window that just opened: no read made yet, no program running, the focus on it. */
+function fresh() {
+  Object.assign((globalThis as Any).__fvLimitsRead, {
+    at: 0,
+    busyAt: 0,
+    since: 0,
+    asked: false,
+  });
+  const slots = (globalThis as Any).__fvSlots2;
+  slots.held.clear();
+  slots.queue.length = 0;
+  slots.same.clear();
+  lib.resetFleetctlRate();
+  resetWindowState();
+}
 afterAll(() => {
+  setSystemTime();
+  fresh();
   resetSharedStore();
   setExecHandler(null as Any);
 });
@@ -119,6 +141,110 @@ describe("the pages read the limits (P30.SS1.SH1.T120)", () => {
     expect(side.limitText(side.limitRows(NOW)[0], NOW).text).toBe(
       "Claude week 16% left, read 3 h ago",
     );
+  });
+});
+
+describe("when a window reads the limits (P30.SS1.SH1.T120)", () => {
+  const T0 = Date.UTC(2031, 0, 6, 9, 0, 0);
+  const SEC = 1000;
+  const MIN = 60 * SEC;
+  let reads: number[] = [];
+  let now = T0;
+  // Bun 1.4 shares the modules between the files of a run: no time of 2031 stays behind.
+  let putBack = () => {};
+  beforeAll(() => {
+    putBack = keepModState();
+  });
+  afterAll(() => {
+    setSystemTime();
+    putBack();
+  });
+  beforeEach(() => {
+    reads = [];
+    now = T0;
+    setSystemTime(new Date(now));
+    setExecHandler(async (_cmd, args) => {
+      if ((args ?? []).includes("limits")) reads.push((now - T0) / SEC);
+      return { code: 0, stdout: JSON.stringify(READ), stderr: "" };
+    });
+  });
+  /** The window's own turn, once a second, for `ms`. */
+  const pass = async (ms: number) => {
+    for (const end = now + ms; now < end; ) {
+      now += SEC;
+      setSystemTime(new Date(now));
+      const jobs: Promise<unknown>[] = [];
+      side.limitsTurn({
+        notify: () => {},
+        spawn: (f: (cx: Any) => Promise<unknown>) =>
+          jobs.push(f({ notify() {} })),
+      });
+      await Promise.all(jobs);
+    }
+  };
+  const look = (o: { active: boolean; visible?: boolean }) =>
+    setWindowState({ buttons: false, platform: "darwin", ...o } as Any);
+  const held = () =>
+    (globalThis as Any).__fvSlots2.held as Map<unknown, number>;
+
+  it("with the focus: about once a minute", async () => {
+    await pass(5 * MIN);
+    expect(reads).toEqual([1, 62, 123, 184, 245]);
+  });
+
+  it("starts only while no other program runs, so an urgent one is never the third", async () => {
+    const other = {};
+    held().set(other, now + 60 * MIN);
+    await pass(20 * SEC);
+    expect(reads).toEqual([]);
+    held().delete(other);
+    await pass(SEC);
+    expect(reads).toEqual([21]);
+  });
+
+  it("after half a minute of waiting takes the free place beside one program, never a third", async () => {
+    const [a, b] = [{}, {}];
+    held().set(a, now + 60 * MIN);
+    held().set(b, now + 60 * MIN);
+    await pass(5 * MIN);
+    expect(reads).toEqual([]);
+    held().delete(b);
+    await pass(SEC);
+    expect(reads).toEqual([301]);
+  });
+
+  it("without the focus: every ten minutes, and at once when the focus is back", async () => {
+    await pass(SEC);
+    look({ active: false });
+    await pass(9 * MIN);
+    expect(reads).toEqual([1]);
+    await pass(2 * MIN);
+    expect(reads).toEqual([1, 601]);
+    look({ active: true });
+    await pass(SEC);
+    expect(reads).toEqual([1, 601, 662]);
+  });
+
+  it("the focus back within the minute reads nothing yet", async () => {
+    await pass(SEC);
+    look({ active: false });
+    await pass(20 * SEC);
+    look({ active: true });
+    await pass(20 * SEC);
+    expect(reads).toEqual([1]);
+  });
+
+  it("a window that cannot be seen, or another layout, reads nothing", async () => {
+    look({ active: false, visible: false });
+    await pass(30 * MIN);
+    expect(reads).toEqual([]);
+    look({ active: true, visible: true });
+    sharedStore.set("layout", "someone-elses");
+    await pass(30 * MIN);
+    expect(reads).toEqual([]);
+    sharedStore.delete("layout");
+    await pass(SEC);
+    expect(reads).toHaveLength(1);
   });
 });
 

@@ -176,7 +176,15 @@ describe("fleetctl limits (P30.SS1.SH1.T120)", () => {
     dir = mkdtempSync(join(tmpdir(), "fc-limits-read-"));
     calls = join(dir, "calls.txt");
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  // On Windows a made-up program that is just ending still holds its folder (EBUSY).
+  afterEach(() =>
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    }),
+  );
 
   // A program that writes down that it was started, then runs `body` for each line `m` it is given.
   const program = (name: string, body: string) => {
