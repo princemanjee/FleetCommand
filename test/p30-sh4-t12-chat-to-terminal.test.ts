@@ -365,6 +365,21 @@ describe("the First Mate's plan", () => {
     expect(tabs("local:Harbour")).toContain("plan");
     expect(lib.planSlugOf("local:Harbour")).toBe("local:Harbour");
   });
+  it("a kept Plan page of a space says whose plan there is, also before the projects are read", async () => {
+    const { Workspace } = await load("workspace.js");
+    const { cx } = view();
+    const page = (p: Any) => {
+      const w = new Workspace();
+      w.project = p;
+      const el = drawn(() =>
+        w.projectView(T, { kind: "project", slug: p.slug, tab: "plan" }, cx),
+      );
+      return said(byId(el, "mp-plan-none"));
+    };
+    expect(page(FM)).toContain("The First Mate works from FleetCommand's plan");
+    expect(page(FM)).not.toContain("has no plan");
+    expect(page(OTHER)).toContain("is a Herdr space and has no plan");
+  });
   it("the First Mate's is FleetCommand's, on FleetCommand's own page", async () => {
     setExecHandler(async (_c, args = []) =>
       args.includes("spacedock")

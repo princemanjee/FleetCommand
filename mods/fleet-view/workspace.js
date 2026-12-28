@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -516,7 +516,7 @@ export class Workspace {
     if ((v.tab === "plan" || v.tab === "board") && !demo() && !isEngineProject(p)) {
       const of = planSlugOf(p);
       return of ? emptyLine(t, "mp-plan-none", "The First Mate works from FleetCommand's plan.", ["Open FleetCommand's plan", () => { selectProject(of, v.tab); showCenter("mp-view"); }])
-        : emptyLine(t, "mp-plan-none", `${p.name} is a Herdr space and has no plan.`, null);
+        : emptyLine(t, "mp-plan-none", isFirstMateSpace(p) ? "The First Mate works from FleetCommand's plan. FleetCommand is not in the list of projects read so far." : `${p.name} is a Herdr space and has no plan.`, null);
     }
     switch (v.tab ?? "overview") {
       case "agents": return agentsTab(this, t, p);

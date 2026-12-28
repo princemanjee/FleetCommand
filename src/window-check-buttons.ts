@@ -1747,6 +1747,17 @@ const FRAME: ButtonRule[] = [
     "The chat is the Orchestrator's.",
     { changes: "chat", at: "chat", shows: ["Orchestrator"] },
   ),
+  // The press types nothing: only a line that is sent goes into the terminal, and here that is a made-up agent's.
+  frame(
+    "chat",
+    "mp-chat-to-terminal",
+    'The "To" button of the agent whose terminal is open',
+    "The box writes to that agent again, and the line under it says that what is sent is typed into its terminal.",
+    {},
+    {
+      skip: "it is there only while an agent's terminal is open, and the check's window opens no space; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+    },
+  ),
   frame(
     "chat",
     "mp-chat-to-team",
@@ -3565,6 +3576,16 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
 ];
 const CARD = at("view", "mp-plan-card-P2.SS1.SH1.T1");
 const MORE_OF_PAGES: ButtonRule[] = [
+  on("project-plan")(
+    "view",
+    "mp-plan-none-act",
+    "\"Open FleetCommand's plan\", on the First Mate's own Plan page (mp-plan-none)",
+    "FleetCommand's plan opens.",
+    {},
+    {
+      skip: "it is there only when the window opens on a First Mate's Plan page kept from before: no press leads to that page; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+    },
+  ),
   ...planPanel("project-plan", "plan", [
     at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),

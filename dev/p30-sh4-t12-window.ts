@@ -243,6 +243,26 @@ async function until(f: () => boolean, what: string) {
     if (Date.now() > end) return check(false, `${what} is on show`);
 }
 
+let pressed = 0;
+/** Presses a control by name, waiting for it to be drawn. */
+async function press(part: string, name: string) {
+  const file = join(appHome, "mods/fleet-view/.gen/window-press.json");
+  let said = "no answer";
+  for (const end = Date.now() + 60_000; Date.now() < end; ) {
+    const tag = `t12-${++pressed}`;
+    doIt(`fleet-view.words:press:${JSON.stringify({ part, name, tag })}`);
+    await frames(1200);
+    try {
+      const a = JSON.parse(readFileSync(file, "utf8"));
+      if (a.tag === tag && a.error === undefined)
+        return check(true, `${name} was pressed`);
+      said = a.error ?? said;
+    } catch {}
+  }
+  shot(`failed-${name}`);
+  check(false, `${name} was pressed (${said})`);
+}
+
 let win: ProofWindow | undefined;
 try {
   const labelled = (space: string, tab: string, more = {}) => ({
@@ -307,25 +327,49 @@ try {
       "frame.welcomed": "finished",
       "mp.chatHidden": false,
       layout: look,
+      // Lets this window's controls be pressed by name (mods/fleet-view/press.js), as the window check does.
+      "mp.windowCheck": true,
     }),
   );
   writeFileSync(
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, 2000, 1200] }),
   );
-  win = openProofWindow({
-    app,
-    env,
-    appHome,
-    name: `fc-proof-p30t12-${process.pid}`,
-    log: join(tree, "window.log"),
-  });
-  for (let i = 0; run(["status"]).status !== 0; i++) {
-    if (i > 240) throw new Error("no window");
-    await sleep(500);
+  // Opened twice: Herdr shows its "Updated to" notice for a new home's whole first launch, over the corner of every picture.
+  for (const launch of [1, 2]) {
+    win = openProofWindow({
+      app,
+      env,
+      appHome,
+      name: `fc-proof-p30t12-${process.pid}-${launch}`,
+      log: join(tree, "window.log"),
+    });
+    for (let i = 0; run(["status"]).status !== 0; i++) {
+      if (i > 240) throw new Error("no window");
+      await sleep(500);
+    }
+    doIt("layout.switch", "--name", look);
+    await frames(3000);
+    if (launch === 2) break;
+    win.close();
+    for (let i = 0; i < 40 && run(["status"]).status === 0; i++)
+      await sleep(250);
+    // The second window opens on the First Mate's own Plan page, as one kept from before this task would.
+    const file = join(appHome, "shared.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(file, "utf8")),
+        "mp.project": "herdr-fleet-hq",
+        "mp.view": { kind: "project", slug: "herdr-fleet-hq", tab: "plan" },
+      }),
+    );
   }
-  doIt("layout.switch", "--name", look);
-  await frames(3000);
+  await press("view", "mp-plan-none-act");
+  check(
+    /FleetCommand/.test(sharedOf("mp.view")?.slug),
+    `"Open FleetCommand's plan" opens it (${sharedOf("mp.view")?.slug})`,
+  );
   doIt("fleet-view.first-mate");
   await until(() => sharedOf("mp.fmTalk")?.address != null, "the conversation");
 
@@ -339,6 +383,9 @@ try {
   };
   note("---- 1. an agent's terminal on this machine");
   await open(mine);
+  // Another one is picked, then the agent again: what is sent below goes to the agent.
+  await press("chat", "mp-chat-to-first-mate");
+  await press("chat", "mp-chat-to-terminal");
   doIt("fleet-view.chat-type:yes, light pier one");
   await frames(3000);
   shot("1-named-before-it-is-sent");
