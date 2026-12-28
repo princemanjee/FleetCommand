@@ -32,7 +32,7 @@ import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { noteRoom, noteState } from "./updatenote.js";
 import { openForm } from "./form.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
-import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
+import { assimState, listState as assimListState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
@@ -615,12 +615,20 @@ function assimilationScreen(t, G, a) {
 export function signPos(G, Z) {
   return { x: Math.round(G.ox + Z.sign[0] * G.iw), y: Math.round(G.oy + Z.sign[1] * G.ih) };
 }
+/**
+ * What the REA sign adds while no cube is drawn: an empty zone looked like "no Assimilation" before the list was read
+ * (task P30.SS2.SH2.T1). The Map starts no program for them; a click opens their page, which reads this machine's.
+ */
+export function reaSaid() {
+  if (arr(assimState().list).length || arr(S.assim?.assimilations).length) return "";
+  return { reading: "not read yet", failed: "could not be read" }[assimListState().is] ?? "";
+}
 function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
     const n = z === "blocked" ? (counts.blockedTasks ?? 0) : counts[z] ?? 0;
     // Its ships and its Tasks apart: read as one number they were no part of "All". And the ships drawn that no figure counts.
     const ships = z === "blocked" ? counts[z] ?? 0 : 0, off = counts.off?.[z] ?? 0;
-    const said = [n > 0 ? `${n}${z === "blocked" ? `${counts.blockedLeast ?? ""} Task${n === 1 ? "" : "s"}` : ""}` : "", ships ? `${ships} ship${ships === 1 ? "" : "s"}` : "", off ? `+${off} not counted` : ""].filter(Boolean).join(" · ");
+    const said = [n > 0 ? `${n}${z === "blocked" ? `${counts.blockedLeast ?? ""} Task${n === 1 ? "" : "s"}` : ""}` : "", ships ? `${ships} ship${ships === 1 ? "" : "s"}` : "", off ? `+${off} not counted` : "", z === "rea" ? reaSaid() : ""].filter(Boolean).join(" · ");
     const hot = dropZone === z;
     const { x, y } = signPos(G, Z);
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 130).top(y - 11).w(260).justify_center()

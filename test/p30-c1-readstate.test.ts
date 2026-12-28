@@ -384,9 +384,11 @@ describe("the pages", () => {
       answers(JSON.stringify([ONE]));
       await assim.loadAssimilations({ force: true }); // as the Map and Decisions do
       expect(assim.listState().is).toBe("reading");
+      expect(map.reaSaid()).toBe("not read yet"); // the Map's empty zone is not "none"
       expect(page()).not.toMatch(/No Assimilation|\b0 Assimilation/);
       expect(page()).toContain("Reading the Assimilations…");
       await assim.loadAssimilations({ ask: true });
+      expect(map.reaSaid()).toBe("");
       expect(page()).not.toContain("Reading the Assimilations…");
       expect(page()).toContain("Study of Alpha");
     });
