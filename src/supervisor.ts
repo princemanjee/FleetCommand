@@ -93,7 +93,7 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
-import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { ACK_KIND, ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { countedPriority, pickOrder, priorityRank } from "./plan-order.ts";
@@ -369,6 +369,9 @@ export interface SupervisorRuntime {
   chatSeenCount: Map<string, number>;
   /** Chat nudges not delivered yet (recipient busy, gone or throttled), by `<spacedock>/<agent>`; retried each scan. */
   chatPending: Map<string, PendingChatTarget>;
+  /** The fleet home whose kept chat nudges were read into this runtime, and the text last written there. */
+  chatOf?: string;
+  chatText?: string;
   actions: SupervisorAction[];
   status: Record<string, Record<string, AgentSupervisorStatus>>;
 }
@@ -2665,6 +2668,10 @@ interface PendingChatTarget {
    * inbox, so the nudge carries them; task P30.SS1.SH1.T96: only the newest was kept).
    */
   text?: string[];
+  /** The direct messages not handed over yet (ledger ids): one the agent has acknowledged is not told. */
+  direct?: string[];
+  /** Why the team messages in `text` are for this agent. */
+  team?: "mention" | "lead";
   /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
@@ -2679,6 +2686,123 @@ interface PendingChatTarget {
  */
 export function teamAnswerer(lead: string | null): string {
   return lead ?? FIRST_MATE_ROLE;
+}
+
+type Log = ((line: string) => void) | undefined;
+
+/** Where what was seen and what is still to be told is kept (task P30.SS2.SH5.T11). */
+const chatFile = (fleetHome: string) =>
+  joinPath(PLAT, supervisorPaths(fleetHome).dir, "chat-nudges.json");
+
+/** A kept waiting nudge, or undefined when the entry is of another shape. */
+function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
+  const t = fieldsOf(v);
+  const { dockName, dockPath, agent, why, team, id, ts } = t;
+  const strings = (x: unknown) =>
+    Array.isArray(x) && x.every((s) => typeof s === "string")
+      ? (x as string[])
+      : undefined;
+  if (
+    typeof dockName !== "string" ||
+    typeof dockPath !== "string" ||
+    typeof agent !== "string" ||
+    (why !== "direct" && why !== "mention" && why !== "lead")
+  )
+    return undefined;
+  return {
+    dockName,
+    dockPath,
+    agent,
+    why,
+    // The wait before a drop counts only while a watcher runs: it starts again here.
+    since: now,
+    text: strings(t.text),
+    direct: strings(t.direct),
+    team: team === "mention" || team === "lead" ? team : undefined,
+    id: typeof id === "string" ? id : undefined,
+    ts: typeof ts === "string" ? ts : undefined,
+  };
+}
+
+/** Read once what an earlier watcher kept; a missing or broken file is empty, and a broken one is logged. */
+function recallChat(
+  runtime: SupervisorRuntime,
+  fleetHome: string,
+  now: number,
+  log: Log,
+): void {
+  if (runtime.chatOf === fleetHome) return;
+  runtime.chatOf = fleetHome;
+  const file = chatFile(fleetHome);
+  if (!existsSync(file)) return;
+  let kept: unknown;
+  try {
+    kept = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    // broken
+  }
+  if (!isFields(kept)) {
+    log?.(`chat nudges: ${file} cannot be read; starting empty`);
+    return;
+  }
+  for (const [dock, n] of Object.entries(fieldsOf(kept.seen)))
+    if (typeof n === "number" && Number.isInteger(n) && n >= 0)
+      runtime.chatSeenCount.set(dock, n);
+  for (const [key, ts] of Object.entries(fieldsOf(kept.nudgedAt)))
+    if (typeof ts === "number" && Number.isFinite(ts))
+      runtime.chatNudgedAt.set(key, Math.min(ts, now));
+  for (const [key, v] of Object.entries(fieldsOf(kept.pending))) {
+    const target = pendingOf(v, now);
+    if (target !== undefined) runtime.chatPending.set(key, target);
+  }
+}
+
+/** Keep what `recallChat` reads, written whole and swapped in. A failed write is logged and stops nothing. */
+function keepChat(
+  runtime: SupervisorRuntime,
+  fleetHome: string,
+  log: Log,
+): void {
+  const text = `${JSON.stringify(
+    {
+      version: 1,
+      seen: Object.fromEntries(runtime.chatSeenCount),
+      pending: Object.fromEntries(runtime.chatPending),
+      nudgedAt: Object.fromEntries(runtime.chatNudgedAt),
+    },
+    null,
+    2,
+  )}\n`;
+  if (text === runtime.chatText) return;
+  try {
+    writeAtomic(chatFile(fleetHome), text);
+    runtime.chatText = text;
+  } catch (e) {
+    log?.(
+      `chat nudges not kept: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/** Take out of the waiting nudges the direct messages their agent has acknowledged since. */
+function dropRead(runtime: SupervisorRuntime): void {
+  const acked = new Map<string, Set<string>>();
+  for (const [key, target] of runtime.chatPending) {
+    if (target.direct === undefined || target.direct.length === 0) continue;
+    let read = acked.get(target.dockPath);
+    if (read === undefined) {
+      read = new Set(
+        readLedger(ledgerPath(target.dockPath))
+          .records.filter((r) => r.kind === ACK_KIND)
+          .map((r) => String(r.data?.message)),
+      );
+      acked.set(target.dockPath, read);
+    }
+    target.direct = target.direct.filter((id) => !read.has(id));
+    if (target.direct.length > 0) continue;
+    if (target.text === undefined) runtime.chatPending.delete(key);
+    else if (target.why === "direct") target.why = target.team ?? "lead";
+  }
 }
 
 /** Collect newly seen mailbox messages that should nudge an idle recipient. */
@@ -2715,6 +2839,8 @@ function collectPendingChatTargets(
       {
         why: "direct" | "mention" | "lead";
         text?: string[];
+        direct?: string[];
+        team?: "mention" | "lead";
         id: string;
         ts: string;
       }
@@ -2740,6 +2866,8 @@ function collectPendingChatTargets(
           who.set(to, {
             why: "direct",
             text: who.get(to)?.text,
+            direct: [...(who.get(to)?.direct ?? []), r.id],
+            team: who.get(to)?.team,
             id: r.id,
             ts: r.ts,
           });
@@ -2750,6 +2878,8 @@ function collectPendingChatTargets(
         who.set(n, {
           why: "mention",
           text: told(n, text),
+          direct: who.get(n)?.direct,
+          team: "mention",
           id: r.id,
           ts: r.ts,
         });
@@ -2759,6 +2889,8 @@ function collectPendingChatTargets(
           who.set(answerer, {
             why: "lead",
             text: told(answerer, text),
+            direct: who.get(answerer)?.direct,
+            team: "lead",
             id: r.id,
             ts: r.ts,
           });
@@ -2778,6 +2910,8 @@ function collectPendingChatTargets(
           had?.text === undefined && w.text === undefined
             ? undefined
             : [...(had?.text ?? []), ...(w.text ?? [])],
+        direct: [...(had?.direct ?? []), ...(w.direct ?? [])],
+        team: w.team ?? had?.team,
         since: had?.since ?? now,
         id: w.id,
         ts: w.ts,
@@ -2790,8 +2924,11 @@ function collectPendingChatTargets(
 export function hasPendingChatMessages(
   runtime: SupervisorRuntime,
   fleetHome: string = getFleetHome(),
+  log?: (line: string) => void,
 ): boolean {
+  recallChat(runtime, fleetHome, Date.now(), log);
   let any = runtime.chatPending.size > 0;
+  let seeded = false;
   for (const dock of listSpacedocks({ fleetHome })) {
     if (!dock.exists || dock.status === "paused") continue;
     const count = readLedger(ledgerPath(dock.path)).records.filter(
@@ -2801,11 +2938,14 @@ export function hasPendingChatMessages(
     if (seen === undefined) {
       // Seed on first sight without needing a core connection.
       runtime.chatSeenCount.set(dock.name, count);
+      seeded = true;
       continue;
     }
     if (count > seen) any = true;
     if (count < seen) runtime.chatSeenCount.set(dock.name, count);
   }
+  // What was there at the first look is kept too, or a restart before the next message would skip that one.
+  if (seeded) keepChat(runtime, fleetHome, log);
   return any;
 }
 
@@ -2848,13 +2988,19 @@ export function chatNudgeText(target: {
 export async function scanChatNudges(
   client: Pick<HcClient, "call">,
   runtime: SupervisorRuntime,
-  o: Pick<SupervisorPassOptions, "fleetHome" | "now" | "thresholds"> = {},
+  o: Pick<
+    SupervisorPassOptions,
+    "fleetHome" | "now" | "thresholds" | "log"
+  > = {},
 ): Promise<SupervisorAction[]> {
   const now = o.now ?? Date.now();
   const isoNow = new Date(now).toISOString();
   const fleetHome = o.fleetHome ?? getFleetHome();
   const throttleMs = o.thresholds?.chatNudgeEveryMs ?? CHAT_NUDGE_EVERY_MS;
+  recallChat(runtime, fleetHome, now, o.log);
+  const keep = () => keepChat(runtime, fleetHome, o.log);
   collectPendingChatTargets(runtime, fleetHome, now);
+  keep();
   const actions: SupervisorAction[] = [];
 
   // Spacedocks paused since a nudge was queued hold it back; stale ones are dropped.
@@ -2865,8 +3011,14 @@ export async function scanChatNudges(
   );
   // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
-    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE)
+    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE) {
       runtime.chatPending.delete(key);
+      o.log?.(
+        `chat nudges: dropped the line for ${target.agent} in ${target.dockName}: it waited more than 30 minutes`,
+      );
+    }
+  dropRead(runtime);
+  keep();
   const targets = [...runtime.chatPending.entries()].filter(
     ([, t]) => !paused.has(t.dockName),
   );
@@ -2915,6 +3067,7 @@ export async function scanChatNudges(
         detail = `queued a wake for ${target.agent} (${target.why} message; typing into its busy terminal failed)`;
       }
       runtime.chatPending.delete(key);
+      keep();
       const act: SupervisorAction = {
         ts: isoNow,
         spacedock: target.dockName,
@@ -2935,6 +3088,8 @@ export async function scanChatNudges(
         sendNudgeOptions(live),
       );
       runtime.chatPending.delete(key);
+      // Kept at once: a watcher that ends now does not type the line again.
+      keep();
       const act: SupervisorAction = {
         ts: isoNow,
         spacedock: target.dockName,
@@ -2959,6 +3114,7 @@ export async function scanChatNudges(
       // terminal busy or gone: the nudge stays queued for the next scan
     }
   }
+  keep();
 
   if (actions.length > 0) {
     writeSupervisorState(paths, {
