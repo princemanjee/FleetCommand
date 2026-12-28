@@ -23,14 +23,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { runGitHidden } from "./git-run.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
 import { copyState } from "./proof.ts";
-import { resolveSpacedock } from "./report.ts";
 import { type KnownFault, LIMITS, LOOKS } from "./window-check.ts";
 import { type ButtonRule, RULES } from "./window-check-buttons.ts";
 import { PAGE_LINES } from "./window-check-list.ts";
@@ -267,6 +266,20 @@ function tasksAt(root: string, commit: string): string[] {
     : r.out.split(/\r?\n/).map((b) => b.slice(TASK_BRANCH.length));
 }
 
+/**
+ * The repository's main copy, where the results, the plan and the ledger are. Asked of git here and not of
+ * src/report.ts, which imports the gate: the check loads this file first, and a circle of imports broke it.
+ */
+function mainCopy(checkout: string): string {
+  const r = runGitHidden(checkout, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]);
+  if (r.code !== 0) throw new Error(`${checkout} is not in a git repository`);
+  return dirname(r.out);
+}
+
 export interface RecordInput {
   /** The checkout whose FleetView is checked. */
   checkout: string;
@@ -300,7 +313,7 @@ export async function recordRun(
   let result: CheckResult;
   const id = `${now().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
   try {
-    const { root } = resolveSpacedock(input.checkout, o.platform, o.home);
+    const root = mainCopy(input.checkout);
     start = { root, ...copyState(input.checkout) };
     const branch = runGitHidden(input.checkout, [
       "rev-parse",
@@ -417,6 +430,16 @@ export function summary(r: CheckResult): string {
   const all = r.rows.flatMap((x) => x.findings);
   const open = all.filter((f) => f.unproven).length;
   return `commit ${short(r.commit)} on ${r.machine}: ${count(r.rows.length, "row")}, ${count(r.rows.filter((x) => x.picture).length, "picture")}, ${count(new Set(r.rows.flatMap((x) => x.pressed)).size, "button")} pressed, ${count(all.length - open, "fault")}, ${open} not proven`;
+}
+
+/** The commit and machine of the note a run leaves on its Task ({@link summary}), or undefined for any other note. */
+export function checkNote(
+  text: string,
+): { commit: string; machine: string } | undefined {
+  const m = /^Whole-app check: commit ([0-9a-f]+) on (.+?): /.exec(text);
+  return m === null
+    ? undefined
+    : { commit: m[1] as string, machine: m[2] as string };
 }
 
 // ---------------------------------------------------------------------------

@@ -109,6 +109,22 @@ describe("what counts as a result", () => {
     expect(bugs?.picture?.file).toEndWith("/bugs-10s.png");
   });
 
+  test("each file of the gate loads as the first one, as the check loads it", () => {
+    for (const file of ["window-check-result", "window-proof"]) {
+      const at = join(import.meta.dir, "..", "src", `${file}.ts`);
+      const r = spawnSync(
+        process.execPath,
+        ["-e", `await import(${JSON.stringify(at)})`],
+        { encoding: "utf8", windowsHide: true },
+      );
+      expect({ file, err: r.stderr, code: r.status }).toEqual({
+        file,
+        err: "",
+        code: 0,
+      });
+    }
+  });
+
   test("the check's own exit code is handed on, and its red rows do not stop the record", async () => {
     const repo = await setUp([line()]);
     const r = await checkBranch(repo, {
@@ -186,6 +202,15 @@ describe("what counts as a result", () => {
     const r = await checkBranch(repo, BUGS);
     rmSync((r.file as string).replace(/\.json$/, ""), { recursive: true });
     expect(refusal(repo)).toContain("is gone");
+  });
+
+  test("a run on another machine does not count here, and the refusal names that machine", async () => {
+    const repo = await setUp();
+    const r = await checkBranch(repo, { ...BUGS, machine: "pc" });
+    // What travels to this machine is the plan, with the note; the result stays where it was made.
+    rmSync(r.file as string);
+    expect(refusal(repo)).toContain("has not run on this commit");
+    expect(refusal(repo)).toContain("a run on this commit on pc: a result");
   });
 
   test("the bad days are another run: nothing is recorded", async () => {

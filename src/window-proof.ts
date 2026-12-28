@@ -34,6 +34,7 @@ import type { Platform } from "./paths.ts";
 import { noteItem, readPlan } from "./plan-store.ts";
 import {
   type CheckResult,
+  checkNote,
   FRAME_PAGE,
   goneWords,
   type Judged,
@@ -252,7 +253,8 @@ export const PAGE_READS: readonly PageRead[] = [
     what: "the reads of the Task's panel and the search",
     match:
       /^src\/(task-comments|berth-diff|git-json|git-json-cli|search|search-cli|deep-search)\.ts$/,
-    pages: fixed(FRAME_PAGE),
+    // Not FRAME_PAGE: this list is made while the file loads, and the file that name is from may be loading this one.
+    pages: fixed("frame"),
   },
 ];
 
@@ -695,6 +697,27 @@ function taskStates(
   }
 }
 
+/** The machine a run on this commit was made on, as the check's note on the Task says; the plan travels, a result does not. */
+function ranOn(
+  root: string,
+  task: string,
+  head: string,
+  o: ProofOptions,
+): string | undefined {
+  try {
+    const notes = readPlan(root, {
+      platform: o.platform,
+      home: o.home,
+    })?.items.find((i) => i.id === task)?.notes;
+    return notes
+      ?.map((n) => checkNote(n.text))
+      .filter((n) => n?.commit === short(head))
+      .at(-1)?.machine;
+  } catch {
+    return undefined;
+  }
+}
+
 function gateAsKnown(root: string, task: string, o: ProofOptions): GateResult {
   const change = branchChange(root, task);
   const { head } = change;
@@ -731,7 +754,12 @@ function gateAsKnown(root: string, task: string, o: ProofOptions): GateResult {
     rec.proofs.length === 0
       ? ""
       : " Pictures recorded by hand are on the Task, and they do not count.";
-  const message = `${task} changes FleetView (${changed}), and the whole-app check has not passed on its commit ${short(head)}: ${openWords(judged).join(". ")}.${byHand} Run it on that commit, in the Task's isolated copy with everything committed: bun src/cli.ts window check${pages === undefined || pages.includes(FRAME_PAGE) ? "" : ` (or, for these pages only, --page ${pages.join(",")})`}`;
+  const there = runs.length === 0 ? ranOn(root, task, head, o) : undefined;
+  const elsewhere =
+    there === undefined
+      ? ""
+      : ` The Task notes a run on this commit on ${there}: a result counts only on the machine that made it.`;
+  const message = `${task} changes FleetView (${changed}), and the whole-app check has not passed on its commit ${short(head)}: ${openWords(judged).join(". ")}.${elsewhere}${byHand} Run it on that commit, in the Task's isolated copy with everything committed: bun src/cli.ts window check${pages === undefined || pages.includes(FRAME_PAGE) ? "" : ` (or, for these pages only, --page ${pages.join(",")})`}`;
   return {
     state: "refused",
     head,
