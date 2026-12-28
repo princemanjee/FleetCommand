@@ -291,7 +291,7 @@ export class TermPeek {
       }
       this.typed.dropped(ws, why);
       this.ws = null;
-      if (this.exited) this.typed.giveUp("the terminal finished");
+      if (this.exited) this.typed.giveUp("the terminal finished", "the terminal finished");
       else this.path = null; // no longer live: the chip says connecting
       try { cx.notify(); } catch {}
       if (!over()) await sleep(1000);

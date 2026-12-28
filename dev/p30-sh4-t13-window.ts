@@ -121,6 +121,55 @@ const check = (ok: boolean, what: string) => {
   note(`${ok ? "PASS" : "FAIL"} ${what}`);
 };
 
+// The made-up project of the two agents: its plan has their Tasks' titles.
+const repo = join(user, "Harbour");
+mkdirSync(repo);
+const inRepo = (program: string, args: string[]) => {
+  const r = spawnSync(program, args, {
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...process.env, FLEET_HOME: home },
+  });
+  if (r.status !== 0) note(`${args.join(" ")}: ${r.stderr}`);
+};
+inRepo("git", ["init", "-q"]);
+inRepo("git", [
+  "-c",
+  "user.name=proof",
+  "-c",
+  "user.email=proof@example.invalid",
+  "commit",
+  "-q",
+  "--allow-empty",
+  "-m",
+  "init",
+]);
+inRepo(process.execPath, [cli, "commission", "."]);
+inRepo(process.execPath, [cli, "plan", "init"]);
+const add = (level: string, title: string, parent?: string) =>
+  inRepo(process.execPath, [
+    cli,
+    "plan",
+    "add",
+    "--level",
+    level,
+    "--title",
+    title,
+    ...(parent ? ["--parent", parent] : []),
+  ]);
+add("epic", "Harbour lights");
+for (const t of ["Piers", "Buoys", "Boats", "Ropes", "Signals"])
+  add("feature", t, "P1");
+for (const ss of ["P1.SS1", "P1.SS5"]) {
+  add("sprint", "First pier", ss);
+  add("task", "Draw the pier", `${ss}.SH1`);
+  add(
+    "task",
+    ss === "P1.SS1" ? "Paint the pier" : "Test the signals",
+    `${ss}.SH1`,
+  );
+}
+
 const core = startCore(hc, home);
 const away = startCore(hc, homeTwo);
 const env: Record<string, string | undefined> = {

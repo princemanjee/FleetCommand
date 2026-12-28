@@ -255,7 +255,7 @@ describe("the terminal view keeps what is typed (P30.SS2.SH4.T13)", () => {
     now++;
     typed.tick();
     expect(bc.typedNotes(typed)[0].text).toBe(
-      'NOT sent: "ls" (no connection after 30 s).',
+      'NOT sent: "ls" (there is no connection).',
     );
     // It connects late: what was said not to be sent stays so until the person sends it.
     const b = bridge();

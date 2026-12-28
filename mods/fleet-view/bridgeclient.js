@@ -253,16 +253,17 @@ export class TypedLines {
   }
 
   /** No bridge comes: the lines that wait are not sent, and stay so until the person sends them again. */
-  giveUp(why) {
+  giveUp(why, plain = "there is no connection") {
     this.down = true;
     this.why = why ?? this.why;
+    this.plain = plain; // the red line says it plainly; the line under the title has the whole reason
     this.sweep();
     this.rev++;
   }
   sweep() {
     let line = "", keep = [];
     for (const k of this.waiting) {
-      if (keyActs(line, k)) this.notSent.push({ ...lineOf(line, k), why: this.why });
+      if (keyActs(line, k)) this.notSent.push({ ...lineOf(line, k), why: this.plain });
       else keep.push(k);
       line = draftAfter(line, k);
       if (k === "\r" || k === "\u0003") keep = [];
@@ -382,7 +383,7 @@ export class BridgeView {
       if (over()) break;
       this.live = false;
       this.typed.dropped(sock, why);
-      if (this.exit) this.typed.giveUp("the shell ended");
+      if (this.exit) this.typed.giveUp("the shell ended", "the shell ended");
       this.onChange?.();
       if (!this.exit) await sleepMs(Math.min(5000, 500 * 2 ** failures));
     }
