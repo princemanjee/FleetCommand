@@ -14,7 +14,8 @@ import {
   isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, stopNote, stopNoteShown, fmRefresh,
   sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
- hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
+ hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort, everyPageRead } from "./lib.js";
+import { readState, stateText as readText } from "./readstate.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -292,6 +293,9 @@ export function projectAgents(ws, p, { brief = false } = {}) {
   return { on, seen, asleep, ended, away, working: crew.working.length, over };
 }
 
+/** What stands where no agent is listed: "none" only once the crew was read (readstate.js, task P30.SS2.SH2.T1). */
+const noAgentsText = (none) => readText(readState({ done: everyPageRead(), n: 0 }), { what: "the agents", none });
+
 // ------------------------------------------------------------ the tab
 export function agentsTab(ws, t, p) {
   const sel = selOf(ws, p);
@@ -329,13 +333,13 @@ export function agentsTab(ws, t, p) {
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${every.length} running · ${A.working} working${slept.length ? ` · ${slept.length} asleep` : ""}`))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(!agents.length && !everyPageRead() ? "reading" : `${every.length} running · ${A.working} working${slept.length ? ` · ${slept.length} asleep` : ""}`))
       .when(Boolean(stopNote(p)), (el) => el.child(div().id("mp-agt-stopped").min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(stopNote(p))))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
     .child(card(t, "mp-agt").overflow_hidden()
-      .when(agents.length === 0 && !A.away.length,(el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+      .when(agents.length === 0 && !A.away.length,(el) => el.child(emptyLine(t, "mp-agt-empty", noAgentsText("No agents yet."), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
       .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(every)).children(rowsOf(A.seen))
         .children(A.away.map((m) => h_flex().id(`mp-agt-away-${m.machine}`).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center()
           .tooltip(m.rows.map((r) => r.a.name).join(", "))
@@ -425,7 +429,7 @@ export function agentsSummary(ws, t, p) {
     .child(cardHead(t, `Agents (${facts.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
-    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", noneRunningText(over), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", noAgentsText(noneRunningText(over)), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
     .when(agents.length > 0, (el) => el
       .child(h_flex().px(T.pad.card).pb(T.sp.md).gap(T.sp.lg).items_center().flex_wrap()
         .children(stats.map(([n, label, c]) => h_flex().gap(T.sp.sm).items_center()

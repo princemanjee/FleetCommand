@@ -1,0 +1,389 @@
+// Task P30.SS2.SH2.T1 (ticket C1): one shared way to say "reading", "last known", "could not read" and "nothing there". "None" and 0
+// are drawn only after a read that worked. First the shared part, then each page that uses it, before, after and without a read.
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { isLoading } from "../src/window-check-proof.ts";
+import { forgetLive } from "./fake-live-store.ts";
+import {
+  type RecordedElement,
+  type RecordedOp,
+  resetSharedStore,
+  setExecHandler,
+  setRecordElements,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Mod = any;
+const load = (f: string): Promise<Mod> =>
+  import(
+    pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", f)).href
+  );
+const rs = await load("readstate.js");
+const lib = await load("lib.js");
+const artifacts = await load("artifacts.js");
+const map = await load("mapview.js");
+const agentsview = await load("agentsview.js");
+const work = await load("workspace.js");
+const bugs = await load("bugsview.js");
+const assim = await load("assimilationsview.js");
+const decisions = await load("decisions.js");
+const dash = await load("dashboard.js");
+
+const WORDS = { what: "the plans", none: "No plans yet." };
+const words = (s: object) => rs.stateText(rs.readState(s), WORDS);
+
+describe("the shared part", () => {
+  it("says it is reading until a read worked, whatever the number is", () => {
+    for (const s of [{}, { n: 0 }, { n: 5 }, { done: true, n: null }]) {
+      const st = rs.readState(s);
+      expect(st.is).toBe("reading");
+      expect(rs.countOf(st)).toBeNull();
+      expect(rs.countText(st)).toBe("–");
+      expect(words(s)).toBe("Reading the plans…");
+    }
+    expect(isLoading("Reading the plans…")).toBe(true);
+  });
+
+  it("says why when no read ever worked", () => {
+    const s = { n: 0, err: new Error("no answer in 5 s\nat line 3") };
+    expect(rs.readState(s).is).toBe("failed");
+    expect(rs.countOf(rs.readState(s))).toBeNull();
+    expect(words(s)).toBe("Could not read the plans: no answer in 5 s");
+  });
+
+  it("keeps what the last read gave, with its time, and calls an old none not known", () => {
+    const st = rs.readState({
+      done: true,
+      n: 3,
+      err: "gone",
+      old: "as of 04:36",
+    });
+    expect(st.is).toBe("last");
+    expect(rs.countOf(st)).toBe(3);
+    expect(rs.oldNote(st)).toBe("as of 04:36 · could not be read again: gone");
+    expect(rs.stateText(st, WORDS)).toBeNull();
+    const none = { done: true, n: 0, old: "as of 04:36" };
+    expect(rs.countOf(rs.readState(none))).toBeNull();
+    expect(rs.saysNone(rs.readState(none))).toBe(false);
+    expect(words(none)).toContain("not known");
+  });
+
+  it("says none and 0 only after a read that worked", () => {
+    const st = rs.readState({ done: true, n: 0 });
+    expect(st.is).toBe("empty");
+    expect(rs.countText(st)).toBe("0");
+    expect(rs.stateText(st, WORDS)).toBe("No plans yet.");
+    expect(rs.stateText(rs.readState({ done: true, n: 2 }), WORDS)).toBeNull();
+  });
+
+  const now = Date.parse("2026-12-28T17:18:00Z");
+  const ago = (s: number) => new Date(now - s * 1000).toISOString();
+  const m = (day: string, started: number, beat: number) => ({
+    version: `0.12.0 (abc1234 ${day})`,
+    watcher: { startedAt: ago(started), lastPassAt: ago(beat) },
+  });
+  const feed = (self: object, sent = false) =>
+    rs.feedState(self, { sent, since: "2026-12-28", now });
+  it("takes a machine whose feed has not run since its start as being read, never as older", () => {
+    expect(feed({}, true)).toBe("sent");
+    // Upgraded a minute ago: its value is still the old build's, and no pass has run since.
+    expect(feed(m("2026-12-20", 90000, 80))).toBe("reading");
+    expect(feed(m("2026-12-28", 30, 2))).toBe("reading");
+    expect(feed(m("2026-12-20", 90000, 3))).toBe("older");
+    expect(feed(m("2026-12-28", 90000, 3))).toBe("missing");
+  });
+});
+
+// ------------------------------------------------------------------ the pages
+
+function texts(e: unknown, seen = new Set<unknown>()): string[] {
+  if (typeof e === "string" || typeof e === "number") return [String(e)];
+  if (!e || seen.has(e)) return [];
+  seen.add(e);
+  if (Array.isArray(e)) return e.flatMap((x) => texts(x, seen));
+  const ops: RecordedOp[] = (e as RecordedElement).__ops ?? [];
+  return ops
+    .filter(([n]) => n === "child" || n === "children")
+    .flatMap(([, a]) => texts(a[0], seen));
+}
+const cx = {
+  notify: () => {},
+  spawn: () => {},
+  timer: { after: () => {}, every: () => ({ cancel: () => {} }) },
+};
+const theme = { accent: "#3366cc", accent_foreground: "#ffffff" };
+const said = (draw: () => unknown) => texts(draw()).join(" | ");
+const ws = { contentW: () => 1200, width: 1200, navMark: (el: unknown) => el };
+
+describe("the pages", () => {
+  // What the pages keep on globalThis is put back: the other files of the run share these modules.
+  const g = globalThis as Mod;
+  const KEYS = ["__fvArt", "__fvMap", "__fvBugs", "__fvAssim"];
+  const kept: Record<string, object> = {};
+  const put = (key: string, v: object) => {
+    for (const k of Object.keys(g[key])) if (!(k in v)) delete g[key][k];
+    Object.assign(g[key], v);
+  };
+  beforeAll(() => {
+    for (const k of KEYS) kept[k] = { ...g[k] };
+    setRecordElements(true);
+  });
+  afterAll(() => {
+    setRecordElements(false);
+    for (const k of KEYS) put(k, kept[k] ?? {});
+    forgetLive(lib, sharedStore);
+    lib.resetReads();
+  });
+  beforeEach(() => {
+    resetSharedStore();
+    forgetLive(lib, sharedStore);
+    lib.resetReads();
+    setExecHandler(async () => ({ code: 1, stdout: "", stderr: "no" }));
+  });
+  afterEach(() => {
+    lib.setLivePending(false);
+    for (const k of KEYS) put(k, kept[k] ?? {});
+  });
+
+  describe("Artifacts", () => {
+    const plan = (more: object) => ({
+      key: "sd|x",
+      id: "Demo",
+      title: "Demo plan",
+      project: "Demo",
+      planOf: "Demo",
+      spacedock: true,
+      h: {},
+      mtime: "",
+      ctx: null,
+      body: { text: "# Demo", tree: [], labels: null, at: Date.now() },
+      ...more,
+    });
+    const breakdown = (a: object) => {
+      Object.assign(g.__fvArt, {
+        list: [a],
+        sel: "sd|x",
+        tab: "tree",
+        at: Date.now(),
+        unread: false,
+        err: null,
+        fmpAt: Date.now(),
+        body: {},
+        wantPlan: false,
+      });
+      sharedStore.set("mp.view", { kind: "artifacts" });
+      return said(() => artifacts.artifactsView(ws, theme, cx));
+    };
+    it("a breakdown that is still read says so, never that there is none", () => {
+      const s = breakdown(plan({ part: true }));
+      expect(s).toContain("Reading the whole plan…");
+      expect(s).not.toContain("no breakdown yet");
+    });
+    it("a plan that could not be read says why", () => {
+      const s = breakdown(plan({ err: new Error("disk away") }));
+      expect(s).toContain("Could not read this plan: disk away");
+      expect(s).not.toContain("no breakdown yet");
+    });
+    it("a report whose file is on its way says Reading beside no 'no breakdown'", () => {
+      const s = breakdown(plan({ spacedock: false, planOf: null, body: null }));
+      expect(s).toContain("Reading this report…");
+      expect(s).not.toMatch(/has no breakdown|no breakdown yet/);
+    });
+    it("an empty plan that was read says there is none", () => {
+      expect(breakdown(plan({}))).toContain("no breakdown yet");
+    });
+    it("a list that failed says why, and 'No plans yet' waits for a read", () => {
+      Object.assign(g.__fvArt, { list: [], at: 0, unread: false, err: null });
+      expect(artifacts.plansState().is).toBe("reading");
+      Object.assign(g.__fvArt, { at: 1, err: new Error("no list") });
+      expect(artifacts.plansNone()).toBe(false);
+      expect(artifacts.plansState().is).toBe("failed");
+      Object.assign(g.__fvArt, { err: null });
+      expect(artifacts.plansNone()).toBe(true);
+    });
+  });
+
+  describe("the Map", () => {
+    const draw = () => said(() => map.mapView(ws, theme, cx));
+    const none = { projects: [], taskProjects: null, ended: null, err: null };
+    it("never says No agents before a read worked", () => {
+      Object.assign(g.__fvMap, none, { at: 0, okAt: 0 });
+      expect(draw()).toContain("Reading the fleet…");
+      expect(draw()).not.toMatch(/No agent/);
+      Object.assign(g.__fvMap, { at: Date.now(), err: new Error("no list") });
+      expect(draw()).toContain("Could not read the fleet: no list");
+      expect(draw()).not.toMatch(/No agent/);
+    });
+    it("nor while the window's copy is on its way, though a draw came first", () => {
+      Object.assign(g.__fvMap, none, { at: Date.now(), okAt: Date.now() });
+      lib.setLivePending(true);
+      expect(draw()).not.toMatch(/No agent/);
+      lib.setLivePending(false);
+      expect(draw()).toMatch(/No agents/);
+    });
+  });
+
+  describe("an agent's page", () => {
+    const p = { slug: "a", name: "Demo", tasks: [], agents: [], machines: [] };
+    const a = { name: "cmd-x" };
+    const now = (live: unknown, agent: object = a) =>
+      said(() =>
+        new work.Workspace().agentNow(theme, p, agent, {
+          a: agent,
+          live,
+          cur: null,
+          now: null,
+          task: "",
+        }),
+      );
+    it("says neither Stopped nor 'No task in progress' before the crew is read", () => {
+      lib.setLivePending(true);
+      for (const live of [null, { status: "working" }]) {
+        expect(now(live)).toContain("Reading");
+        expect(now(live)).not.toMatch(/Stopped|Ended|[Nn]o task in progress/);
+      }
+      expect(
+        said(() => new work.Workspace().agentPage(theme, p, "cmd-x", cx)),
+      ).toContain("Reading what this agent does…");
+      lib.setLivePending(false);
+      expect(now({ status: "working" })).toContain("No task in progress.");
+      expect(now(null)).toContain("no task in progress.");
+    });
+    it("names the Task its own record names, when the plan here does not hold it", () => {
+      const s = now({ status: "working" }, { ...a, task: "P1.SS1.SH1.T9" });
+      expect(s).toContain("P1.SS1.SH1.T9");
+      expect(s).not.toContain("No task in progress");
+    });
+    it("a project's agents: none only once they were read", () => {
+      const tab = () =>
+        said(() => agentsview.agentsTab({ ...ws, events: [] }, theme, p));
+      lib.setLivePending(true);
+      expect(tab()).toContain("Reading the agents…");
+      expect(tab()).not.toMatch(/No agents yet|0 running/);
+      lib.setLivePending(false);
+      expect(tab()).toContain("No agents yet.");
+    });
+  });
+
+  describe("Bugs", () => {
+    const machine = (day: string, started: number, beat: number) => ({
+      reachable: true,
+      version: `0.12.0 (abc1234 ${day})`,
+      watcher: {
+        startedAt: new Date(Date.now() - started * 1000).toISOString(),
+        lastPassAt: new Date(Date.now() - beat * 1000).toISOString(),
+      },
+    });
+    const page = async (pc: object) => {
+      const v = lib.liveValues();
+      v.set("fleet", "mac._.machine", machine("2026-12-28", 9000, 2));
+      v.set("bugs", "mac._.sent", { unread: [] });
+      v.set("fleet", "pc._.machine", pc);
+      lib.setLiveWho({ here: "mac" });
+      lib.setLiveState({ phase: "live" });
+      await bugs.loadBugs();
+      return said(() => bugs.bugsView({}, theme, cx, () => {}));
+    };
+    it("a machine just upgraded is being read, not older", async () => {
+      const s = await page(machine("2026-12-20", 90000, 80));
+      expect(s).toContain("Reading…");
+      expect(s).not.toMatch(/older than this page|No bugs/);
+      expect(bugs.bugsHeader().sub).toBe("reading the list");
+    });
+    it("one that runs an old build is still named as older", async () => {
+      const s = await page(machine("2026-12-20", 90000, 2));
+      expect(s).toContain("older than this page");
+      expect(bugs.bugsHeader().sub).toBe("not read");
+    });
+  });
+
+  describe("Assimilations", () => {
+    const joined = () => {
+      const v = lib.liveValues();
+      for (const m of ["mac", "pc"])
+        v.set("fleet", `${m}._.machine`, { reachable: true });
+      lib.setLiveWho({ here: "mac" });
+      lib.setLiveState({ phase: "live" });
+      put("__fvAssim", {
+        ...kept.__fvAssim,
+        list: null,
+        own: null,
+        ownRead: false,
+        ownAt: 0,
+        ownErr: null,
+        err: null,
+      });
+    };
+    const page = () => {
+      sharedStore.set("mp.view", { kind: "assimilations" });
+      return said(() => assim.assimilationsView(ws, theme, cx));
+    };
+    const ONE = {
+      id: "a1",
+      title: "Study of Alpha",
+      project: "Demo",
+      stage: "scanning",
+      species: [],
+    };
+    const answers = (stdout: string, code = 0) =>
+      setExecHandler(async (_c, args = []) =>
+        args.map(String).includes("assimilation")
+          ? { code, stdout, stderr: code ? "store is locked" : "" }
+          : { code: 1, stdout: "", stderr: "no" },
+      );
+    it("the store's empty list is no answer: this machine's own is read and shown", async () => {
+      joined();
+      answers(JSON.stringify([ONE]));
+      await assim.loadAssimilations({ force: true }); // as the Map and Decisions do
+      expect(assim.listState().is).toBe("reading");
+      expect(page()).not.toMatch(/No Assimilation|\b0 Assimilation/);
+      await assim.loadAssimilations({ ask: true });
+      expect(page()).toContain("Study of Alpha");
+    });
+    it("none here is not none everywhere", async () => {
+      joined();
+      answers("[]");
+      await assim.loadAssimilations({ ask: true });
+      expect(page()).toContain("Not known for");
+      expect(page()).not.toContain("No Assimilation yet");
+    });
+    it("a read that failed says why", async () => {
+      joined();
+      answers("", 1);
+      await assim.loadAssimilations({ ask: true });
+      expect(assim.listState().is).toBe("failed");
+      expect(page()).toMatch(/Could not read the Assimilations: .*locked/);
+      expect(page()).not.toMatch(/No Assimilation|\b0 Assimilation/);
+    });
+  });
+
+  describe("Decisions and the Dashboard", () => {
+    it("the Decisions header reads before it says nothing waits", () => {
+      lib.setLivePending(true);
+      expect(decisions.decisionsHeader()).not.toContain("Nothing waiting");
+    });
+    it("no machine in the list is a dash, never 0", () => {
+      const t = dash.machinesTile([], theme);
+      expect(t.value).toBe("–");
+      expect(isLoading(t.sub)).toBe(true);
+    });
+    it("the failure log is not 'being read' while the store is away", () => {
+      const wait = { value: "…", sub: "reading the failure log", tone: "wait" };
+      expect(dash.wasteSaid(wait)).toEqual(wait);
+      lib.setLiveWho({ here: "mac" });
+      lib.setLiveState({ phase: "down", error: "refused" });
+      expect(dash.wasteSaid(wait).sub).toContain("not known");
+      expect(dash.wasteSaid(wait).value).toBe("–");
+    });
+  });
+});

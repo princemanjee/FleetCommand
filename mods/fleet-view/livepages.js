@@ -636,8 +636,8 @@ function machinesOf(values, here) {
 /**
  * `bug list --json` of each machine, from the `bugs` values: [{ fleet, ok, json: { bugs }, err, unsent, unread }]. Each bug
  * comes with the state src/bugs.ts viewOf gave it on its own machine (task P30.SS2.SH2.T2); only one put without a state has
- * it read from its Task. `unsent`: the machine never said that its bugs were sent (its watcher runs an older build), so its
- * list says nothing; `unread`: its projects whose bugs it could not read.
+ * it read from its Task. `unsent`: the machine never said that its bugs were sent, so its list says nothing; its own value (`self`)
+ * says why (readstate.js feedState: still in its first pass, or an older build). `unread`: its projects whose bugs it could not read.
  */
 export function liveBugs(values, { here } = {}) {
   const by = new Map(machinesOf(values, here).map((m) => [m, []]));
@@ -661,9 +661,9 @@ export function liveBugs(values, { here } = {}) {
       closed: status === "done" ? (t.completed ?? null) : null,
     });
   }
-  const up = (m) => obj(values.get("fleet", key(m, "_", "machine"))).reachable !== false;
-  return [...by].map(([m, bugs]) => (up(m)
-    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "", unsent: !sent.has(m), unread: sent.get(m) ?? [] }
+  const self = (m) => obj(values.get("fleet", key(m, "_", "machine")));
+  return [...by].map(([m, bugs]) => (self(m).reachable !== false
+    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "", unsent: !sent.has(m), unread: sent.get(m) ?? [], self: self(m) }
     : { fleet: fleetOf(m, here), ok: false, json: null, err: "not reachable" }));
 }
 

@@ -13,8 +13,9 @@ import {
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
-  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject,
+  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, pageWaitWhy,
 } from "./lib.js";
+import { countText, readState, stateText } from "./readstate.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -203,7 +204,8 @@ function refresh(cx) {
     if (liveUsable()) { try { machineCount(S.machines, vmStats()); } catch {} await nap(); }
     try {
       S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); }, nap);
-    } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+      S.err = null;
+    } catch (e) { S.err = e; step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
     await nap();
     // What the draw needs of the tasks, worked out here, a step each, and not in the draw.
@@ -212,9 +214,9 @@ function refresh(cx) {
     pickedTasks(S.projects); await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
-    try { S.machines = await loadMachines(); } catch {}
+    try { S.machines = await loadMachines(); S.machinesErr = null; } catch (e) { S.machinesErr = e; }
     await nap();
-    try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
+    try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); S.landErr = null; } catch (e) { S.landErr = e; }
     step("machines, landing");
     await nap();
     try {
@@ -782,7 +784,9 @@ export function machinesTile(kept, t) {
   const stats = vmStats(), { list, online, degraded } = machineCount(kept, stats);
   const hs = online.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length), n = Math.min(30, ...hs.map((h) => h.length));
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
-  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
+  // This machine is always one of them, so an empty list was not read (readstate.js).
+  if (!list.length) return { value: "–", color: null, sub: S.machinesErr ? `could not be read: ${String(S.machinesErr?.message ?? S.machinesErr)}` : "reading the machines…", values: [], spark: t.accent };
+  return { value: `${online.length}/${list.length}`, color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : r.at ? `NOT READ since ${hms(r.at)}` : "not read yet"}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
 /**
  * The blocked rows that wait now: not freed by an answer given here, not only on a machine that is not heard from. Task
@@ -793,6 +797,8 @@ export function stillCurrent(rows, freed, aged = agedText) {
   const old = (fleet) => { let v = by.get(fleet); if (v === undefined) by.set(fleet, (v = Boolean(aged(fleet)))); return v; };
   return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
 }
+/** The failure log's tile: with the store away nothing is being read, so it does not say it is (it said so for good). */
+export const wasteSaid = (w) => (w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim" } : w);
 function tiles(t, G, X, cw, cx, short = false) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
@@ -810,6 +816,9 @@ function tiles(t, G, X, cw, cx, short = false) {
   const needsMail = G.needs.filter((r) => !r.waiting);
   const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
+  // 0 and "all landed" only after a read that worked (readstate.js, task P30.SS2.SH2.T1).
+  const tokRead = demo() || Boolean(U.days);
+  const landState = readState({ done: demo() || Boolean(S.landing), n: S.landing?.n ?? 0, err: S.landErr });
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
@@ -831,11 +840,11 @@ function tiles(t, G, X, cw, cx, short = false) {
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
     ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
-      onClick: () => openWasteList() }])(wasteTile(undefined, cx)),
+      onClick: () => openWasteList() }])(wasteSaid(wasteTile(undefined, cx))),
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
-    ...((L) => [{ label: "Not landed", value: L.n, color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : "all accepted work has landed", values: [L.n, L.n], spark: WARN,
-      onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : "Everything accepted has landed.", "info") }])(S.landing ?? landingSummary([])),
-    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
+    ...((L) => [{ label: "Not landed", value: countText(landState), color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : stateText(landState, { what: "what has landed", none: "all accepted work has landed" }), values: [L.n, L.n], spark: WARN,
+      onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : stateText(landState, { what: "what has landed", none: "Everything accepted has landed." }), "info") }])(S.landing ?? landingSummary([])),
+    { label: "Tokens today", value: tokToday || tokRead ? fmtNum(tokToday) : "–", sub: !tokToday && !tokRead ? "reading the token use…" : tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
   const per = tilesPerRow(cw, T6.length, T.sp.lg);
@@ -1011,6 +1020,16 @@ function straysPanel(t) {
  * (or has not said), or the charts were made from that empty list (`of` projects). Its 0s are then not totals.
  */
 export const dashUnread = (mine, of = null) => liveUsable() && (mine.length ? of === 0 : !liveProjectsReady() || liveHasProjects());
+/** How long the grey lines stand alone; after that the page says what it waits for (task P30.SS2.SH2.T1). */
+export const GREY_SAID_MS = 5000;
+function greyLines(t, cx) {
+  S.greyFrom ||= Date.now();
+  const left = GREY_SAID_MS - (Date.now() - S.greyFrom);
+  if (left > 0 && !S.greyAsked) { S.greyAsked = true; try { cx.timer.after(left + 1, (cx2) => { S.greyAsked = false; try { cx2.notify(); } catch {} }); } catch { S.greyAsked = false; } }
+  const st = readState({ err: S.err });
+  const why = st.is === "failed" ? stateText(st, { what: "the projects" }) : left > 0 ? null : liveDown() ? `Reading the projects. ${pageWaitWhy()}` : "Reading the projects: `fleetctl` has not answered yet…";
+  return v_flex().w_full().pt(T.sp.lg).when(Boolean(why), (e) => e.child(emptyLine(t, "mp-dk-wait", why))).child(skeleton(t, 6));
+}
 export function dashboardView(ws, t, cx) {
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
@@ -1024,9 +1043,10 @@ export function dashboardView(ws, t, cx) {
   const needsN = needsKnown(G);
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : needsN === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
-  if (!S.at || dashUnread(S.projects)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!S.at || dashUnread(S.projects)) return greyLines(t, cx);
   const X = seriesNow(cx);
-  if (!X || dashUnread(S.projects, X.of)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!X || dashUnread(S.projects, X.of)) return greyLines(t, cx);
+  S.greyFrom = 0;
   sample(G);
   const cw = ws.contentW();
   const wide = cw >= 1000;

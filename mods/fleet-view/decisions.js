@@ -20,6 +20,7 @@ import { afterDraw } from "./pagerefresh.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
+import { readState, stateText } from "./readstate.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { noSecondMachine } from "./ownerinputs.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -659,6 +660,8 @@ export function waitingCount() {
 const projectsPending = () => liveUsable() && !liveProjectsReady();
 // Whether the decisions were read, so that none found means none waits. A read that failed did not (task P30.SS2.SH4.T6).
 const decisionsRead = () => Boolean(G.at || G.wasRead) && !G.error && everyPageRead();
+/** What a place without a row says: `none` only once the decisions were read (readstate.js, task P30.SS2.SH2.T1). */
+const noneText = (none) => stateText(readState({ done: decisionsRead() || (liveDown() && Boolean(oldText())), n: 0, old: oldText() }), { what: "the decisions", none });
 /** "The last good read is as of 14:02.", for a page whose read failed. */
 const lastGood = () => (G.okAt ? `The last good read is ${asOfText(G.okAt)}.` : "No read has worked since this window opened.");
 /**
@@ -1382,7 +1385,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : noneText(hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you."))));
   }
   // Task P30.SS1.SH1.T91: each tab counts only what it lists.
   const onTab = G.tab === "prompts" ? "prompts" : "decisions";
@@ -1580,8 +1583,8 @@ export function decisionsView(ws, t, cx, openForm) {
       .on_click((_e, cx2) => { G.tab = "prompts"; cx2.notify(); })
       .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(onlyPrompts))))
     .when(Boolean(grill) && G.tab !== "prompts", (el) => el.child(grill))
-    .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : G.error ? `Whether something waits on you in ${fname} is not known. ${lastGood()}` : `Nothing waits on you in ${fname}.`)))
-    .when(shown.length > 0 && on.total === 0 && G.tab !== "prompts" && Boolean(none), (el) => el.child(empty(t, none)))
+    .when(shown.length === 0, (el) => el.child(empty(t, G.error ? `Whether ${G.tab === "prompts" ? "a permission prompt" : "something"} waits on you${fname ? ` in ${fname}` : ""} is not known. ${lastGood()}` : noneText(G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`))))
+    .when(shown.length > 0 && on.total === 0 && G.tab !== "prompts" && Boolean(none), (el) => el.child(empty(t, G.error ? `Whether something waits on you here is not known. ${lastGood()}` : noneText(none))))
     .children(on.lists.map(group))
     .when(Boolean(turns), (el) => el.child(turns));
 }
