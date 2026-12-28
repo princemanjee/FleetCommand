@@ -19,6 +19,7 @@ const url = (f: string) =>
   pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", f))
     .href;
 const dec: Mod = await import(url("decisions.js"));
+const inputs: Mod = await import(url("ownerinputs.js"));
 
 const temps: string[] = [];
 const temp = () => {
@@ -131,6 +132,30 @@ function banner(states: object[]) {
 
 const lib: Mod = await import(url("lib.js"));
 const RED: string = lib.BAD;
+
+// Task P30.SS2.SH2.T2: the same answer stood under a delivered chat line as "Not yet delivered, retrying (copy: no second
+// machine: set ..._sector ...)", though it was delivered and nothing was being sent.
+describe("the mark on a line in the chat", () => {
+  test("a delivered line has none when no second machine is set", () => {
+    expect(none).toContain("no second machine");
+    expect(inputs.inputMark(state({ copyErr: `copy: ${none}` }))).toBeNull();
+  });
+
+  test("a delivered line keeps it when the copy, or the ledger, failed for another reason", () => {
+    expect(inputs.inputMark(state({ copyErr: `copy: ${failed}` }))).toBe(
+      `Not yet delivered, retrying (copy: ${failed})`,
+    );
+    expect(inputs.inputMark(state({ copyErr: "ledger: it is locked" }))).toBe(
+      "Not yet delivered, retrying (ledger: it is locked)",
+    );
+  });
+
+  test("a line that did not reach its reader keeps it, second machine or not", () => {
+    expect(
+      inputs.inputMark(state({ delivered: null, copyErr: `copy: ${none}` })),
+    ).toBe("Not yet delivered, retrying");
+  });
+});
 
 describe("the banner after an answer", () => {
   test("with no second machine set says so in plain words, not in red", () => {
