@@ -3590,7 +3590,11 @@ const ASSIMILATIONS: ButtonRule[] = [
     "mp-as-tab-species:old-shop",
     "The tab of the Species, which is open already",
     "It stays: the program, and no report yet.",
-    { same: "view", at: "view", shows: ["No report yet: the Scan writes it"] },
+    {
+      page: "assimilations/species:old-shop",
+      at: "view",
+      shows: ["No report yet: the Scan writes it"],
+    },
     { first: [oneAssimilation] },
   ),
   choice(
