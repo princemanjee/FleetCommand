@@ -229,8 +229,25 @@ function planLines(
     const landed = work.filter(
       (i) => i.completed !== undefined && Date.parse(i.completed) >= today,
     ).length;
-    const doing = work.filter((i) => i.status === "doing").length;
-    const stuck = work.filter((i) => i.status === "blocked").length;
+    // Stuck is blocked in the plan, held up at the landing, or waiting for the owner's answer; such a Task is not
+    // counted as worked on too.
+    const held = new Set([
+      ...readLandQueue(root)
+        .filter((e) => e.state === "stuck")
+        .map((e) => e.task.toLowerCase()),
+      ...plan.items.flatMap((q) =>
+        q.hold && q.hold.state !== "answered" && waitsForOwner(q.hold)
+          ? [q.hold.origin.toLowerCase()]
+          : [],
+      ),
+    ]);
+    const isStuck = (i: PlanItem) =>
+      i.status !== "done" &&
+      (i.status === "blocked" || held.has(i.id.toLowerCase()));
+    const doing = work.filter(
+      (i) => i.status === "doing" && !isStuck(i),
+    ).length;
+    const stuck = work.filter(isStuck).length;
     const left = faultsLeft(root);
     if (landed + doing + stuck > 0)
       out.push({

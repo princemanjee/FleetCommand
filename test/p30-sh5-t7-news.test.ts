@@ -275,6 +275,31 @@ describe("the team chat is told", () => {
     expect(f.chat()).toEqual(["Today: 0 landed, 1 being worked on, 0 stuck."]);
   });
 
+  test("the summary counts a fix held at the landing as stuck, not as worked on", async () => {
+    const f = await started();
+    await setItem(f.repo, "T2", { status: "doing" });
+    const at = new Date().toISOString();
+    mkdirSync(join(f.repo, ".fleet", LAND_DIR), { recursive: true });
+    writeFileSync(
+      join(f.repo, ".fleet", LAND_DIR, LAND_QUEUE_FILE),
+      JSON.stringify({
+        entries: [
+          {
+            task: "T2",
+            accepted_at: at,
+            state: "stuck",
+            steps: [],
+            catchups: 0,
+            warnings: [],
+            updated_at: at,
+          },
+        ],
+      }),
+    );
+    await f.look(f.noon + 8 * 60 * MIN);
+    expect(f.chat()).toContain("Today: 0 landed, 0 being worked on, 1 stuck.");
+  });
+
   test("nothing about the past on a first start", async () => {
     const f = await fleet();
     await f.ledger("ship.dispatch", { task: "T1", machine: "macos" });
