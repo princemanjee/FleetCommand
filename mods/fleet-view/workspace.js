@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -511,6 +511,12 @@ export class Workspace {
     if (v.tab === "tasks" || v.tab === "epics") {
       const has = planHolds(p);
       if (has === null || (has === "open" && (v.tab === "epics" || !planStopped()))) return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
+    }
+    // Task P30.SS2.SH4.T12: a Herdr space has no plan of its own; a view kept from before still opens here.
+    if ((v.tab === "plan" || v.tab === "board") && !demo() && !isEngineProject(p)) {
+      const of = planSlugOf(p);
+      return of ? emptyLine(t, "mp-plan-none", "The First Mate works from FleetCommand's plan.", ["Open FleetCommand's plan", () => { selectProject(of, v.tab); showCenter("mp-view"); }])
+        : emptyLine(t, "mp-plan-none", `${p.name} is a Herdr space and has no plan.`, null);
     }
     switch (v.tab ?? "overview") {
       case "agents": return agentsTab(this, t, p);

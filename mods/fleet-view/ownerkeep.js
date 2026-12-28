@@ -210,12 +210,22 @@ export function typedLines(wheres) {
   const list = [...S.states.values()]
     .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
-    .map((s) => ({ type: "message", from: "ty", to: String(s.input.to ?? "all"), text: String(s.input.text ?? ""), ts: s.input.at, id: `input:${s.input.id}`, input: s.input.id, typed: true,
-      // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
-      ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) }));
+    .map(typedLine);
   TYPED.key = key;
   TYPED.list = list;
   return list;
+}
+const typedLine = (s) => ({ type: "message", from: "ty", to: String(s.input.to ?? "all"), text: String(s.input.text ?? ""), ts: s.input.at, id: `input:${s.input.id}`, input: s.input.id, typed: true,
+  // One for the agent on show (chat.js sendTerminal) is typed once and never again by itself (task P30.SS2.SH4.T12).
+  ...(s.input.act ? {} : { once: true }),
+  // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
+  ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) });
+/** The owner's lines typed from the chat into the terminal of the agent `to` ({ address, name }), oldest first (task P30.SS2.SH4.T12). */
+export function terminalLines(to) {
+  return [...S.states.values()]
+    .filter((s) => s.input?.kind === "terminal" && s.input.terminal === to.address && s.input.to === to.name && !s.superseded)
+    .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
+    .map(typedLine);
 }
 
 /** At the window's start: reads the backup, and sends again whatever had not landed when the window last closed. */

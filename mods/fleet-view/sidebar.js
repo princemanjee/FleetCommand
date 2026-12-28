@@ -16,7 +16,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  everyPageRead, everyPageReady, listsKnown, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber } from "./lib.js";
@@ -488,7 +488,9 @@ export class Sidebar {
           child("epics", "Epics", "layers", d?.epics || null);
           child("machines", "Machines", "server", (p.machines ?? []).length || null);
           child("activity", "Activity", "activity");
-          child("plan", "Plan", "map");
+          // Task P30.SS2.SH4.T12: the First Mate's plan is FleetCommand's, on its own page; another Herdr space has none, so no row.
+          const planOf = planSlugOf(p);
+          if (planOf) child("plan", "Plan", "map", null, planOf === p.slug ? {} : { open: () => { selectProject(planOf, "plan"); showCenter("mp-view"); } });
         }
       }
     } else if (sec === "vms") {
