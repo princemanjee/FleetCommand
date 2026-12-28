@@ -14,6 +14,7 @@ import {
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -232,6 +233,49 @@ describe.skipIf(process.platform === "win32")(
         noSleep,
       );
       expect(core.runs()).toBe(1);
+    });
+
+    test("the suite's skip switch does nothing outside a test run", async () => {
+      signedInWith("key");
+      const script = join(base, "outside.ts");
+      const out = join(base, "outside.txt");
+      const adapters = join(import.meta.dir, "..", "src", "adapters.ts");
+      // It waits until its shell is gone, so no `bun test` is among its parents.
+      writeFileSync(
+        script,
+        `import { renameSync, writeFileSync } from "node:fs";
+import { findShipClass, launchAgent } from ${JSON.stringify(adapters)};
+while (process.ppid !== 1) await Bun.sleep(20);
+let said = "started";
+const client = { call: async () => { throw new Error("started"); } };
+try {
+  await launchAgent(client as never, findShipClass("codex")!);
+} catch (e) {
+  said = (e as Error).message;
+}
+writeFileSync(${JSON.stringify(`${out}.tmp`)}, said);
+renameSync(${JSON.stringify(`${out}.tmp`)}, ${JSON.stringify(out)});
+`,
+      );
+      spawnSync(
+        "/bin/sh",
+        ["-c", `'${process.execPath}' '${script}' >/dev/null 2>&1 &`],
+        { env: { ...process.env, FLEETCTL_NO_SIGNIN_CHECK: "1" } },
+      );
+      for (let i = 0; i < 600 && !existsSync(out); i++) await Bun.sleep(50);
+      expect(readFileSync(out, "utf8")).toContain("billed by use");
+    });
+
+    test("inside a test run the switch skips the check", async () => {
+      signedInWith("key");
+      process.env.FLEETCTL_NO_SIGNIN_CHECK = "1";
+      try {
+        const core = fakeCore();
+        await launchAgent(core.client, CODEX(), {}, noSleep);
+        expect(core.runs()).toBe(1);
+      } finally {
+        delete process.env.FLEETCTL_NO_SIGNIN_CHECK;
+      }
     });
 
     test("the watcher's restart is refused the same way", async () => {

@@ -68,6 +68,7 @@ import {
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
+import { runningTest } from "./test-guard.ts";
 import { lowerTreePriority } from "./work-priority.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
@@ -1563,7 +1564,10 @@ function checkSignIn(
   find: (program: string) => FoundProgram,
 ): void {
   if (cls.signIn === undefined) return;
-  if (process.env.FLEETCTL_NO_SIGNIN_CHECK === "1") return;
+  // The suite's switch (test/preload.ts). It counts only in a test run or a program that run
+  // started, so setting it never starts a paid program for real.
+  if (process.env.FLEETCTL_NO_SIGNIN_CHECK === "1" && runningTest() !== null)
+    return;
   if (opts.extraArgs?.some((a) => /^model_provider=(?!"?openai"?$)/.test(a)))
     return;
   if (paidKeysAllowed()) return;
