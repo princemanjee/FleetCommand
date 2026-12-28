@@ -540,6 +540,8 @@ const LINES: Record<string, string[][]> = {
     [
       "Needs you",
       "{needYou}",
+      "Finished, not looked at",
+      "{unseen}",
       "Working",
       "{working}",
       "Ready",

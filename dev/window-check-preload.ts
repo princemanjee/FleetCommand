@@ -67,7 +67,8 @@ function steadyMachine(): () => void {
   };
   os.cpus = () => {
     const all = Date.now() % 1e9;
-    const busy = Math.round(all * MACHINE.busy);
+    // Not rounded: over a sample of 50 ms a rounded millisecond is two percent.
+    const busy = all * MACHINE.busy;
     return was.cpus().map((c) => ({
       ...c,
       times: { user: busy, nice: 0, sys: 0, idle: all - busy, irq: 0 },

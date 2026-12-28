@@ -54,7 +54,7 @@ import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
-import { planPath, validatePlan } from "../src/plan-store.ts";
+import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
@@ -1761,11 +1761,19 @@ local_allowed = false
         }
         // After a draw that Herdr stopped, the page draws only its first rows for ten seconds (drawpace.js LIGHT_MS), then
         // all of them: judged is what it then shows.
-        const cutHere =
+        // The first whole draw after them may be stopped as well: three times at most.
+        let was = before;
+        const cutHere = () =>
           Object.entries(cuts()).some(
-            ([k, n]) => k.startsWith("view") && n > (before[k] ?? 0),
-          ) || shot.parts.some((p) => p.part.startsWith("view") && p.drawing);
-        if (second >= LIMITS.complete && cutHere) {
+            ([k, n]) => k.startsWith("view") && n > (was[k] ?? 0),
+          ) ||
+          shot.parts.some(
+            (p) =>
+              p.part.startsWith("view") &&
+              (p.drawing || p.controls?.some((c) => c.name === "mp-dk-half")),
+          );
+        for (let t = 0; t < 3 && second >= LIMITS.complete && cutHere(); t++) {
+          was = cuts();
           await sleep(11_000);
           shot = await take(second, file, from);
         }
@@ -2210,6 +2218,11 @@ local_allowed = false
       workingShop: state("working", inShop),
       online: 2,
       needYou: holds.length + state("blocked"),
+      // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
+      unseen: [shop, docs, site]
+        .flatMap((p) => readPlan(p)?.items ?? [])
+        .filter((i) => i.status !== "done" && !i.accepted)
+        .reduce((n, i) => n + (i.unhandled?.length ?? 0), 0),
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
       // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.

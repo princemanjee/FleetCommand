@@ -2796,6 +2796,13 @@ const DASHBOARD: ButtonRule[] = [
   ),
   choice(
     "dashboard",
+    "mp-dk-c-unseen",
+    'The tab "Finished, not looked at"',
+    "What was reported and nobody looked at: nothing here, and the page says so.",
+    { at: "view", shows: ["Nothing here."], lacks: [ASK_STAGING] },
+  ),
+  choice(
+    "dashboard",
     "mp-dk-c-working",
     'The tab "Working"',
     "Only the agents that work.",
