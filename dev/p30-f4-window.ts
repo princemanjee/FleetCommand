@@ -46,6 +46,11 @@ const DOCK = "Harbour";
 const TASK = "P1.SS1.SH1.T1";
 const OTHER = "P1.SS1.SH1.T2";
 const SLUG = `local:${DOCK}`;
+/** More decisions, answered one after the other with no picture taken meanwhile: one time says little. */
+const MORE = ["gate", "bridge", "boat house", "flag"];
+const ALL = MORE.length + 1;
+/** `--down`: the answers are given once the window has called the store down and reads this machine's own records. */
+const DOWN = process.argv.includes("--down");
 
 const t0 = Date.now();
 const log: string[] = [];
@@ -128,7 +133,7 @@ const sockets = new Set<{ close: () => void }>();
 const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
   hostname: "127.0.0.1",
   port: 0,
-  idleTimeout: 120,
+  idleTimeout: DOWN ? 10 : 120,
   async fetch(req, srv) {
     if (!answers) await sleep(100_000);
     if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
@@ -256,6 +261,7 @@ try {
       text,
     );
   hold("Which colour do the pier lamps get?");
+  for (const what of MORE) hold(`Which colour does the ${what} get?`);
   const say = (text: string) =>
     fc("say", "admiral", text, "--from", "first-mate");
   say("The lamp agent waits for your OK: type 1 in its terminal.");
@@ -344,44 +350,67 @@ try {
   for (const s of [...sockets]) s.close();
   act("go:machines"); // a page change asks the store at once
   await until(
-    () => shared()["mp.live"]?.quiet === true,
-    40_000,
+    () =>
+      DOWN
+        ? shared()["mp.live"]?.phase === "down" &&
+          shared()["mp.liveOwn"]?.on === true
+        : shared()["mp.live"]?.quiet === true,
+    60_000,
     "the window says that the store does not answer",
   );
   act("go:decisions");
-  await until(() => open()?.n === 1, 10_000, "the one decision is counted");
+  await until(
+    () => open()?.n === ALL && !open()?.old,
+    30_000,
+    "the decisions are counted",
+  );
   await sleep(1500);
   await settledShot("2-decision-waits");
-  const id = (JSON.parse(fc("hold", "list", "--json")) as { id: string }[])[0]
-    ?.id as string;
-  act(`decide:${id}`);
-  await sleep(1500);
-  await settledShot("3-dialog");
-  const pressed = Date.now();
-  act("form-submit");
-  note(`the press itself took ${Date.now() - pressed} ms`);
-  // The saved count is written a moment after the draw, so the pictures say when it was seen: read them for "Decided".
-  let counted = 0;
-  for (let next = 200; Date.now() - pressed < 1000; ) {
-    if (counted === 0 && open()?.n === 0) counted = Date.now() - pressed;
-    if (Date.now() - pressed >= next) {
-      const at = Date.now() - pressed;
-      shot(`4-after-${next}ms`);
-      note(`picture 4-after-${next}ms: asked for at ${at} ms`);
-      next += 200;
+  const ids = (
+    JSON.parse(fc("hold", "list", "--json")) as { id: string }[]
+  ).map((h) => h.id);
+  const times: number[] = [];
+  for (const [k, id] of ids.entries()) {
+    act(`decide:${id}`);
+    await sleep(1500);
+    if (k === 0) await settledShot("3-dialog");
+    const pressed = Date.now();
+    act("form-submit");
+    // The saved count is written a moment after the draw, so the pictures say when it was seen: read them for "Decided".
+    let counted = 0;
+    for (let next = 200; Date.now() - pressed < 1500; ) {
+      if (counted === 0 && open()?.n === ALL - 1 - k)
+        counted = Date.now() - pressed;
+      if (k === 0 && next <= 1000 && Date.now() - pressed >= next) {
+        shot(`4-after-${next}ms`);
+        next += 200;
+      }
+      await sleep(10);
     }
-    await sleep(10);
+    times.push(counted || 9999);
+    const steps = (shared()["mp.decSave"] ?? []) as {
+      id: string;
+      step: string;
+      at: number;
+    }[];
+    note(
+      `${id}: ${steps
+        .filter((x) => x.id === id)
+        .map((x) => `${x.at - pressed} ms ${x.step.slice(0, 40)}`)
+        .join(" | ")}`,
+    );
+    await until(
+      () => !fc("hold", "list", "--json").includes(id),
+      10_000,
+      `fleetctl hold list has ${id} no more`,
+    );
   }
   check(
-    counted > 0,
-    `from the press until it counts as answered: ${counted || "over 1000"} ms`,
-  );
-  check(
-    !fc("hold", "list", "--json").includes(id),
-    "fleetctl hold list has it no more",
+    times.every((x) => x <= 1000),
+    `from each press until it counts as answered: ${times.join(", ")} ms`,
   );
   await sleep(4000);
-  check(open()?.n === 0, "it stays answered after the next reads");
+  check(open()?.n === 0, "they stay answered after the next reads");
   await settledShot("5-answered");
   const errors = run("status").stdout.match(/"errors": \[[^\]]*\]/)?.[0];
   check(errors === '"errors": []', `the window reports ${errors}`);

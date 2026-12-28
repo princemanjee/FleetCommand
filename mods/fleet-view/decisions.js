@@ -987,11 +987,45 @@ export async function ensureSuggestions(projects = G.projects) {
 // folder: on 21 Dec every answer ran with no --root ("not inside a git repository: .") because the windows held the
 // decisions of a half-finished live load but no listing, and the dialog's own copy of the page has no groups.
 export async function decisionRoot(d, fleet = d?.fleet ?? "local", id = d?.id ?? d?.key) {
+  const known = knownRoot(d, fleet, id);
+  if (known) return known;
+  const name = d?.spacedock ?? d?.project;
+  return name ? await spacedockRootOf(fleet, name) : "";
+}
+// The folder as far as this page knows it, with nothing asked.
+function knownRoot(d, fleet, id) {
   if (d?.path) return String(d.path);
   const name = d?.spacedock ?? d?.project;
-  const fromRaw = (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === name || (r.items ?? []).some((x) => x.key === id)))?.path;
-  if (fromRaw) return fromRaw;
-  return name ? await spacedockRootOf(fleet, name) : "";
+  return (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === name || (r.items ?? []).some((x) => x.key === id)))?.path ?? "";
+}
+// The options picked: `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
+const pickedOf = (choice) => (Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : []);
+const saidOf = (picked, words) => [picked.join("; "), words.trim()].filter(Boolean).join(". ");
+
+/** How long an answer shown at the press waits for its save to begin: keeping the words may take this long (ownerkeep.js WAITS). */
+export const SHOWN_MS = 26000;
+/**
+ * Task P30.SS2.SH4.T4: shows a decision decided at the press of "Record decision". Until then it came after the words were
+ * kept, which starts a program: 0.5 to 1.1 s after the press, measured on a quiet machine. Returns what takes it back, for an
+ * answer that is not kept or not recorded. It takes back only its own mark, never the one saveDecision puts in its place; a
+ * press whose save never begins (its dialog was closed meanwhile) is taken back by itself.
+ */
+export function showDecided(given, choice, text) {
+  const d = filledDecision(given ?? {});
+  const id = d?.id ?? d?.key;
+  const said = saidOf(pickedOf(choice), String(text ?? ""));
+  if (d?.task || !id || !said) return () => {};
+  const fleet = d.fleet ?? "local";
+  const keys = markDone(fleet, [knownRoot(d, fleet, id), d.path ?? ""], id, said);
+  const mine = new Map(keys.map((k) => [k, G.done.get(k)]));
+  decStep(id, "shown decided");
+  const back = () => {
+    let any = false;
+    for (const [k, e] of mine) if (G.done.get(k) === e) any = G.done.delete(k) || any;
+    if (any) { changed(); publishShared(G.projects); }
+  };
+  later(G.shownMs ?? SHOWN_MS, back);
+  return back;
 }
 
 // Task P30.SS1.SH1.T13: each step of an answer, with its time, in shared "mp.decSave" (the last 40), so a proof run can
@@ -1009,11 +1043,10 @@ export function decStep(id, step) {
 // restart answers once.
 export async function saveDecision(given, choice, text, input = null) {
   const d = filledDecision(given ?? {});
-  if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : [], input);
+  if (d?.task) return savePlanDecision(d, text, pickedOf(choice), input);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
-  // `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
-  const picked = Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : [];
+  const picked = pickedOf(choice);
   const custom = picked.length === 0;
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
@@ -1040,12 +1073,11 @@ export async function saveDecision(given, choice, text, input = null) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
-  const said = [picked.join("; "), words.trim()].filter(Boolean).join(". ");
+  const said = saidOf(picked, words);
   // Shown decided now, before fleetctl has written it down (that takes about two seconds here): on 23 Dec the owner saw his
   // answer nowhere and gave it again two minutes later (task P30.SS1.SH1.T13, message 30). An answer that then fails is
   // taken back, and the dialog or a notice says why.
   const keys = markDone(fleet, [path, d.path ?? ""], id, said);
-  decStep(id, "shown decided");
   let err = "The answer was not recorded.";
   try {
     decStep(id, `fleetctl answer on ${fleet}`);
