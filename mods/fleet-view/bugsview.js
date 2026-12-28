@@ -10,7 +10,7 @@ import { shared, setShared } from "herdr";
 import {
   demo, fleetctlFor, isLocalFleet, listFleets, listProjects, button, card, empty, iconEl,
   selectProject, showCenter, OK, WARN, BAD, INFO,
- fleetLabel, liveJoined, liveBugsNow } from "./lib.js";
+ fleetLabel, liveJoined, liveUsable, liveBugsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -98,16 +98,23 @@ const SAMPLE = [
 export async function loadBugs() {
   if (B.busy) return;
   B.busy = true;
+  B.reading = false;
+  B.unsent = [];
   try {
     if (demo()) { B.rows = mergeBugs(rowsOf({ bugs: SAMPLE }, "local", "This machine")); B.missing = []; B.errors = []; return; }
     // Task P26.SS4.SH1.T3: with a store joined the bugs come from the live values: no program on any machine.
     if (liveJoined()) {
-      const rows = [], errors = [];
-      for (const a of liveBugsNow()) {
+      if (!liveUsable()) { B.reading = true; return; } // no value of the store is here yet
+      const rows = [], errors = [], unsent = [], lists = liveBugsNow();
+      for (const a of lists) {
         const label = fleetLabel(a.fleet);
-        if (a.ok) rows.push(...rowsOf(a.json, a.fleet, label)); else errors.push(`${label}: ${a.err}`);
+        if (!a.ok) { errors.push(`${label}: ${a.err}`); continue; }
+        rows.push(...rowsOf(a.json, a.fleet, label));
+        if (a.unsent) unsent.push(label);
+        for (const name of a.unread ?? []) errors.push(`${label}: the records of ${name} cannot be read there`);
       }
-      B.rows = mergeBugs(rows); B.missing = []; B.errors = errors;
+      B.rows = mergeBugs(rows); B.missing = []; B.errors = errors; B.unsent = unsent;
+      B.reading = !lists.length; // no machine's values are here yet
       return;
     }
     let fleets;
@@ -133,12 +140,29 @@ export async function loadBugs() {
   }
 }
 
+/**
+ * What an empty list means (task P30.SS2.SH2.T2): "none" only when every machine's bugs were read; "partly" when a machine
+ * gave none because it could not be read or did not send them (the notes name it); "reading" while there is nothing to read
+ * from yet. null when there are bugs to list.
+ */
+export function emptyMeans() {
+  if (B.rows.length) return null;
+  if (!B.at || B.reading) return "reading";
+  return B.errors.length || B.missing.length || B.unsent?.length ? "partly" : "none";
+}
+const EMPTY_WORDS = {
+  none: "No bugs reported yet.",
+  partly: "No bugs to show: not every machine's list is here (see above). It is read again by itself.",
+};
+
 // After a report: the list is read again on its next draw.
 export function bugsChanged() { B.at = 0; setShared("mp.bugsAt", Date.now()); }
 
 export function openBugs() { setShared("mp.view", { kind: "bugs" }); showCenter("mp-view"); }
 
 export function bugsHeader() {
+  const means = emptyMeans();
+  if (B.at && means && means !== "none") return { sub: means === "reading" ? "reading the list" : "not read" };
   const open = B.rows.filter((b) => b.state !== "closed").length;
   return { sub: B.at ? `${open} open · ${B.rows.length} reported` : "Report a bug; its Intake is made at once" };
 }
@@ -175,10 +199,12 @@ export function bugsView(ws, t, cx, openForm) {
 
   const notes = [];
   if (B.missing.length) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`No bug command in fleetctl yet on ${B.missing.join(", ")}: upgrade fleetctl there to see its bugs.`));
+  if (B.unsent?.length) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`The bugs of ${B.unsent.join(", ")} were not sent: FleetCommand there is older than this page. They show once it is upgraded.`));
   for (const e of B.errors) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`Could not read the bugs of ${e}`));
   if (demo()) notes.push(div().text_size(T.text.sm).text_color(t.dim).child("Demo mode: sample bugs; nothing is sent."));
 
-  const all = B.rows;
+  const all = B.rows, means = emptyMeans();
+  const counted = (n) => (means && means !== "none" ? null : n); // no 0 for what was not read
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { pick(); cx.notify(); })
@@ -189,13 +215,13 @@ export function bugsView(ws, t, cx, openForm) {
   const twoMachines = new Set(all.map((b) => b.fleet)).size > 1;
   const projectRow = h_flex().id("mp-bug-projects").flex_wrap().gap(T.sp.xxs).items_center()
     .child(div().w(64).flex_none().text_size(T.text.xs).text_color(t.dim).child("Project"))
-    .child(chip("mp-bug-p-all", "All projects", all.length, !B.project, null, () => { B.project = null; }))
+    .child(chip("mp-bug-p-all", "All projects", counted(all.length), !B.project, null, () => { B.project = null; }))
     .children(projects.map((g) => chip(`mp-bug-p-${safe(g.key)}`, twoMachines ? `${g.project} · ${g.fleetLabel}` : g.project, g.n, B.project === g.key, null, () => { B.project = g.key; })));
   const inProject = filterBugs(all, { project: B.project });
   const stateRow = h_flex().id("mp-bug-states").flex_wrap().gap(T.sp.xxs).items_center()
     .child(div().w(64).flex_none().text_size(T.text.xs).text_color(t.dim).child("State"))
-    .child(chip("mp-bug-s-all", "All", inProject.length, !B.state, null, () => { B.state = null; }))
-    .children(STATES.map(([k, label]) => chip(`mp-bug-s-${k}`, label, inProject.filter((b) => b.state === k).length, B.state === k, STATE_COLOR[k], () => { B.state = k; })));
+    .child(chip("mp-bug-s-all", "All", counted(inProject.length), !B.state, null, () => { B.state = null; }))
+    .children(STATES.map(([k, label]) => chip(`mp-bug-s-${k}`, label, counted(inProject.filter((b) => b.state === k).length), B.state === k, STATE_COLOR[k], () => { B.state = k; })));
 
   const shown = filterBugs(all, { project: B.project, state: B.state });
   const row = (b) => h_flex().id(`mp-bug-${safe(b.key)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start().cursor_pointer()
@@ -223,7 +249,8 @@ export function bugsView(ws, t, cx, openForm) {
     .child(v_flex().px(T.pad.card).pt(T.pad.card).pb(T.sp.md).gap(T.sp.sm).child(projectRow).child(stateRow))
     .child(!B.at && !all.length ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 3))
       : shown.length ? v_flex().children(shown.map(row))
-      : empty(t, all.length ? "No bug matches these filters." : "No bugs reported yet."));
+      : means === "reading" ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 3))
+      : empty(t, means ? EMPTY_WORDS[means] : "No bug matches these filters."));
 
   return v_flex().gap(T.sp.xl).child(report).children(notes).child(list);
 }

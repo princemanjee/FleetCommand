@@ -8,8 +8,9 @@
 //
 // What the records do not make is left alone: the machine's own state (`fleet`), session usage
 // (`<machine>._.sessions.*`), the spend reads (`<machine>._.panel`, `history`, `usage`, `waste` and their
-// `.part.<i>` keys), suggested options (`*.suggest.*`), bugs, assimilations, and an agent's live status
-// as the watcher saw it (kept inside the agent's value; an agent key with only a live status is kept).
+// `.part.<i>` keys), suggested options (`*.suggest.*`), assimilations, and an agent's live status as the watcher
+// saw it (kept inside the agent's value; an agent key with only a live status is kept). The bugs of a project whose
+// bugs or plan cannot be read stay as they are too.
 //
 // Each spacedock's summary (livestore-summary.ts) is made again from the values as they are after that.
 //
@@ -29,6 +30,8 @@ import {
   staleStore,
 } from "./livestore-backup.ts";
 import {
+  bugUnread,
+  bugValues,
   type Hashes,
   PLAN_HASHES_FILE,
   POSITIONS_FILE,
@@ -79,6 +82,7 @@ export const REBUILT_BUCKETS: Bucket[] = [
   "tasks",
   "spacedocks",
   "spend",
+  "bugs",
 ];
 
 /** Requests in flight at once. */
@@ -121,6 +125,8 @@ export interface Desired {
   /** Each plan read: its write time and the feed's hashes of what it puts. */
   plans: Hashes;
   records: number;
+  /** The projects whose bugs could not be read. */
+  bugsUnread: string[];
 }
 
 /** Read a ledger's whole lines as they are now; returns the records and the bytes read. */
@@ -189,7 +195,9 @@ export function desiredState(
     }))
       applyChange(values, [], c);
   }
-  return { values, log, offsets, plans, records };
+  const bugs = bugValues(machine, docks);
+  for (const [key, v] of bugs.values) values.set(`bugs/${key}`, v);
+  return { values, log, offsets, plans, records, bugsUnread: bugs.unread };
 }
 
 /** JSON with keys in order, so two values that differ only in key order compare equal. */
@@ -332,7 +340,8 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
         v !== null &&
         typeof v === "object" &&
         (v as { live?: unknown }).live !== undefined;
-      if (notOurs(machine, bucket, key) || watcherOnly) {
+      const unread = bucket === "bugs" && bugUnread(key, want.bugsUnread);
+      if (notOurs(machine, bucket, key) || watcherOnly || unread) {
         held[bucket] = (held[bucket] ?? 0) + 1;
         continue;
       }
