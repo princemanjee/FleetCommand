@@ -394,6 +394,21 @@ describe("handled", () => {
     expect(f.listed()).toEqual(["T1"]);
   });
 
+  test("a detail line after the done report does not hide it; work on a new order does", async () => {
+    const f = await fleet();
+    await f.dispatch("T1");
+    const done = await f.report("T1", "done");
+    await f.report("T1", "working");
+    await f.at(1);
+    expect(f.item("T1").unhandled?.map((m) => [m.kind, m.id])).toEqual([
+      ["done", done],
+    ]);
+    await sendInbox(f.repo, "T1", "one more thing", {});
+    await f.report("T1", "working");
+    await f.at(2);
+    expect(f.listed()).toEqual([]);
+  });
+
   test("started again, put aside, or finished", async () => {
     const f = await fleet(["T1", "T2", "T3"]);
     for (const t of ["T1", "T2", "T3"]) {

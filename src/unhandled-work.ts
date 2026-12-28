@@ -136,6 +136,8 @@ interface Seen {
   report?: LedgerRecord;
   /** How that report was handled since. */
   over?: string;
+  /** Its latest done report that no order followed: a "working" line with more detail after it does not undo it. */
+  finished?: LedgerRecord;
 }
 
 function seenIn(records: readonly LedgerRecord[]): Map<string, Seen> {
@@ -158,6 +160,7 @@ function seenIn(records: readonly LedgerRecord[]): Map<string, Seen> {
       if ((REPORT_STATES as readonly string[]).includes(state)) {
         s.report = r;
         s.over = undefined;
+        if (state === "done") s.finished = r;
       } else if (
         state === RESOLVED &&
         s.report?.data?.state === "blocked" &&
@@ -166,9 +169,11 @@ function seenIn(records: readonly LedgerRecord[]): Map<string, Seen> {
         s.over = "its agent closed the report";
     } else if (task !== "" && isOrder(r)) {
       const s = of(task);
+      s.finished = undefined;
       if (s.report !== undefined) s.over = "it was given a new order";
     } else if (r.kind === TASK_REJECTED && task !== "") {
       const s = of(task);
+      s.finished = undefined;
       if (s.report !== undefined) s.over = "it was sent back";
     }
   }
@@ -225,7 +230,11 @@ function reportMark(
   seen: Seen | undefined,
   v: UnhandledView,
 ): { mark?: Unhandled; over?: { id: string; how: string } } {
-  const r = seen?.report;
+  const last = text(seen?.report?.data?.state);
+  const r =
+    item.status === "review" && !["done", "blocked", "failed"].includes(last)
+      ? seen?.finished
+      : seen?.report;
   const kind = r?.data?.state;
   if (
     seen === undefined ||
