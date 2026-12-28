@@ -49,6 +49,12 @@
   },
   {
     "page": "frame",
+    "part": "sidebar",
+    "text": "\"mp-tr-p:demo-*\" (A made-up project of the tour, in the side list) has a written expectation and was not on the page, so it was not pressed",
+    "task": "P30.SS2.SH1.T14"
+  },
+  {
+    "page": "frame",
     "part": "lcars-top",
     "text": "\"lcars-win-min\" (The button \"MIN\" at the top right) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -1113,6 +1119,12 @@
     "page": "limits",
     "part": "view",
     "text": "the page did not give the same answer when visited again (plain look, dark mode)",
+    "task": "P30.SS2.SH1.T14"
+  },
+  {
+    "page": "map",
+    "part": "view",
+    "text": "\"Ion Nebula: task blocked*\" (The nebula of the blocked Tasks) was pressed: nothing changed on the view",
     "task": "P30.SS2.SH1.T14"
   },
   {
