@@ -579,12 +579,16 @@ Open it with the server icon, or Ctrl+Shift+H.</p>
 <p><img src="../../user/img/mac-machines.png" alt="A machine's Overview on the Mac" /></p>
 <ul>
 <li>The explorer lists <strong>All machines</strong>, then each machine with its CPU use.</li>
-<li>A machine has three tabs: <strong>Overview</strong>, <strong>Editor</strong> and <strong>Access</strong> (Alt+1 to Alt+3).</li>
+<li>A machine has five tabs: <strong>Overview</strong>, <strong>Services</strong>, <strong>Editor</strong>, <strong>Access</strong> and <strong>Settings</strong>.</li>
+<li>Open a machine's arrow in the explorer to list <strong>Overview</strong>, <strong>Services</strong>, <strong>Editor</strong> and <strong>Access</strong>.</li>
+<li><strong>Settings</strong> is not in that list. Press F6 until the header has the keyboard, then 5.</li>
 <li><strong>Overview</strong> shows CPU, memory, disk and network, then the machine's details: OS, address, connection, sudo, uptime and description. On the right are its projects and the agents with access.</li>
-<li><strong>Access</strong> sets which spacedocks and agents may use the machine.</li>
-<li>The header's <strong>Edit machine</strong> changes its name, host, user, port or description.</li>
+<li><strong>Services</strong> lists the services hosted on the machine.</li>
+<li><strong>Editor</strong> opens the machine's files. See <a href="#22-editor">Editor</a>.</li>
+<li><strong>Access</strong> shows how the machine is connected, which spacedocks it is attached to and which agents may use it.</li>
+<li><strong>Settings</strong> sets the machine's place in the spawn order and how many agents may run on it.</li>
 </ul>
-<p>The machine's actions (the <code>.</code> key, or the palette) include Open, Editor, Terminal under editor, Access, Edit, Install SSH key, Lock, Unlock and Delete.
+<p>The machine's actions (the <code>.</code> key, or the palette) include Open, Editor, Terminal under editor, Access and, for another machine, Delete.
 Delete removes the machine from the fleet. The server itself is untouched.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-14"><a href="#on-windows-pc-14">On Windows (PC)</a></h3>
@@ -718,7 +722,7 @@ Open it from the Dashboard's spend tiles, or the palette entry <strong>Spend and
 </section>
 <h2 id="22-editor"><a href="#22-editor">22. Editor</a></h2>
 <p>The Editor edits a machine's files.
-Open a machine, then the <strong>Editor</strong> tab (Alt+2), or the header's <strong>Open editor + terminal</strong>.</p>
+Open a machine, then the <strong>Editor</strong> tab, or the header's <strong>Open editor + terminal</strong>.</p>
 <p><img src="../../user/img/mac-editor.png" alt="The Editor on the Mac, running Neovim" /></p>
 <ul>
 <li>The bar above the editor shows the machine, the folder breadcrumb and the git branch.</li>
