@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { faultKey, type KnownFault } from "../src/window-check.ts";
 import { findProgram } from "./find-program.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { preloadOption } from "./window-check-preload.ts";
@@ -44,6 +45,10 @@ const tree = realpathSync(
       "fc-g5-",
     ),
   ),
+);
+// Also when the setup below fails.
+process.on("exit", () =>
+  rmSync(tree, { recursive: true, force: true, maxRetries: 5 }),
 );
 const user = join(tree, "user");
 const home = join(tree, "home");
@@ -123,6 +128,14 @@ writeFileSync(
 );
 writeFileSync(join(home, "fleet.name"), "proof-one\n");
 must("commission", ".");
+{
+  // The merge rule of this repository itself: main may have moved on since the branch started.
+  const ops = join(repo, ".fleet", "ops.toml");
+  const now = existsSync(ops) ? readFileSync(ops, "utf8") : "";
+  if (/^\[merge\]/m.test(now)) throw new Error("ops.toml has a [merge] part");
+  mkdirSync(join(repo, ".fleet"), { recursive: true });
+  writeFileSync(ops, `${now}\n[merge]\npolicy = "merge-commit"\n`);
+}
 must("plan", "init");
 await addItem(repo, { level: "epic", id: "P1", title: "Harbour lights" });
 await addItem(repo, {
@@ -142,6 +155,7 @@ await addItem(repo, {
   id: TASK,
   parent: "P1.SS1.SH1",
   title: "A word on the Bugs page",
+  status: "review",
 });
 // The Tasks the known-faults file names are open in this plan too, as in the real one.
 const listed = [
@@ -168,7 +182,6 @@ appendFileSync(
 );
 git(berth, "commit", "-qam", "a word on the Bugs page");
 const head = git(berth, "rev-parse", "HEAD");
-must("task", "status", TASK, "review");
 
 const core = startCore(hc, home);
 {
@@ -388,12 +401,59 @@ try {
     existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".json")),
     "the check recorded its own result for the branch's commit",
   );
+  // What of this run no line of the real list covers. The gate must refuse for it; then this throwaway project's own main
+  // gets the lines, with an open Task of its own, as the First Mate would land them. The real list is not touched.
+  const found = JSON.parse(
+    readFileSync(
+      join(dir, readdirSync(dir).find((f) => f.endsWith(".json")) as string),
+      "utf8",
+    ),
+  ) as { rows: { id: string; findings: { part: string; text: string }[] }[] };
+  const listFile = join(repo, KNOWN_FAULTS_FILE);
+  const known = JSON.parse(readFileSync(listFile, "utf8")) as KnownFault[];
+  const have = new Set(known.map(faultKey));
+  const more = found.rows
+    .flatMap((row) =>
+      row.findings.map((f) => ({ page: row.id, part: f.part, text: f.text })),
+    )
+    .filter((l) => !have.has(faultKey(l)));
+  note(
+    `findings of this run that the real list does not cover: ${more.length}`,
+  );
+  for (const l of more) note(`  ${l.page} | ${l.part} | ${l.text}`);
+  let base = before;
+  if (more.length > 0) {
+    win = await openPanel();
+    text = await merge(/Merged|Refused/);
+    shot("2a-merge-refused-for-new-faults");
+    check(
+      text.includes("Refused") && main() === before,
+      "with a fault the list does not name, Merge is still refused",
+    );
+    await closed(win);
+    const id = "P1.SS1.SH1.T2";
+    await addItem(repo, {
+      level: "task",
+      id,
+      parent: "P1.SS1.SH1",
+      title: "What this run found",
+    });
+    writeFileSync(
+      listFile,
+      `${JSON.stringify([...known, ...more.map((l) => ({ ...l, task: id }))], null, 2)}\n`,
+    );
+    git(repo, "commit", "-qam", "the proof's own list of known faults");
+    git(repo, "push", "-q", "origin", "main");
+    base = main();
+  }
   win = await openPanel();
   text = await merge(/Merged|Refused/);
   shot("2-merged");
+  if (text.includes("Refused"))
+    note(text.slice(text.indexOf("Refused")).slice(0, 900));
   check(!text.includes("Refused") && text.includes("Merged"), "Merge lands");
   check(
-    main() !== before &&
+    main() !== base &&
       spawnSync("git", ["merge-base", "--is-ancestor", head, "main"], {
         cwd: repo,
       }).status === 0,
@@ -426,7 +486,7 @@ try {
   const pictures = run1 === undefined ? [] : readdirSync(join(dir, run1));
   note(`pictures kept: ${pictures.join(", ")}`);
   check(
-    ["bugs-", "bugs@plain-", "bugs@dark-"].every((p) =>
+    ["bugs-10s", "bugs-plain-", "bugs-dark-"].every((p) =>
       pictures.some((f) => f.startsWith(p)),
     ),
     "a picture of the page in each of its three looks is kept",

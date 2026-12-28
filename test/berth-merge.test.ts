@@ -428,6 +428,11 @@ describe("the screen's Merge control", () => {
     expect(tp).toContain("mp-tp-merge");
     expect(tp).toContain("Confirm merge");
     expect(tp).not.toMatch(/\balert\(|\bconfirm\(/);
+    // The notice is cut to one line, so the panel keeps the whole refusal (P30.SS2.SH1.T5).
+    expect(tp).toContain('host.tpRefused = { key, text: String(r.err ?? "") }');
+    expect(tp).toMatch(
+      /"mp-tp-refused"[\s\S]{0,300}whitespace_normal\(\)\.child\(`Refused: \$\{host\.tpRefused\.text\}`\)/,
+    );
     const acts = readFileSync(join(modDir, "actions.js"), "utf8");
     expect(acts).toContain('engineHas("worktree", "merge")');
     expect(acts).toContain('id: "merge", title: "Merge"');

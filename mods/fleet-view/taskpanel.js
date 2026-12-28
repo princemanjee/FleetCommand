@@ -225,6 +225,10 @@ export function taskPanel(host, t, tp) {
       // The agent is listed under Details (no duplicate here), so Merge / Archive keep their room.
       .child(div().flex_1())
       .child(headerActions(host, t, p, x, w, ws, key)))
+    .when(host.tpRefused?.key === key && Boolean(host.tpRefused.text), (el) => el.child(
+      h_flex().id("mp-tp-refused").gap(8).pl(T.sp.md).py(T.sp.xs).border_l_2().border_color(BAD).items_start()
+        .child(iconEl("alert", BAD, 14))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).line_height(1.45).text_color(BAD).whitespace_normal().child(`Refused: ${host.tpRefused.text}`))))
     .child(h_flex().gap(T.sp.lg).border_b_1().border_color(t.border).children(
       [["overview", "Overview"], ["chat", "Chat", msgs], ["changes", "Changes", changes], ["terminal", "Terminal"]].map(([k, label, n]) =>
         v_flex().id(`mp-tp-tab-${k}`).flex_none().cursor_pointer().on_click((_e, cx) => setTab(k, cx))
@@ -251,10 +255,11 @@ function headerActions(host, t, p, x, w, ws, key) {
   const sure = (k) => host.tpSure === `${key}:${k}`;
   const arm = (k, cx) => { host.tpSure = `${key}:${k}`; cx.notify(); cx.timer.after(3000, (cx) => { if (host.tpSure === `${key}:${k}`) { host.tpSure = null; cx.notify(); } }); };
   const run2 = (cx, steps, done) => cx.spawn(async (cx) => {
-    host.tpBusy = key; cx.notify();
+    host.tpBusy = key; host.tpRefused = null; cx.notify();
     for (const [args, opts] of steps) {
       const r = await hp(args, { p: p.slug, as: "ty", ...opts }, 90000);
-      if (!r.ok) { host.tpBusy = null; toast("Refused", r.err, "error"); cx.notify(); host.reload(cx); return; }
+      // The notice holds one line and goes after seconds, so the whole refusal stays in the panel (P30.SS2.SH1.T5).
+      if (!r.ok) { host.tpBusy = null; host.tpRefused = { key, text: String(r.err ?? "") }; toast("Refused", r.err, "error"); cx.notify(); host.reload(cx); return; }
       if (args[1] === "merge") toast("Merged", r.out.replace(/^ok:\s*/, ""), "success");
     }
     host.tpBusy = null;
