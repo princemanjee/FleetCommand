@@ -1,17 +1,11 @@
 // How the window check and the proof scripts find their programs (ticket G6): as a path this computer can start. Asking
 // `sh` for `command -v` gave Git Bash's own form on Windows (/c/...), which Windows cannot start.
 import { win32 } from "node:path";
-import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { fsIsFile } from "../src/paths.ts";
+import { findProgram as lookUp } from "../src/program-path.ts";
 
 export function findProgram(name: string): string | undefined {
-  const platform = process.platform as Platform;
-  return (
-    resolveProgram(name, {
-      platform,
-      pathEnv: process.env.PATH ?? "",
-      isFile: fsIsFile(platform),
-    }) ?? undefined
-  );
+  return lookUp(name).path ?? undefined;
 }
 
 /** Git for Windows keeps sh.exe in its `bin` folder; git.exe itself stands one or two folders down from that folder's parent. */

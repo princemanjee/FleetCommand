@@ -48,7 +48,7 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
-import { createFeed, type FeedStore } from "../src/livestore-feed.ts";
+import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
@@ -112,6 +112,7 @@ import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
 import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
+import { feedStoreOver } from "./window-check-store.ts";
 import { viaCommand } from "./window-check-via.ts";
 
 /** The sample machine the window runs on, and the second machine. */
@@ -538,40 +539,6 @@ function commitOf(): string {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The third program: the store and the two feeds.
-
-/** The watcher's feed writes here as it writes to the real store. */
-function feedStoreOver(store: FakeStore): FeedStore {
-  return {
-    get: async (bucket, key) => {
-      const m = store
-        .stream(bucket)
-        .msgs.find((x) => x.subject === `$KV.${bucket}.${key}`);
-      if (!m || m.del) return null;
-      try {
-        return JSON.parse(m.data);
-      } catch {
-        return null;
-      }
-    },
-    values: async (bucket, machine) => {
-      const out = new Map<string, Record<string, unknown>>();
-      const lead = `$KV.${bucket}.`;
-      for (const m of store.stream(bucket).msgs) {
-        const key = m.subject.slice(lead.length);
-        if (m.del || !key.startsWith(`${machine}.`)) continue;
-        try {
-          out.set(key, JSON.parse(m.data));
-        } catch {}
-      }
-      return out;
-    },
-    put: async (bucket, key, value) => store.put(bucket, key, value),
-    delete: async (bucket, key) => store.del(bucket, key),
-    append: async (key, line) => store.log(key, line),
-    confirm: async () => {},
-    close: () => {},
-  };
-}
 
 /** Run fleetctl without holding this program up (the store must go on answering). */
 function runAsync(
