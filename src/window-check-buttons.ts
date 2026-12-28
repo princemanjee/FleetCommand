@@ -3529,6 +3529,7 @@ const CLIPBOARD: ButtonRule[] = [
   ),
 ];
 
+const oneAssimilation = at("view", "mp-as-row-0", { wait: 3 });
 const ASSIMILATIONS: ButtonRule[] = [
   dialog(
     "assimilations",
@@ -3559,6 +3560,62 @@ const ASSIMILATIONS: ButtonRule[] = [
       at: "view",
     },
     { wait: 3 },
+  ),
+  // The page of that Assimilation, opened from its row.
+  on("assimilations")(
+    "view",
+    "mp-as-build",
+    '"Build" while its Scan runs',
+    'A notice says "Not ready to build"; nothing starts.',
+    { shows: ["Not ready to build"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-stop",
+    '"Stop" of the Assimilation',
+    'It becomes "Click again to stop"; nothing is stopped yet.',
+    {
+      at: "view",
+      shows: ["Click again to stop"],
+      fleetctl: {
+        args: ["assimilation", "list", "--json"],
+        has: '"Scanning"',
+      },
+    },
+    { first: [oneAssimilation] },
+  ),
+  on("assimilations")(
+    "view",
+    "mp-as-tab-species:old-shop",
+    "The tab of the Species, which is open already",
+    "It stays: the program, and no report yet.",
+    { same: "view", at: "view", shows: ["No report yet: the Scan writes it"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-grilling",
+    'The tab "Grilling"',
+    "It says when the grilling starts, or that there is none.",
+    { at: "view", shows: ["Grilling starts once every Scan's findings"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-spec",
+    'The tab "Spec"',
+    "It says that there is no spec yet.",
+    { at: "view", shows: ["No spec yet"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-tickets",
+    'The tab "Tickets"',
+    "It says that there are no tickets yet.",
+    { at: "view", shows: ["No tickets yet"] },
+    { first: [oneAssimilation] },
   ),
 ];
 
@@ -5010,6 +5067,39 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The cube of the Assimilations",
     "The page of the Assimilations.",
     { page: "assimilations" },
+  ),
+  // The Map reads no Assimilation itself: its cube is there once their page has read them.
+  on("map")(
+    "view",
+    "mp-map-cube-0-c",
+    "The cube of one Assimilation",
+    "That Assimilation's own page.",
+    { page: "assimilations", shows: ["What to understand"], at: "view" },
+    {
+      first: [
+        at("sidebar", "mp-act-assimilations", { wait: 5 }),
+        at("sidebar", "mp-act-map", { wait: 2 }),
+      ],
+      wait: 3,
+    },
+  ),
+  on("map")(
+    "view",
+    "mp-map-cube-0-s0",
+    "The sphere of its Species",
+    "The Assimilation's page at that Species.",
+    {
+      page: "assimilations",
+      shows: ["No report yet: the Scan writes it"],
+      at: "view",
+    },
+    {
+      first: [
+        at("sidebar", "mp-act-assimilations", { wait: 5 }),
+        at("sidebar", "mp-act-map", { wait: 2 }),
+      ],
+      wait: 3,
+    },
   ),
   choice(
     "map",

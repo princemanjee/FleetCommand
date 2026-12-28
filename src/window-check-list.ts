@@ -541,20 +541,6 @@ export const UNDRAWN: [
     'It says "Click again to drop"; the second press drops the ticket.',
   ],
   [
-    "assimilationsview",
-    "mp-as-build",
-    '"Build"',
-    'The build starts, or a notice says it is "Not ready to build".',
-    "fleetctl assimilation list --json",
-  ],
-  [
-    "assimilationsview",
-    "mp-as-stop",
-    '"Stop" of an Assimilation',
-    'It says "Click again to stop"; the second press stops it.',
-    "fleetctl assimilation list --json",
-  ],
-  [
     "artifacts",
     "mp-art-convert",
     '"Convert to epics and tasks"',
