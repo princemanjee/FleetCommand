@@ -1055,6 +1055,19 @@ Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's
 
 The integration test (`test/terminal.test.ts`, helper `test/private-core.ts`) starts its own core in a private `HC_SESSION` with its own state folder (`%LOCALAPPDATA%` on Windows, `XDG_STATE_HOME` under `/tmp` elsewhere, so the socket path stays below macOS's 104 bytes), starts a program, sends it a line, reads the line back, presses keys, waits for the exit code, removes the terminal, and then stops the private core and deletes its folder. It never touches the default session, and it skips itself where there is no `hc` program. The check is the same command in PowerShell and zsh: `bun test test/terminal.test.ts`.
 
+## Typing into a terminal of another machine (task P30.SS2.SH4.T13)
+
+FleetView shows a terminal of another machine, and the Task panel's shell, over a terminal bridge (`fleetctl term serve`, `src/term-bridge.ts`). Both views hold what is typed in `TypedLines` (`mods/fleet-view/bridgeclient.js`):
+
+- With no connection, the keys wait, are drawn at the prompt and go in order once a bridge connects. After 30 seconds, or when no bridge can be started, the finished lines are shown as "NOT sent" and go only when the person presses "Send again".
+- With a connection, one frame goes out at a time and ends at the key that makes the bridge act (Enter, Ctrl+C, an arrow key on an empty line). The bridge answers it with a `SENT` frame (kind 7): `{ n, ok, sure, kind, why }`, where `n` counts the `INPUT` frames of that connection. `sure` is true only when the core refused before it typed anything, such as `blocked` while the agent asks a question.
+- A line is sent again only when it surely did not arrive. One with no answer when the connection drops, or after 95 seconds, is shown as "Not known whether it arrived" and is never sent again by itself.
+- A bridge says in its `HELLO` frame that it answers (`answers: true`). One started by an older `fleetctl` does not; its lines count as sent 2 seconds after they were written. `fleetctl term serve <terminal> --stop` ends such a bridge, and the next view starts a new one.
+
+A bridge that loses its connection to herdr-core ends, so its views see the drop and find or start another. The views name a failure in plain words; the program's own words go to the window's log as `terminal view: ...`, without the bridge's token.
+
+The tests are `test/p30-sh4-t13-typed-lines.test.ts`, `test/term-bridge.test.ts` and `test/term-cli.test.ts`. `bun dev/p30-sh4-t13-window.ts <folder> fleet-view-lcars` (or `fleet-view`; `--never` adds a bridge that never answers) types in the real window, hidden, with a slow bridge, a cut one and an agent that asks a question. It takes about 90 seconds.
+
 ## Machines, remote exec and remote files
 
 Plan task 74: herdr-core's machines are the only machine list. FleetCommand reads no machines file of its own (HyperView's `machines.json` is not read anywhere).

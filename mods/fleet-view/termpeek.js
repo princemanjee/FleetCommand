@@ -20,7 +20,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, hc, terminals, openOverlay, shared, setShared } from "herdr";
 import { iconEl, rememberFocus, machineChip, agentTags, tagChips, shortAgentName, crewNow, crewProjects, liveListed, liveListReady, listAllProjects, loadProject, toast, OK, WARN, BAD } from "./lib.js";
-import { connectBridge, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
+import { connectBridge, logWhy, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
 import { pasteText, keyText, isPasteKey, typedRows, TypedLines, typedNotes, connectingNote } from "./bridgeclient.js";
 
 // The peek types (task P10.SS1.SH1.T213), so it asks for the full bridge, never the look-only one.
@@ -79,9 +79,10 @@ export function pathTone(path) {
   if (path === PATH_READ) return BAD;
   return null;
 }
-export function pathChip(t, path, exited) {
-  const tone = exited ? t.dim : (pathTone(path) ?? t.dim);
-  const words = exited ? "finished" : pathText(path);
+// `down`: the view gave up on a connection (TypedLines), so it never says "connecting" then.
+export function pathChip(t, path, exited, down = false) {
+  const tone = exited ? t.dim : down ? BAD : (pathTone(path) ?? t.dim);
+  const words = exited ? "finished" : down ? "not connected" : pathText(path);
   return h_flex().id("fv-tp-path").flex_none().gap(6).items_center().px(8).h(22).rounded(T.r.ctrl)
     .border_1().border_color(tone).text_size(T.text.xs).text_color(t.foreground)
     .child(div().size(7).rounded(4).bg(tone))
@@ -93,9 +94,7 @@ export function liveNote(v, info) {
   if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info, false)}`;
   if ((v.path === PATH_API || v.path === PATH_HC) && v.err) return `Connected (${pathText(v.path)}), but ${v.err}.`;
   if (v.path === PATH_HC) return `herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead. ${peekNote(v.addr, info)}`;
-  if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). A line typed now is not sent. Showing hc read every second. ${peekNote(v.addr, info, false)}`;
-  if (!v.ws && v.typed) return `${connectingNote(v.typed)} ${peekNote(v.addr, info, null)}`;
-  if (v.err) return `Cannot read ${v.addr}: ${v.err}`;
+  if (!v.ws && v.typed) return `${connectingNote(v.typed)} ${v.path !== PATH_READ ? "" : v.err ? "The screen cannot be read either. " : "The screen is read every second. "}${peekNote(v.addr, info, null)}`;
   return peekNote(v.addr, info, Boolean(v.ws));
 }
 
@@ -287,7 +286,7 @@ export class TermPeek {
     const over = () => this.closed || Boolean(this.exited) || turn !== this.turn;
     let misses = 0;
     while (!over()) {
-      let ws = null, why = null;
+      let ws = null;
       try {
         // The offset counts one bridge's output; another bridge (another token) is read from its start.
         const c = await connectBridge(this.addr, PEEK_LOOK_ONLY, { sleep, offset: (token) => (token === this.token ? this.offset : 0) });
@@ -305,16 +304,15 @@ export class TermPeek {
       } catch (e) {
         if (turn !== this.turn) return;
         misses++;
-        this.err = why = String(e?.message ?? e);
+        logWhy(e);
         // A bridge that connected once and dropped is tried again; one that never connected (twice) is not.
         if (misses >= 2 && !this.everUp && !this.closed) {
-          this.bridgeErr = this.err;
-          this.typed.giveUp(this.err);
+          this.typed.giveUp("no connection could be made");
           try { cx.notify(); } catch {}
           return this.limp(cx);
         }
       }
-      this.typed.dropped(ws, why);
+      this.typed.dropped(ws);
       this.ws = null;
       if (this.exited) this.typed.giveUp("the terminal finished", "the terminal finished");
       else this.path = null; // no longer live: the chip says connecting
@@ -378,8 +376,8 @@ export class TermPeek {
           this.how = j.how ?? null;
           this.err = null;
           if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
-        } else this.err = (r.stderr || r.stdout || `hc read exited ${r.code}`).trim().split("\n")[0];
-      } catch (e) { this.err = String(e?.message ?? e); }
+        } else this.err = logWhy((r.stderr || r.stdout || `hc read exited ${r.code}`).trim().split("\n")[0]);
+      } catch (e) { this.err = logWhy(e); }
       this.busy = false;
       try { cx.notify(); } catch {}
     });
@@ -425,7 +423,7 @@ export class TermPeek {
         .child(tagChips(t, agentTags(null, { address: this.addr, app: info?.agent })))
         .child(div().text_size(T.text.sm).text_color(t.dim).child(String(state)))
         .child(div().flex_1())
-        .child(pathChip(t, this.path, this.exited))
+        .child(pathChip(t, this.path, this.exited, this.typed.down))
         .child(btn("fv-tp-close", "Close", "x", () => this.close())))
       .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim)
         .child(liveNote(this, info)))

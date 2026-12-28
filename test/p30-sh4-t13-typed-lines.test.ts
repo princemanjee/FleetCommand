@@ -209,7 +209,22 @@ describe("the terminal view keeps what is typed (P30.SS2.SH4.T13)", () => {
     type(view, cx, "two\rthr");
     expect(bad(view)[0]).toStartWith('NOT sent: "one", "two" (');
     expect(view.draft).toBe("thr");
-    expect(tp.liveNote(view, null)).toContain("A line typed now is not sent");
+    // Plain words, the same in the chip, the note and the red line; the socket's own words are not in the view.
+    expect(tp.liveNote(view, null)).toStartWith(
+      "Not connected (no connection could be made). A line typed now is not sent.",
+    );
+    mock.setRecordElements(true);
+    const words = JSON.stringify(
+      all(view.render(cx)).flatMap((el) =>
+        el.__ops
+          .filter(([n, a]) => n === "child" && typeof a[0] === "string")
+          .map(([, a]) => a[0]),
+      ),
+    );
+    mock.setRecordElements(false);
+    expect(words).toContain('"not connected"');
+    expect(words).not.toContain("connecting");
+    expect(words).not.toContain("refused");
     const b = bridge();
     mock.setWebSocketConnect(async () => b.ws);
     view.again(cx);

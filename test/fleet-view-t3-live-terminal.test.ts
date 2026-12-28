@@ -283,7 +283,7 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
       hcFind,
     });
     expect(three.path).toBe("hc");
-    expect(three.failed).toBe("connection refused");
+    expect(three.failed).toBe("the bridge did not take the connection");
 
     await expect(
       tb.connectBridge("t7", true, {

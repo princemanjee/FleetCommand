@@ -10,10 +10,11 @@
 //   2. A line typed while connected arrives once.
 //   3. The connection is cut and a line typed: the view says it was not sent; Send again sends it, once.
 //   4. The two agents each open their own terminal, with their short name at the top.
-//   and, with --never, a bridge that never answers.
+//   and a line the core refuses while an agent asks a question; with --never, a bridge that never answers.
 //   bun dev/p30-sh4-t13-window.ts <out folder> [fleet-view | fleet-view-lcars] [--never]
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -61,6 +62,19 @@ if (process.argv[2] === "--relay") {
     if (!existsSync(modeFile as string)) process.exit(0);
     if (mode() === "cut") for (const c of open) c.destroy();
   }, 50);
+  await new Promise(() => {});
+}
+
+// A stand-in agent that asks a question and says so, as an agent that waits for a permission does; it keeps what it gets.
+if (process.argv[2] === "--asker") {
+  const [file, end] = process.argv.slice(3) as [string, string];
+  process.stdout.write(
+    "The stand-in agent asks: may I paint the pier?\n❯ 1. Yes\n  2. No\n\x1b]7501;state=blocked\x07",
+  );
+  process.stdin.on("data", (d) => appendFileSync(file, d));
+  setInterval(() => {
+    if (existsSync(end)) process.exit(0);
+  }, 200);
   await new Promise(() => {});
 }
 
@@ -195,7 +209,11 @@ const frames = async (ms: number) => {
     run(["shot", join(tree, "frame.png")]);
 };
 
-const AGENTS = ["cmd-p1.ss1.sh1.t2", "cmd-p1.ss5.sh1.t2"] as const;
+const AGENTS = [
+  "cmd-p1.ss1.sh1.t2",
+  "cmd-p1.ss5.sh1.t2",
+  "cmd-p1.ss5.sh1.t1", // asks a question
+] as const;
 const SHORT = ["P1.1.1 T2", "P1.5.1 T2"];
 const holders = (words: string) =>
   AGENTS.flatMap((n) => {
@@ -244,7 +262,7 @@ try {
   modeFiles.push(mode);
   const at: string[] = [];
   for (const [i, name] of AGENTS.entries()) {
-    const task = `P1.SS${i === 0 ? 1 : 5}.SH1.T2`;
+    const task = name.slice("cmd-".length).toUpperCase();
     const r = spawnSync(
       hc,
       [
@@ -264,7 +282,9 @@ try {
         }).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
         "--",
         process.execPath,
-        join(import.meta.dir, "p30-t96-fake-first-mate.ts"),
+        ...(i === 2
+          ? [import.meta.path, "--asker"]
+          : [join(import.meta.dir, "p30-t96-fake-first-mate.ts")]),
         join(got, name),
         join(tree, "end"),
       ],
@@ -409,6 +429,16 @@ try {
   await shot(`6-${SHORT[1]?.replace(" ", "-")}`);
   type("light pier five{enter}");
   await arrives("light pier five", fifth);
+  doIt("overlay.close");
+  await frames(600);
+
+  note("---- a line while the agent asks a question");
+  await openAgent(2);
+  await frames(5000);
+  type("light pier seven{enter}");
+  await frames(6000);
+  await shot("8-refused-while-it-asks");
+  check(holders("light pier seven").length === 0, "the line was not typed");
   doIt("overlay.close");
   await frames(600);
 

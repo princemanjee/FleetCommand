@@ -8,7 +8,7 @@
 // can neither type nor resize (P1.SS2.SH1.T17).
 import { WebSocket } from "websocket";
 import { sleepMs } from "./lib.js";
-import { connectBridge, bridgeUrl, takeFrames, concatBytes, asBytes, applyOutput, utf8 } from "./termbridge.js";
+import { connectBridge, bridgeUrl, takeFrames, concatBytes, asBytes, applyOutput, utf8, logWhy } from "./termbridge.js";
 
 export const FRAME = { OUTPUT: 1, EXIT: 2, HELLO: 3, PING: 4, INPUT: 5, SENT: 7 };
 
@@ -112,6 +112,9 @@ const NO_ANSWER_MS = 95000;
 /** A line the terminal has not taken after this long is named, so it does not seem gone. */
 const SLOW_MS = 1500;
 
+/** What a view says when a connection it had is gone. */
+const CUT = "the connection was cut";
+
 /** What is typed, cut into keys: an arrow key's three characters are one. */
 const keysOf = (text) => String(text ?? "").match(/\u001b\[[\s\S]|[\s\S]/gu) ?? [];
 /** Whether the bridge does something at this key (src/term-bridge.ts handleInput), with `line` typed before it. */
@@ -195,16 +198,16 @@ export class TypedLines {
       if (entry) this.sent.push(Object.assign(entry, { n }));
       try { await ws.write(encodeFrame(FRAME.INPUT, text)); } catch (e) {
         // Not written whole, so the bridge never read it: it waits for the next connection.
-        const why = String(e?.message ?? e);
+        logWhy(e);
         if (this.ws === ws) {
           this.sent = this.sent.filter((x) => x !== entry);
           this.waiting = [...keysOf(this.line), ...keysOf(entry?.text), ...this.waiting];
           this.line = "";
-          this.dropped(ws, why);
+          this.dropped(ws);
           try { ws.close()?.catch?.(() => {}); } catch {}
         } else if (entry && this.unsure.includes(entry)) {
           this.unsure = this.unsure.filter((x) => x !== entry);
-          this.notSent.push({ ...entry, why });
+          this.notSent.push({ ...entry, why: CUT });
         }
         this.rev++;
       }
@@ -234,12 +237,15 @@ export class TypedLines {
     if (!entry) return;
     this.sent = this.sent.filter((x) => x !== entry);
     this.unsure = this.unsure.filter((x) => x !== entry);
-    if (!said.ok) (said.sure ? this.notSent : this.unsure).push({ ...entry, why: said.why ?? null, kind: said.kind ?? null });
+    if (!said.ok) {
+      logWhy(said.why);
+      (said.sure ? this.notSent : this.unsure).push({ ...entry, why: REFUSALS[said.kind] ?? "the terminal refused it" });
+    }
     this.rev++;
   }
 
   /** The connection went. The line with no Enter yet never reached the terminal, so it waits again; one that went and has no answer may have arrived. */
-  dropped(ws, why = null) {
+  dropped(ws) {
     if (!this.ws || ws !== this.ws) return;
     this.tick();
     this.ws = null;
@@ -248,15 +254,15 @@ export class TypedLines {
     this.waiting = [...keysOf(this.line), ...this.waiting];
     this.line = "";
     this.since = this.now();
-    this.why = why;
+    this.why = CUT;
     this.rev++;
   }
 
-  /** No bridge comes: the lines that wait are not sent, and stay so until the person sends them again. */
+  /** No bridge comes: the lines that wait are not sent, and stay so until the person sends them again. `why`: in plain words. */
   giveUp(why, plain = "there is no connection") {
     this.down = true;
-    this.why = why ?? this.why;
-    this.plain = plain; // the red line says it plainly; the line under the title has the whole reason
+    this.why = this.why ?? why;
+    this.plain = plain; // the red line's own reason
     this.sweep();
     this.rev++;
   }
@@ -274,7 +280,7 @@ export class TypedLines {
   /** What only time tells. A view calls it a few times a second. */
   tick() {
     const now = this.now();
-    if (!this.ws && !this.down && now - this.since >= CONNECT_WAIT_MS) this.giveUp(this.why ?? `no connection after ${Math.round(CONNECT_WAIT_MS / 1000)} s`);
+    if (!this.ws && !this.down && now - this.since >= CONNECT_WAIT_MS) this.giveUp(`no connection after ${Math.round(CONNECT_WAIT_MS / 1000)} s`);
     const old = this.sent.filter((x) => now - x.at >= (this.answers ? NO_ANSWER_MS : OLD_BRIDGE_MS));
     if (old.length > 0) {
       this.sent = this.sent.filter((x) => !old.includes(x));
@@ -305,14 +311,18 @@ const quoted = (list) => {
   const say = (x) => `"${x.name.length > 60 ? `${x.name.slice(0, 60)}\u2026` : x.name}"`;
   return `${list.slice(0, 3).map(say).join(", ")}${list.length > 3 ? ` and ${list.length - 3} more` : ""}`;
 };
-const whyText = (x) => (x?.kind === "blocked"
-  ? "the agent asks a question and takes no line until it is answered. Answer it with the arrow keys and Enter, or leave it with Esc"
-  : x?.why ?? null);
+/** Why the core did not type a line, by the kind of its refusal (src/term-bridge.ts inputFate). */
+const REFUSALS = {
+  blocked: "the agent asks a question and takes no line until it is answered. Answer it with the arrow keys and Enter, or leave it with Esc",
+  finished: "the terminal has finished",
+  not_found: "the terminal is gone",
+  machine_unknown: "its machine is not known here",
+};
 /** What a view says about the typed lines: [{ tone: "bad" | "warn" | "dim", text }]. */
 export function typedNotes(typed) {
   const out = [];
   if (typed.notSent.length > 0) {
-    const why = whyText(typed.notSent[typed.notSent.length - 1]);
+    const why = typed.notSent[typed.notSent.length - 1].why;
     out.push({ tone: "bad", text: `NOT sent: ${quoted(typed.notSent)}${why ? ` (${why})` : ""}.` });
   }
   if (typed.unsure.length > 0) out.push({ tone: "bad", text: `Not known whether it arrived: ${quoted(typed.unsure)}. Look at the screen before you type it again.` });
@@ -324,8 +334,8 @@ export function typedNotes(typed) {
 }
 /** The line under a view's title while no bridge is connected. */
 export function connectingNote(typed) {
-  const why = typed.why ? ` (${typed.why})` : "";
-  return typed.down ? `Not connected${why}. A line typed now is not sent.` : `Connecting: what you type is kept and sent${typed.why ? `. The last connection ended${why}` : ""}.`;
+  if (typed.down) return `Not connected${typed.why ? ` (${typed.why})` : ""}. A line typed now is not sent.`;
+  return `Connecting: what you type is kept and sent.${typed.why ? ` ${typed.why[0].toUpperCase()}${typed.why.slice(1)}.` : ""}`;
 }
 
 // How a view reaches the bridge for `addr`: each connect goes through connectBridge (herdr API, then hc).
@@ -356,7 +366,7 @@ export class BridgeView {
     const over = () => this.closed || turn !== this.turn;
     let failures = 0;
     while (!over() && !this.exit && failures < 5) {
-      let sock = null, why = null;
+      let sock = null;
       try {
         const c = await this.open();
         if (over()) { try { c.ws.close()?.catch?.(() => {}); } catch {} return; }
@@ -378,16 +388,16 @@ export class BridgeView {
       } catch (e) {
         if (over()) break;
         failures++;
-        this.err = why = String(e?.message ?? e);
+        this.err = logWhy(e);
       }
       if (over()) break;
       this.live = false;
-      this.typed.dropped(sock, why);
+      this.typed.dropped(sock);
       if (this.exit) this.typed.giveUp("the shell ended", "the shell ended");
       this.onChange?.();
       if (!this.exit) await sleepMs(Math.min(5000, 500 * 2 ** failures));
     }
-    if (!over() && !this.exit) { this.typed.giveUp(this.err); this.onChange?.(); }
+    if (!over() && !this.exit) { this.typed.giveUp("no connection could be made"); this.onChange?.(); }
   }
   /** The person's "Send again": over the connection there is, else over a new one. */
   again() {

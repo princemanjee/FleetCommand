@@ -85,13 +85,13 @@ export class TermShell {
             const v = this.view;
             this.lines = screenLines(v.text);
             this.status = shellStatus(v);
-            this.err = v.exit ? null : v.err;
+            this.err = v.live && !v.exit ? v.err : null; // with no connection the status says it plainly; the rest is in the log
             if (this.scroll && this.lines.length > 0) { try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
             try { cx.notify(); } catch {}
           },
         });
         await this.view.run();
-      } catch (e) { this.err = String(e?.message ?? e); this.status = "Could not open the shell"; this.starting = false; this.typed.giveUp(this.err); }
+      } catch (e) { this.err = String(e?.message ?? e); this.status = "Could not open the shell"; this.starting = false; this.typed.giveUp("the shell could not be opened", "the shell could not be opened"); }
       try { cx.notify(); } catch {}
     });
   }
@@ -151,7 +151,7 @@ export class TermShell {
         .child(iconEl("terminal", t.muted, 14))
         .child(div().text_size(T.text.base).font_semibold().child(this.p.name ?? `Shell · task ${this.task}`))
         .child(div().flex_1())
-        .when(Boolean(this.view?.path), (el) => el.child(pathChip(t, this.view.live || ended ? this.view.path : null, Boolean(this.view.exit))))
+        .when(Boolean(this.view?.path) || this.typed.down, (el) => el.child(pathChip(t, this.view?.live ? this.view.path : null, ended, this.typed.down)))
         .child(h_flex().id("fv-ts-close").flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
           .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close())
