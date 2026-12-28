@@ -247,6 +247,11 @@ export interface FleetSettings {
    */
   agents_in_window?: "on" | "off";
   /**
+   * `allow` lets an agent start on a program signed in with a paid API key, which is billed by
+   * use (task P30.SS1.SH1.T131; src/adapters.ts). Unset: such a start is refused.
+   */
+  paid_keys?: "allow";
+  /**
    * The command guard in every Berth (task P17.SS1.SH1.T1; src/command-guard-hook.ts). Unset
    * or `on` (the default): a hook refuses commands that wipe a disk, delete the root or a home
    * folder or a hosted repository, and fork bombs. Only the owner turns it `off`.
@@ -457,6 +462,7 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.agents_in_window === "on" || parsed.agents_in_window === "off"
         ? { agents_in_window: parsed.agents_in_window }
         : {}),
+      ...(parsed.paid_keys === "allow" ? { paid_keys: "allow" as const } : {}),
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""
         ? { projects_root: parsed.projects_root }
