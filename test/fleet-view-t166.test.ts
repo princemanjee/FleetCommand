@@ -112,7 +112,7 @@ describe("a mod reload drops the old copy's running refreshes (t166)", () => {
       "if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();",
     );
     expect(lib).toContain(
-      "for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }",
+      "for (const e of [ST.fleet, ST.snaps, ST.secrets, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }",
     );
     expect(lib).toContain("WATCH.p = null;");
   });

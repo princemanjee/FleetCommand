@@ -6,6 +6,7 @@
 // kernel32 process snapshot so no PowerShell is ever launched.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { processStarted } from "./check-procs.ts";
 
 /**
  * Parent of every process, read with no process started; `undefined` where the system
@@ -152,29 +153,62 @@ export function childNames(pid: number): string[] | undefined {
     .map(([child]) => names.get(child) || `process ${child}`);
 }
 
-/** True when `pid` is `root` or one of its descendants in `parents`. */
+/** When the process with this number started; undefined when that cannot be told. */
+export type StartedOf = (pid: number) => bigint | undefined;
+
+/**
+ * Windows keeps a process's parent number after the parent has ended, and gives that number out
+ * again, so a start time is what tells a child from an older program (task P30.SS1.SH1.T129).
+ * Elsewhere a process whose parent ends is handed to another parent at once, so nothing is read.
+ * A function declaration: check-procs.ts, proc.ts and this file import each other in a circle.
+ */
+export function startedOnSystem(pid: number): bigint | undefined {
+  if (process.platform !== "win32") return undefined;
+  const started = processStarted(pid);
+  return started === undefined ? undefined : BigInt(started);
+}
+
+/**
+ * True when `pid` is `root` or one of its descendants in `parents`. A process counts as a child
+ * only when it started at or after its parent did. Where either start cannot be told (the parent
+ * has ended and nothing has its number), the parent number is all there is.
+ */
 export function isDescendant(
   parents: Map<number, number>,
   pid: number,
   root: number,
+  startedOf: StartedOf = startedOnSystem,
 ): boolean {
+  const path: number[] = [];
   const seen = new Set<number>();
   let at: number | undefined = pid;
   while (at !== undefined && !seen.has(at)) {
-    if (at === root) return true;
+    path.push(at);
+    // Start times are read only for a path that reaches the root.
+    if (at === root) return startedInOrder(path, startedOf);
     seen.add(at);
     at = parents.get(at);
   }
   return false;
 }
 
+/** Whether no process on `path` (child first, then each parent) started before its parent. */
+function startedInOrder(path: number[], startedOf: StartedOf): boolean {
+  return path.slice(1).every((parent, i) => {
+    const child = startedOf(path[i] as number);
+    const since = startedOf(parent);
+    return child === undefined || since === undefined || child >= since;
+  });
+}
+
 /** Every pid in `parents` that is `root` or descends from `root`. */
 export function descendantsOf(
   parents: Map<number, number>,
   root: number,
+  startedOf: StartedOf = startedOnSystem,
 ): number[] {
   const out: number[] = [];
   for (const pid of parents.keys())
-    if (isDescendant(parents, pid, root)) out.push(pid);
+    if (isDescendant(parents, pid, root, startedOf)) out.push(pid);
   return out;
 }

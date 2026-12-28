@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, layout, run, settings, shared, setShared } from "herdr";
 import {
   iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
-  splitRow, sideCol, clear, FLEET_EVERY, keepCenter,
+  splitRow, sideCol, clear, FLEET_EVERY, keepCenter, secretsNow,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { typeOf, typeLabel, daysLeft } from "./secretkinds.js";
@@ -64,8 +64,15 @@ export function runSecretCommand(sc, secrets, cx) {
   else if (sc.op === "edit") openForm("secret-add", { edit: s });
 }
 
+/** The page's line in the header, from the same list as the page: a count only when the list was read. */
+export function secretsHeader() {
+  const { list, state } = secretsNow();
+  return state === "read" ? `${list.length} secret${list.length === 1 ? "" : "s"}` : state === "failed" ? "not read" : "reading the list";
+}
+const placeOfSecret = (s) => [String(s.host || s.url || "").replace(/^https?:\/\//, ""), s.user].filter(Boolean).join(" · ");
 export function secretsView(ws, t) {
-  const list = ws.secrets.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const read = secretsNow();
+  const list = read.list.slice().sort((a, b) => a.name.localeCompare(b.name));
   const lastUse = {}, count = {};
   for (const u of ws.uses) { lastUse[u.secret] = u; count[u.secret] = (count[u.secret] ?? 0) + 1; }
   const projName = (slug) => {
@@ -75,12 +82,13 @@ export function secretsView(ws, t) {
 
   // IDE list (VS Code / Zed panels): one 32px line per secret, columns aligned under a quiet header,
   // row actions as icon buttons that appear on hover (keyboard: Enter edits, → actions).
-  const W = ws.width, showWhere = W > 980, showUse = W > 820;
+  // A column that no row has a value for is left out: fleetctl's records hold no address and no use (task P30.SS2.SH4.T6).
+  const W = ws.width, showWhere = W > 980 && list.some(placeOfSecret), showUse = W > 820 && list.some((s) => lastUse[s.name]);
   const COLS = [["Name", "grow"], ...(showWhere ? [["Where", 200]] : []), ["Shared with", 180], ["Expires", 110], ...(showUse ? [["Last used", 156]] : []), ["", 108]];
   const row = (s) => {
     const { prov } = typeOf(s);
     const kind = typeLabel(s), color = s.kind === "sudo" ? WARN : prov.color, glyph = s.kind === "sudo" ? "shield" : prov.glyph;
-    const where = [String(s.host || s.url || "").replace(/^https?:\/\//, ""), s.user].filter(Boolean).join(" · ");
+    const where = placeOfSecret(s);
     const u = lastUse[s.name], n = count[s.name] ?? 0;
     // fleetctl shares with agents (shared_with), not spacedocks: name them when no spacedock is listed.
     const shared = s.projects.length ? s.projects.map(projName).join(", ") : s.agents.join(", ");
@@ -128,7 +136,9 @@ export function secretsView(ws, t) {
   return v_flex().gap(16)
     .when(Boolean(ws.requests?.length), (el) => el.child(requestsCard(ws, t)))
     .child(card(t, "mp-sec-list").overflow_hidden()
-      .when(list.length === 0, (el) => el.child(emptyLine(t, "mp-sec-empty", "No secrets yet.", ["Add a secret", () => openForm("secret-add")])))
+      .when(read.state === "reading", (el) => el.child(emptyLine(t, "mp-sec-reading", "Reading the list of secrets…")))
+      .when(read.state === "failed", (el) => el.child(emptyLine(t, "mp-sec-failed", "The list of secrets could not be read. It is read again by itself.")))
+      .when(read.state === "read" && list.length === 0, (el) => el.child(emptyLine(t, "mp-sec-empty", "No secrets yet.", ["Add a secret", () => openForm("secret-add")])))
       .when(list.length > 0, (el) => el.child(colHead(t, COLS, { pl: 12, pr: 12 })))
       // Keyboard (workspace.js navMark): Enter edits, → actions (share, copy name, remove).
       .children(list.map((s, i) => ws.navMark(i === 0 ? row(s).border_t_0() : row(s), { key: `sec:${s.name}`, open: () => openForm("secret-add", { edit: s }), ref: { kind: "secret", name: s.name } }))));

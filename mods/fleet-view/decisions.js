@@ -18,11 +18,13 @@ import {
  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { NOT_JOINED } from "./fleetroster.js";
+import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
+import { waitsOnOwner } from "./counts.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, useLiveChoices, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
@@ -541,7 +543,7 @@ export function build(projects, sel = ALL_FLEETS) {
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
     // Task P10.SS1.SH1.T74: with only the fixed options to offer it is fleetctl's to unblock; outward work is listed.
-    if (d) d.also.push(it); else if (!routedTask(it.x)) g.plan.push(it);
+    if (d) d.also.push(it); else if (waitsOnOwner(it.x)) g.plan.push(it);
   }
   // A task in review (ready for review) is never a decision: it is in the First Mate's review queue (task
   // P10.SS1.SH1.T74, src/auto-unblock.ts).
@@ -654,8 +656,10 @@ export function waitingCount() {
 }
 // Whether the spacedocks are still being built from the local copy.
 const projectsPending = () => liveUsable() && !liveProjectsReady();
-// Whether the decisions were read at all, so that none found means none waits.
-const decisionsRead = () => Boolean(G.at || G.wasRead) && everyPageRead();
+// Whether the decisions were read, so that none found means none waits. A read that failed did not (task P30.SS2.SH4.T6).
+const decisionsRead = () => Boolean(G.at || G.wasRead) && !G.error && everyPageRead();
+/** "The last good read is as of 14:02.", for a page whose read failed. */
+const lastGood = () => (G.okAt ? `The last good read is ${asOfText(G.okAt)}.` : "No read has worked since this window opened.");
 /**
  * What waits, a row each for the Dashboard's list: [{ key, title, project, p, ts }], as many as `n` above. `p` is a copy of its
  * project, null while the spacedocks are not built.
@@ -710,7 +714,7 @@ export function decisionsHeader() {
   // Task P30.SS1.SH1.T91: permission prompts are named as such, with where they are listed.
   const np = tabTotal(groups, "prompts"), nd = Math.max(0, n - np);
   const prompts = np ? `${np} permission prompt${np === 1 ? "" : "s"} under Prompts` : "";
-  const now = n ? [nd || !np ? `${nd} waiting on you` : "", prompts].filter(Boolean).join(" · ") : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
+  const now = n ? [nd || !np ? `${nd} waiting on you` : "", prompts].filter(Boolean).join(" · ") : decisionsRead() ? "Nothing waiting" : G.error ? "Not known: the decisions could not be read" : "Reading the decisions…";
   return aged && (n || decisionsRead()) ? `${n ? now : "Nothing waiting here"} · ${agedNote(aged, groups)}` : now;
 }
 // "2 more on macstudio as of 04:36": what machines not heard from listed last.
@@ -726,6 +730,9 @@ export function mailboxHeader(open) {
   const n = (Number.isFinite(open) ? open : 0) + d;
   if (old) return n ? `${n} need${n === 1 ? "s" : ""} you ${old}` : liveDown() ? `Not known now: the last read is ${old}` : "Reading the mailbox…";
   if (!n && !Number.isFinite(open)) return "Reading the mailbox…";
+  // "All clear" is said of both parts, so both must have been read (task P30.SS2.SH4.T6).
+  if (!n && G.error) return "Not known: the decisions could not be read";
+  if (!n && !decisionsRead()) return "Reading the decisions…";
   return [n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear", d ? `${d} decision${d === 1 ? "" : "s"} waiting` : ""].filter(Boolean).join(" · ");
 }
 
@@ -736,13 +743,14 @@ function publishShared(projects) {
   if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
   const old = oldText(); // the badge shows no number from old values
+  const failed = Boolean(G.error); // none found by a read that failed is not "none waits" (lib.js needsYouNow)
   // How many wait in each spacedock, by its slug, for its Overview.
   const by = {};
   for (const g of groups) if (g.waiting) for (const p of g.ps) by[p.slug] = g.waiting;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || (was?.old ?? "") !== old || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
-      setShared("mp.decisions", { n, level, ...(old ? { old } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
+    if (was?.n !== n || (was?.old ?? "") !== old || Boolean(was?.failed) !== failed || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
+      setShared("mp.decisions", { n, level, ...(old ? { old } : {}), ...(failed ? { failed } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
   } catch {}
 }
 
@@ -788,7 +796,7 @@ function waitingAnswersBanner(t) {
         .child(say.title)))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
       .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
-    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: BAD })));
+    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: !s.delivered && s.err ? BAD : t.foreground })));
 }
 function unsyncedBanner(t) {
   const rows = unsyncedRows();
@@ -838,7 +846,7 @@ export function liveSync(force = false) {
   changed();
   G.projects = liveProjectsNow();
   G.liveRev = rev;
-  G.at = Date.now();
+  G.at = G.okAt = Date.now();
   G.wasRead = true;
   G.busy = 0;
   publishShared(G.projects);
@@ -921,11 +929,13 @@ export async function loadDecisions(force = false) {
     changed();
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
     const listed = await listProjects().catch(() => null);
+    if (!G.error) G.okAt = Date.now();
     if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
     publishShared(G.projects);
     warnUnsynced();
   } catch (e) {
     G.error = String(e?.message ?? e);
+    publishShared(G.projects);
   }
   G.at = Date.now();
   G.wasRead = true;
@@ -1364,7 +1374,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
   // Task P30.SS1.SH1.T91: each tab counts only what it lists.
   const onTab = G.tab === "prompts" ? "prompts" : "decisions";
@@ -1562,7 +1572,7 @@ export function decisionsView(ws, t, cx, openForm) {
       .on_click((_e, cx2) => { G.tab = "prompts"; cx2.notify(); })
       .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(onlyPrompts))))
     .when(Boolean(grill) && G.tab !== "prompts", (el) => el.child(grill))
-    .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
+    .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : G.error ? `Whether something waits on you in ${fname} is not known. ${lastGood()}` : `Nothing waits on you in ${fname}.`)))
     .when(shown.length > 0 && on.total === 0 && G.tab !== "prompts" && Boolean(none), (el) => el.child(empty(t, none)))
     .children(on.lists.map(group))
     .when(Boolean(turns), (el) => el.child(turns));

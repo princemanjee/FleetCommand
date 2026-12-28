@@ -36,6 +36,7 @@ const mod: Mod = await import(url("decisions.js"));
 const sel: Mod = await import(url("fleetsel.js"));
 const sb: Mod = await import(url("sidebar.js"));
 const lib: Mod = await import(url("lib.js"));
+const mailbox: Mod = await import(url("mailbox.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
 const G = (globalThis as any).__fvDec3;
 
@@ -352,6 +353,15 @@ describe("bug B46: one count of decisions waiting, everywhere", () => {
     expect(n.pageRows).toBe(3);
     // What the filter hides is said on the page, not added to the badge.
     expect(mod.hiddenByFleet(G.projects, MAC)?.n).toBe(4);
+  });
+
+  test("three waiting: the Mailbox's header and its Needs you tab both say 3 (P30.SS2.SH4.T6)", async () => {
+    await load(MAC);
+    sharedStore.set("mp.mailboxN", 0);
+    expect(mod.mailboxHeader(0)).toBe("3 need you · 3 decisions waiting");
+    const el = mailbox.mailboxView({ navMark: (e: unknown) => e }, theme, cx);
+    const tab = walk(el).find((e) => idOf(e) === "mp-mb-f-needs");
+    expect(walk(tab).map(textOf).filter(Boolean)).toEqual(["Needs you", "3"]);
   });
 
   test("one fleet filtered (this PC)", async () => {

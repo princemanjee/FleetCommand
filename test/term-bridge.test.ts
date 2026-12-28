@@ -3,6 +3,7 @@
 // WebSocket test viewer in test/fixtures/term-viewer.ts; the terminal behind the bridge is a
 // stand-in with the same read/send/keys shape as src/herdr/terminal.ts. No core is touched.
 import { afterEach, describe, expect, test } from "bun:test";
+import { HcRpcError, HcTimeoutError } from "../src/herdr/client.ts";
 import {
   BRIDGE_HOST,
   decodeFrame,
@@ -243,6 +244,7 @@ describe("the bridge server", () => {
       offset: 0,
       folder: "/berth/example",
       shell: ["/bin/sh"],
+      answers: true,
     });
     await viewer.waitOutput("READY");
 
@@ -286,6 +288,56 @@ describe("the bridge server", () => {
     await viewer.waitOutput("GOT[echo three]");
     expect(b.sends).toEqual(["echo one", "echo two", "echo three"]);
     expect(b.keys).toEqual([["ctrl+l"], ["ctrl+d"]]);
+  });
+
+  test("says for each line whether the terminal took it: refused, unknown or sent (P30.SS2.SH4.T13)", async () => {
+    const b = backend("READY\r\n");
+    const errors: unknown[] = [];
+    const bridge = await startTermBridge({
+      terminal: "t1",
+      ops: {
+        ...b.ops,
+        send: async (terminal, line) => {
+          if (line === "refused")
+            throw new HcRpcError({
+              code: -32000,
+              message: "blocked",
+              data: { kind: "blocked" },
+            });
+          if (line === "lost") throw new HcTimeoutError("timed out");
+          return b.ops.send(terminal, line);
+        },
+      },
+      token: "tok",
+      pollMs: 0,
+      info: b.info,
+      onError: (e) => errors.push(e),
+    });
+    bridges.push(bridge);
+    const viewer = await connectViewer(
+      `ws://127.0.0.1:${bridge.port}/?token=tok`,
+    );
+    viewers.push(viewer);
+    await viewer.hello();
+    viewer.sendInput("ref"); // INPUT frame 1: no Enter yet, so no answer
+    viewer.sendInput("used\r");
+    viewer.sendInput("lost\r");
+    viewer.sendInput("fine\r");
+    viewer.sendInput("\x03");
+    await viewer.waitFor(
+      (f) => f.kind === FRAME.SENT && frameJson<{ n: number }>(f).n === 5,
+    );
+    const said = viewer.frames
+      .filter((f) => f.kind === FRAME.SENT)
+      .map((f) => frameJson<Record<string, unknown>>(f));
+    expect(said).toMatchObject([
+      { n: 2, ok: false, sure: true, kind: "blocked" },
+      { n: 3, ok: false, sure: false, kind: "timeout" },
+      { n: 4, ok: true },
+      { n: 5, ok: true },
+    ]);
+    expect(b.sends).toEqual(["fine"]);
+    expect(errors).toHaveLength(2);
   });
 
   test("PING from the viewer is echoed; PING from the server reaches the viewer", async () => {

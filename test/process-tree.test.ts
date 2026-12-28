@@ -12,7 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { processTreeEnd, type TreeSystem } from "../src/proc.ts";
 import {
+  descendantsOf,
   isDescendant,
   sampleParents,
   sampleParentsProc,
@@ -69,5 +71,79 @@ describe("process tree", () => {
   test("the test preload imports no dev gate", () => {
     const text = readFileSync(join(import.meta.dir, "preload.ts"), "utf8");
     expect(text).not.toMatch(/from\s+["'][^"']*dev-gate[^"']*["']/);
+  });
+});
+
+// Windows keeps the number of a parent that has ended and gives that number out again (task P30.SS1.SH1.T129).
+describe("a parent's number given out again", () => {
+  // Made-up numbers, far above any the system gives a process, so nothing here can reach a real one.
+  const ROOT = 4_000_000_001;
+  const CHILD = ROOT + 1;
+  const GRANDCHILD = ROOT + 2;
+  const LATE = ROOT + 6;
+  // A program older than the root that still names the root's number as its parent, and its child.
+  const OLDER = ROOT + 100;
+  const OLDERS_CHILD = ROOT + 101;
+  const table = () =>
+    new Map([
+      [ROOT, 1],
+      [CHILD, ROOT],
+      [GRANDCHILD, CHILD],
+      [OLDER, ROOT],
+      [OLDERS_CHILD, OLDER],
+    ]);
+  const starts = new Map([
+    [ROOT, 50n],
+    [CHILD, 60n],
+    [GRANDCHILD, 60n],
+    [OLDER, 10n],
+    [OLDERS_CHILD, 70n],
+  ]);
+  const startedOf = (pid: number) => starts.get(pid);
+  const tree = [ROOT, CHILD, GRANDCHILD];
+
+  test("a program older than the parent it names is not its child", () => {
+    expect(isDescendant(table(), OLDER, ROOT, startedOf)).toBe(false);
+    expect(isDescendant(table(), OLDERS_CHILD, ROOT, startedOf)).toBe(false);
+    expect(isDescendant(table(), OLDERS_CHILD, OLDER, startedOf)).toBe(true);
+    expect(descendantsOf(table(), ROOT, startedOf)).toEqual(tree);
+  });
+
+  /** A made-up machine: `end` takes a process off it, only while it is the one that started at `started`. */
+  const machine = () => {
+    const parents = table();
+    const now = new Map(starts);
+    const ended: number[] = [];
+    const system: TreeSystem = {
+      parents: () => new Map(parents),
+      startedOf: (pid) => now.get(pid),
+      end: (pid, started) => {
+        if (now.get(pid) !== started) return;
+        ended.push(pid);
+        parents.delete(pid);
+        now.delete(pid);
+      },
+    };
+    return { parents, now, ended, system };
+  };
+
+  test("ending the tree leaves the older program and what it started", () => {
+    const m = machine();
+    processTreeEnd(ROOT, { system: m.system });
+    expect(m.ended).toEqual(tree);
+  });
+
+  test("a number of the tree given out again mid-way is left alone, with what its new holder starts", () => {
+    const m = machine();
+    const end = m.system.end;
+    m.system.end = (pid, started) => {
+      end(pid, started);
+      if (pid !== GRANDCHILD) return;
+      // CHILD has ended and another program has its number, with a child of its own.
+      m.parents.set(CHILD, 1).set(LATE, CHILD);
+      m.now.set(CHILD, 80n).set(LATE, 90n);
+    };
+    processTreeEnd(ROOT, { system: m.system });
+    expect(m.ended).toEqual(tree);
   });
 });

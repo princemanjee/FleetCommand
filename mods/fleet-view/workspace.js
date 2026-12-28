@@ -234,8 +234,14 @@ export class Workspace {
         if (p) keepLists({ lines: { slug: p.slug, events: this.events } });
         this.loadUsage(cx, false);
       }
-      if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
-      if (v.kind === "secrets") this.requests = await loadSecretRequests();
+      if (v.kind === "secrets") {
+        // Drawn at once: the page says itself that its list is still being read (task P30.SS2.SH4.T6).
+        this.loadedKey = key;
+        cx.notify();
+        this.secrets = await loadSecrets();
+        this.uses = await loadSecretUses();
+        this.requests = await loadSecretRequests();
+      }
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();

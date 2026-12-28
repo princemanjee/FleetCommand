@@ -173,9 +173,10 @@ describe("a terminal outside this window takes typing (P10.SS1.SH1.T213)", () =>
         out--;
       },
     };
-    const w = bc.inputWriter(ws);
-    for (const ch of "echo hi-t213\r") w.write(ch);
-    for (let i = 0; i < 50 && w.pending() !== ""; i++) await Bun.sleep(3);
+    const w = new bc.TypedLines();
+    w.connected(ws);
+    for (const ch of "echo hi-t213\r") w.type(ch);
+    for (let i = 0; i < 50 && w.waiting.length > 0; i++) await Bun.sleep(3);
     await Bun.sleep(10);
     expect(most).toBe(1);
     expect(sent(got).text).toBe("echo hi-t213\r");
@@ -289,19 +290,6 @@ describe("a terminal outside this window takes typing (P10.SS1.SH1.T213)", () =>
       { key: "c", modifiers: { control: true } },
       { key: "v", modifiers: { control: true }, paste: "x y" },
     ]);
-  });
-
-  it("sends nothing while no bridge is connected", () => {
-    mock.setProps({ role: "termpeek", terminal: "t7" });
-    const view = new tp.TermPeek();
-    // Not started: no socket yet.
-    view.p = {};
-    view.addr = "t7";
-    view.ws = null;
-    view.path = "read";
-    view.draft = "";
-    expect(view.send("ls\r")).toBe(false);
-    expect(view.draft).toBe("");
   });
 
   it("the Task panel's live shell pastes and shows its typed line the same way", async () => {

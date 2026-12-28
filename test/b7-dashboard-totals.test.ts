@@ -312,7 +312,10 @@ describe("B7: the status line's NEED YOU is the Dashboard's Needs you (mods/flee
       blocked: 13,
       done: 2,
     });
-    expect(lcars.statusCounts(F, [], undefined).blocked).toBe(1);
+    // Not read yet: not known. One agent that asks and two that wait for orders read as 03 (P30.SS2.SH4.T6).
+    expect(
+      lcars.statusCounts({ ...F, asks: 1, waiting: 2 }, [], undefined).blocked,
+    ).toBeNull();
   });
 });
 

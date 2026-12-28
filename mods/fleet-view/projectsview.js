@@ -22,7 +22,7 @@ import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectSummary, cardNow, planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, cardNow, planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -455,7 +455,7 @@ export function projectsHeader() {
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
   if (c.unread) parts.push(`${c.unread} still being read`);
-  return c.total ? `${c.total} projects: ${parts.join(" · ")}` : "No projects";
+  return c.total ? `${projectsWord(c.total)}: ${parts.join(" · ")}` : "No projects";
 }
 
 export function openProjectsPage() { setShared("mp.view", { kind: "projects-page" }); showCenter("mp-view"); }
@@ -564,15 +564,15 @@ function projectCard(t, r) {
         .child(iconEl("alert", WARN, 14))
         .child(div().text_size(T.text.sm).font_semibold().text_color(WARN).child("Waiting on you"))
         .child(div().flex_1())
-        .when(r.admiral.some((a) => a.kind === "decision"), (e) => e.child(div().id(`${id}-dec`).flex_none().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+        .when(r.admiral.length > 0, (e) => e.child(div().id(`${id}-dec`).flex_none().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); openDecisions(); })
           .child("Open Decisions"))))
       .children(r.admiral.map((a, i) => h_flex().id(`${id}-you-${i}`).gap(T.sp.md).items_start()
-        .child(div().flex_none().pt(T.sp.xxs).child(badge(a.kind === "decision" ? "Decision" : "Sign-off", WARN)))
+        .child(div().flex_none().pt(T.sp.xxs).child(badge(a.kind === "blocked" ? "Blocked" : "Decision", WARN)))
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(wrapText(t, a.text, { weight: "medium" }))
-          .when(Boolean(a.kind === "decision" && a.title && a.title !== a.text), (e) => e.child(wrapText(t, `for ${a.title}`, { color: t.dim, size: T.text.xs })))))));
+          .when(Boolean(a.title && a.title !== a.text), (e) => e.child(wrapText(t, a.kind === "blocked" ? a.title : `for ${a.title}`,{ color: t.dim, size: T.text.xs })))))));
   }
   // A saved card keeps only the first items of each list; it still counts them all.
   const nWorking = r.counts?.working ?? r.working.length;

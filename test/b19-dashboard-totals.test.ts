@@ -271,6 +271,7 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
   const become = (viewer: Side, calls: string[] = []) => {
     resetSharedStore();
     forget(fleetsel);
+    spend.forgetKeptMoney(); // another machine's window
     if (viewer === "pc") fleetsel.setSelectedFleet("local");
     // The mod names this machine by its system when no fleet name is known, so each side gets its own home folder;
     // otherwise the "PC" read its own log as the host's ("log on Mac" on the Mac; task P10.SS1.SH1.T106).
