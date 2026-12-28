@@ -141,7 +141,7 @@ export function machineLimitsCard(t, name, cx) {
   const dirty = Object.keys(changes).length > 0;
   const order = M.orderOf(S.show, name), total = S.show.machines.length;
   const names = S.show.machines.map((x) => x.name);
-  const move = (by) => (cx) => { const i = names.indexOf(m.name), j = i + by; if (j < 0 || j >= names.length) return; const next = [...names]; [next[i], next[j]] = [next[j], next[i]]; change(`order:${name}`, M.orderCall(next), `Spawn order is now ${next.join(" → ")}`, cx); };
+  const move = (by) => (_e, cx) => { const i = names.indexOf(m.name), j = i + by; if (j < 0 || j >= names.length) return; const next = [...names]; [next[i], next[j]] = [next[j], next[i]]; change(`order:${name}`, M.orderCall(next), `Spawn order is now ${next.join(" → ")}`, cx); };
   const row = (id, text, ...kids) => h_flex().id(id).gap(T.sp.lg).items_center().flex_wrap().child(label(t, text)).children(kids);
   const running = (n, of) => div().text_size(T.text.sm).text_color(t.muted).child(`${n} running now${of === undefined ? "" : ` of ${of}`}`);
   const sub = `${m.name} · ${order === 1 ? "first" : `${order}${order === 2 ? "nd" : order === 3 ? "rd" : "th"}`} in the spawn order of ${total}`;

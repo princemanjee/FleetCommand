@@ -262,8 +262,10 @@ function board(o, host, t, p, s) {
         .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(x.title))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
-          .child(div().text_color(pcolor).child(plabel))
-          .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
+          .child(div().text_color(pcolor).child(plabel)))
+        // A line of its own, as wide as the card, that wraps: beside the id it ran over the card's edge into the next one
+        // (task P30.SS2.SH4.T12).
+        .when(wait.length > 0, (el) => el.child(div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`)))
         .child(delegateRow(host, t, p, s, x))
         .child(commentsLink(t, p, s, x)), x, () => selectTask(p, s, x.id));
     }))
