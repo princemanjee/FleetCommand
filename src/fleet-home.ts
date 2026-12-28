@@ -322,6 +322,11 @@ export interface FleetSettings {
   unhandled_tell_minutes?: number;
   unhandled_raise_minutes?: number;
   /**
+   * The lines the watcher posts in the team chat about what is going on (task P30.SS2.SH5.T7; src/fleet-news.ts).
+   * Unset: on.
+   */
+  team_news?: "on" | "off";
+  /**
    * Minutes a Commander may stay idle with uncommitted work before the watcher commits it as
    * "WIP: <task> autocommit" on its Task branch and pushes it (task P22.SS3.SH1.T1; src/berth-push.ts).
    * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
@@ -536,6 +541,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.unhandled_raise_minutes) &&
       parsed.unhandled_raise_minutes > 0
         ? { unhandled_raise_minutes: parsed.unhandled_raise_minutes }
+        : {}),
+      ...(parsed.team_news === "on" || parsed.team_news === "off"
+        ? { team_news: parsed.team_news }
         : {}),
       ...(typeof parsed.autocommit_after_minutes === "number" &&
       Number.isFinite(parsed.autocommit_after_minutes) &&
