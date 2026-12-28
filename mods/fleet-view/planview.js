@@ -9,7 +9,7 @@ import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
-import { rolledUp } from "./planmodel.js";
+import { rolledUp, tallied, treeOf } from "./planmodel.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
 import { shared, setShared } from "herdr";
@@ -21,7 +21,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
-import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
+import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
 import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -103,6 +103,10 @@ function modelFromCopy(p, s, cx) {
       await rest();
       rolledUp(model.items);
       await rest();
+      const tree = treeOf(key, model.items, planSort()); // the Epics page's
+      await rest();
+      tallied(tree);
+      await rest();
       Object.assign(s, { model, view, viewOf: model, viewSig: sig, cols, colsOf: view, colsScope: under });
     }
     s.gone = kept.gone;
@@ -146,7 +150,7 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 // ---------------------------------------------------------------- tree
 // The model as it is drawn: the changes made here and the sort over the plan's own (task P30.SS1.SH1.T62), worked out when one
 // of them changed. `o` is what planeditview.js needs to edit and move its items.
-const viewSig = () => `${editVersion()}|${planSort()}|${Math.floor(Date.now() / 60000)}`;
+const viewSig = () => editSign(planSort());
 function editable(host, p, s, cx) {
   const ctx = planCtx(p), sort = planSort(), sig = viewSig();
   if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }
@@ -183,6 +187,7 @@ function countWhole(p, s, item, reading) {
 const partWord = () => (planStopped() ? "not read" : "reading…");
 function treeView(o, t, p, s, reading) {
   const every = treeRows(s.view, s.open, reading);
+  const small = cramped(o), narrow = tight(o), shade = (x) => x.bg(t.hover); // of the page, not of a row
   let whole = true; // a Planet's rows follow it in the tree
   // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a window. The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? every.findIndex((r) => r.item.id === sel) : -1;
@@ -195,20 +200,21 @@ function treeView(o, t, p, s, reading) {
       else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
       cx.notify();
     } : null;
-    const mark = rowMark(o, t, item);
+    const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
-      .bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)), item, { toggle, open })
+      .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
       .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
-      .when(!s.sel && !cramped(o), (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level])))
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title))
-      .when(Boolean(mark), (el) => el.child(mark))
-      .child(priorityChip(o, t, item))
-      .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
-        .when(!tight(o), (e) => e.child(div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)))) // the titles have its room beside a panel
-        .child(div().flex_none().w(cramped(o) ? 32 : 72).text_size(T.text.xs).text_color(whole ? t.muted : t.dim).child(!whole ? (cramped(o) ? "…" : partWord()) : cramped(o) ? `${counts.done}/${counts.total}` : progressText(counts))));
+      .children([
+        !s.sel && !small ? div().flex_none().font_medium().text_color(t.muted).child(s.model.names[item.level]) : null,
+        div().flex_none().text_color(t.dim).child(item.id),
+        div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title),
+        mark,
+        priorityChip(o, t, item),
+        group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
+        group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
+      ].filter(Boolean));
   }), T.h.rowTall);
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
@@ -295,6 +301,8 @@ function delegate(host, p, s, id, cx) {
 function delegateRow(host, t, p, s, x) {
   const chip = agentChip(x, terminalOf(s.terminals, x.id, null));
   const d = s.delegate?.task === x.id ? s.delegate : null;
+  // Nearly every card of a big plan: no agent and nothing to hand over (task P30.SS1.SH1.T101).
+  if (!chip && !d && x.status === "done") return v_flex().gap(T.sp.sm).id(`mp-plan-agent-${x.id}`);
   const open = (_e, cx) => { s.delegate = { task: x.id, cls: null, model: null, busy: false, error: null }; cx.notify(); };
   const pick = (id, label, on, click) => h_flex().id(id).h(22).px(T.sp.md).rounded(T.r.chip).items_center().text_size(T.text.xs).font_medium().cursor_pointer()
     .bg(on ? t.accent : t.raised).text_color(on ? t.accent_foreground : t.foreground).on_mouse_down("left", stop).on_click(click).child(label);

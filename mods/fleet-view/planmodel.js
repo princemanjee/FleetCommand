@@ -79,6 +79,48 @@ export function rolledUp(items) {
   return x.list;
 }
 
+// The tree a plan is drawn as (artifacts.js planTree) and what is under each of its items, laid out once for each list, change
+// and sort. The Plan tab's build asks for both ahead of the draws: in the Epics page's own they took 28 ms (task P30.SS1.SH1.T101).
+const TREES = new WeakMap();
+let treeBuilds = 0;
+/** How many trees were laid out so far (test/p30-t101-draws.test.ts: a draw lays out none). */
+export const treeWork = () => treeBuilds;
+/** `items` as a page draws them: planView of what they come to by their Tasks. */
+export function treeOf(key, items, sort) {
+  const sign = `${key ?? ""}\0${editSign(sort)}`;
+  let x = TREES.get(items);
+  if (x?.sign !== sign || x.n !== items.length) { treeBuilds++; TREES.set(items, (x = { sign, n: items.length, view: planView(key, rolledUp(items), sort) })); }
+  return x.view;
+}
+/** What an "n of m done" holds: no decision kept in the plan and no Task closed as a duplicate (task P30.SS1.SH1.T103). */
+export const isCounted = (x) => isTaskItem(x) && !isClosedDuplicate(x);
+// Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
+const TALLIED = new WeakMap();
+export function tallied(view) {
+  const had = TALLIED.get(view);
+  if (had) return had;
+  const { items, kids } = view, roll = new Map();
+  const count = function count(x) {
+    const r = { n: 0, d: 0 };
+    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
+    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
+    if (x.level === "task") { if (isCounted(x)) { r.n = 1; r.d = x.status === "done" ? 1 : 0; } }
+    else for (const y of kids.get(x.id) ?? []) { const c = count(y); r.n += c.n; r.d += c.d; }
+    roll.set(x.id, r);
+    return r;
+  };
+  for (const x of kids.get("") ?? []) count(x);
+  const totals = Object.fromEntries(LEVELS.map((l) => [l, 0]));
+  for (const x of items) {
+    if (x.level === "item" && kids.size) count(x);
+    if (x.level !== "task" && totals[x.level] !== undefined) totals[x.level]++;
+    if (isTaskItem(x)) totals.task++;
+  }
+  const out = { roll, totals };
+  TALLIED.set(view, out);
+  return out;
+}
+
 export function buildPlanModel(items, labels) {
   const list = rollUpStatuses(items);
   const byId = new Map(list.map((i) => [i.id, i]));
@@ -619,6 +661,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
-import { planView, pickPlaces, editVersion } from "./planedit.js";
+import { planView, pickPlaces, editVersion, editSign } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

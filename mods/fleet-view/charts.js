@@ -57,17 +57,34 @@ function pctPoints(values, hi, lo = 0, top = 6) {
   const span = Math.max(1e-9, hi - lo);
   return vals.map((v, i) => [(i / (vals.length - 1)) * 100, top + (100 - top) * (1 - Math.min(1, Math.max(0, ((Number.isFinite(v) ? v : 0) - lo) / span)))]);
 }
-function trace(b, pts, curved) {
-  b = b.move_to(pc(pts[0][0]), pc(pts[0][1]));
+// The places of a line's points as the path takes them, kept by its values: a fill and a stroke go through the same ones, and a
+// chart whose numbers did not change is drawn again with every draw of its page (task P30.SS1.SH1.T101).
+const LINES = new Map();
+function lineOf(vals, hi, min, top, curved) {
+  const key = `${vals.join(",")}|${hi}|${min}|${top}|${curved}`;
+  let line = LINES.get(key);
+  if (!line) {
+    if (LINES.size >= 200) LINES.clear();
+    LINES.set(key, (line = placesOf(pctPoints(vals, hi, min, top), curved)));
+  }
+  return line;
+}
+function trace(b, line) {
+  b = b.move_to(line[0][0], line[0][1]);
+  for (let i = 1; i < line.length; i++) b = line[i].length === 2 ? b.line_to(line[i][0], line[i][1]) : b.cubic_bezier_to(...line[i]);
+  return b;
+}
+function placesOf(pts, curved) {
+  const out = [[pc(pts[0][0]), pc(pts[0][1])]];
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
-    if (!curved) { b = b.line_to(pc(p2[0]), pc(p2[1])); continue; }
+    if (!curved) { out.push([pc(p2[0]), pc(p2[1])]); continue; }
     // Catmull-Rom -> Bezier, control y clamped to the segment so the curve never overshoots the box.
     const yl = Math.min(p1[1], p2[1]), yh = Math.max(p1[1], p2[1]);
     const c1y = Math.max(yl, Math.min(yh, p1[1] + (p2[1] - p0[1]) / 6)), c2y = Math.max(yl, Math.min(yh, p2[1] - (p3[1] - p1[1]) / 6));
-    b = b.cubic_bezier_to(pc(p2[0]), pc(p2[1]), pc(p1[0] + (p2[0] - p0[0]) / 6), pc(c1y), pc(p2[0] - (p3[0] - p1[0]) / 6), pc(c2y));
+    out.push([pc(p2[0]), pc(p2[1]), pc(p1[0] + (p2[0] - p0[0]) / 6), pc(c1y), pc(p2[0] - (p3[0] - p1[0]) / 6), pc(c2y)]);
   }
-  return b;
+  return out;
 }
 // Layers (absolute, filling a relative parent) that draw a line, optionally over a faint flat area.
 // Returns [] when the host has no paint_path (callers then fall back to an SVG file).
@@ -76,10 +93,10 @@ export function pathLayers(values, color, { max, min = 0, fill = true, stroke = 
   if (!W) return [];
   const vals = values.map((v) => (Number.isFinite(v) ? v : 0));
   const hi = max ?? Math.max(1, ...vals);
-  const pts = pctPoints(vals, hi, min, top);
+  const line = lineOf(vals, hi, min, top, curved);
   const out = [];
-  if (fill) out.push(W.paint_path(trace(PathBuilder.fill(), pts, curved).line_to("100%", "100%").line_to("0%", "100%").close().build(), alpha(color, "1f")).absolute().top(0).left(0).size_full());
-  out.push(W.paint_path(trace(PathBuilder.stroke(stroke), pts, curved).build(), color).absolute().top(0).left(0).size_full());
+  if (fill) out.push(W.paint_path(trace(PathBuilder.fill(), line).line_to("100%", "100%").line_to("0%", "100%").close().build(), alpha(color, "1f")).absolute().top(0).left(0).size_full());
+  out.push(W.paint_path(trace(PathBuilder.stroke(stroke), line).build(), color).absolute().top(0).left(0).size_full());
   return out;
 }
 // Sparkline box of w x h px (w may be "100%" style strings via opts.fluid): native path, file fallback.

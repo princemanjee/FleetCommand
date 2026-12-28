@@ -85,10 +85,16 @@ const taskOf = (a) => str(a?.task).replace(/@.*$/, "");
 // took a fifth of the 50 ms a draw has (task P30.SS1.SH1.T62). The Task itself is kept, so its status is the one it has now.
 const PLANS = new WeakMap();
 function planTask(tasks, id) {
-  if (!Array.isArray(tasks)) return null;
+  return Array.isArray(tasks) ? readyPlan(tasks).get(low(id)) ?? null : null;
+}
+let planBuilds = 0;
+/** How many plans were gathered by id so far (test/p30-t101-draws.test.ts: a draw gathers none). */
+export const planIndexWork = () => planBuilds;
+/** Gathers a plan's Tasks by id, once for each list: the build of the projects does it ahead of the draws (task P30.SS1.SH1.T101). */
+export function readyPlan(tasks) {
   let kept = PLANS.get(tasks);
-  if (kept?.n !== tasks.length) PLANS.set(tasks, (kept = { n: tasks.length, by: new Map(tasks.map((x) => [low(x?.id), x])) }));
-  return kept.by.get(low(id)) ?? null;
+  if (kept?.n !== tasks.length) { planBuilds++; PLANS.set(tasks, (kept = { n: tasks.length, by: new Map(tasks.map((x) => [low(x?.id), x])) })); }
+  return kept.by;
 }
 /** Since when an agent sleeps or is stopped (ms): when the watcher put it to sleep, else its last word; null when not known. */
 const sinceOf = (a) => { const ms = Date.parse(a?.asleepSince || a?.at || ""); return Number.isFinite(ms) ? ms : null; };

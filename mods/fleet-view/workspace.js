@@ -35,7 +35,8 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
-import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
+import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, TASK_COLS, dayTasks, waitsIn } from "./counts.js";
+import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
@@ -64,7 +65,7 @@ import { VirtualListScrollHandle, Popover } from "gpui-base";
 
 /** When this window's script began. */
 const OPENED_AT = (globalThis.__fvOpenedAt ??= Date.now());
-const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
+const COLS = TASK_COLS;
 const COL_SHOW = 6;   // board: cards per column before "+N more"
 // Greedy word wrap to `cpl` characters per line; more than two lines: the second ends with "…".
 function clamp2(text, cpl) {
@@ -128,7 +129,30 @@ export class Workspace {
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
     repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && this.project?.slug === v.slug && !prsLoaded(v.slug)) { loadPrs(cx, this.project); cx.notify(); } }, claimJob("view.prs"));
+    // The Map in Artifacts draws the pictures near the part on screen; one who scrolled on gets the next (T101).
+    try { this.pageScroll = ScrollHandle.new(); } catch {}
+    repeat(cx, 100, (cx) => {
+      if (this.bandDrawn == null || view().kind !== "artifacts") return;
+      const b = this.pageBand();
+      if (b && Math.abs(b.top - this.bandDrawn) > 200) cx.notify();
+    }, claimJob("view.band"));
     startDailyReport(cx);
+  }
+  /**
+   * The part of the page's scroll on screen, { top, bottom } in the page's own pixels; null when that is not known. The handle
+   * gives the page's pixels already: at a zoom of 1.2, 8864 down and 1019 high was the end of a page of 9883 (28 Dec).
+   */
+  pageBand() {
+    try {
+      // Not laid out yet (the page's first draw): the window's height, which is never less than the page's part of it.
+      const high = this.pageScroll.viewport_size().height || (this.height ?? 0) / Math.min(1, settings().zoom || 1), top = this.pageScroll.offset().y;
+      return high > 0 ? { top, bottom: top + high } : null;
+    } catch { return null; } // no handle, or one that was released
+  }
+  // The page's own scroll, followed while a page asked where it stands (pageBand).
+  pageArea(body) {
+    const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);
+    return scrollY("mp-view-scroll", this.bandDrawn != null ? area.track_scroll(this.pageScroll) : area);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
   navPush(item) { (K(this).nav ??= []).push(item); }
@@ -214,6 +238,14 @@ export class Workspace {
         // Made anew by a switch of the look: the lines the page before it had, until its own read ends (task P30.SS1.SH1.T64).
         const had = keptLists().lines;
         if (p && this.eventsOf == null && had?.slug === p.slug) { this.events = had.events; this.eventsOf = p.slug; }
+        // What its Tasks tab draws from the plan, ahead of the draw (task P30.SS1.SH1.T101).
+        if (Array.isArray(p?.tasks)) {
+          boardFacts(p.tasks);
+          await pause(1);
+          boardColumnsOf(p.tasks, COLS);
+          await pause(1);
+          if (gone()) return;
+        }
         this.project = p;
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
@@ -371,7 +403,7 @@ export class Workspace {
     else if (v.kind === "secrets") body = secretsView(this, t);
     else if (v.kind === "settings") body = settingsView(this, t);
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
-    else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
+    else if (v.kind === "artifacts") { this.bandDrawn = null; body = artifactsView(this, t, cx); }
     else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
     else if (v.kind === "shipslog") body = shipslogView(this, t, cx);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
@@ -415,7 +447,7 @@ export class Workspace {
       .child(v.kind === "map" ? body
         : v.kind === "shipslog" ? v_flex().flex_1().min_h(0).px(24).pt(16).pb(24).child(body)
         : this.side ? this.withSide(t, body)
-        : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
+        : this.pageArea(body));
   }
   // The page with an item's panel beside it (takeSide).
   withSide(t, body) {
@@ -423,7 +455,7 @@ export class Workspace {
       .child(scrollY("mp-view-side-scroll", v_flex().p(T.pad.cardRoomy).pb(T.pad.page).child(this.side)));
     if (this.sideW >= Math.floor(this.layoutW())) return h_flex().flex_1().min_h(0).child(panel);
     return h_flex().flex_1().min_h(0).items_start()
-      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body))))
+      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(this.pageArea(body)))
       .child(panel);
   }
 
@@ -433,10 +465,10 @@ export class Workspace {
   navMark(el, item, card = false) {
     (K(this).nav ??= []).push(item);
     K(this).navSel ??= {};
-    const t = theme();
-    const on = K(this).navSel[this.navView] === item.key;
-    return el.when(on, (e) => (card ? e.bg(t.hover).border_color(t.input) : e.bg(t.hover)))
-      .on_mouse_down("left", (e) => { K(this).navSel[this.navView] = item.key; item.down?.(e); });
+    // The theme is asked of the host each time, ten times the cost of a builder's call: only for the one row that shows it
+    // (task P30.SS1.SH1.T101).
+    if (K(this).navSel[this.navView] === item.key) { const t = theme(); el = card ? el.bg(t.hover).border_color(t.input) : el.bg(t.hover); }
+    return el.on_mouse_down("left", (e) => { K(this).navSel[this.navView] = item.key; item.down?.(e); });
   }
   onKey(e, cx) {
     const k = e.key, m = e.modifiers ?? {};
@@ -674,12 +706,11 @@ export class Workspace {
     const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${oneLine(e.text)}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
-    const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).
-    const tasks = tasksOnly(p.tasks);
-    for (const x of tasks.filter((x) => x.status === "blocked")) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
-    for (const x of tasks.filter((x) => (x.status === "doing" || x.status === "review") && recent(x.started)).sort(byTs("started"))) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
-    for (const x of tasks.filter((x) => x.status === "done" && recent(x.completed)).sort(byTs("completed"))) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
+    const day = dayTasks(p.tasks), from = Date.now() - DAY;
+    for (const x of day.blocked) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
+    for (const { x, at } of day.begun) if (at > from) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
+    for (const { x, at } of day.done) if (at > from) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
     const counts = Object.keys(KIND).map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
     const legend = h_flex().gap(12).items_center().children(counts.map(([k, n]) => h_flex().gap(6).items_center()
       .child(div().size(T.dot).rounded_full().bg(KIND[k][1]))
@@ -1028,8 +1059,7 @@ export class Workspace {
   // ------------------------------------------------------------ tasks
   // Unfinished dependencies of a task (byId: Map id -> task, built once per render).
   waitsOf(p, x, byId) {
-    if (x.status === "done" || !Array.isArray(x.after) || !x.after.length) return [];
-    return x.after.filter((d) => { const y = byId ? byId.get(String(d)) : p.tasks.find((z) => String(z.id) === String(d)); return y && y.status !== "done"; });
+    return waitsIn(x, byId ?? boardFacts(p.tasks).byId);
   }
   // Compact card (dense board): one line - #id, title, priority mark, agent avatar.
   taskCardSlim(t, p, x, byId) {
@@ -1230,7 +1260,7 @@ export class Workspace {
   }
   // Tasks: one quiet line pointing to the Epics view ("3 Planets open →").
   epicHint(t, p) {
-    const open = p.tasks.filter((x) => { if (!isEpic(x) || x.status === "done") return false; const k = epicKids(p, x); return !(k.length && k.every((y) => y.status === "done")); }).length;
+    const open = boardFacts(p.tasks).epicsOpen;
     if (!open) return null;
     return h_flex().id("mp-epics-hint").flex_none().gap(T.sp.sm).items_center().cursor_pointer().text_size(T.text.xs).text_color(t.muted)
       .hover((s) => s.text_color(t.foreground)).tooltip("Open the Epics view (Alt+4)")
@@ -1256,22 +1286,18 @@ export class Workspace {
       if (js !== this.tfSaved?.[slug]) { (this.tfSaved ??= {})[slug] = js; Promise.resolve().then(() => setShared("mp.taskFilters", { ...(shared("mp.taskFilters") ?? {}), [slug]: tf })); }
     }
     this.colShow ??= {}; this.laneOpen ??= {};
-    const byId = new Map(p.tasks.map((x) => [String(x.id), x]));
-    const openOf = new Map(); // agent -> open task count (chips and lane order)
-    for (const x of p.tasks) if (x.agent && x.status !== "done" && !isEpic(x)) openOf.set(x.agent, (openOf.get(x.agent) ?? 0) + 1);
-    const names = [...new Set([...p.agents.map((a) => a.name), ...p.tasks.map((x) => x.agent).filter(Boolean)])];
+    // Worked out once per plan (counts.js): `openOf` is agent -> open task count (chips and lane order).
+    const facts = boardFacts(p.tasks), { byId, openOf, tasks: planTasks } = facts;
+    const names = [...new Set([...p.agents.map((a) => a.name), ...facts.agents])];
     // Filters: agent chip, quick filter, text search (#12 or 12 finds the task by id).
     const q = this.taskQ ?? "";
     const qId = idQuery(q);
-    const QUICK = {
-      blocked: ["Blocked", BAD, (x) => x.status === "blocked"],
-      waiting: ["Waiting", WARN, (x) => this.waitsOf(p, x, byId).length > 0],
-      urgent: ["High+", WARN, (x) => x.status !== "done" && (x.priority === "urgent" || x.priority === "high")],
-    };
-    const quick = QUICK[this.taskQuick]?.[2];
-    const planTasks = p.tasks.filter((x) => !isEpic(x));
-    const list = planTasks.filter((x) => (!this.taskFilter || x.agent === this.taskFilter) && (!quick || quick(x))
-      && (!q || (qId ? matchesId(x, qId) : `${x.title} ${x.desc ?? ""} ${x.agent ?? ""}`.toLowerCase().includes(q))));
+    const QUICK = { blocked: ["Blocked", BAD], waiting: ["Waiting", WARN], urgent: ["High+", WARN] };
+    const quick = QUICK[this.taskQuick] ? QUICK_TASKS[this.taskQuick] : null;
+    const { list, cols } = this.taskFilter || quick || q
+      ? boardColumnsOf(p.tasks, COLS, JSON.stringify([this.taskFilter ?? null, quick ? this.taskQuick : null, q]), (x) => (!this.taskFilter || x.agent === this.taskFilter) && (!quick || quick(x, byId))
+        && (!q || (qId ? matchesId(x, qId) : `${x.title} ${x.desc ?? ""} ${x.agent ?? ""}`.toLowerCase().includes(q))))
+      : boardColumnsOf(p.tasks, COLS);
     const filtered = list.length !== planTasks.length;
     // Epics live in their own view (Epics); here only a one-line hint. Columns and lanes hold the tasks.
     const epicsEl = this.epicHint(t, p);
@@ -1296,8 +1322,8 @@ export class Workspace {
         .child(Input.new(this.taskSearchState()).flex_1().h(24).text_size(T.text.sm).text_color(t.foreground))
         .when(!q, (el) => el.child(kbd(t, "/")))
         .when(Boolean(q), (el) => el.child(iconButton(t, "mp-tq-x", "x", (_e, cx) => { this.taskSearch.set_value(""); this.taskQ = ""; cx.notify(); }, "Clear", { size: 20 }))))
-      .children(Object.entries(QUICK).map(([k, [label, color, fn]]) => {
-        const n = planTasks.filter(fn).length; // tasks only, as the board shows them (plan task 156)
+      .children(Object.entries(QUICK).map(([k, [label, color]]) => {
+        const n = facts.quick[k]; // tasks only, as the board shows them (plan task 156)
         return chip(`mp-tqk-${k}`, h_flex().gap(6).items_center().child(div().size(6).rounded_full().bg(color)).child(label).child(count(n)),
           this.taskQuick === k, () => { this.taskQuick = this.taskQuick === k ? null : k; }, color);
       }))
@@ -1315,10 +1341,6 @@ export class Workspace {
     const more = (id, label, onClick) => h_flex().id(id).h(28).px(8).items_center().justify_center().rounded(T.r.panel).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { onClick(); cx.notify(); }).child(div().text_size(T.text.xs).text_color(t.accent).child(label));
     const note = filtered ? div().text_size(T.text.xs).text_color(t.muted).child(`${list.length} of ${planTasks.length} tasks match`) : null;
-    const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    // As the Director picks them (`pick`, planedit.js pickPlaces); a list that is no plan goes by priority and number.
-    const byPrio = (a, b) => (a.pick ?? 1e9) - (b.pick ?? 1e9) || (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
-    const byDone = (a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? ""));
 
     // By agent: one collapsible card per agent (most open tasks first), its tasks as lines.
     if (this.taskMode === "agents") {
@@ -1338,8 +1360,8 @@ export class Workspace {
           const doneN = p.tasks.filter((x) => x.agent === n && x.status === "done" && !isEpic(x)).length;
           // Open by default when filtered, with few agents, or for the 3 busiest.
           const isOpen = this.laneOpen[n] ?? (filtered || shown.length <= 4 || shown.indexOf(n) < 3);
-          const act = order.slice(0, 5).flatMap((s) => mine.filter((x) => x.status === s).sort(byPrio));
-          const done = mine.filter((x) => x.status === "done").sort(byDone);
+          const act = order.slice(0, 5).flatMap((s) => mine.filter((x) => x.status === s).sort(byPick));
+          const done = mine.filter((x) => x.status === "done").sort(byCompleted);
           const all = this.colShow[`lane-${n}`];
           const lines = [...(all ? act : act.slice(0, OPEN_CAP)), ...done.slice(0, all ? 50 : filtered ? 10 : 3)];
           const hidden = act.length + Math.min(done.length, 50) - lines.length;
@@ -1363,8 +1385,6 @@ export class Workspace {
     // Board: six columns in one row when each gets >= 200 px, else two rows of three (Backlog · To Do ·
     // In Progress, then Review · Blocked · Done). Equal widths fill the view: no sideways scroll, nothing
     // folded; titles wrap to two lines. 6 cards per column, then "+N more".
-    const cols = Object.fromEntries(COLS.map((s) => [s, []]));
-    for (const x of cardList) (cols[x.status] ?? cols.todo).push(x);
     const card_ = (x) => (dense ? this.taskCardSlim(t, p, x, byId) : this.taskCard(t, p, x, byId));
     const colHead = (s, total) => h_flex().h(T.h.rowDense).px(T.sp.xs).gap(T.sp.sm).items_center().border_b_1().border_color(t.border)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
@@ -1377,7 +1397,7 @@ export class Workspace {
     const colW = Math.floor((avail - GAP * (perRow - 1)) / perRow);
     this.boardColW = colW; // card titles wrap to the width they get (taskCard)
     const column = (s, ci) => {
-      const items = cols[s].sort(s === "done" ? byDone : byPrio);
+      const items = cols[s];
       const total = items.length;
       const cap = this.colShow[s] ?? COL_SHOW;
       const shown = items.slice(0, cap);
