@@ -48,13 +48,26 @@ const tips = (bar: Any) =>
 // The fake answers `screen fleet` itself, so a refusal of it reaches the mod.
 const RAW = { raw: true };
 let restore = () => {};
-beforeEach(() => {
-  restore = mock.keepModState();
+// Nothing an earlier test file left may reach these tests, nor theirs a later file: where the files of one run share
+// the mod's modules (seen on Windows), the kept lists, the fleet home, the screen's reload loops and the fake programs
+// are all the same ones.
+const clean = () => {
+  const G = globalThis as Any;
   forgetLive(lib, mock.sharedStore);
   lib.resetStore();
+  lib.resetFleetHome();
   lib.dropOldRuns();
-  (globalThis as Any).__fvLists.local = undefined;
-  (globalThis as Any).__fvLists.machines = undefined;
+  G.__fvCopyWatch?.clear();
+  for (const k of ["projects", "machines", "local"]) G.__fvLists[k] = undefined;
+  for (const k of ["mp.vmstats", "mp.live", "layout"])
+    mock.sharedStore.delete(k);
+  mock.resetReadTextFileHandler();
+  mock.resetWindowState();
+  mock.setExecHandler(() => new Promise<Any>(() => {}), RAW);
+};
+beforeEach(() => {
+  restore = mock.keepModState();
+  clean();
   // Read while the owner types elsewhere.
   mock.setWindowState({
     buttons: false,
@@ -65,11 +78,7 @@ beforeEach(() => {
 afterEach(async () => {
   lib.claimJob("status");
   await wait(30);
-  (globalThis as Any).__fvLists.local = undefined;
-  lib.dropOldRuns();
-  lib.resetStore();
-  mock.resetWindowState();
-  forgetLive(lib, mock.sharedStore);
+  clean();
   restore();
 });
 
