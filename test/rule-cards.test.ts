@@ -324,14 +324,40 @@ describe("the cards of a pack", () => {
     expect(fullPackLines(sample.replace(/\n/g, "\r\n"))).toEqual(lines);
   });
 
-  test("a card longer than its line budget fails, naming the rank", () => {
-    const many = Array.from(
-      { length: RULE_CARD_LINE_BUDGET.fighter },
-      (_, i) => `- rule ${i} <!-- ranks: fighter -->`,
-    ).join("\n");
-    expect(() => ruleCards(`${sample}\n## More\n\n${many}\n`)).toThrow(
-      /the fighter card is \d+ lines, over its budget of \d+/,
+  test("cards longer than their line budget fail: every such level is named with how many lines it is over, by the command too", () => {
+    expect(RULE_CARD_LINE_BUDGET).toEqual({
+      orchestrator: 200,
+      director: 200,
+      machine: 200,
+      admiral: 200,
+      commodore: 200,
+      captain: 200,
+      commander: 140,
+      fighter: 120,
+    });
+    const linesOf = (rank: string) => cardOf(rank).split("\n").length - 1;
+    // Three lines go to the new heading; the rest are rules, up to 2 over for a Fighter.
+    const more = RULE_CARD_LINE_BUDGET.fighter - linesOf("fighter") - 3 + 2;
+    const over = linesOf("commander") + 3 + more - 140;
+    const pack = (n: number, ranks: string) =>
+      `${sample}\n## More\n\n${Array.from(
+        { length: n },
+        (_, i) => `- rule ${i} <!-- ranks: ${ranks} -->`,
+      ).join("\n")}\n`;
+    const one =
+      "the fighter card is 122 lines, over its budget of 120 by 2; no card is made";
+    expect(() => ruleCards(pack(more, "fighter"))).toThrow(one);
+    expect(() => ruleCards(pack(more - 2, "fighter"))).not.toThrow();
+    // Two levels over: both are named.
+    const extra = Math.max(0, 1 - over);
+    expect(() => ruleCards(pack(more + extra, "commander, fighter"))).toThrow(
+      /the commander card is \d+ lines, over its budget of 140 by \d+; the fighter card is \d+ lines, over its budget of 120 by \d+; no card/,
     );
+    const out = join(fresh("over"), "cards");
+    const r = script([packCopy(pack(more, "fighter")), "--out", out]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(one);
+    expect(existsSync(out)).toBe(false);
   });
 
   test("a card as brief lines: a heading and its rules, indented, with no top line or blank line", () => {

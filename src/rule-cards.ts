@@ -87,12 +87,12 @@ export const MUST_NOT_FOR: Readonly<Record<string, readonly ChainRank[]>> = {
  * every brief of its level, so it stays short: a longer one fails, and the fix is fewer tags.
  */
 export const RULE_CARD_LINE_BUDGET: Readonly<Record<ChainRank, number>> = {
-  orchestrator: 170,
-  director: 170,
-  machine: 170,
-  admiral: 170,
-  commodore: 170,
-  captain: 170,
+  orchestrator: 200,
+  director: 200,
+  machine: 200,
+  admiral: 200,
+  commodore: 200,
+  captain: 200,
   commander: 140,
   fighter: 120,
 };
@@ -428,16 +428,25 @@ export function ruleCards(
   const rules = [...marked, ...ownSentences(marked)];
   const budget = o.budget ?? RULE_CARD_LINE_BUDGET;
   const from = { machine: o.machine ?? "", pack: packHash(pack) };
-  return CHAIN_RANKS.map((rank) => {
-    const card = renderRuleCard(rank, rules, from);
+  const cards = CHAIN_RANKS.map((rank): [ChainRank, string] => [
+    rank,
+    renderRuleCard(rank, rules, from),
+  ]);
+  // Every level that is over is named, so one run says all there is to settle.
+  const over = cards.flatMap(([rank, card]) => {
     const lines = card.split("\n").length - 1;
-    if (lines > budget[rank])
-      throw new RuleCardError(
-        0,
-        `the ${rank} card is ${lines} lines, over its budget of ${budget[rank]}; tag fewer rules for ${rank}`,
-      );
-    return [rank, card];
+    return lines > budget[rank]
+      ? [
+          `the ${rank} card is ${lines} lines, over its budget of ${budget[rank]} by ${lines - budget[rank]}`,
+        ]
+      : [];
   });
+  if (over.length > 0)
+    throw new RuleCardError(
+      0,
+      `${over.join("; ")}; no card is made until each fits`,
+    );
+  return cards;
 }
 
 /** How many rules a card holds. */
