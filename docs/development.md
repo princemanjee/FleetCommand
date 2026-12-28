@@ -1108,6 +1108,8 @@ Settings › Editor picks, per machine, what that machine's Editor tab opens: Au
 | `fleetctl screen editor reset <machine>` | Back to Automatic |
 | `fleetctl screen editor open <machine> [--ssh <login>] [--dry-run]` | JSON: what the tab opens; an app editor is started here, detached |
 
+A machine's row from the live store carries no SSH login. `withLogin` in `mods/fleet-view/editorpick.js` takes it from `hc machine ls` (never a relay's command); the Editor tab uses the same (task P30.SS2.SH6.T2).
+
 The check: `bun test test/editor-choice.test.ts test/fleet-view-t32-editor.test.ts`.
 
 ## Sprint class adapters
@@ -1427,6 +1429,7 @@ Decision D32; the code is `src/ask.ts`, `src/plan-gate.ts`; checks: `test/ask-in
 - **The go.** Each such Task carries `detail.ask_from`. `startRefusal` refuses its start, in every project, until `fleetctl task authorize` on it or anything above it, or the owner's override. No other Task is touched.
 - **`fleetctl task add --adhoc`** does the same as `fleetctl ask`, for a FleetView older than this.
 - **A bug's state** follows its feature: open while its Tasks wait, fixing while one is worked, closed when its fix Tasks are done or its Intake found nothing to build. A bug from before follows its one fix Task.
+- **Bugs in the live store (task P30.SS2.SH2.T2).** The watcher's feed and `fleetctl livestore rebuild` put each bug under `bugs`, `<machine>.<project>.<bug id>`, as `fleetctl bug list` gives it, its state too (`bugValues` in `src/livestore-feed.ts`). `<machine>._.sent` holds `{ unread: [project names] }`: this machine's bugs were sent, and the bugs of those projects could not be read there; what the store holds of them stays. The Bugs page names a machine without that value and never says "none" for it. Check: `bun test test/p30-c2-secrets-bugs.test.ts`; with `FLEET_LIVESTORE_TEST_DOCKER=1` it also runs on a real store in a throwaway container.
 
 ## Teardown and recovery
 
@@ -4082,7 +4085,7 @@ Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A
 - **What check refuses.** A missing required field (named by path, for example `effort` or `tools.allow`); a model its class does not have; an effort its harness cannot take, or `xhigh`/`max` outside the `orchestrator`, `machine` and `first-mate` ranks; an orchestrator-level template (rank `orchestrator`, `machine`, `first-mate`, `admiral`, `commodore` or `captain`) with `Edit`, `Write`, `MultiEdit` or `NotebookEdit` on its tool list, because levels 1 to 6 of the chain edit no code; empty skills outside a lieutenant; a skill that does not exist on this machine; an MCP server FleetCommand does not know; a `read_only` template with `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or a bare `Bash` on its tool list (a pattern such as `Bash(bun test:*)` is allowed); a slug that differs from its file name.
 - **Plugin skills.** A skill named `plugin:skill` is looked up at any depth under the plugin's `skills/` folder in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and `~/.claude/plugins/synced/<id>/<plugin>/` (also `<plugin>~gN`). Plain names use the skills library as before (`resolveTemplateSkills` in `src/skills.ts`).
 
-Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
+Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`. That Templates saves for "This project" straight after a start and again later: `bun test test/fleet-view-p30-templates-folder.test.ts`, and in a hidden window on a throwaway fleet `bun dev/p30-sh4-t1-window.ts <out folder> [fleet-view | fleet-view-lcars]` (task P30.SS2.SH4.T1).
 
 ### Templates from repeated work
 
