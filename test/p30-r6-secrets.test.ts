@@ -140,6 +140,25 @@ describe("the secrets on a machine joined to the live store", () => {
     expect(page()).toContain("No secrets yet");
   });
 
+  it("are counted by the real toolbar, drawn", async () => {
+    const bar = await load("toolbar.js");
+    answer = says(made(33));
+    await lib.loadSecrets();
+    sharedStore.set("mp.center", "mp-view");
+    sharedStore.set("mp.view", { kind: "secrets" });
+    const h = Object.create(bar.Header.prototype);
+    Object.assign(h, { projects: [], machines: [] });
+    const cx = {
+      notify: () => {},
+      spawn: () => {},
+      timer: { after: () => {} },
+      focus_handle: () => null,
+    };
+    const said = texts(h.render(cx)).join(" | ");
+    expect(said).toContain("Tokens & Access");
+    expect(said).toContain("33 secrets");
+  });
+
   it("have no column that is empty on every row", async () => {
     answer = says(made(2));
     await lib.loadSecrets();

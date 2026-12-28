@@ -15,6 +15,7 @@ import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
 import { projectsHeader } from "./projectsview.js";
 import { decisionsHeader, mailboxHeader } from "./decisions.js";
+import { secretsHeader } from "./secrets.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
 /** The map's line for the header. How many work and wait is asked at this draw: the map's own word is from its last one (P30.SS1.SH1.T63). */

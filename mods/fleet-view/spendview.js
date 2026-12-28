@@ -547,7 +547,8 @@ export function spendView(ws, t, cx) {
     return v_flex().gap(12).child(bar)
       .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
       .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
-      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
+      // Logs no machine has reported are not "No usage in the logs today" (task P30.SS2.SH4.T6).
+      .when(Boolean(S.err && L) && (L.tokens > 0 || !S.unreported?.length), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
       .child(historyCard(t));
   }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()

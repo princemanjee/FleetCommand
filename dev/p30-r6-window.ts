@@ -193,10 +193,16 @@ const shot = async (name: string, ms = 2500) => {
   const r = run("shot", join(out, `${name}.png`));
   if (r.status !== 0) check(false, `picture ${name}: ${r.stderr.trim()}`);
 };
-async function until(f: () => boolean, ms: number, what: string) {
+/** `quiet`: no pictures while it waits. Each one stops this program, and with it the store, which then tells the window of no change. */
+async function until(
+  f: () => boolean,
+  ms: number,
+  what: string,
+  quiet = false,
+) {
   const from = Date.now();
   while (!f() && Date.now() - from < ms) {
-    run("shot", join(tree, "frame.png"));
+    if (!quiet) run("shot", join(tree, "frame.png"));
     await sleep(300);
   }
   check(f(), `${what} (${Date.now() - from} ms)`);
@@ -265,7 +271,10 @@ else {
   }
   run("do", "layout.switch", "--name", look);
 }
+/** Every window: a part that could not be drawn is a failed check, whichever page it was on. */
 const close = async () => {
+  const said = run("status").stdout.match(/"errors": \[[^\]]*\]/)?.[0];
+  check(said === '"errors": []', `the window reports ${said}`);
   win?.close();
   win = undefined;
   await sleep(1500);
@@ -457,11 +466,6 @@ try {
         s["mp.decisions"]?.n === 1 && (s["mp.mailboxN"] ?? 0) === 0,
         `one decision waits: decisions ${s["mp.decisions"]?.n}, the Mailbox's own part ${s["mp.mailboxN"]}`,
       );
-      if (tag === "plain") {
-        go("shortcuts");
-        await shot("2-plain-shortcuts");
-        go("shortcuts");
-      }
       if (STEPS.includes("4")) {
         note("---- 4. the notice");
         const had = shared()["mp.notice"]?.at ?? 0;
@@ -476,14 +480,17 @@ try {
         pass();
         await until(
           () => (shared()["mp.notice"]?.at ?? 0) > had,
-          60_000,
+          150_000, // a hidden window looks once a minute, and its first look is silent
           "the notice came",
+          true,
         );
         note(`the notice says: ${JSON.stringify(shared()["mp.notice"])}`);
         await shot(`4-${tag}-notice`, 600);
       }
-      const errors = run("status").stdout.match(/"errors": \[[^\]]*\]/)?.[0];
-      check(errors === '"errors": []', `the window reports ${errors}`);
+      if (tag === "plain") {
+        go("shortcuts"); // last: the sheet stays open over the page
+        await shot("2-plain-shortcuts");
+      }
       await close();
     }
   }

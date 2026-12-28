@@ -16,6 +16,7 @@ import {
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
+import { projectRuns } from "./projectactivity.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
 import { lastLineFrom } from "./counts.js";
@@ -413,6 +414,8 @@ function row(ws, t, p, f, cols, on, toggle) {
 export function agentsSummary(ws, t, p) {
   const A = projectAgents(ws, p, { brief: true });
   const agents = [...A.on, ...A.asleep], facts = A.on;
+  // An agent that is only in the record still ran: the Activity card under this one lists its run (task P30.SS2.SH4.T6).
+  const over = agents.length ? 0 : Math.max(A.over, new Set(projectRuns(ws, p, null).map((r) => r.a)).size);
   const by = (k) => (k === "asleep" ? A.asleep.length : k === "working" ? A.working : facts.filter((f) => f.word === k).length);
   const stats = [["working", OK], ["waiting", WARN], ["asks", WARN], ["error", BAD], ["starting", t.dim], ["silent", BAD], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
@@ -422,7 +425,7 @@ export function agentsSummary(ws, t, p) {
     .child(cardHead(t, `Agents (${facts.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
-    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", A.over ? `None running, ${A.over} ended.` : "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", over ? `None running, ${over} ended.` : "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
     .when(agents.length > 0, (el) => el
       .child(h_flex().px(T.pad.card).pb(T.sp.md).gap(T.sp.lg).items_center().flex_wrap()
         .children(stats.map(([n, label, c]) => h_flex().gap(T.sp.sm).items_center()
