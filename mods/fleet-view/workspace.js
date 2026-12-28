@@ -230,7 +230,10 @@ export class Workspace {
       // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
       await livePageRead(cx);
       if (gone()) return;
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
+      // Assimilations needs neither the machines nor the projects: it is drawn before their programs answer, says itself
+      // that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
+      if (v.kind === "assimilations") { this.loadedKey = key; cx.notify(); }
+      const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
@@ -297,9 +300,6 @@ export class Workspace {
       if (v.kind === "decisions") await loadDecisions();
       if (v.kind === "shipslog") await loadShipsLog();
       if (v.kind === "assimilations") {
-        // Drawn at once, as the secrets: the page says itself that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
-        this.loadedKey = key;
-        cx.notify();
         await loadAssimilations();
         if (v.id) await loadAssimilation(v.id);
       }

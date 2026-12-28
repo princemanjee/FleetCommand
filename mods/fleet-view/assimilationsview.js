@@ -11,7 +11,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Popover } from "gpui-base";
 import { setShared, shared, readTextFile } from "herdr";
 import {
-  demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
+  demo, arr, fleetctlFor, fleetctlNow, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
  fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
 import { loadFleetChoices } from "./fleetsel.js";
@@ -51,7 +51,8 @@ async function readOwn() {
   if (S.ownBusy) return;
   S.ownBusy = true;
   try {
-    const r = await fleetctlFor("local", ["assimilation", "list"], { json: true }, 60000);
+    // Asked only by the page on screen: started at once, never behind the screens' long reads.
+    const r = await fleetctlNow("local", ["assimilation", "list"], { json: true }, 60000);
     if (r.ok && Array.isArray(r.json)) { S.own = r.json; S.ownErr = null; }
     else S.ownErr = String(r.err || "fleetctl gave no list").split("\n")[0];
   } catch (e) { S.ownErr = String(e?.message ?? e); } finally { S.ownBusy = false; S.ownAt = Date.now(); }
