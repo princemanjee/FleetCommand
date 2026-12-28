@@ -437,6 +437,9 @@ export async function runWindowCheck(
     FLEETCTL_NO_ROSTER_SYNC: "1",
     FLEETCTL_NO_HOME_PULL: "1",
     FLEETCTL_NO_SIGNING_CHECK: "1",
+    // The real Claude Code and Codex are not asked for their limits: Codex answers with the real account's figures
+    // even with a made-up home folder, and they would be in the pictures.
+    FLEETCTL_NO_LIMITS: "1",
   });
   if (win) env.LOCALAPPDATA = state;
   else env.XDG_STATE_HOME = state;
