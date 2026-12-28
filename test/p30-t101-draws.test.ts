@@ -12,7 +12,6 @@ const load = (file: string): Promise<Any> =>
   import(
     pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", file)).href
   );
-const undo = herdrMock.keepModState();
 const lib = await load("lib.js");
 const crew = await load("crew.js");
 const counts = await load("counts.js");
@@ -20,6 +19,8 @@ const model = await load("planmodel.js");
 const edit = await load("planedit.js");
 const reads = await load("pagereads.js");
 const drafts = await load("drafts.js");
+// After the last load: kept before it, the end took away what the modules hold, and every later file of the run failed.
+const undo = herdrMock.keepModState();
 afterAll(() => {
   edit.resetEditsForTest();
   undo();
