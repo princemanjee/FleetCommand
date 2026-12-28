@@ -189,11 +189,19 @@ describe("the Overview's Today card", () => {
       { id: "4", title: "d", status: "done", completed: at(4) },
       { id: "5", title: "e", status: "done" },
       { id: "6", title: "f", status: "blocked" },
+      // A Planet and the plan's decisions are no Tasks: the tiles above the card do not count them.
+      { id: "P1", level: "epic", title: "Harbour", status: "blocked" },
+      { id: "6.D1", title: "g", status: "blocked", hold: { state: "open" } },
+      { id: "3.D1", title: "h", status: "done", held: true, completed: at(5) },
     ];
+    const plain = counts.tasksOnly(mine);
     const ids = (l: Any[]) => l.map((r) => r.x.id);
     const day = counts.dayTasks(mine);
     expect(counts.dayTasks(mine)).toBe(day);
     expect(day.blocked.map((x: Any) => x.id)).toEqual(["6"]);
+    expect(day.blocked.length).toBe(
+      plain.filter((x: Any) => x.status === "blocked").length,
+    );
     expect(ids(day.begun)).toEqual(["2", "1"]);
     expect(ids(day.done)).toEqual(["4", "3", "5"]);
     expect(day.done[0].at).toBe(Date.parse(at(4)));
@@ -201,6 +209,24 @@ describe("the Overview's Today card", () => {
     mine[6].status = "done";
     lib.dropTaskCache();
     expect(counts.dayTasks(mine).blocked).toEqual([]);
+  });
+});
+
+describe("the part of a page on screen", () => {
+  it("is where the scroll stands, whatever the zoom, and unknown before the page is laid out", async () => {
+    const { Workspace } = await load("workspace.js");
+    const at = (y: number, height: number, window?: number) =>
+      Workspace.prototype.pageBand.call({
+        height: window,
+        pageScroll: {
+          offset: () => ({ x: 0, y }),
+          viewport_size: () => ({ width: 1547, height }),
+        },
+      });
+    expect(at(8864, 1019)).toEqual({ top: 8864, bottom: 9883 });
+    expect(at(0, 0, 1300)).toEqual({ top: 0, bottom: 1300 });
+    expect(at(0, 0)).toBe(null);
+    expect(Workspace.prototype.pageBand.call({})).toBe(null);
   });
 });
 

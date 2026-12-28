@@ -121,10 +121,11 @@ export function boardFacts(tasks) {
 export function dayTasks(tasks) {
   const f = boardFacts(tasks);
   if (f.day) return f.day;
-  const timed = (k, is) => f.tasks.filter(is).sort((a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? "")))
+  const own = tasksOnly(tasks); // as the tiles above the card count them: no Planet, no decision
+  const timed = (k, is) => own.filter(is).sort((a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? "")))
     .map((x) => ({ x, at: x[k] ? new Date(x[k]).getTime() : Number.NaN }));
   f.day = {
-    blocked: f.tasks.filter((x) => x.status === "blocked"),
+    blocked: own.filter((x) => x.status === "blocked"),
     begun: timed("started", (x) => x.status === "doing" || x.status === "review"),
     done: timed("completed", (x) => x.status === "done"),
   };

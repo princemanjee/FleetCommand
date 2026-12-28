@@ -138,11 +138,15 @@ export class Workspace {
     }, claimJob("view.band"));
     startDailyReport(cx);
   }
-  /** The part of the page's scroll on screen, { top, bottom } in the page's own pixels; null when that is not known. */
+  /**
+   * The part of the page's scroll on screen, { top, bottom } in the page's own pixels; null when that is not known. The handle
+   * gives the page's pixels already: at a zoom of 1.2, 8864 down and 1019 high was the end of a page of 9883 (28 Dec).
+   */
   pageBand() {
     try {
-      const zoom = settings().zoom || 1, high = this.pageScroll.viewport_size().height || this.height || 0, top = this.pageScroll.offset().y / zoom;
-      return high > 0 ? { top, bottom: top + high / zoom } : null;
+      // Not laid out yet (the page's first draw): the window's height, which is never less than the page's part of it.
+      const high = this.pageScroll.viewport_size().height || (this.height ?? 0) / Math.min(1, settings().zoom || 1), top = this.pageScroll.offset().y;
+      return high > 0 ? { top, bottom: top + high } : null;
     } catch { return null; } // no handle, or one that was released
   }
   // The page's own scroll, followed while a page asked where it stands (pageBand).
