@@ -39,6 +39,8 @@ const DAY = 86400000;
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2", OTHER = "#6f93c4";
 const GROUPS = [
   ["needs", "Needs you", WARN, "need you"],
+  // Task P30.SS2.SH5.T1: reported done, blocked or failed, and nothing happened to it since (src/unhandled-work.ts).
+  ["unseen", "Finished, not looked at", WARN, "not looked at"],
   ["working", "Working", OK, "working"],
   ["ready", "Ready", INFO, "ready"],
   ["done", "Done · 7 days", OK, "done in 7 days"],
@@ -308,20 +310,27 @@ function startReply(cx, it) {
 // Each draw asks for the waiting and the newly finished tasks; picking and sorting them out of every task took a third of the
 // time a draw may take (task P30.SS1.SH1.T13). Kept with the task list they are of, for a minute.
 const PICKED = new WeakMap();
+// Short: the row has little room, and the Task's title comes after it.
+const UNSEEN = { done: "Done", blocked: "Blocked", failed: "Failed", message: "Missed a chat line" };
+const unseenRow = ({ x, p }, m) => ({ key: `u:${p.slug}:${x.id}${m.kind === "message" ? `:${m.id}` : ""}`, dot: m.kind === "done" ? WARN : BAD, name: x.agent || "–", p, live: null, ts: m.at, taskId: x.id,
+  text: `${UNSEEN[m.kind] ?? m.kind} · #${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
 function pickedTasks(P) {
   const copies = taskCopies(P), had = PICKED.get(copies);
   if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;
   // The tile's seven days: today and the six before it. A rolling week listed 283 beside the tile's 259 (task P30.SS1.SH1.T27).
   const day0 = new Date(); day0.setHours(0, 0, 0, 0); day0.setDate(day0.getDate() - 6);
-  const todo = [], done = [], from = day0.getTime() - 1;
+  const todo = [], done = [], unseen = [], from = day0.getTime() - 1;
   for (const c of copies.values()) {
+    // The plan's own mark; one accepted or closed a moment ago leaves before its machine's watcher takes the mark off.
+    if (c.x.unhandled?.length && c.x.status !== "done" && !c.x.accepted) for (const m of c.x.unhandled) unseen.push(unseenRow(c, m));
     // Ready: nothing holds it. One with an open question or an unfinished Task before it was listed too (task P30.SS2.SH4.T6).
     if (c.x.status === "todo") { if (!taskWaits(c.x, c.p?.planItems ?? c.p?.tasks)) todo.push(c); }
     else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from && !isClosedDuplicate(c.x)) done.push(c);
   }
   todo.sort((a, b) => comparePicks(a.x, b.x) || ms(a.x.created) - ms(b.x.created));
   done.sort((a, b) => ms(b.x.completed) - ms(a.x.completed));
-  const got = { gen: taskCacheGen(), at: Date.now(), todo, done: done.map(({ x, p }) => ({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
+  unseen.sort((a, b) => ms(a.ts) - ms(b.ts)); // the longest wait first
+  const got = { gen: taskCacheGen(), at: Date.now(), todo, unseen, done: done.map(({ x, p }) => ({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
     text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] })) };
   PICKED.set(copies, got);
   return got;
@@ -405,7 +414,7 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
   const newest = (a, b) => ms(b.ts) - ms(a.ts);
   needs.sort((a, b) => a.rank - b.rank || newest(a, b));
   working.sort((a, b) => ms(a.ts) - ms(b.ts));
-  return { needs, working, ready, done: picked.done };
+  return { needs, unseen: picked.unseen, working, ready, done: picked.done };
 }
 
 // ------------------------------------------------------------ list
@@ -531,7 +540,7 @@ export function askBox(t, cx) {
 }
 function tabs(t, G) {
   const least = plansPartNow() ? "+" : ""; // as the tiles, for the two counted from the plans
-  const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" ? least : ""}`]);
+  const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" || g === "unseen" ? least : ""}`]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
       const on = S.filter === g;

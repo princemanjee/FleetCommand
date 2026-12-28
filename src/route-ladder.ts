@@ -270,8 +270,10 @@ export function ladderState(
     return v?.template === slug ? [v] : [];
   });
   let state = newState();
-  const events = [...changes, ...verdicts].sort((a, b) =>
-    a.at.localeCompare(b.at),
+  // At one time (a verdict and a switch in the same millisecond) the verdict counts first: it was given under the mode before.
+  const order = (e: ModeChange | RouteVerdict) => ("mode" in e ? 1 : 0);
+  const events = [...changes, ...verdicts].sort(
+    (a, b) => a.at.localeCompare(b.at) || order(a) - order(b),
   );
   for (const e of events)
     if ("mode" in e)

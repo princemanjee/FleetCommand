@@ -132,6 +132,11 @@ const FORMS: Array<[name: string, text: string, gone?: string[]]> = [
   ["Write-Output", `Write-Output "${PW}" | docker login --password-stdin`],
   ["echo to gh", `echo ${PW} | gh auth login --with-token`],
   ["echo to sudo", `echo ${PW} | sudo -S reboot`],
+  // Task P30.SS2.SH5.T1: these two worked and nothing held them to it.
+  ["echo to chpasswd", `echo "somebody:${PW}" | chpasswd`],
+  ["printf to chpasswd", `printf '%s\\n' 'somebody:${PW}' | chpasswd`],
+  ["echo to secret set", `echo ${PW} | gh secret set DEPLOY_TOKEN`],
+  ["printf to secret set", `printf '%s' "${PW}" | fleetctl secret set deploy`],
   ["echo to gpg", `echo ${PW} | gpg --batch --passphrase-fd 0 -d a.gpg`],
   ["a here-string", `docker login --password-stdin <<< "${PW}"`],
   ["DB_PW=", `DB_PW=${PW} bun test`],

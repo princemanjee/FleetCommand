@@ -448,6 +448,94 @@ describe("watcher supervisor rules (unit)", () => {
     expect(actions[0]?.kind).toBe("new_task");
   });
 
+  // Task P30.SS2.SH5.T1: on 28 Dec an agent whose question was answered got "New task for you" for its own Task.
+  test("an agent that waited for an answer and went on is not told its own Task is new", async () => {
+    const home = joinPath(PLAT, base, "u-went-on");
+    const repo = await makeSpacedock("wenton", home, [
+      { id: "T1", title: "Asked once", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const said = (state: string) =>
+      appendEvent(repo, {
+        kind: REPORT_KIND,
+        actor: "cmd-T1",
+        data: { state, line: state, key: "q" },
+      });
+    await appendEvent(repo, {
+      kind: DISPATCH_EVENT,
+      data: { task: "T1", class: "claude-code", kind: "build" },
+    });
+    await said("needs-decision");
+    const core = scriptedCore([
+      makeTerminal({
+        address: "t1",
+        labels: {
+          [LABEL_ROLE]: "commander",
+          [LABEL_SPACEDOCK]: dockName,
+          [LABEL_TASK]: "T1",
+        },
+      }),
+    ]);
+    const rt = createSupervisorRuntime(0);
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    await said("resolved");
+    await said("working");
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 31_000 });
+    expect(core.sent).toEqual([]);
+  });
+
+  // Task P30.SS2.SH5.T1: on 27 Dec a repair worker that paused was told "New task for you" and started the finished Task again.
+  test("a worker sent to repair a finished Task is never told of the Task as new or ready work", async () => {
+    const home = joinPath(PLAT, base, "u-repair");
+    const repo = await makeSpacedock("repair", home, [
+      { id: "T1", title: "Finished once", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const said = (state: string, more: Record<string, unknown> = {}) =>
+      appendEvent(repo, {
+        kind: REPORT_KIND,
+        actor: "cmd-T1",
+        data: { state, line: state, ...more },
+      });
+    const sent = () =>
+      appendEvent(repo, {
+        kind: DISPATCH_EVENT,
+        data: { task: "T1", class: "claude-code", kind: "build" },
+      });
+    await sent();
+    await said("done");
+    await sent(); // for the repair
+    await said("paused", { key: "merge" });
+    const core = scriptedCore([
+      makeTerminal({
+        address: "t1",
+        labels: {
+          [LABEL_ROLE]: "commander",
+          [LABEL_SPACEDOCK]: dockName,
+          [LABEL_TASK]: "T1",
+        },
+      }),
+    ]);
+    const rt = createSupervisorRuntime(0);
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    await said("working");
+    for (const now of [31_000, 61_000 + IDLE_READY_MS + READY_EVERY_MS])
+      await runSupervisorPass(core.client, rt, { fleetHome: home, now });
+    expect(core.sent).toEqual([]);
+
+    // Sent back, the whole Task is its agent's again.
+    await appendEvent(repo, {
+      kind: "task.rejected",
+      data: { task: "T1", words: "not yet" },
+    });
+    await sent();
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 100_000 + 2 * (IDLE_READY_MS + READY_EVERY_MS),
+    });
+    expect(core.sent.map((s) => s.text).join()).toContain("T1");
+  });
+
   test("dependency unblocked transitions waiting -> ready and nudges idle agent", async () => {
     const home = joinPath(PLAT, base, "u-unblock");
     const repo = await makeSpacedock("gamma", home, [
@@ -1348,6 +1436,7 @@ describe("watcher supervisor rules (unit)", () => {
       };
       const after = 2_000 + CHAT_NUDGE_EVERY_MS;
       return {
+        home,
         repo,
         core,
         scan,
@@ -1405,6 +1494,12 @@ describe("watcher supervisor rules (unit)", () => {
       expect(s.core.sent).toHaveLength(1);
       expect(s.logged).toHaveLength(1);
       expect(s.logged[0]).toContain("bob");
+      // bob has no Task to raise it on: the First Mate is told, once (task P30.SS2.SH5.T1).
+      s.boot();
+      await s.scan(3_000 + 2 * ASK_FRESH_MS);
+      const told = listPending(wakeQueuePaths(s.home));
+      expect(told).toHaveLength(1);
+      expect(told[0]?.line).toContain("a chat line for bob waited");
     });
 
     test("a message the agent has read in the meantime is not told", async () => {

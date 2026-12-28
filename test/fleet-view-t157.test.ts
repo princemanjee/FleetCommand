@@ -308,6 +308,19 @@ function startApp() {
     }
   });
 }
+/**
+ * A read of the Activity page works on real files before it starts its program, and the simulated clock does not wait for
+ * those: on a busy PC one begun before the layout was hidden started its program "minutes" after it (task
+ * P30.SS1.SH1.T132). This waits, on the real clock, until a read that has begun has its program.
+ */
+async function activityAtItsProgram() {
+  const act = (globalThis as Mod).__fvActivity;
+  const from = performance.now();
+  const started = () =>
+    starts.some((s) => s.args.includes("activity") && s.at >= act.busy);
+  while (act?.busy && !started() && performance.now() - from < 5000)
+    await new Promise((r) => setTimeout(r, 2));
+}
 function freshState() {
   queue.length = 0; // the old app's timers go with it
   starts = [];
@@ -481,6 +494,13 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     Main = (await import(`${MAIN}?t157`)).default;
     // Once the mod is loaded (on the real clock) and before anything of it runs.
     putBack = keepModState();
+    // A line an earlier test file left undelivered is sent and copied again on the timer lent here, and each try is a start.
+    const keep = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "ownerkeep.js"),
+      ).href
+    );
+    keep.setBackupForTest(null);
     setHomes({ home: base, appHome });
     setReadTextFileHandler(async () => null);
     setNextCommand(() => new Promise(() => {})); // no command comes while the screens run
@@ -553,6 +573,7 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       const start = now;
       startApp();
       await runUntil(start + MIN);
+      await activityAtItsProgram();
       if (hide === "window")
         setWindowState({ buttons: false, active: false, platform: "win32" });
       else sharedStore.set("layout", "main");
