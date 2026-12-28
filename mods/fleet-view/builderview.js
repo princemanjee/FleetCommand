@@ -19,7 +19,7 @@ const S = (globalThis.__fvBuilder ??= {
   step: 0, drafting: false, draftErr: "", drafted: null,
   kits: null, kitErr: "", kitBusy: false,
   preview: null, pvKey: "", pvWanted: "", pvBusy: false, pvAt: 0, root: "", rows: [],
-  saving: false, saved: null, saveErr: "", usedOn: null, useErr: "", using: false, dev: "",
+  saving: false, saved: null, saveErr: "", usedOn: null, useErr: "", using: false,
 });
 
 export const builderOpen = () => S.open;
@@ -180,10 +180,9 @@ export function devBuilder(op, arg = "") {
 }
 async function devBuilderNow(op, arg) {
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
-  const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}`; };
-  note("heard");
-  if (!demo()) await until(() => S.root, 90000); // the project's folder, given by the page once its list is read
+  // Open first: waiting for the project's folder before opening left the builder shut for up to 90 s (task P30.SS2.SH4.T3).
   if (!S.open || op === "new") openBuilder({ root: S.root, rows: S.rows }); // `new` always starts a blank draft
+  if (!demo()) await until(() => S.root, 90000); // the project's folder, given by the page once its list is read
   await loadBuilder();
   await until(() => S.inputs.slug);
   const d = S.draft;
@@ -215,7 +214,6 @@ async function devBuilderNow(op, arg) {
     else if (k === "tool") d.tools = B.removeFrom(d, "tools", S.preview, v);
   } else if (op === "bsave") { await until(() => !S.pvBusy && S.pvKey === callKey(S.draft)); await saveAgent(cx); }
   else if (op === "use") { setVal("task", arg); await useOnTask(cx); }
-  note(S.saveErr ? "refused" : "done");
 }
 
 // ------------------------------------------------------------ the view
@@ -402,7 +400,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
       .child(button(t, "mp-bld-back", "Templates", (_e, cx2) => { onBack(cx2); }, { small: true, ghost: true, iconName: "chevron-left" }))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(T.text.base).font_semibold().whitespace_nowrap().child("New agent"))
-        .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(`Every way fills one draft${S.dev ? ` · ${S.dev}` : ""}`))))
+        .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child("Every way fills one draft"))))
     .child(ways);
 
   const leftCard = (narrow ? card(t, "mp-bld-left").w_full() : card(t, "mp-bld-left").flex_1()).min_w(0).child(head).child(left);
