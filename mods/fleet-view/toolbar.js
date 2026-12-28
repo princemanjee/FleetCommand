@@ -9,7 +9,7 @@ import {
   crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
-  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs } from "./lib.js";
+  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -277,13 +277,21 @@ export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["t
 export const VM_TABS = [["overview", "Overview"], ["services", "Services"], ["editor", "Editor"], ["access", "Access"], ["settings", "Settings"]];
 // Opens a sub-view of the current project / machine (the machine Editor starts the editor).
 export function pickTab(k) {
+  // Task P30.SS2.SH4.T12: the First Mate's plan is FleetCommand's, on its own page.
+  const at = view(), planOf = PLAN_TABS.has(k) && at.kind === "project" && !isLooseSlug(at.slug) ? planSlugOf(at.slug) : at.slug;
+  if (planOf && planOf !== at.slug) { selectProject(planOf, k); showCenter("mp-view"); return; }
   const v = view();
   if (v.kind === "project" && v.tab === "agent") setShared("mp.view", { kind: "project", slug: v.slug, tab: k, ...(v.via ? { via: v.via } : {}) });
   else openTab(k);
   if (v.kind === "vm" && k === "editor") modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(v.name));
   else showCenter("mp-view");
 }
-export function tabsOf(v) { return v.kind === "vm" ? VM_TABS : v.kind === "project" && !isLooseSlug(v.slug) && v.via !== "agents" ? PROJECT_TABS : []; }
+const PLAN_TABS = new Set(["plan", "board"]);
+export function tabsOf(v) {
+  if (v.kind === "vm") return VM_TABS;
+  if (v.kind !== "project" || isLooseSlug(v.slug) || v.via === "agents") return [];
+  return !v.slug || planSlugOf(v.slug) ? PROJECT_TABS : PROJECT_TABS.filter(([k]) => !PLAN_TABS.has(k)); // a Herdr space has no plan
+}
 // Ctrl+Tab / Ctrl+Shift+Tab (and ←/→ on the focused tab bar): next / previous tab, wrapping.
 export function stepTab(d) {
   const v = view();

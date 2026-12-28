@@ -3486,6 +3486,15 @@ Checks: `bun test test/fleet-view-chat-owner-use.test.ts test/p30-sh4-t7-typed-l
 
 Checks: `bun test test/chat-answer-shape.test.ts`. In the real hidden window: `dev/p30-sh4-t7-chat-window.ts` (above) with its step `answer <who> <file>`, which gives a stand-in agent its next answer.
 
+### The chat's box and the terminal on show (task P30.SS2.SH4.T12)
+
+- **Who gets the line.** `agentOnShow` in `lib.js` says which agent's terminal the centre shows. `followTerminal` in `chat.js` gives the box to that agent while its terminal is on show, and back to whom it wrote to before when it is left. The supervisor's and the Orchestrator's own terminals pick their own chats. The line under the box (`mp-chat-hint`) names the agent and its machine before anything is sent. A terminal in the look-over dialog does not count: that dialog takes typing itself.
+- **Typed once.** `typeTerminal` sends the line with `hc send` to the terminal's address, on whatever machine it is, one line after the other. It is kept as the owner's input without an `act`, so nothing sends it again: a late "yes" could answer another question. A line that failed goes back to the box, or says "Not delivered" in the chat when the box holds new words.
+- **Only the owner's press.** Any program can run a palette command, so `fleet-view.chat-send:<text>` is refused for an agent's terminal unless the window's Herdr home is a temporary folder, as a proof's is.
+- **A space without a plan.** `planSlugOf` in `lib.js` gives the project whose plan a space shows: FleetCommand for the supervisor's space, none for another Herdr space.
+
+Checks: `bun test test/p30-sh4-t12-chat-to-terminal.test.ts`. In the real hidden window, with made-up agents in two private cores: `bun dev/p30-sh4-t12-window.ts <out folder> [fleet-view | fleet-view-lcars]` sends lines from the box and checks which agent got each one.
+
 ### What the window says is what it shows (task P30.SS2.SH4.T5)
 
 Nine faults read in one picture of the owner's own window on 25 Dec 2026. Each has one rule:
