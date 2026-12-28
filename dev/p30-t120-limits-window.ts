@@ -82,17 +82,17 @@ const shot = (name: string) => {
   note(`picture ${name}: ${r.status === 0 ? "saved" : r.stderr}`);
 };
 /** What the window holds: the values its status bar and Dashboard draw. */
-const held = (): Limits | null => {
+const value = (key: string) => {
   try {
     return (
-      JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
-        "mp.limits"
-      ] ?? null
+      JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[key] ??
+      null
     );
   } catch {
     return null;
   }
 };
+const held = (): Limits | null => value("mp.limits");
 const until = async <T>(get: () => T | null, ms: number): Promise<T | null> => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
     const v = get();
@@ -116,7 +116,12 @@ try {
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
   writeFileSync(
     join(appHome, "shared.json"),
-    JSON.stringify({ "frame.welcomed": "finished", layout: "fleet-view" }),
+    JSON.stringify({
+      "frame.welcomed": "finished",
+      layout: "fleet-view",
+      // The Dashboard's lower part, where the limits stand, without the tiles above it.
+      "mp.devDashSkip": 2,
+    }),
   );
   writeFileSync(
     join(appHome, "window.json"),
@@ -155,13 +160,18 @@ try {
   const x = first?.codex;
   note(`window: Codex ${x?.ok ? JSON.stringify(x) : `not read: ${x?.err}`}`);
 
-  run(["do", "fleet-view.dashboard"]);
-  await sleep(6000);
+  // The Dashboard has its lists once it says how its refresh went. It is opened from another page, so it is drawn anew.
+  const drawn = async () => {
+    run(["do", "fleet-view.templates"]);
+    await sleep(2000);
+    run(["do", "fleet-view.dashboard"]);
+    await sleep(4000);
+  };
+  await drawn();
+  const lists = await until(() => value("mp.dashRefresh"), 60_000);
+  note(`the Dashboard's lists: ${JSON.stringify(lists?.steps ?? "not read")}`);
+  await drawn();
   shot("dashboard-and-status-bar");
-  writeFileSync(
-    join(out, "status.json"),
-    run(["do", "fleet-view.probe"]).stdout,
-  );
 
   const t0 = c?.ok ? c.at : null;
   const newer = await until(() => {
@@ -172,6 +182,7 @@ try {
     newer !== null,
     `a newer reading came by itself: ${t0}, then ${newer ?? "none"}`,
   );
+  await drawn();
   shot("dashboard-a-reading-later");
 } finally {
   writeFileSync(join(out, "checks.txt"), `${lines.join("\n")}\n`);
