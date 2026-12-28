@@ -113,6 +113,7 @@ export function repeatedMistakes(items: readonly PlanItem[]): {
       if (p?.task !== undefined) g.done = `Task ${p.task}`;
       else if (p?.dropped)
         g.done ??= `turned down after the retro of ${item.id}`;
+      else if (f.decided !== undefined) g.done ??= f.decided;
       else if (f.done && /^(?:Task |trial template )/.test(f.done))
         g.done ??= f.done;
     }
