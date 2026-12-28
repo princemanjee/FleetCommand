@@ -73,7 +73,9 @@ const KEPT = 0.6;
 /** The banner and the marks of age: about the store, not the page's content. */
 const ABOUT_STORE = /live store|\bas of\b/i;
 const AGE = /\bas of (?:\d{1,2}:\d{2}|\d{1,2} [A-Z][a-z]{2}|earlier)/;
-const NONE = /^(?:no |nothing |none\b)/i;
+/** A sentence that says there is nothing. A bare count ("Nothing blocked", a row's "no task") is not one. */
+const NONE =
+  /^(?:no \S.*\b(?:yet|here)\b|nothing (?:waits|here|yet|saved)|no (?:open )?(?:decisions|agents|plans|machines|services|projects|messages|bugs|secrets|pull requests)\b)|\bhosts no\b/i;
 
 const wordsOf = (parts: Part[], role: string): string[] | undefined => {
   const mine = parts.filter((p) => p.part.split(" ")[0] === role);
@@ -100,6 +102,19 @@ const chatOpen = (parts: Part[]) =>
       p.part.split(" ")[0] === "chat" &&
       p.controls?.some((c) => c.name.startsWith("field:")),
   );
+
+/** A page or chat that says there is nothing where the same page, visited before, did not. */
+export function newNothing(before: Part[], now: Part[]): BadFinding[] {
+  return ["view", "chat"].flatMap((role) => {
+    const old = new Set((wordsOf(before, role) ?? []).map(like));
+    const none = wordsOf(now, role)?.find(
+      (w) => NONE.test(w.trim()) && !old.has(like(w)),
+    );
+    return none
+      ? [{ rule: "none", part: role, text: `the ${role} now says "${none}"` }]
+      : [];
+  });
+}
 
 /** What is wrong with the window on one day, held against the same page on a good day. */
 export function judgeBad(day: PlayId, base: Part[], now: Part[]): BadFinding[] {
@@ -137,8 +152,7 @@ export function judgeBad(day: PlayId, base: Part[], now: Part[]): BadFinding[] {
         );
     }
     const old = new Set(before.map(like));
-    const none = words.find((w) => NONE.test(w.trim()) && !old.has(like(w)));
-    if (none) say("none", role, `the ${role} now says "${none}"`);
+    out.push(...newNothing(base, now).filter((f) => f.part === role));
     // Under a slow store a loading line beside the kept content is true.
     const loading = words.find((w) => isLoading(w) && !old.has(like(w)));
     if (loading && day !== "slow" && !ABOUT_STORE.test(loading))

@@ -14,6 +14,7 @@ import {
   badVerdict,
   idleScreen,
   judgeBad,
+  newNothing,
   PLAYS,
   type PlayId,
   renderBadReport,
@@ -114,22 +115,45 @@ export async function playBadDays(
     }
   };
 
+  const open = async (spec: PageSpec, picture: string, atMost: number) => {
+    for (const c of spec.first ?? []) {
+      b.run(["do", c]);
+      await sleep(1500);
+    }
+    b.run(["do", spec.go]);
+    const shot = await look(picture, atMost);
+    for (const undo of spec.after ?? []) b.run(["do", undo]);
+    return shot;
+  };
+
+  /**
+   * Every page once, before any day: a page remembers its last tab and choice, so only from the second visit on do all
+   * the days start from the same window.
+   */
+  const first: Part[][] = [];
+  const warmUp = async () => {
+    for (const [i, spec] of b.pages.entries()) {
+      first[i] = (
+        await open(spec, `first-visit-${spec.id}.png`, GOOD_DAY_AT_MOST)
+      ).parts;
+      b.out_(`  first visit, page ${i + 1}/${b.pages.length}: ${spec.title}`);
+    }
+  };
+
   const walk = async (day: PlayId) => {
     const n = PLAYS.findIndex((p) => p.id === day);
     for (const [i, spec] of b.pages.entries()) {
-      for (const c of spec.first ?? []) {
-        b.run(["do", c]);
-        await sleep(1500);
-      }
-      b.run(["do", spec.go]);
-      const shot = await look(
+      const shot = await open(
+        spec,
         `bad-${day}-${spec.id}.png`,
         day === "normal" ? GOOD_DAY_AT_MOST : AT_MOST,
       );
-      for (const undo of spec.after ?? []) b.run(["do", undo]);
       if (day === "normal") base[i] = shot.parts;
       const before = base[i];
       const findings = before ? judgeBad(day, before, shot.parts) : [];
+      // The good day is held against itself above; a "nothing" the first visit did not say is wrong there too.
+      if (day === "normal")
+        findings.push(...newNothing(first[i] ?? [], shot.parts));
       if (shot.withheld)
         findings.push({ rule: "private", part: "view", text: shot.withheld });
       (rows[i] as BadRow).cells[day] = {
@@ -183,14 +207,27 @@ export async function playBadDays(
     b.run(["do", "fleet-view.go:project:sample-shop@overview"]);
     await look("bad-busy-before-line.png", GOOD_DAY_AT_MOST);
     let wrong =
-      (await press({ part: "chat", name: "mp-chat-fm" })) ??
+      (await press({ part: "chat", name: "mp-chat-to-first-mate" })) ??
       (await press({ part: "chat", name: "field:*", text: line })) ??
       (await press({ part: "chat", name: "mp-chat-send" }));
+    const sent = Date.now();
     await sleep(3000);
+    const there = (c: Capture) =>
+      c.parts.some(
+        (p) =>
+          p.part.split(" ")[0] === "chat" &&
+          p.words.some((w) => w.includes(line)),
+      );
     const shot = await b.take(3, "bad-busy-first-mate.png");
-    const chat = shot.parts.filter((p) => p.part.split(" ")[0] === "chat");
-    if (!wrong && !chat.some((p) => p.words.some((w) => w.includes(line))))
-      wrong = "the line sent is not in the chat 3 s after it was sent";
+    if (!wrong && !there(shot)) {
+      // It is due at once; how long it really takes is said too.
+      let shown = false;
+      while (!shown && Date.now() - sent < 30_000) {
+        await sleep(3000);
+        shown = there(await b.take(30, "bad-busy-first-mate-later.png"));
+      }
+      wrong = `the line sent is not in the chat 3 s after it was sent; ${shown ? `it showed after ${Math.round((Date.now() - sent) / 1000)} s` : "nor within 30 s"}`;
+    }
     extra(MATE_ROW, "busy", {
       findings: wrong ? [{ rule: "line", part: "chat", text: wrong }] : [],
       ...(shot.picture ? { picture: shot.picture } : {}),
@@ -315,6 +352,7 @@ process.stdin.on("data", (d) => appendFileSync(${JSON.stringify(got)}, d));
   let failed: string | undefined;
   try {
     // The good day is walked first whatever was asked: every other day is held against it.
+    await warmUp();
     await walk("normal");
     if (days.includes("slow")) {
       await b.mood("slow");

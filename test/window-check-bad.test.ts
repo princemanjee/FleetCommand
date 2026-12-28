@@ -7,6 +7,7 @@ import {
   badVerdict,
   idleScreen,
   judgeBad,
+  newNothing,
   PLAYS,
   renderBadReport,
   settled,
@@ -80,6 +81,23 @@ describe("while the store is away", () => {
   test("a new claim of nothing is red", () => {
     const now = shot([BANNER, ...PAGE, "No decisions yet"], CHAT, AWAY);
     expect(rules("silent", now)).toContain("none");
+  });
+  test("a count of none that is true of the plan is not a claim of nothing", () => {
+    const counts = [...PAGE, "Nothing blocked", "no task"];
+    const now = shot([BANNER, ...counts], [BANNER, ...CHAT], AWAY);
+    expect(rules("silent", now)).toEqual([]);
+    const gone = shot(
+      [BANNER, ...PAGE, "sample-mac hosts no service."],
+      [BANNER, ...CHAT],
+      AWAY,
+    );
+    expect(rules("silent", gone)).toEqual(["none"]);
+  });
+  test("on the good day only a new claim of nothing is held against the first visit", () => {
+    const later = shot(["Other tab", "Loading…"], CHAT, LIVE);
+    expect(newNothing(BASE, later)).toEqual([]);
+    const none = shot(["sample-mac hosts no service."], CHAT, LIVE);
+    expect(newNothing(BASE, none).map((f) => f.rule)).toEqual(["none"]);
   });
   test("a page or chat that does not say how old it is, is red", () => {
     const found = judgeBad("silent", BASE, shot(PAGE, CHAT, AWAY));
