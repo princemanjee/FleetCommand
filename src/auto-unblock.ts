@@ -30,7 +30,7 @@ import { defaultCore, sendInbox, tellAgent } from "./inbox.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { readPlan } from "./plan-store.ts";
-import { lackingProof, settleReviews } from "./review-close.ts";
+import { type LooksDone, lackingProof, settleReviews } from "./review-close.ts";
 import { selfCommand } from "./self-command.ts";
 
 /** How the worker was reached: told, none running, or not known (the core did not answer). */
@@ -44,6 +44,8 @@ export interface AutoUnblockDeps {
   firstMate: (task: string, title: string, why: string) => void;
   /** All Tasks in review with no proof, when one joined them. */
   unproven?: (tasks: string[]) => void;
+  /** An open Task that only looks finished, once for each state it is in (task P30.SS1.SH1.T126). */
+  looksDone?: (l: LooksDone, title: string) => void;
   /** The other machine that holds a Task's done report, when one does. */
   reportedOn?: (task: string) => Promise<string | undefined>;
   log?: (line: string) => void;
@@ -61,6 +63,17 @@ interface State {
   dispatched: Record<string, number>;
   /** The Tasks with no proof the First Mate was told of last. */
   unproven: string[];
+  /** The Tasks that only look finished the First Mate was told of, each with its state (`looksKey`). */
+  looks: string[];
+}
+
+/** A Task that only looks finished and why, without the commits: a new commit alone is no new state. */
+export const looksKey = (l: LooksDone): string =>
+  `${l.task} ${l.kind} ${Bun.hash(l.why.replace(/\b[0-9a-f]{8,}\b/g, "")).toString(36)}`;
+
+/** The one line the First Mate gets for an open Task that only looks finished. */
+export function looksDoneLine(l: LooksDone, title: string): string {
+  return `${l.task}${title === "" ? "" : ` "${title}"`} is open and looks finished, and was not closed: ${l.why}. Yours to look at, not the owner's`;
 }
 
 /** The one line the First Mate gets for the Tasks in review that have no proof. */
@@ -80,9 +93,10 @@ function readState(root: string): State {
       done: v.done ?? [],
       dispatched: v.dispatched ?? {},
       unproven: v.unproven ?? [],
+      looks: v.looks ?? [],
     };
   } catch {
-    return { done: [], dispatched: {}, unproven: [] };
+    return { done: [], dispatched: {}, unproven: [], looks: [] };
   }
 }
 
@@ -109,8 +123,22 @@ export async function autoUnblockPass(
   const told = readState(root);
   const bare = lackingProof(settled.unproven);
   if (bare.some((id) => !told.unproven.includes(id))) d.unproven?.(bare);
-  if (bare.join() !== told.unproven.join())
-    writeState(root, { ...told, unproven: bare });
+  // One line for each open Task that only looks finished, once for each state it is in (task P30.SS1.SH1.T126).
+  const open0 = readPlan(root)?.items ?? [];
+  const looks = settled.looks.map((l) => ({ ...l, key: looksKey(l) }));
+  for (const l of looks)
+    if (!told.looks.includes(l.key))
+      d.looksDone?.(l, open0.find((i) => i.id === l.task)?.title ?? "");
+  // What was told of a Task still open is kept, so a state it comes back to is not told again.
+  const kept = told.looks.filter((k) =>
+    open0.some((i) => i.status !== "done" && k.startsWith(`${i.id} `)),
+  );
+  const named = [...new Set([...kept, ...looks.map((l) => l.key)])];
+  if (
+    bare.join() !== told.unproven.join() ||
+    named.join("\n") !== told.looks.join("\n")
+  )
+    writeState(root, { ...told, unproven: bare, looks: named });
 
   await holdBlockedTasks(root);
   // Only the plan home writes the answer (task P10.SS1.SH1.T108); every machine follows it up below.
