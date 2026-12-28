@@ -97,6 +97,8 @@ export interface RepoSnapshot {
   refs: Map<string, string>;
   /** The commits among those that are in the default branch (origin's where there is an origin). */
   inDefault: Set<string>;
+  /** Filled as the sweep goes: where the Task branches in `refs` stand. */
+  tips?: Set<string>;
   /** Filled as the sweep goes: the commits made straight on a default branch commit, read once. */
   direct?: Map<string, DirectCommit[]>;
   /** Filled as the sweep goes: the subjects of the merge commits on a default branch commit, read once. */
@@ -342,6 +344,13 @@ export function inDefaultBranch(
   commit: string,
 ): boolean {
   if (snap.inDefault.has(commit)) return true;
+  // A branch the snapshot has and does not list as in it is not: git need not be asked.
+  snap.tips ??= new Set(
+    [...snap.refs]
+      .filter(([ref]) => ref.includes(`/${BERTH_BRANCH_PREFIX}`))
+      .map(([, at]) => at),
+  );
+  if (snap.tips.has(commit)) return false;
   const tip = defaultTip(snap);
   return (
     tip !== undefined &&

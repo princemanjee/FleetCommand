@@ -16,8 +16,10 @@ import {
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -49,6 +51,8 @@ import {
   MERGED_WORDS,
   settleReviews,
 } from "../src/review-close.ts";
+import { wakeQueuePaths } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-lands-with-")));
@@ -644,6 +648,52 @@ describe("a Task that only looks finished", () => {
     await autoUnblockPass(dir, deps);
     expect(told).toHaveLength(2);
     expect(told[1]).toStartWith(`tie ${B}`);
+  });
+
+  test("a running watcher queues one wake for it, which does not call it ready for review", async () => {
+    const dir = project(landed(A), task(B, "todo", note(`Built in ${A}.`)));
+    const { pending } = wakeQueuePaths(fleetHome);
+    const wakes = () =>
+      (existsSync(pending) ? readdirSync(pending) : [])
+        .filter((f) => f.endsWith(".json") && !f.startsWith("."))
+        .map((f) => JSON.parse(readFileSync(join(pending, f), "utf8")))
+        .filter((w) => w.spacedock === `project${n}` && w.line.includes(B));
+    const stop = new AbortController();
+    const until = Date.now() + 20_000;
+    let after = 0;
+    await runWatcher({
+      fleetHome,
+      connect: null,
+      pollMs: 50,
+      verifyMs: null,
+      landMs: null,
+      monitorMs: null,
+      clonesMs: null,
+      rosterMs: null,
+      presenceMs: null,
+      berthPushMs: null,
+      providerMs: null,
+      routeMs: null,
+      memoryMs: null,
+      kernelMs: null,
+      brandMs: null,
+      budgetCheckMs: null,
+      supervisorMs: null,
+      nudgePollMs: null,
+      chatPollMs: null,
+      unblockMs: 100,
+      signal: stop.signal,
+      onPass: () => {
+        if (wakes().length > 0) after++;
+        if (after > 20 || Date.now() > until) stop.abort();
+      },
+    });
+    expect(wakes()).toHaveLength(1);
+    const { line } = wakes()[0] as { line: string };
+    expect(line).toContain("looks finished, and was not closed");
+    expect(line).toContain(`fleetctl task lands-with ${B} ${A}`);
+    expect(line).not.toContain("ready for review");
+    expect(item(dir, B).status).toBe("todo");
   });
 });
 

@@ -519,7 +519,9 @@ function judge(l: Look, t: PlanItem): Verdict | undefined {
   const done = review || reportedDone(l, t);
   if (l.line !== undefined && tips.length > 0 && from > 0) {
     if (missing === undefined) {
-      const ins = tips
+      // Its own merge is found by its name alone; only another Task's has to be looked for commit by commit.
+      const own = mergeOfTask(l.line, t.id, from);
+      const ins = (own === undefined ? tips : [])
         .map((s) => ({
           s,
           by: broughtInBy(l.root, l.line as MainLine, s),
@@ -528,7 +530,8 @@ function judge(l: Look, t: PlanItem): Verdict | undefined {
           (x) => x.by !== undefined && (madeAt(l.root, x.s) ?? 0) + 999 >= from,
         )
         .sort((a, b) => (b.by?.at ?? 0) - (a.by?.at ?? 0));
-      const by = ins[0]?.by;
+      const by =
+        own === undefined ? ins[0]?.by : { merge: own, at: 0, task: t.id };
       const carrier =
         by?.task === undefined || by.task === t.id
           ? undefined
@@ -556,13 +559,13 @@ function judge(l: Look, t: PlanItem): Verdict | undefined {
         );
     }
     if (done && !review) {
-      const own = mergedProof(l.root, t.id, {
+      const proof = mergedProof(l.root, t.id, {
         records: l.records,
         since: ms(t.started),
         fresh: true,
         ...(l.snap === undefined ? {} : { snap: l.snap }),
       });
-      if (own.merged) {
+      if (proof.merged) {
         const held = blocked ?? gate();
         return held === undefined
           ? { close: "own" }
