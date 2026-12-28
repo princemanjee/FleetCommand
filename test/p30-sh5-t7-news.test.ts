@@ -349,4 +349,10 @@ describe("the team chat is told", () => {
     ).toBe("Fix at for the owner:");
     expect(cleanWords("x".repeat(400)).length).toBeLessThanOrEqual(120);
   });
+
+  test("a title with @name wakes nobody: the @ is taken off", () => {
+    expect(cleanWords("Ask @first-mate and @all about the menu")).toBe(
+      "Ask first-mate and all about the menu",
+    );
+  });
 });

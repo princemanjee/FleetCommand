@@ -73,6 +73,8 @@ export function cleanWords(s: string, max = 120): string {
     .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, " ")
     .replace(/fleet admiral/gi, "owner")
     .replace(/[*_]/g, "")
+    // An @name in a chat line wakes that agent.
+    .replace(/@/g, "")
     .replace(/\s+/g, " ")
     .trim();
   return t.length > max ? `${t.slice(0, max - 3).trimEnd()}...` : t;
