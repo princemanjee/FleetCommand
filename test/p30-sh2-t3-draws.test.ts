@@ -1,9 +1,20 @@
 // Task P30.SS2.SH2.T3: the plan's rows, the Artifacts Map and the chat make only what is near the part on screen, and the page
 // stays as long, with every line at its place.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type RecordedElement, setRecordElements } from "./herdr-mod-mock.ts";
+import {
+  keepModState,
+  type RecordedElement,
+  setRecordElements,
+} from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
 type Any = any;
@@ -25,9 +36,28 @@ beforeAll(async () => {
   chat = await load("chat.js");
   map = await load("mapview.js");
   kit = await import(GPUI);
+});
+// Where the files of one run share the mod's modules (seen on Windows), these are the same objects for all of them: each
+// test starts from their start values, set in place, and puts back what it found.
+let restore = () => {};
+beforeEach(() => {
+  restore = keepModState();
+  const G = globalThis as Any;
+  Object.assign(G.__fvMap, {
+    ...{ pos: {}, more: {}, sel: null, kb: null, filter: null, W: 0, H: 0 },
+    ...{ pan: { x: 0, y: 0 }, zoom: 1, blkTop: 0, blkTasks: 0 },
+  });
+  Object.assign(G.__fvArt, { sel: null, tab: "plan", body: {}, open: {} });
+  G.__fvPlanEditUi.forms.clear();
+  G.__fvPlanEditUi.dropped.clear();
+  Object.assign(G.__fvPlanEditUi, { menu: null, drag: null, dragged: 0 });
+  G.__fvPlanLabels.clear();
   setRecordElements(true);
 });
-afterAll(() => setRecordElements(false));
+afterEach(() => {
+  setRecordElements(false);
+  restore();
+});
 
 const ops = (el: Any): Any[] => (el as RecordedElement)?.__ops ?? [];
 const arg = (el: Any, op: string) => ops(el).find(([o]) => o === op)?.[1]?.[0];
@@ -306,7 +336,6 @@ describe("the Map", () => {
     map.packZones(G, ships);
     const [, y0, , y1] = map.ZONES.blocked.rect;
     expect((y1 - y0) * G.ih - S.blkTop).toBeGreaterThanOrEqual(76);
-    S.blkTasks = 0;
   });
 });
 

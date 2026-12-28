@@ -18,10 +18,11 @@ const until = async (ok: () => boolean, ms: number) => {
   for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await wait(20);
   return ok();
 };
+const timers = new Set<ReturnType<typeof setTimeout>>();
 const cx: Any = {
   spawn: (f: Any) => void Promise.resolve(f(cx)).catch(() => {}),
   timer: {
-    after: (ms: number, f: Any) => setTimeout(() => f(cx), ms),
+    after: (ms: number, f: Any) => timers.add(setTimeout(() => f(cx), ms)),
     every: () => ({ cancel() {} }),
   },
   notify: () => {},
@@ -78,6 +79,9 @@ beforeEach(() => {
 afterEach(async () => {
   lib.claimJob("status");
   await wait(30);
+  // A timer still to come would ask the next file's fake programs.
+  for (const id of timers) clearTimeout(id);
+  timers.clear();
   clean();
   restore();
 });
