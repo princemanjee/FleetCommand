@@ -1417,7 +1417,7 @@ async function chatNudgePass(
   o: WatchOptions,
 ): Promise<void> {
   if (o.connect === null) return;
-  if (!hasPendingChatMessages(runtime, o.fleetHome)) return;
+  if (!hasPendingChatMessages(runtime, o.fleetHome, o.log)) return;
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
@@ -1426,10 +1426,11 @@ async function chatNudgePass(
     const actions = await scanChatNudges(client, runtime, {
       fleetHome: o.fleetHome,
       thresholds: o.supervisor,
+      log: o.log,
     });
     for (const a of actions) o.log?.(`supervisor [${a.kind}]: ${a.detail}`);
   } catch (e) {
-    o.log?.(`chat nudges: ${e instanceof Error ? e.message : String(e)}`);
+    o.log?.(`chat nudges:${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
   }
