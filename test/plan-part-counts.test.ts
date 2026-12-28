@@ -17,6 +17,9 @@ const { livePage }: Any = await import(mod("tasksmodel.js"));
 const art: Any = await import(mod("artifacts.js"));
 const dash: Any = await import(mod("dashboard.js"));
 const LIVE = (globalThis as Any).__fvLive;
+// What these tests leave in the mod (the side list's projects, the values) is put back at the end: every file of one
+// process shares it, and the next one's first window would list this file's projects as read.
+const restore = mock.keepModState();
 
 const SLUG = "mac:Alpha";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -152,7 +155,8 @@ beforeEach(() => {
   lib.setLiveState({ phase: "live" });
 });
 
-afterAll(() => {
+afterAll(async () => {
+  await sleep(30); // a list still being read ends first
   Object.assign(LIVE, {
     values: new LiveValues(),
     held: false,
@@ -164,6 +168,7 @@ afterAll(() => {
   lib.setLiveStepper(null);
   lib.setLiveState({ phase: null });
   mock.resetSharedStore();
+  restore();
 });
 
 describe("before anything of a plan is in", () => {

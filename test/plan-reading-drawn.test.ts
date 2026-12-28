@@ -17,6 +17,9 @@ const holds: Any = await import(mod("localcopy.js"));
 const { flushNotes }: Any = await import(mod("drawpace.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared live state of the mod
 const LIVE = (globalThis as any).__fvLive;
+// What these tests leave in the mod (the side list's projects, the values) is put back at the end: every file of one
+// process shares it, and the next one's first window would list this file's projects as read.
+const restore = mock.keepModState();
 
 const HERE = "prince-desktop";
 const SLUG = "local:DeskCam";
@@ -111,7 +114,8 @@ beforeEach(() => {
   mock.sharedStore.delete("mp.planDraw");
 });
 
-afterAll(() => {
+afterAll(async () => {
+  await new Promise((r) => setTimeout(r, 30)); // a list still being read ends first
   LIVE.values = new LiveValues();
   LIVE.held = false;
   LIVE.here = undefined;
@@ -121,6 +125,7 @@ afterAll(() => {
   lib.setLiveStepper(null);
   lib.setLiveState({ phase: null });
   mock.resetSharedStore();
+  restore();
 });
 
 describe("the Plan tab between the end of the read and the draw of it", () => {
