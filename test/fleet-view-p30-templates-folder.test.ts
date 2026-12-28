@@ -71,24 +71,69 @@ beforeEach(() => {
             : "[]";
     return { code: 0, stdout: out, stderr: "" };
   });
+  startState();
+});
+
+/**
+ * Both pages' state as after a start, on the objects the pages hold. Where bun shares modules between the files of one
+ * run, an earlier file leaves its own behind: its text boxes then write their empty values over the draft set here.
+ */
+function startState() {
   Object.assign(state("__fvTemplates"), {
     slug: null,
     root: "",
     fleet: "local",
+    folderErr: "",
     rows: [],
+    listErr: "",
     listAt: 0,
     busy: false,
     sel: null,
     show: null,
+    showErr: "",
+    showBusy: false,
     draft: null,
     orig: null,
     scope: "project",
     saving: false,
     result: null,
     refusal: null,
+    refusedBy: undefined,
+    inputs: {},
+    ask: 0,
     first: null,
   });
-});
+  Object.assign(state("__fvBuilder"), {
+    open: false,
+    way: "page",
+    draft: B.blankDraft(),
+    scope: "project",
+    inputs: {},
+    ask: 0,
+    step: 0,
+    drafting: false,
+    draftErr: "",
+    drafted: null,
+    kits: null,
+    kitErr: "",
+    kitBusy: false,
+    preview: null,
+    pvKey: "",
+    pvWanted: "",
+    pvBusy: false,
+    pvAt: 0,
+    root: "",
+    rows: [],
+    saving: false,
+    saved: null,
+    saveErr: "",
+    usedOn: null,
+    useErr: "",
+    using: false,
+    fleet: "local",
+    slug: null,
+  });
+}
 
 const open = async (slug: string) => {
   sharedStore.set("mp.view", { kind: "templates", slug });
@@ -164,7 +209,7 @@ describe("This project saves in that project", () => {
     expect(state("__fvTemplates").root).toBe(FOLDER);
   });
 
-  it("the New agent builder does not save for a project with no folder", async () => {
+  const saveWithNoFolder = async () => {
     listed = [];
     const S = state("__fvBuilder");
     BV.openBuilder({ slug: "local:Proj", root: "", rows: [] });
@@ -175,5 +220,18 @@ describe("This project saves in that project", () => {
     await BV.saveAgent();
     expect(sent("new")).toEqual([]);
     expect(S.saveErr).toContain("could not be found");
+  };
+
+  it(
+    "the New agent builder does not save for a project with no folder",
+    saveWithNoFolder,
+  );
+
+  it("and says so too after another file's builder left its boxes behind", async () => {
+    const box = { value: () => "", set_value: () => {} };
+    const inputs = { slug: box, title: box, role: box, model: box, done: box };
+    Object.assign(state("__fvBuilder"), { open: true, saving: true, inputs });
+    startState();
+    await saveWithNoFolder();
   });
 });
