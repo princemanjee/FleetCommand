@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- The Agent map no longer cuts words on a chosen agent's card or in the hand-over bar (task P30.SS2.SH4.T9). The card showed "Wai" for "Waiting for orders" and left the project's name out, because the name, the chips and the state shared one line that did not wrap. The agent's name, the project and the state now wrap and the card grows. The hand-over question and its "from → to" line wrap too, so the agent that gets the Task is named in full.
 - The chat's box writes to the agent whose terminal is open (task P30.SS2.SH4.T12). On 27 Dec a "yes" meant for an agent went to the Orchestrator, because the box offered only the First Mate and the Orchestrator. It now offers the open agent too, says under the box who gets the line and on which machine, and types the line into that agent's own terminal just as it was written. When the terminal is left, the box goes back to whom it wrote to before. A line that did not arrive comes back to the box, or says "Not delivered" in the chat; it is never sent again by itself.
 - First Mate > Plan opens FleetCommand's plan, where it said "not inside a git repository" (task P30.SS2.SH4.T12). Other Herdr spaces have no plan and no longer list one.
 - Fixed: on the plan's board, a card's "after ..." text stands on its own lines inside the card (task P30.SS2.SH4.T12).
