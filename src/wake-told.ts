@@ -102,6 +102,11 @@ interface HomeOptions {
   now?: () => number;
   /** This machine's name in the list; default its host name (tests give each fleet home its own). */
   machine?: string;
+  /**
+   * For the hook after a step (task P30.SS2.SH5.T2): no other machine is asked and the list's lock is waited for only a
+   * moment. What cannot be settled that way stays queued for the Stop hook.
+   */
+  quick?: boolean;
 }
 
 const lower = (s: string): string => s.toLowerCase();
@@ -233,6 +238,8 @@ function writeTold(file: string, told: Map<string, Told>): void {
 
 const homeOf = (o: HomeOptions): string => o.fleetHome ?? getFleetHome();
 const LOCK = { lockTimeoutMs: 10_000 };
+/** The same for a hook that holds up a step of the First Mate's. */
+const QUICK_LOCK = { lockTimeoutMs: 500 };
 
 export interface AskMessage {
   /** The asking process, for the reservation. */
@@ -308,7 +315,7 @@ export async function answerWakeAsk(
       }
     }),
   );
-  return withLedgerLock(file, LOCK, () => {
+  return withLedgerLock(file, o.quick ? QUICK_LOCK : LOCK, () => {
     const told = readTold(file);
     const now = (o.now ?? Date.now)();
     const out: Record<string, Verdict> = {};
@@ -352,7 +359,7 @@ export async function answerWakeTold(
   o: HomeOptions = {},
 ): Promise<void> {
   const file = toldFile(homeOf(o));
-  await withLedgerLock(file, LOCK, () => {
+  await withLedgerLock(file, o.quick ? QUICK_LOCK : LOCK, () => {
     const told = readTold(file);
     const now = new Map<string, Told>();
     for (const x of m.told) {
@@ -564,6 +571,8 @@ export function createWakeGate(
         if (older !== x) newest.set(thing, x);
       }
       const asked = [...newest.values()];
+      /** Left for the Stop hook by a quick gate: only another machine could settle them, or the list was in use. */
+      const left = new Set<string>();
       let at = machine !== undefined && run !== undefined ? machine : undefined;
       if (asked.length > 0) {
         const message: AskMessage = { by, machine: me, offers: asked };
@@ -580,9 +589,23 @@ export function createWakeGate(
             at = undefined;
           }
         }
-        answer ??= await answerWakeAsk(message, o).catch(() => ({}));
+        answer ??= await answerWakeAsk(
+          message,
+          o.quick
+            ? {
+                ...o,
+                stands: async (_, offers) => {
+                  for (const x of offers) left.add(x.id);
+                  return [];
+                },
+              }
+            : o,
+        ).catch(() => {
+          if (o.quick) for (const x of asked) left.add(x.id);
+          return {};
+        });
         for (const x of asked) {
-          const v = answer[x.id];
+          const v = left.has(x.id) ? "wait" : answer[x.id];
           verdicts.set(
             x.id,
             v === "over" || v === "told" || v === "wait" ? v : "tell",
@@ -605,7 +628,9 @@ export function createWakeGate(
             // at worst one sweep tells it
           }
           const gone = new Set(sent.map((e) => e.id));
-          const mine = asked.filter((x) => verdicts.get(x.id) === "tell");
+          const mine = asked.filter(
+            (x) => verdicts.get(x.id) === "tell" || left.has(x.id),
+          );
           if (mine.length === 0) return;
           const message: ToldMessage = {
             by,
