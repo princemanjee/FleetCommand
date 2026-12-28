@@ -71,7 +71,7 @@ async function windowGateMerge(
 ): Promise<void> {
   let refused: ReturnType<typeof landingGate>;
   try {
-    refused = landingGate(root, task);
+    refused = landingGate(root, task, popts);
   } catch (e) {
     if (e instanceof WindowProofError)
       throw new ShipError(

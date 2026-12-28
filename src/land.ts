@@ -512,7 +512,9 @@ export async function enqueueLanding(
 ): Promise<LandEntry> {
   // The window-proof gate on every way into the queue (task P10.SS1.SH1.T235): a FleetView change
   // with no proof on its head is never queued, whoever accepted it. Its merge is gated again.
-  const refused = isSyncTask(task) ? undefined : landingGate(root, task);
+  const refused = isSyncTask(task)
+    ? undefined
+    : landingGate(root, task, popts(o));
   if (refused !== undefined) {
     await recordRefusal(root, task, "land", refused, popts(o));
     throw new WindowProofError(`not queued: ${refused.message}`);

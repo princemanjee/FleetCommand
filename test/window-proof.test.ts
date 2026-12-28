@@ -1,7 +1,8 @@
-// Task P10.SS1.SH1.T233: the window-proof gate. `task accept` and `ship merge` refuse a Task whose
-// branch changes FleetView (or a src/ file a FleetView page reads through) unless window proof
-// was recorded on the branch's head commit; a change touching no page is not gated; only the
-// owner passes --owner-override, and it is recorded.
+// Tasks P10.SS1.SH1.T233 and P30.SS2.SH1.T5: the landing gate for FleetView. `task accept`, `ship merge`,
+// `berth merge` and the landing queue refuse a Task whose branch changes FleetView (or a src/ file a FleetView
+// page reads through) until the whole-app check's own result covers the branch's head commit; a change touching
+// no page is not gated; pictures recorded by hand pass nothing; only the owner passes --owner-override, and it is
+// recorded. What a result is, and what it leaves open, is in test/window-check-result.test.ts.
 // The same command on macOS and Windows: bun test test/window-proof.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -26,7 +27,7 @@ import {
   readLandQueue,
   runLandQueue,
 } from "../src/land.ts";
-import { appendEvent } from "../src/ledger.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
   acceptItem,
@@ -34,21 +35,28 @@ import {
   findItem,
   markReady,
   requirePlan,
+  setLandsWith,
 } from "../src/plan-store.ts";
 import { settleReviews } from "../src/review-close.ts";
 import { runShipCommand } from "../src/ship-cli.ts";
 import { mergeTask } from "../src/ship-merge.ts";
+import { PAGE_LINES } from "../src/window-check-list.ts";
 import {
   ANY_PAGE,
+  fleetViewPages,
   gatedFiles,
   notOwner,
   PAGE_READS,
   pictureSize,
   proofPath,
   readProofs,
+  requiredPages,
+  VIEW_PAGES,
+  WINDOW_REFUSED_EVENT,
   windowGate,
 } from "../src/window-proof.ts";
 import { runTaskAccept, runTaskProof } from "../src/window-proof-cli.ts";
+import { checkBranch } from "./window-check-run.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-wproof-")));
@@ -56,6 +64,9 @@ process.env.FLEET_HOME = join(base, "home");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const OWNER_ENV: Record<string, string> = {};
+/** A page's own file, and what the gate says while nothing has checked it. */
+const BUGS = { "mods/fleet-view/bugsview.js": "x\n" };
+const NOT_RUN = "the check has not run on this commit";
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync(
@@ -148,9 +159,10 @@ async function accept(
   repo: string,
   extra: string[] = [],
   env?: Record<string, string>,
+  task = "T1",
 ) {
   const x = io(repo, env);
-  const code = await runTaskAccept(["T1", "checked", "it", ...extra], x.o);
+  const code = await runTaskAccept([task, "checked", "it", ...extra], x.o);
   return { code, out: x.out.join("\n"), err: x.err.join("\n") };
 }
 
@@ -189,7 +201,7 @@ describe("this machine's main is behind origin's", () => {
     const repo = await behind({ "notes.txt": "x\n" });
     const main0 = git(repo, "rev-parse", "main");
     const r = await accept(repo);
-    expect(r.err).not.toContain("window proof");
+    expect(r.err).not.toContain("whole-app check");
     expect(r.code).toBe(0);
     expect(git(repo, "rev-parse", "main")).toBe(main0);
   });
@@ -253,8 +265,8 @@ describe("a window whose own log says a step was cut off", () => {
   });
 });
 
-const accepted = (repo: string) =>
-  findItem(requirePlan(repo), "T1").accepted !== undefined;
+const accepted = (repo: string, task = "T1") =>
+  findItem(requirePlan(repo), task).accepted !== undefined;
 
 describe("the list of files a page reads through", () => {
   test("every entry still names files that exist", () => {
@@ -271,6 +283,41 @@ describe("the list of files a page reads through", () => {
       );
   });
 
+  test("every page named is a page of the check", () => {
+    const ids = new Set([ANY_PAGE, ...PAGE_LINES.map((l) => l.page)]);
+    const named = [
+      ...Object.values(VIEW_PAGES).flat(),
+      ...PAGE_READS.flatMap((r) => r.pages("src/x.ts")),
+    ];
+    expect(named.filter((p) => !ids.has(p))).toEqual([]);
+  });
+
+  test("a FleetView file of certain pages is there, and names the pages of each page file that imports it", () => {
+    const mod = join(import.meta.dir, "..", "mods", "fleet-view");
+    const wrong: string[] = [];
+    for (const [file, pages] of Object.entries(VIEW_PAGES)) {
+      if (!existsSync(join(mod, file))) wrong.push(`${file} is gone`);
+      for (const other of readdirSync(mod).filter((f) => f.endsWith(".js"))) {
+        if (other === file) continue;
+        const text = readFileSync(join(mod, other), "utf8");
+        if (!text.includes(`from "./${file}"`)) continue;
+        if (other === "lib.js")
+          wrong.push(`${file} is in every page (lib.js imports it)`);
+        for (const p of VIEW_PAGES[other] ?? [])
+          if (!pages.includes(p))
+            wrong.push(`${other} imports ${file}, so it is on ${p} too`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("a file nobody listed is shared: every page", () => {
+    expect(fleetViewPages("mods/fleet-view/brandnew.js")).toEqual([ANY_PAGE]);
+    expect(fleetViewPages("mods/fleet-view/icons/bugsview.js")).toEqual([
+      ANY_PAGE,
+    ]);
+  });
+
   test("FleetView and its reads are gated; docs and this gate's own files are not", () => {
     const g = gatedFiles([
       "mods/fleet-view/mailbox.js",
@@ -284,20 +331,29 @@ describe("the list of files a page reads through", () => {
       "src/mailbox.ts",
       "src/bearings.ts",
       "src/screen-fleet.ts",
+      "src/bugs-cli.ts",
     ]);
     expect(g.map((x) => x.pages[0])).toEqual([
       "mailbox",
       ANY_PAGE,
-      "board",
+      "project-board",
       ANY_PAGE,
       "spend",
-      "tasks",
+      ANY_PAGE,
       "decisions",
       "chat",
       "mailbox",
       ANY_PAGE,
       ANY_PAGE,
+      "bugs",
     ]);
+    // One shared file among them means every page.
+    expect(requiredPages(g)).toBeUndefined();
+    expect(
+      requiredPages(
+        gatedFiles(["mods/fleet-view/boardview.js", "src/bugs.ts"]),
+      ),
+    ).toEqual(["project-board", "bugs"]);
     expect(
       gatedFiles([
         "docs/development.md",
@@ -305,6 +361,8 @@ describe("the list of files a page reads through", () => {
         "src/supervisor-contract.generated.ts",
         "src/window-proof.ts",
         "src/window-proof-cli.ts",
+        "src/window-check-result.ts",
+        "dev/window-check-known-faults.json",
         "src/cli.ts",
         "src/ship-cli.ts",
         "test/window-proof.test.ts",
@@ -325,63 +383,85 @@ describe("the list of files a page reads through", () => {
 });
 
 describe("task accept", () => {
-  test("refused without proof, naming the page and the commit", async () => {
-    const repo = await repoWithBranch({
-      "mods/fleet-view/mailbox.js": "x\n",
-    });
+  test("refused without the check, naming the pages, the buttons and the commit", async () => {
+    const repo = await repoWithBranch(BUGS);
     const head = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
     const r = await accept(repo);
     expect(r.code).toBe(1);
     expect(r.err).toContain("not accepted");
-    expect(r.err).toContain("mods/fleet-view/mailbox.js");
-    expect(r.err).toContain("it has no window proof");
-    expect(r.err).toContain("the mailbox page");
-    expect(r.err).toContain(`on commit ${head}`);
+    expect(r.err).toContain("mods/fleet-view/bugsview.js");
+    expect(r.err).toContain(`its commit ${head}: ${NOT_RUN}`);
+    expect(r.err).toContain(
+      "pages not checked: Bugs, Bugs (plain look), Bugs (plain look, dark mode)",
+    );
+    expect(r.err).toContain("buttons not pressed: Bugs: ");
+    expect(r.err).toContain("--page bugs");
+    expect(accepted(repo)).toBe(false);
+    // The whole list is in the ledger; the words name the first few.
+    const said = readLedger(ledgerPath(repo)).records.find(
+      (x) => x.kind === WINDOW_REFUSED_EVENT,
+    )?.data;
+    expect(said?.not_checked).toEqual(["bugs", "bugs@plain", "bugs@dark"]);
+    expect((said?.not_pressed as string[]).length).toBe(5);
+  });
+
+  test("pictures made by hand pass nothing, whatever pages are typed beside them", async () => {
+    const repo = await repoWithBranch(BUGS);
+    const all = PAGE_LINES.map((l) => l.page).join(",");
+    expect((await proof(repo, pictures(["bugs.png"]), all)).code).toBe(0);
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Pictures recorded by hand are on the Task");
+    expect(r.err).toContain("pages not checked: Bugs");
     expect(accepted(repo)).toBe(false);
   });
 
-  test("refused with proof on an older commit; accepted with proof on the head", async () => {
-    const repo = await repoWithBranch({
-      "mods/fleet-view/mailbox.js": "x\n",
-    });
-    const old = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
-    const p1 = await proof(repo, pictures(["mailbox.png"]), "mailbox");
-    expect(p1.code).toBe(0);
-    expect(p1.out).toContain(`on commit ${old}`);
-    moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
-    const head = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
-
+  test("a result of an older commit is refused, after a plain merge of main too; one of the head passes", async () => {
+    const repo = await repoWithBranch(BUGS);
+    await checkBranch(repo, { pages: ["bugs"] });
+    expect(windowGate(repo, "T1").state).toBe("passed");
+    commitFiles(repo, { "docs/a.md": "x\n" });
+    git(repo, "checkout", "-q", "fleet/cmd/T1");
+    git(repo, "merge", "-q", "-m", "m", "main");
+    git(repo, "checkout", "-q", "main");
     const r1 = await accept(repo);
     expect(r1.code).toBe(1);
-    expect(r1.err).toContain(`taken on commit ${old}`);
-    expect(r1.err).toContain(`branch head ${head}`);
+    expect(r1.err).toContain(NOT_RUN);
     expect(accepted(repo)).toBe(false);
 
-    // Proof naming the wrong page does not count either.
-    expect((await proof(repo, pictures(["x.png"]), "decisions")).code).toBe(0);
+    await checkBranch(repo, { pages: ["bugs"], machine: "pc" });
     const r2 = await accept(repo);
-    expect(r2.code).toBe(1);
-    expect(r2.err).toContain("does not show the mailbox page");
-
-    const p2 = await proof(repo, pictures(["mailbox.png"]), "mailbox");
-    expect(p2.code).toBe(0);
-    const r3 = await accept(repo);
     // This Task was never reported done with a proof, and the accept says so (task P29.SS2.SH1.T1).
-    expect(r3.err).toBe(
+    expect(r2.err).toBe(
       "fleetctl task: warning: T1 is a build Task with no done report on this machine, so nothing shows that it works; accepted all the same, by the owner's own hand",
     );
-    expect(r3.code).toBe(0);
-    expect(r3.out).toContain("window proof: mailbox seen on pc");
+    expect(r2.code).toBe(0);
+    expect(r2.out).toContain("window check: commit ");
+    expect(r2.out).toContain(" on pc: ");
     expect(accepted(repo)).toBe(true);
 
-    // Kept on the Task: the record, and a note.
-    const rec = readProofs(repo, "T1");
-    expect(rec.proofs.length).toBe(3);
-    expect(rec.proofs[2]?.machine).toBe("pc");
-    const notes = findItem(requirePlan(repo), "T1").notes ?? [];
-    expect(notes.some((x) => x.text.includes("Window proof: mailbox"))).toBe(
-      true,
-    );
+    // Kept on the Task by the check itself, with the place of its pictures.
+    const notes = (findItem(requirePlan(repo), "T1").notes ?? [])
+      .map((x) => x.text)
+      .filter((x) => x.startsWith("Whole-app check: "));
+    expect(notes.length).toBe(2);
+    const folder = notes[1]?.split("Pictures: ")[1] ?? "";
+    expect(readdirSync(folder).sort()).toEqual([
+      "bugs-10s.png",
+      "bugs@dark-10s.png",
+      "bugs@plain-10s.png",
+    ]);
+  });
+
+  test("a shared file needs every page, and the frame's own buttons", async () => {
+    const repo = await repoWithBranch({ "mods/fleet-view/lib.js": "x\n" });
+    await checkBranch(repo, { pages: ["bugs"] });
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("pages not checked: Dashboard");
+    expect(r.err).not.toContain("--page");
+    await checkBranch(repo);
+    expect((await accept(repo)).code).toBe(0);
   });
 
   test("a change touching no page is accepted as before", async () => {
@@ -396,13 +476,38 @@ describe("task accept", () => {
     const repo = await repoWithBranch({ "src/spend-panel.ts": "x\n" });
     const r = await accept(repo);
     expect(r.code).toBe(1);
-    expect(r.err).toContain("the spend page");
+    expect(r.err).toContain("--page spend,dashboard,project-overview");
+  });
+
+  test("a Task whose work is in another Task's branch needs that branch checked", async () => {
+    const repo = await repoWithBranch(BUGS);
+    await addItem(repo, { level: "task", id: "T2", parent: "S1", title: "T2" });
+    await setLandsWith(repo, "T2", "T1");
+    const no = await accept(repo, [], undefined, "T2");
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("T1 changes FleetView");
+    expect(accepted(repo, "T2")).toBe(false);
+    await checkBranch(repo, { pages: ["bugs"] });
+    expect((await accept(repo, [], undefined, "T2")).code).toBe(0);
+  });
+
+  test("a branch at the same commit as another's shares its result, and both Tasks say so", async () => {
+    const repo = await repoWithBranch(BUGS);
+    await addItem(repo, { level: "task", id: "T2", parent: "S1", title: "T2" });
+    git(repo, "branch", "fleet/cmd/T2", "fleet/cmd/T1");
+    await checkBranch(repo, { pages: ["bugs"] });
+    for (const t of ["T1", "T2"]) {
+      expect(windowGate(repo, t).state).toBe("passed");
+      expect(
+        findItem(requirePlan(repo), t).notes?.some((x) =>
+          x.text.startsWith("Whole-app check: "),
+        ),
+      ).toBe(true);
+    }
   });
 
   test("only the owner passes --owner-override, and it is recorded", async () => {
-    const repo = await repoWithBranch({
-      "mods/fleet-view/mailbox.js": "x\n",
-    });
+    const repo = await repoWithBranch(BUGS);
     // The First Mate (an agent's harness) cannot.
     const fm = await accept(repo, ["--owner-override", "ship it"], {
       CLAUDECODE: "1",
@@ -426,6 +531,14 @@ describe("task accept", () => {
     expect(rec.overrides[0]?.commit).toBe(
       git(repo, "rev-parse", "fleet/cmd/T1"),
     );
+  });
+
+  test("the owner's word stays for the one commit it was given for", async () => {
+    const repo = await repoWithBranch(BUGS);
+    expect((await accept(repo, ["--owner-override", "go"])).code).toBe(0);
+    expect(windowGate(repo, "T1").state).toBe("passed");
+    moreWork(repo, { "docs/a.md": "x\n" });
+    expect(windowGate(repo, "T1").state).toBe("refused");
   });
 });
 
@@ -461,7 +574,9 @@ describe("task proof", () => {
     );
 
     const good = pictures(["a.png"]);
-    expect((await proof(repo, good, "mailbox")).code).toBe(0);
+    const kept = await proof(repo, good, "mailbox");
+    expect(kept.code).toBe(0);
+    expect(kept.out).toContain("they do not pass the landing gate");
     moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
     // The same files again, touched to look new, are not new pictures.
     const now = new Date(Date.now() + 5000);
@@ -492,28 +607,20 @@ describe("ship merge", () => {
     return { code, out: out.join("\n"), err: err.join("\n") };
   }
 
-  test("refused without proof and with proof on an older commit; merged with proof on the head", async () => {
-    const repo = await repoWithBranch({
-      "mods/fleet-view/mailbox.js": "x\n",
-    });
-    // Accepted on the owner's word for the first head; the merge still needs proof on the head it merges.
+  test("refused without the check on the head; merged with it", async () => {
+    const repo = await repoWithBranch(BUGS);
+    // Accepted on the owner's word for the first head; the merge still needs the check on the head it merges.
     expect((await accept(repo, ["--owner-override", "go"])).code).toBe(0);
-    moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
+    moreWork(repo, { "mods/fleet-view/bugsview.js": "y\n" });
     const r1 = await merge(repo);
     expect(r1.code).toBe(1);
     expect(r1.err).toContain("not merged");
-    expect(r1.err).toContain("it has no window proof");
-
-    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    moreWork(repo, { "mods/fleet-view/mailbox.js": "z\n" });
-    const r2 = await merge(repo);
-    expect(r2.code).toBe(1);
-    expect(r2.err).toContain("not on the branch head");
+    expect(r1.err).toContain(NOT_RUN);
     const before = git(repo, "rev-parse", "main");
     expect(before).not.toBe(git(repo, "rev-parse", "fleet/cmd/T1"));
 
-    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    // Seen, but newer than what was accepted: it needs its own accept (task P29.SS2.SH1.T1).
+    await checkBranch(repo, { pages: ["bugs"] });
+    // Checked, but newer than what was accepted: it needs its own accept (task P29.SS2.SH1.T1).
     expect((await merge(repo)).err).toContain("a new accept");
     expect((await accept(repo)).code).toBe(0);
     const r3 = await merge(repo);
@@ -531,9 +638,7 @@ describe("ship merge", () => {
   });
 
   test("the First Mate cannot override the merge gate", async () => {
-    const repo = await repoWithBranch({
-      "mods/fleet-view/mailbox.js": "x\n",
-    });
+    const repo = await repoWithBranch(BUGS);
     const out: string[] = [];
     const err: string[] = [];
     const code = await runShipCommand(
@@ -554,8 +659,6 @@ describe("ship merge", () => {
 // landing queue through the standing order's automatic accept (P10.SS1.SH1.T229, land.queued with
 // no accept), and `berth merge` and the queue's own merge were not gated. Every path is now.
 describe("every landing path is gated", () => {
-  const page = { "mods/fleet-view/mailbox.js": "x\n" };
-
   test("a done report with no accept: the standing order accepts nothing and nothing is queued", async () => {
     // The standing order is on, as on the owner's machines (the test preload turns it off).
     const saved = process.env.FLEETCTL_NO_AUTO_APPROVE;
@@ -568,9 +671,9 @@ describe("every landing path is gated", () => {
   });
 
   async function doneReportNotQueued() {
-    const repo = await repoWithBranch(page);
+    const repo = await repoWithBranch(BUGS);
     await markReady(repo, "T1"); // what a Commander's done report does to its Task
-    // Its proof is not in question here, only its window proof.
+    // Its proof is not in question here, only the check of its pages.
     await appendEvent(repo, {
       kind: "ship.report",
       actor: "cmd-T1",
@@ -578,9 +681,7 @@ describe("every landing path is gated", () => {
     });
     const r = await settleReviews(repo);
     expect(r.accepted).toEqual([]);
-    expect(r.waiting.find((w) => w.task === "T1")?.why).toContain(
-      "it has no window proof",
-    );
+    expect(r.waiting.find((w) => w.task === "T1")?.why).toContain(NOT_RUN);
     expect(accepted(repo)).toBe(false);
     expect(readLandQueue(repo)).toEqual([]);
 
@@ -588,8 +689,8 @@ describe("every landing path is gated", () => {
     await expect(enqueueLanding(repo, "T1")).rejects.toThrow("not queued");
     expect(readLandQueue(repo)).toEqual([]);
 
-    // With proof on the head it is no longer held back for the window.
-    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    // With the check on the head it is no longer held back for its pages.
+    await checkBranch(repo, { pages: ["bugs"] });
     // The repository lands accepted work (the commissioned charter), so it still waits for `task accept`.
     const r2 = await settleReviews(repo);
     expect(r2.waiting.find((w) => w.task === "T1")?.why).toContain(
@@ -600,7 +701,7 @@ describe("every landing path is gated", () => {
   }
 
   test("berth merge, a merge with --skip-check and the landing queue's merge are refused; no catch-up worker", async () => {
-    const repo = await repoWithBranch(page);
+    const repo = await repoWithBranch(BUGS);
     await acceptItem(repo, "T1", "accepted before the gate looked");
     const main0 = git(repo, "rev-parse", "main");
 
@@ -613,11 +714,11 @@ describe("every landing path is gated", () => {
         (l) => err.push(l),
       ),
     ).toBe(1);
-    expect(err.join("\n")).toContain("it has no window proof");
+    expect(err.join("\n")).toContain(NOT_RUN);
 
     await expect(
       mergeTask(repo, "T1", { skipCheck: "the owner said skip the check" }),
-    ).rejects.toThrow("it has no window proof");
+    ).rejects.toThrow(NOT_RUN);
 
     // An entry already on the queue (queued before the gate) is stuck at its merge, never merged.
     mkdirSync(landDir(repo), { recursive: true });
@@ -648,243 +749,9 @@ describe("every landing path is gated", () => {
       teardown: async () => "none",
     });
     expect(q.landed).toEqual([]);
-    expect(q.stuck[0]?.reason).toContain("it has no window proof");
+    expect(q.stuck[0]?.reason).toContain(NOT_RUN);
     expect(sent).toEqual([]);
     expect(git(repo, "rev-parse", "main")).toBe(main0);
-  });
-});
-
-// Task P30.SS1.SH1.T88: on 25 Dec three accepted Tasks took all their pictures again only because main was merged in.
-describe("proof from before a merge of the default branch", () => {
-  const MINE = "mods/fleet-view/mailbox.js";
-  const TEXT = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
-  const head = (repo: string) => git(repo, "rev-parse", "fleet/cmd/T1");
-
-  /** T1 changes the mailbox page (and `more`), its proof is taken, and origin holds main. */
-  async function proven(more: Record<string, string> = {}): Promise<string> {
-    const repo = await repoWithBranch({ [MINE]: TEXT, ...more });
-    const origin = `${repo}-origin.git`;
-    git(base, "init", "-q", "--bare", "-b", "main", origin);
-    git(repo, "remote", "add", "origin", origin);
-    git(repo, "push", "-q", "origin", "main");
-    git(repo, "fetch", "-q", "origin");
-    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    return repo;
-  }
-
-  /** Another Task's work lands on origin's main; this machine's own main stays where it was. */
-  function mainMoves(repo: string, files: Record<string, string>): void {
-    const other = `${repo}-other`;
-    if (!existsSync(other))
-      git(base, "clone", "-q", `${repo}-origin.git`, other);
-    commitFiles(other, files);
-    git(other, "push", "-q", "origin", "main");
-    git(repo, "fetch", "-q", "origin");
-  }
-
-  /** `git merge <what>` on T1's branch; `settle` writes the files by hand before the merge is committed. */
-  function mergeIn(
-    repo: string,
-    what = "origin/main",
-    settle?: Record<string, string>,
-    message = "Merge remote-tracking branch 'origin/main' into fleet/cmd/T1",
-  ): void {
-    git(repo, "checkout", "-q", "fleet/cmd/T1");
-    if (settle === undefined) git(repo, "merge", "-q", "-m", message, what);
-    else {
-      spawnSync("git", ["merge", "--no-commit", "--no-ff", what], {
-        cwd: repo,
-      });
-      for (const [f, text] of Object.entries(settle))
-        writeFileSync(join(repo, f), text);
-      git(repo, "add", ...Object.keys(settle));
-      git(repo, "commit", "-q", "-m", message);
-    }
-    git(repo, "checkout", "-q", "main");
-  }
-
-  function refusal(repo: string): string {
-    const g = windowGate(repo, "T1");
-    if (g.state !== "refused") throw new Error(`the gate is ${g.state}`);
-    return g.message;
-  }
-
-  test("counts after merges that touch none of the Task's FleetView files, and the Task is queued", async () => {
-    const repo = await proven({ "notes.txt": "a\n" });
-    const seen = head(repo).slice(0, 7);
-    expect((await accept(repo)).code).toBe(0);
-    mainMoves(repo, { "mods/fleet-view/dashboard.js": "another Task's\n" });
-    mergeIn(repo, "origin/main", undefined, "words that say nothing of main");
-    mainMoves(repo, { "src/spend.ts": "x\n" });
-    mergeIn(repo);
-    await enqueueLanding(repo, "T1", { clashChecked: true });
-    expect(readLandQueue(repo).map((e) => e.task)).toEqual(["T1"]);
-    const r = await accept(repo);
-    expect(r.out).toContain(`mailbox seen on pc on ${seen}`);
-    expect(r.out).toContain(`still counts on ${head(repo).slice(0, 7)}`);
-  });
-
-  test("counts with origin away, when the merged commit is known here as origin's", async () => {
-    const repo = await proven();
-    mainMoves(repo, { "docs/a.md": "x\n" });
-    mergeIn(repo);
-    git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
-    expect(windowGate(repo, "T1").state).toBe("passed");
-  });
-
-  test("does not count with origin away, when nobody here can say the merged commit is origin's", async () => {
-    const repo = await proven();
-    const other = `${repo}-other`;
-    git(base, "clone", "-q", `${repo}-origin.git`, other);
-    commitFiles(other, { "docs/a.md": "x\n" });
-    git(repo, "fetch", "-q", other, "main:refs/heads/theirs");
-    mergeIn(repo, "theirs");
-    git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
-    const m = refusal(repo);
-    expect(m).toContain("docs/a.md");
-    expect(m).toContain("could not be fetched");
-  });
-
-  test("does not count when this machine's own main was given a commit origin's lacks", async () => {
-    const repo = await proven();
-    commitFiles(repo, { "docs/a.md": "x\n" });
-    mergeIn(repo, "main");
-    expect(refusal(repo)).toContain("docs/a.md");
-  });
-
-  test("does not count when the merge changes a FleetView file of the Task, even without a conflict", async () => {
-    // The page's file is on main too, so that the two sides can change it apart.
-    const repo = await repoWithBranch({ "notes.txt": "x\n" });
-    commitFiles(repo, { [MINE]: TEXT });
-    mergeIn(repo, "main");
-    moreWork(repo, { [MINE]: TEXT.replace("one", "ONE") });
-    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    expect(windowGate(repo, "T1").state).toBe("passed");
-    commitFiles(repo, { [MINE]: TEXT.replace("seven", "SEVEN") });
-    mergeIn(repo, "main");
-    const m = refusal(repo);
-    expect(m).toContain(`changed ${MINE}`);
-    expect(m).toContain("not on the branch head");
-  });
-
-  test("does not count when a conflict was settled by hand, in any file, and names it", async () => {
-    const repo = await proven({ "notes.txt": "mine\n" });
-    mainMoves(repo, { "notes.txt": "theirs\n" });
-    mergeIn(repo, "origin/main", { "notes.txt": "both\n" });
-    const m = refusal(repo);
-    expect(m).toContain("by hand");
-    expect(m).toContain("notes.txt");
-  });
-
-  test("does not count when a merge without a conflict was changed by hand", async () => {
-    const repo = await proven();
-    mainMoves(repo, { "docs/a.md": "x\n" });
-    mergeIn(repo, "origin/main", { [MINE]: "slipped in\n" });
-    const m = refusal(repo);
-    expect(m).toContain("by hand");
-    expect(m).toContain(MINE);
-  });
-
-  test("does not count when another branch was merged, whatever the merge's message says", async () => {
-    const repo = await proven();
-    git(repo, "checkout", "-q", "-b", "side", "main");
-    commitFiles(repo, { "docs/side.md": "x\n" });
-    git(repo, "checkout", "-q", "main");
-    mergeIn(repo, "side");
-    expect(refusal(repo)).toContain("docs/side.md");
-  });
-
-  test("does not count when a branch was merged that has landed since: it was not the default branch", async () => {
-    const repo = await proven();
-    const other = `${repo}-other`;
-    git(base, "clone", "-q", `${repo}-origin.git`, other);
-    git(other, "checkout", "-q", "-b", "side");
-    commitFiles(other, { "docs/side.md": "x\n" });
-    git(repo, "fetch", "-q", other, "side:refs/heads/side");
-    git(other, "checkout", "-q", "main");
-    git(other, "merge", "-q", "--no-ff", "-m", "side lands", "side");
-    git(other, "push", "-q", "origin", "main");
-    git(repo, "fetch", "-q", "origin");
-    mergeIn(repo, "side");
-    expect(refusal(repo)).toContain("docs/side.md");
-  });
-
-  test("does not count when a commit of work lies between, before or after the merge", async () => {
-    const repo = await proven();
-    moreWork(repo, { "docs/work.md": "x\n" });
-    mainMoves(repo, { "docs/a.md": "x\n" });
-    mergeIn(repo);
-    const m = refusal(repo);
-    expect(m).toContain("docs/work.md");
-    expect(m).not.toContain("docs/a.md");
-  });
-
-  test("does not count when the branch was written anew without the commit of the pictures", async () => {
-    const repo = await proven();
-    git(repo, "checkout", "-q", "fleet/cmd/T1");
-    writeFileSync(join(repo, MINE), "anew\n");
-    git(repo, "commit", "-q", "-a", "--amend", "-m", "anew");
-    git(repo, "checkout", "-q", "main");
-    const m = refusal(repo);
-    expect(m).toContain("no longer on the branch");
-    expect(m).toContain(MINE);
-  });
-
-  test("the owner's word stays for the one commit it was given for", async () => {
-    const repo = await repoWithBranch({ [MINE]: TEXT });
-    expect((await accept(repo, ["--owner-override", "go"])).code).toBe(0);
-    expect(windowGate(repo, "T1").state).toBe("passed");
-    commitFiles(repo, { "docs/a.md": "x\n" });
-    mergeIn(repo, "main");
-    expect(refusal(repo)).toContain("it has no window proof");
-  });
-});
-
-// Task P30.SS1.SH1.T88: a branch's pages may be taken on two machines, one `task proof` each.
-describe("two proofs add up", () => {
-  const two = {
-    "mods/fleet-view/mailbox.js": "x\n",
-    "mods/fleet-view/dashboard.js": "x\n",
-  };
-
-  test("each shows one page of the same commit; both together pass, in either order", async () => {
-    for (const [a, b] of [
-      ["mailbox", "dashboard"],
-      ["dashboard", "mailbox"],
-    ] as const) {
-      const repo = await repoWithBranch(two);
-      expect((await proof(repo, pictures(["a.png"]), a)).code).toBe(0);
-      const r1 = await accept(repo);
-      expect(r1.code).toBe(1);
-      expect(r1.err).toContain(`does not show the ${b} page`);
-      expect((await proof(repo, pictures(["b.png"]), b)).code).toBe(0);
-      const r2 = await accept(repo);
-      expect(r2.code).toBe(0);
-      expect(r2.out).toContain(`${a} seen on pc`);
-      expect(r2.out).toContain(`${b} seen on pc`);
-    }
-  });
-
-  test("a proof that a later commit made old adds nothing, and the refusal says why", async () => {
-    const repo = await repoWithBranch(two);
-    expect((await proof(repo, pictures(["a.png"]), "mailbox")).code).toBe(0);
-    moreWork(repo, { "mods/fleet-view/dashboard.js": "y\n" });
-    expect((await proof(repo, pictures(["b.png"]), "dashboard")).code).toBe(0);
-    const r = await accept(repo);
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("does not show the mailbox page");
-    expect(r.err).toContain("changed mods/fleet-view/dashboard.js");
-  });
-
-  test("one from before a plain merge of main and one from after it add up", async () => {
-    const repo = await repoWithBranch(two);
-    expect((await proof(repo, pictures(["a.png"]), "mailbox")).code).toBe(0);
-    commitFiles(repo, { "docs/a.md": "x\n" });
-    git(repo, "checkout", "-q", "fleet/cmd/T1");
-    git(repo, "merge", "-q", "-m", "m", "main");
-    git(repo, "checkout", "-q", "main");
-    expect((await proof(repo, pictures(["b.png"]), "dashboard")).code).toBe(0);
-    expect(windowGate(repo, "T1").state).toBe("passed");
   });
 });
 
