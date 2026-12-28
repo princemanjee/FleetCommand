@@ -1862,6 +1862,8 @@ The check is `bun test --timeout 120000 test/p30-sh5-t1-unhandled.test.ts test/p
 
 `src/fleet-news.ts` posts the team chat's news from the records, called from the watcher. Each machine tells what its own ledger and landing queue hold; the plan home tells stage ends, the evening summary and waiting decisions. `news.json` in the fleet home keeps since when; a line is found again by its `input`, so it is said once. `cleanWords` takes paths, commit ids, quotes and `@` out of every title a line carries (an `@name` would wake that agent).
 
+- A chat line to the Orchestrator (P30.SS2.SH5.T13). `scanChatNudges` finds its terminal by `fleet.role=orchestrator` (`findOrchestratorTerminal`): this machine's only, never a finished one or a bare shell. Why a line waits (no terminal, or typing failed) is logged once for each line and reason. Check: `bun test test/p30-sh5-t13-orchestrator-line.test.ts`.
+
 ## Held tasks
 
 Plan task 54. A decision is a task held for the owner (`src/hold.ts`). A hold is a plan task with a `hold` object (`origin`, `prompt`, `options` with the recommended one first, `reasons`, `state`, and once answered the `answer`); it sits under the origin's Sprint, is `blocked` while open and `done` once answered, and its id is `<origin>.D<n>`.
