@@ -5400,6 +5400,17 @@ A shared project’s copy, the containers and the machines were the only differe
 
 <p>Checks: <code class="language-plaintext highlighter-rouge">bun test test/chat-answer-shape.test.ts</code>. In the real hidden window: <code class="language-plaintext highlighter-rouge">dev/p30-sh4-t7-chat-window.ts</code> (above) with its step <code class="language-plaintext highlighter-rouge">answer &lt;who&gt; &lt;file&gt;</code>, which gives a stand-in agent its next answer.</p>
 
+<h3 id="the-chats-box-and-the-terminal-on-show-task-p30ss2sh4t12">The chat’s box and the terminal on show (task P30.SS2.SH4.T12)</h3>
+
+<ul>
+  <li><strong>Who gets the line.</strong> <code class="language-plaintext highlighter-rouge">agentOnShow</code> in <code class="language-plaintext highlighter-rouge">lib.js</code> says which agent’s terminal the centre shows. <code class="language-plaintext highlighter-rouge">followTerminal</code> in <code class="language-plaintext highlighter-rouge">chat.js</code> gives the box to that agent while its terminal is on show, and back to whom it wrote to before when it is left. The supervisor’s and the Orchestrator’s own terminals pick their own chats. The line under the box (<code class="language-plaintext highlighter-rouge">mp-chat-hint</code>) names the agent and its machine before anything is sent. A terminal in the look-over dialog does not count: that dialog takes typing itself.</li>
+  <li><strong>Typed once.</strong> <code class="language-plaintext highlighter-rouge">typeTerminal</code> sends the line with <code class="language-plaintext highlighter-rouge">hc send</code> to the terminal’s address, on whatever machine it is, one line after the other. It is kept as the owner’s input without an <code class="language-plaintext highlighter-rouge">act</code>, so nothing sends it again: a late “yes” could answer another question. A line that failed goes back to the box, or says “Not delivered” in the chat when the box holds new words.</li>
+  <li><strong>Only the owner’s press.</strong> Any program can run a palette command, so <code class="language-plaintext highlighter-rouge">fleet-view.chat-send:&lt;text&gt;</code> is refused for an agent’s terminal unless the window’s Herdr home is a temporary folder, as a proof’s is.</li>
+  <li><strong>A space without a plan.</strong> <code class="language-plaintext highlighter-rouge">planSlugOf</code> in <code class="language-plaintext highlighter-rouge">lib.js</code> gives the project whose plan a space shows: FleetCommand for the supervisor’s space, none for another Herdr space.</li>
+</ul>
+
+<p>Checks: <code class="language-plaintext highlighter-rouge">bun test test/p30-sh4-t12-chat-to-terminal.test.ts</code>. In the real hidden window, with made-up agents in two private cores: <code class="language-plaintext highlighter-rouge">bun dev/p30-sh4-t12-window.ts &lt;out folder&gt; [fleet-view | fleet-view-lcars]</code> sends lines from the box and checks which agent got each one.</p>
+
 <h3 id="what-the-window-says-is-what-it-shows-task-p30ss2sh4t5">What the window says is what it shows (task P30.SS2.SH4.T5)</h3>
 
 <p>Nine faults read in one picture of the owner’s own window on 25 Dec 2026. Each has one rule:</p>
