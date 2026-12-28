@@ -105,7 +105,7 @@ describe("what counts as a result", () => {
       asked: ["--page", "bugs"],
     });
     const bugs = run.result.rows.find((x) => x.id === "bugs");
-    expect(bugs?.pressed.length).toBe(5);
+    expect(bugs?.pressed.length).toBe(7);
     expect(bugs?.picture?.file).toEndWith("/bugs-10s.png");
   });
 
