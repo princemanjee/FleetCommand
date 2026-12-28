@@ -32,6 +32,8 @@ export interface Step {
   key?: string;
   /** Seconds before the next press. */
   wait?: number;
+  /** Passed over where it is not there: the page may stand that way already. */
+  maybe?: boolean;
 }
 
 /** What must hold after the press. Everything given must hold. */
@@ -2745,7 +2747,7 @@ const DASHBOARD: ButtonRule[] = [
     '"more" under a column of the board',
     "The Tasks of that project.",
     "project/tasks",
-    { first: [at("view", "mp-dk-half")] },
+    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -2753,10 +2755,10 @@ const DASHBOARD: ButtonRule[] = [
     '"View all" over the machines',
     "The page of all machines.",
     "machines",
-    { first: [at("view", "mp-dk-half")] },
+    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm", {
-    first: [at("view", "mp-dk-half")],
+    first: [at("view", "mp-dk-half", { maybe: true })],
   }),
 ];
 
@@ -3421,15 +3423,15 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
   ...many(page, "view", [
     [
       `mp-pe-${ns}-panel-prio-*-menu`,
-      "The priority beside the plan",
-      "The list of priorities.",
-      [...open],
+      "The priority beside the plan, with its list open",
+      "The list closes.",
+      [...open, at("view", `mp-pe-${ns}-panel-prio-*`)],
     ],
     [
       `mp-pe-${ns}-panel-prio-*-*`,
       "A priority in the list",
       "The list closes and it stands on the Task.",
-      [...open, at("view", `mp-pe-${ns}-panel-prio-*-menu`)],
+      [...open, at("view", `mp-pe-${ns}-panel-prio-*`)],
     ],
     [
       `mp-pe-${ns}-panel-prio-*`,
@@ -3445,20 +3447,28 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
     ],
     [
       `mp-pe-${ns}-row-prio-*-menu`,
-      "The priority on a line",
-      "The list of priorities.",
+      "The priority on a line, with its list open",
+      "The list closes.",
+      [at("view", `mp-pe-${ns}-row-prio-*`)],
     ],
     [
       `mp-pe-${ns}-row-prio-*-*`,
       "A priority in a line's list",
       "The list closes and it stands on the line.",
-      [at("view", `mp-pe-${ns}-row-prio-*-menu`)],
+      [at("view", `mp-pe-${ns}-row-prio-*`)],
+    ],
+    [
+      `mp-pe-${ns}-form-prio-high`,
+      "A priority in the form",
+      "The choice is lit.",
+      [...open, at("view", `mp-pe-${ns}-edit`)],
     ],
     [
       `mp-pe-${ns}-form-prio-*`,
       "A priority in the form",
       "The choice is lit.",
       [...open, at("view", `mp-pe-${ns}-edit`)],
+      { at: "view", shows: ["Save"] },
     ],
     [
       `keys:mp-pe-${ns}-form`,
@@ -3491,12 +3501,17 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
       "The line moves one place down.",
       [...open],
     ],
-    [`mp-pe-${ns}-up`, '"Move up"', "The line moves one place up.", [...open]],
+    [
+      `mp-pe-${ns}-up`,
+      '"Move up"',
+      "The line moves one place up.",
+      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+    ],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
-      [...open],
+      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
     ],
     [
       `mp-pe-${ns}-close`,
@@ -3551,7 +3566,7 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
 const CARD = at("view", "mp-plan-card-P2.SS1.SH1.T1");
 const MORE_OF_PAGES: ButtonRule[] = [
   ...planPanel("project-plan", "plan", [
-    at("view", "mp-plan-card-P1.SS2.SH1.T3"),
+    at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),
   on("project-plan")(
     "view",
@@ -3646,10 +3661,23 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [at("view", "mp-plan-delegate-P2.SS1.SH1.T1")],
     ],
     [
+      "mp-plan-dm-*-opus",
+      "The model to delegate to",
+      "The choice is lit.",
+      [
+        at("view", "mp-plan-delegate-P2.SS1.SH1.T1"),
+        at("view", "mp-plan-dc-*-claude-code", { maybe: true }),
+      ],
+    ],
+    [
       "mp-plan-dm-*",
       "The model to delegate to",
       "The choice is lit.",
-      [at("view", "mp-plan-delegate-P2.SS1.SH1.T1")],
+      [
+        at("view", "mp-plan-delegate-P2.SS1.SH1.T1"),
+        at("view", "mp-plan-dc-*-claude-code", { maybe: true }),
+      ],
+      { page: "project/plan" },
     ],
     [
       "mp-plan-dno-*",
@@ -4039,7 +4067,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The words stand in the field.",
     { page: "mailbox" },
     {
-      first: [at("view", "mp-mb-f-needs"), at("view", "mp-mb-ask-*")],
+      first: [at("view", "mp-mb-f-needs"), at("view", "mp-mb-ask-0")],
       text: "Yes, renew it",
     },
   ),
@@ -4234,7 +4262,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A Task on the board",
     "Its project's Tasks open, with the Task beside them.",
     { page: "project" },
-    { first: [at("view", "mp-dk-half")] },
+    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -4242,7 +4270,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A machine in the list",
     "Its own page.",
     "vm",
-    { first: [at("view", "mp-dk-half")] },
+    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   choice(
     "dashboard",

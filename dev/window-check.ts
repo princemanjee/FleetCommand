@@ -2377,6 +2377,7 @@ local_allowed = false
                 ruleFor(id, step.part, c)?.name === rule.name,
             );
             const control = found[0];
+            if (control === undefined && !last && step.maybe) continue;
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
               else
