@@ -15,7 +15,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady, fleetSize } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
@@ -790,12 +790,18 @@ function waitingAnswersBanner(t) {
   const rows = waitingInputs((x) => x.kind === "decision");
   if (!rows.length) return null;
   const say = waitingAnswers(rows), color = say.bad ? BAD : INFO;
+  
+  // Check if we have peers (second machine) - determine this by checking fleet size
+  const hasPeers = Boolean(fleetSize() && fleetSize() > 1);
+  
   return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${color}22`).border_1().border_color(color)
     .child(h_flex().gap(T.sp.sm).items_center().child(iconEl(say.bad ? "alert" : "check", color, 16))
       .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(color).whitespace_normal()
         .child(say.title)))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
-      .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
+      .child(hasPeers 
+        ? "Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."
+        : "Kept on this computer and in the ledger; no second machine is set."))
     .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: !s.delivered && s.err ? BAD : t.foreground })));
 }
 function unsyncedBanner(t) {
