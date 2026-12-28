@@ -615,12 +615,16 @@ Open it with the server icon, or Ctrl+Shift+H.
 ![A machine's Overview on the Mac](img/mac-machines.png)
 
 - The explorer lists **All machines**, then each machine with its CPU use.
-- A machine has three tabs: **Overview**, **Editor** and **Access** (Alt+1 to Alt+3).
+- A machine has five tabs: **Overview**, **Services**, **Editor**, **Access** and **Settings**.
+- Open a machine's arrow in the explorer to list **Overview**, **Services**, **Editor** and **Access**.
+- **Settings** is not in that list. Press F6 until the header has the keyboard, then 5.
 - **Overview** shows CPU, memory, disk and network, then the machine's details: OS, address, connection, sudo, uptime and description. On the right are its projects and the agents with access.
-- **Access** sets which spacedocks and agents may use the machine.
-- The header's **Edit machine** changes its name, host, user, port or description.
+- **Services** lists the services hosted on the machine.
+- **Editor** opens the machine's files. See [Editor](#22-editor).
+- **Access** shows how the machine is connected, which spacedocks it is attached to and which agents may use it.
+- **Settings** sets the machine's place in the spawn order and how many agents may run on it.
 
-The machine's actions (the `.` key, or the palette) include Open, Editor, Terminal under editor, Access, Edit, Install SSH key, Lock, Unlock and Delete.
+The machine's actions (the `.` key, or the palette) include Open, Editor, Terminal under editor, Access and, for another machine, Delete.
 Delete removes the machine from the fleet. The server itself is untouched.
 
 ### On Windows (PC)
@@ -778,7 +782,7 @@ Until Codex is signed in on the PC, Spend says it cannot read Codex usage.
 ## 22. Editor
 
 The Editor edits a machine's files.
-Open a machine, then the **Editor** tab (Alt+2), or the header's **Open editor + terminal**.
+Open a machine, then the **Editor** tab, or the header's **Open editor + terminal**.
 
 ![The Editor on the Mac, running Neovim](img/mac-editor.png)
 

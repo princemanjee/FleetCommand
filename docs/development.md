@@ -1049,6 +1049,8 @@ A place with no running agent says "None running, 3 ended." when agents ran ther
 
 Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
 
+The status bar's own figures for this computer (`mods/fleet-view/status.js`, task P30.SS2.SH1.T9): the first read can be refused before the window knows whether it has a store. Until a figure comes, the bar looks at the fleet-wide answer again every 500 ms, 20 times at most, which starts no program of its own, also in a window without the focus. With a local copy, this machine's watcher figures stand in until the bar's own `fleetctl stats` answers. Check: `bun test test/p30-sh1-t9-status-figures.test.ts`.
+
 `fleetctl agent ls --json` keeps the terminal's own `state` word (`idle`, `blocked`), as programs read it.
 
 Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's number and names against the real `fleetctl agent ls`, and `bun test test/p30-t63-every-list.test.ts`, which holds the pages and lists beside them.
@@ -1112,6 +1114,8 @@ Settings › Editor picks, per machine, what that machine's Editor tab opens: Au
 | `fleetctl screen editor reset <machine>` | Back to Automatic |
 | `fleetctl screen editor open <machine> [--ssh <login>] [--dry-run]` | JSON: what the tab opens; an app editor is started here, detached |
 
+A machine's row from the live store carries no SSH login. `withLogin` in `mods/fleet-view/editorpick.js` takes it from `hc machine ls` (never a relay's command); the Editor tab uses the same (task P30.SS2.SH6.T2).
+
 The check: `bun test test/editor-choice.test.ts test/fleet-view-t32-editor.test.ts`.
 
 ## Sprint class adapters
@@ -1171,6 +1175,8 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 - **In the real window.** `bun dev/p30-w5-stop-tree-window.ts <out folder>` opens the hidden window on a throwaway fleet with two agents, each with six programs under a shell, stops the first with the palette command `agent-stop:<project>/<agent>` and writes `result.txt` and pictures. `--old` ends the terminal the old way for comparison; `--look lcars` runs the same steps in the LCARS frame. On the PC on 25 Dec: old way 1 of 6 still running after 10 s; Stop none after 5.0 s (3 of them the time the programs are given to end by themselves), the other agent's six went on, and the window left the stopped agent's page by itself.
 
 The check (`test/adapters.test.ts`) runs the adapter against a scripted client, and in a private core (see Terminal operations) against a fake harness (`test/fixtures/fake-harness.mjs`) that reports `idle`, `working` and `done` the way a real one does; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/adapters.test.ts`. The proof with the real harnesses costs model tokens and is opt-in: `FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts` (or a comma list of class names) launches each installed harness in a private core with its cheapest model and the message "reply with the single word ready", watches `agent ls` go working and then idle, and closes it. Which combinations were proven is recorded in `docs/ship-classes.md`.
+
+**Paid keys.** A sprint class with `signIn` (`src/adapters.ts`; Codex) is asked how it is signed in before every start, inside `launchAgent`. A key sign-in is refused unless `settings.json` has `"paid_keys": "allow"`. What the program prints is read and dropped; the key is never kept. A launch pointed at another model provider (StarFleet Command, a local model) is not asked. Tests set `FLEETCTL_NO_SIGNIN_CHECK=1` (`test/preload.ts`), so the suite never runs the real Codex (the switch counts only in a test run or a program it started); a test of the check clears it and puts a stand-in on PATH.
 
 ## Event subscription
 
@@ -1431,6 +1437,7 @@ Decision D32; the code is `src/ask.ts`, `src/plan-gate.ts`; checks: `test/ask-in
 - **The go.** Each such Task carries `detail.ask_from`. `startRefusal` refuses its start, in every project, until `fleetctl task authorize` on it or anything above it, or the owner's override. No other Task is touched.
 - **`fleetctl task add --adhoc`** does the same as `fleetctl ask`, for a FleetView older than this.
 - **A bug's state** follows its feature: open while its Tasks wait, fixing while one is worked, closed when its fix Tasks are done or its Intake found nothing to build. A bug from before follows its one fix Task.
+- **Bugs in the live store (task P30.SS2.SH2.T2).** The watcher's feed and `fleetctl livestore rebuild` put each bug under `bugs`, `<machine>.<project>.<bug id>`, as `fleetctl bug list` gives it, its state too (`bugValues` in `src/livestore-feed.ts`). `<machine>._.sent` holds `{ unread: [project names] }`: this machine's bugs were sent, and the bugs of those projects could not be read there; what the store holds of them stays. The Bugs page names a machine without that value and never says "none" for it. Check: `bun test test/p30-c2-secrets-bugs.test.ts`; with `FLEET_LIVESTORE_TEST_DOCKER=1` it also runs on a real store in a throwaway container.
 
 ## Teardown and recovery
 
@@ -3665,6 +3672,9 @@ How long an answer may take, and when the link counts as down, is task P10.SS1.S
 - **The Map in Artifacts draws the finished Tasks near the part on screen.** `pageBand` in `workspace.js` says which part that is, in the page's own pixels at any zoom, and a scroll of more than 200 pixels draws again. Labels, epics, features and open Tasks are always drawn. With an item open the whole Map is drawn.
 - **Times with three windows open.** Longest draw in ms on 28 Dec 2026, on a Windows PC with little else running, a made-up plan of 1,158 Tasks, standard look / LCARS look: Plan 28 / 26, chat 28 / 28, Map in Artifacts 18 / 24, Epics 17 / 23, Map 19 / 21, Dashboard 17 / 19, Tasks 11 / 10, Overview 11 / 11, status bar 5 / 8. Still over 20 ms: the Plan and the chat in both looks, and Epics, the Map and the Map in Artifacts in the LCARS look. What is left there is mostly the making of the rows. No draw was cut off in these runs. One more LCARS run, with the load of the PC not recorded, had three cut off (the chat twice, Tasks once).
 - **The counts.** The shared value `mp.drawCuts` has the draws cut off by view (`cut`), the longest draw of each (`slowestMs`), the views cut off now (`left`) and the pages left for another before any draw of them had finished (`never`), which nobody saw.
+- **A long page draws what is near the screen (task P30.SS2.SH2.T3).** The runtime's own lazy lists allow no click in a row, so FleetView leaves room instead. `drawnPart(host, more)` in `planeditview.js` gives the part of the page to draw, from `pageBand()` in `workspace.js`; it notes where that was, and the workspace looks every 100 ms and draws again once the reader has moved `bandStep` on. `planRows` makes the rows in that part and one empty room for each run of others, and gives the keyboard every row. The board under the tree and the epics' pictures in the Map in Artifacts do the same. A page that cannot say where it stands draws all of it, which is what the tests' stand-in does.
+- The chat's lines have no fixed height. `lineRooms` in `chat.js` keeps the height each line came to and puts a room of that height in its place, one child for each line, because `scroll_to_item` counts children. At the end of the chat the lines never drawn yet are measured 12 a draw. A line under the mouse, chosen, with selected text or with its copy menu open is always drawn.
+- **Measure every page:** `bun dev/p30-sh2-t3-draws-window.ts <out> [--look lcars] [--pages plan,map] [--end] [--load 12] [--mod <another build's mods/fleet-view>]`. Three hidden windows over a made-up fleet of the real size, about a minute a look; it writes the time of every draw, the machine's load and a picture of each page, and fails when a draw was cut off.
 
 Checks: `bun test test/t64-slow-store.test.ts test/t64-start-and-link.test.ts`. In the real window, hidden, on a Mac or a Windows PC, with a private herdr-core, a store in the program's own memory and a made-up fleet of real size (`dev/made-up-fleet.ts`, about 5,900 values):
 
@@ -4100,7 +4110,7 @@ Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A
 - **What check refuses.** A missing required field (named by path, for example `effort` or `tools.allow`); a model its class does not have; an effort its harness cannot take, or `xhigh`/`max` outside the `orchestrator`, `machine` and `first-mate` ranks; an orchestrator-level template (rank `orchestrator`, `machine`, `first-mate`, `admiral`, `commodore` or `captain`) with `Edit`, `Write`, `MultiEdit` or `NotebookEdit` on its tool list, because levels 1 to 6 of the chain edit no code; empty skills outside a lieutenant; a skill that does not exist on this machine; an MCP server FleetCommand does not know; a `read_only` template with `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or a bare `Bash` on its tool list (a pattern such as `Bash(bun test:*)` is allowed); a slug that differs from its file name.
 - **Plugin skills.** A skill named `plugin:skill` is looked up at any depth under the plugin's `skills/` folder in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and `~/.claude/plugins/synced/<id>/<plugin>/` (also `<plugin>~gN`). Plain names use the skills library as before (`resolveTemplateSkills` in `src/skills.ts`).
 
-Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
+Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`. That Templates saves for "This project" straight after a start and again later: `bun test test/fleet-view-p30-templates-folder.test.ts`, and in a hidden window on a throwaway fleet `bun dev/p30-sh4-t1-window.ts <out folder> [fleet-view | fleet-view-lcars]` (task P30.SS2.SH4.T1).
 
 ### Templates from repeated work
 

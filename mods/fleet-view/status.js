@@ -5,8 +5,9 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
+import { asOfText } from "./chatsaved.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
@@ -21,6 +22,10 @@ const LOCAL_EVERY = 10000;
 // what was asked before a switch of the look may never come (task P30.SS1.SH1.T64).
 const LOCAL_ASK_MS = 20000;
 const VM_EVERY = 15000;
+// No figure yet: what the fleet-wide refresh holds is looked at again this often, for the first ten seconds.
+const QUICK_EVERY = 500, QUICK_TRIES = 20;
+// A figure older than this says when it was read (an unfocused window reads every 30 s).
+const STALE_MS = 90000;
 
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
 const VM_PROBE = [
@@ -184,17 +189,23 @@ export class Status {
     repeat(cx, VM_EVERY, (cx) => this.probeVms(cx), alive);
   }
 
-  probeLocal(cx) {
+  // `quick`: asked again because no figure has come yet, so the slower pace of an unfocused window does not apply.
+  probeLocal(cx, quick = false) {
     if (this.busy && Date.now() - this.busy < LOCAL_ASK_MS) return;
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
     // Plan task 157: the stats come with the fleet-wide refresh, which starts nothing while the window is
     // hidden; reading what it has starts no program, so a hidden window still shows the last figures.
-    if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
+    if (!quick && !active && Date.now() - (this.localAt ?? 0) < 30000) return;
     this.localAt = Date.now();
     const asked = (this.busy = Date.now());
+    // Task P30.SS2.SH1.T9: with a local copy a read is this computer's own program; without one it reads what the
+    // fleet-wide refresh has, which starts nothing by itself. Only the second kind is asked again quickly.
+    const ownProgram = liveListed() || liveUsable();
     cx.spawn(async (cx) => {
+      let why = "fleetctl gave no figures for this computer";
+      let read = false;
       try {
         const r = await loadLocalStats();
         let cpu, ramUsed, ramTotal, diskUsed, diskTotal, uptime = null, cores = null;
@@ -211,15 +222,23 @@ export class Status {
           [cpu, ramUsed, ramTotal, diskUsed, diskTotal] = r.out.split("|").map(Number);
         }
         if (r.ok && Number.isFinite(cpu)) {
-          this.s = { cpu, ramUsed, ramTotal, diskUsed, diskTotal, uptime, cores };
+          read = true;
+          this.s = { cpu, ramUsed, ramTotal, diskUsed, diskTotal, uptime, cores, at: Date.now() };
           const push = (k, v) => { this.local[k].push(v); if (this.local[k].length > 30) this.local[k].shift(); };
           push("cpu", cpu);
           push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
           push("disk", diskTotal > 0 ? (100 * diskUsed) / diskTotal : 0);
           keepLists({ local: { s: this.s, local: this.local } });
         }
-      } catch {}
+      } catch (e) { why = String(e?.message ?? e); }
       if (this.busy === asked) this.busy = 0;
+      // The first read, made before the window knows whether it has a store, is refused; the next round was 10 s away,
+      // 30 s in a window without the focus, and the bar drew dashes all that time.
+      if (read) this.why = null;
+      else if (!this.s && !ownProgram && (this.quick ?? 0) < QUICK_TRIES) {
+        this.quick = (this.quick ?? 0) + 1;
+        try { cx.timer.after(QUICK_EVERY, (cx) => this.probeLocal(cx, true)); } catch {}
+      } else this.why = why;
       // This machine's page and row take the first figures at once, not at the next round over the machines.
       if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
@@ -268,7 +287,9 @@ export class Status {
   // Slim 24 px IDE status bar (VS Code: F6 lands here, ←/→ move between entries, Enter runs one).
   // Left: current project · branch · agents working. Right: waiting, CPU/RAM/disk, machines, usage limits, keys.
   items(t) {
-    const s = this.s;
+    // The newest of this bar's own figures and the ones kept for the window (the other look's bar reads them too).
+    const kept = keptLists().local?.s;
+    const s = kept && (kept.at ?? 0) > (this.s?.at ?? 0) ? kept : this.s;
     const ratio = (a, b) => (b > 0 ? (100 * a) / b : NaN);
     const st = shared("mp.storage");
     const storeTip = st?.ok ? `Fleet data: ${fmtBytes(st.bytes)}`
@@ -328,10 +349,20 @@ export class Status {
     // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
     if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
-    const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
-    out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
-    out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
-    out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
+    // Until this bar's own read is in, the figures this machine's watcher put in the store stand in (the Machines page's).
+    const w = s ? null : statsOfMachine((this.machines ?? []).find((m) => m.local));
+    const at = s?.at ?? w?.asOf;
+    const age = at && Date.now() - new Date(at).getTime() > STALE_MS ? ` · ${asOfText(at)}` : "";
+    // "…" while it is read; a dash only for a figure that could not be read, and the tooltip says why.
+    const reading = !s && !w && !this.why;
+    const meterItem = (id, label, v, color, tip) => {
+      const got = Number.isFinite(v);
+      return { id, side: "r", text: reading ? `${label} …` : `${label} ${pct(v)}${got ? age : ""}`, bars: [this.local[id], color], go: () => {},
+        tip: reading ? `${tip}\nReading…` : !got ? `${tip}\nNot read: ${this.why ?? "the answer had no such figure"}` : age && this.why ? `${tip}\nNot read since: ${this.why}` : tip };
+    };
+    out.push(meterItem("cpu", "CPU", s ? s.cpu : w?.cpu, t.accent, "This computer: CPU"));
+    out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : w?.ram, "#7fa9cf", "This computer: memory"));
+    out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : w?.disk, OK, storeTip));
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
       tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });

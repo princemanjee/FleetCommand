@@ -460,45 +460,84 @@ export const moreRows = (t, ns, left, more) => button(t, `mp-pe-${ns}-more-rows`
 // ---------------------------------------------------------------- the rows: click, keys, drag
 /** Whether the open item's panel stands over the rows, not beside them (workspace.js takeSide). */
 const panelCovers = (o) => Boolean(o.sel && o.host?.layoutW && o.host.sideW >= Math.floor(o.host.layoutW()));
-/** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
-export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
-  const { host } = o;
-  // Esc closes an open list of priorities (menuKeys), else the panel (its unsaved words are kept), else what it did before.
-  if (host && o.sel) host.navEsc = () => o.close({ notify() {} });
-  const show = (cx) => { o.pick(item.id, cx); resumeEdit(o, item.id); cx?.notify?.(); };
-  const click = (_e, cx) => {
-    if (Date.now() - U.dragged < 300) return; // the release that ended a drag
-    if (o.sel === item.id && toggle) toggle(cx); else { if (toggle && !open) toggle(cx); show(cx); }
-    cx.notify();
-  };
+const showRow = (o, item, cx) => { o.pick(item.id, cx); resumeEdit(o, item.id); cx?.notify?.(); };
+const rowMenu = (o, item) => `mp-pe-${o.ns}-row-prio-${item.id}`;
+/** One row as the page's list keys know it, drawn or not. */
+function rowNav(o, item, { toggle = null, open = false } = {}) {
   const down = (e) => {
     if (o.ctx && o.sort !== "priority" && e?.position) U.drag = { ns: o.ns, id: item.id, y0: e.position.y, on: false, drop: null };
   };
-  const menuId = `mp-pe-${o.ns}-row-prio-${item.id}`;
   const keys = {
     e: (cx) => startEdit(o, item.id, cx),
     p: (cx) => {
       if (!o.ctx) return;
       // The open item's panel covers the rows (a narrow page, as in the LCARS layout): the list opens at the priority in it. While
       // the item is edited the form has the priorities themselves.
-      const over = panelCovers(o), id = over ? `mp-pe-${o.ns}-panel-prio-${o.sel}` : menuId;
+      const over = panelCovers(o), id = over ? `mp-pe-${o.ns}-panel-prio-${o.sel}` : rowMenu(o, item);
       if (over && U.forms.has(formKey(o, o.sel))) return;
       openMenu(U.menu === id ? null : id, cx);
     },
     ...(toggle && !open ? { right: toggle } : {}), ...(toggle && open ? { left: toggle } : {}),
   };
+  return { key: `${o.ns}:${item.id}`, open: () => showRow(o, item, { notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
+}
+/** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
+export function planRow(o, t, el, item, how = {}) {
+  const { host } = o, { toggle = null, open = false } = how;
+  const click = (_e, cx) => {
+    if (Date.now() - U.dragged < 300) return; // the release that ended a drag
+    if (o.sel === item.id && toggle) toggle(cx); else { if (toggle && !open) toggle(cx); showRow(o, item, cx); }
+    cx.notify();
+  };
   // The open one has an outline, as an open Task's card has: the row under the mouse is shaded too.
   el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
-  const nav = { key: `${o.ns}:${item.id}`, open: () => show({ notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
-  return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", down);
+  const nav = rowNav(o, item, how);
+  return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", nav.down);
 }
+const cardNav = (o, item, open) => ({ key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } });
 /** A Task's card on the board: the keyboard can land on it, Enter opens it and E edits it, as on its row. */
 export function planCard(o, el, item, open) {
-  return o.host?.navMark ? o.host.navMark(el, { key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } }, true) : el;
+  return o.host?.navMark ? o.host.navMark(el, cardNav(o, item, open), true) : el;
 }
-/** The rows' own box: it follows a drag anywhere in the window and draws the line where the row would land. `rowH`: one row's height. */
-export function planRows(o, t, rows, els, rowH) {
+/** A card not drawn, far from the part on screen: the keyboard passes over it as over the others. */
+export const farCard = (o, item, open) => o.host?.navPush?.(cardNav(o, item, open));
+
+/** About how far down its page the first row stands. A little off does no harm: MORE_PX is drawn on both sides of the screen. */
+export const ROWS_TOP = 110;
+/** How much of a page is drawn above and below the part on screen, so a turn of the wheel finds rows there (workspace.js looks every 100 ms). */
+export const MORE_PX = 400;
+/**
+ * Which part of the page to draw, { top, bottom } in the page's own pixels, or null for all of it: a page that cannot say where it
+ * stands. The host is told, so it draws again once the reader has scrolled on (task P30.SS2.SH2.T3).
+ */
+export function drawnPart(host, more = MORE_PX) {
+  const band = host?.bandFollowed ? host.pageBand?.() ?? null : null;
+  if (!band) return null;
+  host.bandDrawn = band.top;
+  host.bandStep = Math.min(200, more * 0.6); // how far the reader goes before the next draw
+  return { top: band.top - more, bottom: band.bottom + more };
+}
+/**
+ * The rows' own box: it follows a drag anywhere in the window and draws the line where the row would land. `rows`: every row, as
+ * { id, parent, depth, item, toggle, open }; `draw(row, i)` makes one; `rowH`: one row's height; `top`: where the first stands.
+ * Only the rows near the part on screen are made: 140 of them took more than half of what a draw has. An empty room as high as
+ * the others stands in their place, so the page is as long and every row where it was; the keyboard knows them all.
+ */
+export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP) {
+  const part = drawnPart(o.host), els = [];
+  let gap = 0;
+  const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
+  rows.forEach((r, i) => {
+    const y = top + i * rowH;
+    // The row whose list of priorities is open keeps it, wherever it is.
+    if (!part || (y + rowH >= part.top && y <= part.bottom) || U.menu === rowMenu(o, r)) { room(); els.push(draw(r, i)); return; }
+    gap++;
+    o.host.navPush?.(rowNav(o, r.item, r));
+  });
+  room();
   const box = v_flex().id(`mp-pe-${o.ns}-rows`).relative().children(els);
+  // Esc closes an open list of priorities (menuKeys), else the panel (its unsaved words are kept), else what it did before.
+  if (o.host && o.sel && rows.length) o.host.navEsc = () => o.close({ notify() {} });
   menuKeys(o);
   const d = U.drag?.ns === o.ns ? U.drag : null;
   const line = d?.on && d.drop ? div().absolute().left(0).right(0).top(Math.max(0, d.drop.line * rowH - 1)).h(2).rounded_full().bg(t.accent) : null;

@@ -49,6 +49,8 @@ process.env.FLEET_GATE_SLACK ??= "6";
 process.env.FLEETCTL_NO_ICON ??= "1";
 // `fleetctl limits` never starts the real Claude Code and Codex in a test (task P30.SS1.SH1.T120).
 process.env.FLEETCTL_NO_LIMITS ??= "1";
+// A start never asks the real Codex how it is signed in (task P30.SS1.SH1.T131); its own test clears this.
+process.env.FLEETCTL_NO_SIGNIN_CHECK ??= "1";
 // `install ui` through main() never switches a real Herdr window.
 process.env.FLEETCTL_NO_WINDOW_SWITCH ??= "1";
 // A test behaves the same in a Linux test container as anywhere else (task P10.SS1.SH1.T157: the docs update decision).
