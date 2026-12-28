@@ -640,6 +640,11 @@ const agents = at("sidebar", "mp-act-agents");
 /** On a page of the whole width the chat is a strip at the right, and the side list a narrow bar. */
 const wide = at("sidebar", "mp-act-decisions");
 /** Texts of the made-up fleet that say which list or page is there. */
+/** The box for a program's path, by the name the window gives it (form.js: the placeholder of this kind of computer). */
+const PROGRAM_BOX =
+  process.platform === "win32"
+    ? "C:\\Program Files\\App\\app.exe"
+    : "/Applications/App.app";
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
 const asksInChat = [
@@ -787,7 +792,7 @@ const FORMS: ButtonRule[] = [
   fill(newTeam, "Team name", "The name of the team", "sample-team"),
   fill(
     [...newAssimilation, at("form", "mp-f-sp-add")],
-    "/Applications/App.app#2",
+    `${PROGRAM_BOX}#2`,
     "The second program to look at",
     "/tmp/Other.app",
   ),
@@ -982,7 +987,7 @@ const FORMS: ButtonRule[] = [
   // ---- an Assimilation
   fill(
     newAssimilation,
-    "/Applications/App.app",
+    PROGRAM_BOX,
     "The program to look at",
     "/tmp/Sample.app",
   ),
@@ -5197,9 +5202,58 @@ const PAGE_RULES: ButtonRule[] = [
   ...MORE_OF_PAGES,
 ];
 
+// The window's own buttons: MIN, MAX and CLOSE at the top right, and the three dots at the top left of a page. Each is
+// drawn on every page and would change the check's own window, so none is pressed; each still has its line, so a new
+// one cannot slip in without it.
+const OWN_WINDOW =
+  "it hides, shrinks or closes the window the check looks at, which is the check's own window: nothing is pressed on it";
+const WINDOW_CONTROLS: ButtonRule[] = (
+  [
+    [
+      "lcars-top",
+      "lcars-win-min",
+      'The button "MIN" at the top right',
+      "The window goes to the taskbar.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-max",
+      'The button "MAX" at the top right',
+      "The window fills the screen.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-close",
+      'The button "CLOSE" at the top right',
+      "The window closes.",
+    ],
+    [
+      "header",
+      "mp-h-min",
+      "The yellow dot at the top left of the page",
+      "The window goes to the taskbar.",
+    ],
+    [
+      "header",
+      "mp-h-max",
+      "The green dot at the top left of the page",
+      "The window fills the screen.",
+    ],
+    [
+      "header",
+      "mp-h-close",
+      "The red dot at the top left of the page",
+      "The window closes.",
+    ],
+  ] as const
+).map(([part, name, what, see]) =>
+  frame(part, name, what, see, {}, { skip: OWN_WINDOW }),
+);
+
 export const RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
+  ...WINDOW_CONTROLS,
 ];

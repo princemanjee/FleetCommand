@@ -765,21 +765,17 @@ describe("window check: the figure after a project in the side list", () => {
   });
 });
 
-describe("window check: a made-up fleet of one machine", () => {
-  test("nothing of the second machine is asked for, and all of the first still is", () => {
+describe("window check: the made-up fleet on a PC", () => {
+  test("both machines are asked for, and this one is called a PC", () => {
     const o = { shop: "sample-shop", here: "sample-mac" };
-    const both = pagesFor(o);
-    const one = pagesFor({ ...o, alone: true, kind: "PC" });
-    expect(one.map((p) => p.id)).toEqual(both.map((p) => p.id));
+    const mac = pagesFor(o);
+    const pc = pagesFor({ ...o, kind: "PC" });
     const asked = (p: PageSpec) => JSON.stringify([p.must, p.lines]);
-    for (const p of one)
-      expect(asked(p)).not.toMatch(/sample-(pc|site)|decisionsSite/);
     const of = (list: PageSpec[], id: string) =>
       list.find((p) => p.id === id) as PageSpec;
-    expect(of(both, "machines").must).toEqual(["sample-mac", "sample-pc"]);
-    expect(of(one, "machines").must).toEqual(["sample-mac"]);
-    expect(asked(of(one, "map"))).toContain("sample-docs · PC");
-    expect(asked(of(both, "map"))).toContain("sample-docs · Mac");
+    expect(of(pc, "machines").must).toEqual(["sample-mac", "sample-pc"]);
+    expect(asked(of(pc, "map"))).toContain("sample-docs · PC");
+    expect(asked(of(mac, "map"))).toContain("sample-docs · Mac");
   });
 });
 

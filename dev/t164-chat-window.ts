@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -47,9 +48,7 @@ spawnSync("git", ["init", "-q", repo]);
 await commission(repo, { allowNested: true });
 const ledger = join(repo, ".fleet", "ledger", "events.jsonl");
 
-const hc = spawnSync("sh", ["-c", "command -v hc"], {
-  encoding: "utf8",
-}).stdout.trim();
+const hc = findProgram("hc") as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const appHome = mkdtempSync(join(tmpdir(), "fh164-"));
 const core = startCore(hc, fleetHome);

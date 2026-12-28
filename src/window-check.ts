@@ -1765,6 +1765,20 @@ function selfSection(r: Report): string {
   }</section>`;
 }
 
+/**
+ * The computer a run was made on, for the report (ticket G6): its system and parts, which tell one of the fleet's
+ * computers from another. Never its name: the report's pictures go into a public repository.
+ */
+export function machineRunOn(m: {
+  system: string;
+  arch: string;
+  cpu: string;
+  cores: number;
+  bytes: number;
+}): string {
+  return `${m.system}, ${m.arch}, ${m.cpu.trim()}, ${m.cores} cores, ${Math.round(m.bytes / 1024 ** 3)} GB`;
+}
+
 /** The report page: one row for each FleetView page, green or red, its pictures, and the words of the whole window. */
 export function renderReport(r: Report): string {
   const count = countRows(r.pages);

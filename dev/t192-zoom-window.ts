@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -27,10 +28,7 @@ const { getFleetHome } = await import("../src/fleet-home.ts");
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 
-const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
-    .stdout.split(/\r?\n/)[0]
-    ?.trim() as string;
+const which = (p: string) => findProgram(p) as string;
 const hcPath = which("hc");
 const hc =
   process.platform === "win32"
