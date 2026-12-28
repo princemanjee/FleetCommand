@@ -9,7 +9,7 @@ import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
-import { rolledUp } from "./planmodel.js";
+import { rolledUp, tallied, treeOf } from "./planmodel.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
 import { shared, setShared } from "herdr";
@@ -21,7 +21,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
-import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
+import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
 import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -103,6 +103,10 @@ function modelFromCopy(p, s, cx) {
       await rest();
       rolledUp(model.items);
       await rest();
+      const tree = treeOf(key, model.items, planSort()); // the Epics page's
+      await rest();
+      tallied(tree);
+      await rest();
       Object.assign(s, { model, view, viewOf: model, viewSig: sig, cols, colsOf: view, colsScope: under });
     }
     s.gone = kept.gone;
@@ -146,7 +150,7 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 // ---------------------------------------------------------------- tree
 // The model as it is drawn: the changes made here and the sort over the plan's own (task P30.SS1.SH1.T62), worked out when one
 // of them changed. `o` is what planeditview.js needs to edit and move its items.
-const viewSig = () => `${editVersion()}|${planSort()}|${Math.floor(Date.now() / 60000)}`;
+const viewSig = () => editSign(planSort());
 function editable(host, p, s, cx) {
   const ctx = planCtx(p), sort = planSort(), sig = viewSig();
   if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }

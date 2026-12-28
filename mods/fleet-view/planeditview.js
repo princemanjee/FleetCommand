@@ -8,9 +8,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
-import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural } from "./planmodel.js";
+import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
@@ -188,7 +188,15 @@ export function wantFull(ctx, cx, force = false) {
   if (!ctx || demo()) return;
   const f = fullPlan(ctx.key);
   if (!force && f && (f.loading || Date.now() - f.at < FULL_MS)) return;
-  cx.spawn(async (cx) => { if (await readFull(ctx.key, () => readPlan(ctx), { force })) cx.notify(); });
+  cx.spawn(async (cx) => {
+    // Laid out in a step of its own before any draw can have it: in the first draw of it that took 13 ms (task P30.SS1.SH1.T101).
+    const read = async () => {
+      const r = await readPlan(ctx);
+      if (r?.items?.length) { await pause(1); tallied(treeOf(ctx.key, r.items, planSort())); await pause(1); }
+      return r;
+    };
+    if (await readFull(ctx.key, read, { force })) cx.notify();
+  });
 }
 /**
  * While an authorized Task of the open plan has not started, its plan is read every FOLLOW_MS, so the panel says soon what the

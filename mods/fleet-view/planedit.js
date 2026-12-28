@@ -21,6 +21,12 @@ const str = (x) => (x == null ? "" : String(x));
 const local = (fleet) => !fleet || fleet === "local";
 const bump = () => { E.ver++; };
 export const editVersion = () => E.ver;
+/**
+ * What a kept view of a plan stands on besides the plan: the changes made here and the sort. The minute is in it only while a
+ * change is drawn over a copy, as HOLD_MS ends one: without that a plan of thousands of items was laid out anew every minute,
+ * in a draw (task P30.SS1.SH1.T101).
+ */
+export const editSign = (sort, now = Date.now()) => `${E.ver}|${sort}|${E.fields.size || E.orders.size || E.marks.size ? Math.floor(now / 60000) : ""}`;
 export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks"]) E[k].clear(); bump(); }
 
 /**
@@ -75,6 +81,7 @@ export function idPlace(id) {
 const PLACES = new Map(); // kept: a build asks for every row's several times, within the runtime's limit for one slice
 /** Siblings in the owner's order, as src/plan-order.ts has them: by `order` (two alike by id), those without one after them, as the plan has them. */
 export function inMyOrder(list) {
+  if (list.length < 2) return list.slice();
   const n = (x) => (typeof x?.order === "number" && Number.isFinite(x.order) ? x.order : Infinity);
   if (!list.some((x) => n(x) !== Infinity)) return list.slice();
   return list.map((x, i) => [x, i]).sort(([a, i], [b, j]) => {
@@ -137,7 +144,7 @@ function ordered(key, parent, list, now) {
  * between equal ones as work is picked (pickPlaces), an item standing where the first Task under it does. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
-  const list = key == null ? items : items.map((x) => edited(key, x, now));
+  const list = key == null || !(E.fields.size || E.marks.size) ? items : items.map((x) => edited(key, x, now));
   const byId = new Map(list.map((x) => [x.id, x]));
   const kids = new Map();
   for (const x of list) {
@@ -446,8 +453,8 @@ export async function readFull(key, read, { force = false, now = Date.now } = {}
   f.loading = 0;
   f.at = now();
   f.err = r.items ? null : str(r.err) || "it could not be read";
+  // A list of its own, so no kept view goes stale by it: a new version here had every plan laid out anew in the next draw (T101).
   if (r.items) f.items = r.items;
-  bump();
   return true;
 }
 

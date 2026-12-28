@@ -121,9 +121,41 @@ describe("one plan with Tasks, decisions and a duplicate", () => {
     // Every one of them is still drawn.
     for (const x of ITEMS.filter((y) => y.level === "task"))
       expect(byId(map(), `mp-pm-m103-t-${x.id}`)).toBeDefined();
+    // A done one, kept between draws (task P30.SS1.SH1.T101), says what it is and opens as the others do.
+    const done = byId(map(), `mp-pm-m103-t-${S}.T1`);
+    expect(arg(done, "tooltip")).toBe(
+      `${S}.T1\nDone · Planet 1 › Space Station 1 › Ship 1`,
+    );
+    click(done);
+    expect(byId(map(), "mp-pm-m103-detail")).toBeDefined();
+    click(byId(map(), `mp-pm-m103-t-${S}.T1`));
+    expect(byId(map(), "mp-pm-m103-detail")).toBeUndefined();
     click(byId(map(), "mp-pm-m103-p-P1"));
     expect(texts(byId(map(), "mp-pm-m103-detail"))).toContain(
       "1 of 3 tasks done",
     );
+  });
+
+  test("the Map drawn short leaves only done Tasks far down for the next full draw", () => {
+    const many = Array.from({ length: 5 }, (_, i) => [
+      item(`P${i + 1}`, "epic", null),
+      item(`P${i + 1}.T1`, "task", `P${i + 1}`, { status: "done" }),
+      item(`P${i + 1}.T2`, "task", `P${i + 1}`, { status: "blocked" }),
+    ]).flat();
+    // 400 px wide: one Planet a row.
+    const map = (shortDraw: boolean) =>
+      art.planMap(t, many, "m101", null, 400, null, {
+        host: { shortDraw, contentW: () => 400 },
+      });
+    const drawn = (shortDraw: boolean) =>
+      many
+        .filter((x) => x.level === "task")
+        .map((x) => x.id)
+        .filter((id) => byId(map(shortDraw), `mp-pm-m101-t-${id}`));
+    expect(drawn(false)).toHaveLength(10);
+    expect(drawn(true)).toEqual(
+      drawn(false).filter((id) => !["P4.T1", "P5.T1"].includes(id)),
+    );
+    expect(texts(map(true))).toEqual(texts(map(false)));
   });
 });

@@ -36,7 +36,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, wind
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines, sameLines } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyAsks, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { isPlain, LETTER_PX } from "./answershape.js";
 import { answerView } from "./selectable.js";
@@ -194,10 +194,23 @@ function cmdNames(events) {
   CMD_NAMES.set(events, m);
   return m;
 }
+// A project's agents by name in lower case, the first of two alike, gathered once per list: the strip asks for every agent the
+// project ever had in each draw, and each asking went through them all (task P30.SS1.SH1.T101).
+const ROSTERS = new WeakMap();
+function rosterOf(agents) {
+  if (!Array.isArray(agents)) return new Map();
+  let x = ROSTERS.get(agents);
+  if (x?.n !== agents.length) {
+    x = { n: agents.length, by: new Map() };
+    for (const a of agents) { const k = String(a?.name ?? "").toLowerCase(); if (k && !x.by.has(k)) x.by.set(k, a); }
+    ROSTERS.set(agents, x);
+  }
+  return x.by;
+}
 // The Task id of the agent `name`, as the ledger and the inbox spell it: its roster entry's task, else the id in a
 // report it wrote (`cmd-<Task>`), else its terminal name without `cmd-`; null for an agent with no Task.
 export function boxTask(project, events, name) {
-  const a = (project?.agents ?? []).find((x) => sameName(x?.name, name));
+  const a = rosterOf(project?.agents).get(String(name ?? "").toLowerCase());
   // Another machine's agent carries its machine ("P1.SS1.SH1.T5@pc", src/livestore-agents.ts): its Task is what comes before.
   const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "");
   if (a?.task) return bare(a.task);
@@ -232,18 +245,24 @@ export function shortLabel(project, events, name) {
 export function stripAgents(project, events, keep = null) {
   const all = sideAgents(project, events);
   if (!terminalsKnown()) return all;
-  const c = crewOfProject(project), bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
+  // Kept with the crew's own answer for the project, which is another one as soon as a terminal or a row moves (T101).
+  const c = crewOfProject(project), was = STRIPS.get(c);
+  if (was && was.project === project && was.all === all && was.keep === keep) return was.out;
+  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
   // One whose last live sign is old may still run, and its machine is reached: it keeps its box.
   const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
   const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
   const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
   const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
-  return all.filter((n) => {
-    const task = boxTask(project, events, n);
-    if (n === keep || names.has(bare(n)) || liveAgent(project, n) || (task && tasks.has(bare(task)))) return true;
-    return !task && !roster.has(bare(n)) && !lost.has(bare(n));
-  });
+  // Each one's short name and Task stand as long as the list does; only who runs is asked again with each crew.
+  let boxes = BOXES.get(all);
+  if (!boxes) BOXES.set(all, (boxes = all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) }))));
+  const out = boxes.filter(({ n, name, task }) => n === keep || names.has(name) || (task ? tasks.has(task) : !roster.has(name) && !lost.has(name))
+    || liveAgent(project, n)).map((x) => x.n);
+  STRIPS.set(c, { project, all, keep, out });
+  return out;
 }
+const STRIPS = new WeakMap(), BOXES = new WeakMap();
 /** What an icon's dot says: the crew's word on that agent, also one of another machine or a box named by its Task; null when none runs. */
 export function stripLive(project, events, name) {
   const own = liveAgent(project, name);
@@ -920,7 +939,7 @@ export class Chat {
       const keep = key && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(key);
       const events = keep || sameLines(this.events, conv.events) ? this.events : conv.events;
       // Gone through here once, in a step of its own, so that the draw finds it done (task P30.SS1.SH1.T98).
-      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); }
+      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); await readyAsks(events, pause); }
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
@@ -2222,7 +2241,6 @@ export class Chat {
     const list = this.visible();
     this.stayNewest(list);
     this.drawn = list;
-    const live = Date.now() - this.lastAt < 60000 || (p && p.agents.some((a) => liveAgent(p, a.name)?.status === "working"));
     const at = Boolean(p) && this.atOpen();
     // Header pill for the conversation filter (agent or a pair); × shows everything again.
     const fLabel = this.pair ? `${this.pair[0]} ⇄ ${this.pair[1] === "ty" ? "you" : this.pair[1]}` : this.filter ? (this.filter === "ty" ? "you" : this.filter) : null;

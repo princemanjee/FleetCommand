@@ -25,7 +25,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents,
+  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
   FIRST_MATE, eventsRead, needsYouNow } from "./lib.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { noteRoom, noteState } from "./updatenote.js";
@@ -97,6 +97,8 @@ async function load(beat) {
     all.push(p);
     if (agents.length || pastAgents.length) out.push(p);
   }
+  // This list's blocked ships are gathered here, not in the first draw after (task P30.SS1.SH1.T101).
+  if (fromLive) await readyForDraws(all, nap);
   S.taskProjects = all;
   if (fromLive) {
     const items = liveAssimilationsNow().flatMap((g) => arr(g.items).map((i) => ({ fleet: g.fleet, ...i })));
@@ -742,9 +744,11 @@ const openBlocked = ({ x, p }) => () => {
 };
 // A task's project and, when clones of the same project on several machines hold it (plan task 159), which
 // machines: "wipEout · PC + Mac" (long: "wipEout, on PC and Mac").
-function holdersText(it, long = false) {
+// `names`: the machines' short names worked out so far in this draw (hundreds of blocked Tasks, a handful of machines).
+function holdersText(it, long = false, names = new Map()) {
   const proj = String(it.p.name ?? "").replace(/ \([^)]*\)$/, "");
-  const ms = [...new Set(arr(it.holders).map((f) => machineShort(isLocalFleet(f) ? null : f)))];
+  const short = (f) => { if (!names.has(f)) names.set(f, machineShort(isLocalFleet(f) ? null : f)); return names.get(f); };
+  const ms = [...new Set(arr(it.holders).map(short))];
   if (ms.length < 2) return proj;
   return long ? `${proj}, on ${ms.join(" and ")}` : `${proj} · ${ms.join(" + ")}`;
 }
@@ -766,15 +770,16 @@ export function blockedObjects(t, G, list) {
   // tall; the ship is sized so ship and label fit in their row (they ran into the row below at 100%).
   const LABEL_H = 44;
   const s = Math.round(clamp(Math.min(G.g * 0.8, (ch - LABEL_H - 4) / 1.225, cw * 0.6), 12, 64)), sh = Math.round(s * 1.225);
+  const names = new Map();
   return list.map((it, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
     const mid = L + (c + 0.5 + (cols - inRow) / 2) * cw;
     const top = Tp + r * ch + Math.max(0, (ch - sh - LABEL_H) / 2);
-    const held = it.x.hold != null, proj = holdersText(it);
+    const held = it.x.hold != null, proj = holdersText(it, false, names);
     return v_flex().id(`mp-map-bo-${i}`).absolute().left(Math.round(mid - lw / 2)).top(Math.round(top)).w(lw).items_center().cursor_pointer()
       .on_mouse_down("left", stopDown)
-      .tooltip(`${waitsOnOwner(it.x, it.p?.planItems ?? it.p?.tasks) ? "Blocked · waiting on you" : "Blocked"}\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
+      .tooltip(`${waitsOnOwner(it.x, it.p?.planItems ?? it.p?.tasks) ? "Blocked · waiting on you" : "Blocked"}\n#${it.x.id} ${it.x.title}\n${holdersText(it, true, names)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
