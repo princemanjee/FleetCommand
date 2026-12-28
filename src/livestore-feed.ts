@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { type Berth, listBerths } from "./berth.ts";
+import { type BugView, bugsPath, readBugs, viewOf } from "./bugs.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { directorView } from "./director-set-cli.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -57,12 +58,14 @@ import {
   agentPassChanges,
   BUCKETS,
   type Bucket,
+  bugChanges,
   type Current,
   dockPassChanges,
   type KeyChange,
   type LogLine,
   liveKey,
   type MachinePass,
+  machineKey,
   machinePassChanges,
   nameToken,
   PUT_LIMIT,
@@ -86,7 +89,7 @@ import type { SpendReads } from "./livestore-spend.ts";
 import { SUMMARY_BUCKETS, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planGateOf } from "./plan-gate.ts";
-import { planPath, readPlan } from "./plan-store.ts";
+import { type Plan, planPath, readPlan } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 import { planCommentCounts, showsOnCard } from "./task-comments.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -236,6 +239,50 @@ const hash = (v: unknown): string =>
   createHash("sha1").update(JSON.stringify(v)).digest("hex");
 
 const idOf = (b: string, k: string): string => `${b}/${k}`;
+
+/**
+ * The bugs of one project as `fleetctl bug list` gives them, each with the state its fix Tasks give it (task
+ * P30.SS2.SH2.T2). Throws when its bugs or its plan cannot be read: without the plan every bug would look open.
+ */
+export function bugViews(root: string): BugView[] {
+  const list = readBugs(root);
+  if (list.length === 0) return [];
+  const pf = planPath(root);
+  const plan = existsSync(pf)
+    ? (JSON.parse(readFileSync(pf, "utf8")) as Plan)
+    : undefined;
+  return list.map((b) => viewOf(b, plan));
+}
+
+/**
+ * What the `bugs` bucket holds of a machine, by key: each bug, and `<machine>._.sent`, which says that its bugs were sent
+ * and names the projects (`unread`) whose bugs could not be read. A machine without it never sent any, so a page can tell
+ * "none reported" from "not sent".
+ */
+export function bugValues(
+  machine: string,
+  docks: { name: string; path: string }[],
+  views: (path: string) => BugView[] = bugViews,
+): { values: Map<string, unknown>; unread: string[] } {
+  const values = new Map<string, unknown>();
+  const unread: string[] = [];
+  for (const s of docks) {
+    const where = { machine, spacedock: nameToken(s.name) };
+    try {
+      for (const ch of bugChanges(where, [], views(s.path)))
+        if (ch.op === "put" && !values.has(ch.key))
+          values.set(ch.key, ch.value);
+    } catch {
+      unread.push(s.name);
+    }
+  }
+  values.set(machineKey(machine, "sent"), { unread });
+  return { values, unread };
+}
+
+/** Whether `key` is a bug of one of the projects that could not be read: what the store holds of it stays. */
+export const bugUnread = (key: string, unread: string[]): boolean =>
+  unread.some((name) => key.split(".")[1] === nameToken(name));
 
 /** What the feed keeps of a plan it put: a hash of each key's value, by `<bucket>/<key>`. */
 export function planHashes(
@@ -512,6 +559,7 @@ class LiveFeed implements Feed {
   private async records(c: FeedStore): Promise<void> {
     await this.tail(c);
     await this.plans(c);
+    await this.bugs(c);
   }
 
   private last: Promise<unknown> = Promise.resolve();
@@ -565,6 +613,7 @@ class LiveFeed implements Feed {
 
   private async connection(): Promise<FeedStore> {
     if (this.conn !== undefined) return this.conn;
+    this.bugsHeld = undefined;
     if (this.to !== undefined) {
       this.conn = await this.to.open();
       this.cache.clear();
@@ -966,6 +1015,67 @@ class LiveFeed implements Feed {
       if (written || changes.length > 0) writeJson(file, next);
       this.counted.add(pf);
     }
+  }
+
+  // ---------------------------------------------------------------- the bugs
+
+  /** What the store holds of this machine's bugs, by key; read from it once after each connection. */
+  private bugsHeld: Map<string, unknown> | undefined;
+  private readonly bugsRead = new Map<
+    string,
+    { mark: string; views: BugView[] | null }
+  >();
+  /** A project's bugs, read again when its bugs or its plan were written. */
+  private bugsOf(path: string): BugView[] {
+    const mark = [bugsPath(path), planPath(path)]
+      .map((file) => {
+        try {
+          const { ino, size, mtimeMs } = statSync(file);
+          return [ino, size, mtimeMs].join();
+        } catch {
+          return "-";
+        }
+      })
+      .join(" ");
+    let had = this.bugsRead.get(path);
+    if (had?.mark !== mark) {
+      had = { mark, views: null };
+      try {
+        had.views = bugViews(path);
+      } catch (e) {
+        this.o.log?.(
+          `live store: the bugs of ${path} could not be read (${e instanceof Error ? e.message : String(e)})`,
+        );
+      }
+      this.bugsRead.set(path, had);
+    }
+    if (had.views === null) throw new Error("not read");
+    return had.views;
+  }
+
+  /** Task P30.SS2.SH2.T2: nothing sent a bug to the store, so the Bugs page of every joined machine was empty. */
+  private async bugs(c: FeedStore): Promise<void> {
+    const docks = (
+      this.o.spacedocks ??
+      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
+    )();
+    const { values, unread } = bugValues(this.machine, docks, (path) =>
+      this.bugsOf(path),
+    );
+    this.bugsHeld ??= await c.values("bugs", this.machine);
+    const held = this.bugsHeld;
+    const changes: KeyChange[] = [];
+    for (const [key, value] of values)
+      if (JSON.stringify(held.get(key)) !== JSON.stringify(value))
+        changes.push({ bucket: "bugs", key, op: "put", value });
+    for (const key of held.keys())
+      if (!values.has(key) && !bugUnread(key, unread))
+        changes.push({ bucket: "bugs", key, op: "delete" });
+    if (changes.length === 0) return;
+    await this.send(c, changes);
+    for (const ch of changes)
+      if (ch.op === "put") held.set(ch.key, ch.value);
+      else held.delete(ch.key);
   }
 
   // ---------------------------------------------------------------- machine and agent state

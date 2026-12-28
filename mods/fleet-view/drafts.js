@@ -94,6 +94,11 @@ export function makeDrafts(io) {
     flush,
     /** The draft under `key`, or "" (after load()). */
     get: (key) => mem.get(String(key)) ?? "",
+    /** Whether any draft's key begins with `start`. */
+    any(start) {
+      for (const [k, v] of mem) if (v && k.startsWith(start)) return true;
+      return false;
+    },
     set(key, text) {
       const k = String(key), v = String(text ?? "");
       if ((mem.get(k) ?? "") === v) return;

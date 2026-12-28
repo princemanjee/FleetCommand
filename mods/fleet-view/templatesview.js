@@ -13,15 +13,16 @@ import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpace
 import { longBox, longBoxState, segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
-import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBuilderContext } from "./builderview.js";
+import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBuilderContext, projectFolder } from "./builderview.js";
 
 const S = (globalThis.__fvTemplates ??= {
-  slug: null, root: "", rows: [], listErr: "", listAt: 0, busy: false,
+  slug: null, root: "", fleet: "local", folderErr: "", rows: [], listErr: "", listAt: 0, busy: false,
   sel: null, show: null, showErr: "", showBusy: false, orig: null, draft: null,
   scope: "project", saving: false, result: null, refusal: null, inputs: {}, ask: 0, first: null,
 });
 
 const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
+const PROJECTS_WAIT_MS = 3000; // how long the page waits, once, for the projects after a start
 const SAMPLE = [
   { slug: "builder", title: "Builder agent", rank: "commander", class: "claude-code", model: "sonnet", effort: "medium", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 1, tools: 6, mcp_servers: 0 } },
   { slug: "test-runner", title: "Test runner agent", rank: "lieutenant", class: "claude-code", model: "haiku", effort: "low", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 0, tools: 3, mcp_servers: 0 } },
@@ -69,13 +70,21 @@ export async function loadTemplates({ force = false } = {}) {
   S.busy = true;
   try {
     await ensureInputs();
-    if (!pickedProject()) S.first = M.projectFor(null, await listProjects().catch(() => []));
+    if (!pickedProject()) {
+      const first = async () => M.projectFor(null, await listProjects().catch(() => []));
+      S.first = await first();
+      // Straight after a start the live values hold no project yet: wait for them once before saying there is none
+      // (task P30.SS2.SH4.T1).
+      for (const end = Date.now() + PROJECTS_WAIT_MS; !S.first && !S.listAt && !demo() && Date.now() < end; S.first = await first()) await pause(250);
+    }
     const slug = templatesProject();
     if (S.slug !== slug) { S.slug = slug; S.sel = null; S.show = null; S.draft = null; S.orig = null; S.result = null; S.refusal = null; }
-    S.root = slug ? cachedSpacedock(slug)?.path ?? "" : "";
+    const at = slug && !demo() ? await projectFolder(slug) : { root: "", fleet: "local", err: "" };
+    S.root = at.root; S.fleet = at.fleet; S.folderErr = at.err;
     if (demo()) { S.rows = M.rowsOf({ templates: SAMPLE }); S.listErr = ""; }
     else {
-      const r = await hp(["agent", "template", "list"], { json: true, ...(S.root ? { root: S.root } : {}) }, 30000);
+      const list = M.onMachine({ positional: ["agent", "template", "list"] }, S.fleet);
+      const r = await hp(list.positional, { json: true, ...(S.root ? { root: S.root } : {}) }, 30000);
       if (r.ok && r.json) { S.rows = M.rowsOf(r.json); S.listErr = ""; }
       else S.listErr = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0];
     }
@@ -91,7 +100,8 @@ async function loadShow(slug, { keepDraft = false } = {}) {
     let json = null;
     if (demo()) json = sampleShow(slug);
     else {
-      const r = await hp(["agent", "template", "show", slug], { json: true, ...(S.root ? { root: S.root } : {}) }, 30000);
+      const show = M.onMachine({ positional: ["agent", "template", "show", slug] }, S.fleet);
+      const r = await hp(show.positional, { json: true, ...(S.root ? { root: S.root } : {}) }, 30000);
       if (r.ok && r.json) { json = r.json; S.showErr = ""; } else S.showErr = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0];
     }
     if (!json) { S.show = null; return; }
@@ -137,7 +147,15 @@ export async function saveTemplate(cx) {
   S.saving = true; S.result = null; S.refusal = null; cx?.notify();
   const slug = S.sel, scope = S.scope;
   try {
-    const call = M.setCall(slug, changes, { scope, why: val("why"), root: S.root });
+    // "This project" needs that project's folder: without it fleetctl would write in FleetView's own (task P30.SS2.SH4.T1).
+    if (scope === "project" && !S.root && !demo()) {
+      const f = await projectFolder(S.slug);
+      if (!f.root) { S.refusal = [f.err]; S.refusedBy = "folder"; return; }
+      S.root = f.root; S.fleet = f.fleet; S.folderErr = "";
+    }
+    S.refusedBy = "check";
+    const made = M.setCall(slug, changes, { scope, why: val("why"), root: S.root });
+    const call = scope === "project" ? M.onMachine(made, S.fleet) : made;
     const r = demo() ? { ok: true, out: scope === "fleet" ? "Task P0.T1 created in FleetCommand's plan for the change" : `Template ${slug} updated in demo`, err: "" } : await hp(call.positional, call.options, 60000);
     if (r.ok) {
       S.result = M.savedOf(r.out, scope);
@@ -161,11 +179,11 @@ export function templatesView(ws, t, cx) {
 
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(S.listAt ? empty(t, "There is no project yet. Add one, and this page shows the templates it sees (its own copies and the built-in ones).") : div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 4)));
   const sd = slug ? cachedSpacedock(slug) : null;
-  setBuilderContext({ root: S.root, rows: S.rows }); // the builder starts from what this page has read
+  setBuilderContext({ root: S.root, rows: S.rows, fleet: S.fleet, slug }); // the builder starts from what this page has read
   if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, width: ws?.contentW?.(), onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
 
   // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
-  const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });
+  const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows, fleet: S.fleet, slug: S.slug }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });
   const { narrow, slim } = M.layoutOf(ws?.contentW?.());
   // Over the template, the list keeps to a few rows and scrolls, so the picked one stays in sight.
   const rowsBox = (el) => (narrow ? scrollY("mp-tpl-rows", el.max_h(260), { grow: false }) : el.id("mp-tpl-rows"));
@@ -249,7 +267,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
         .child(S.scope === "fleet" ? "Opens a Task that changes FleetCommand's built-in library; reviewed and shipped with the next upgrade." : `Writes ${sd?.name ?? "this project"}'s own copy in its repo now.`)))
     .when(S.scope === "fleet", (e) => e.child(h_flex().gap(T.sp.lg).items_center().child(div().text_size(T.text.sm).text_color(t.muted).child("Why")).child(div().flex_1().min_w(0).child(inputEl("why")))))
     .when(Boolean(S.refusal), (e) => e.child(v_flex().id("mp-tpl-refusal").gap(T.sp.xs).p(T.sp.lg).rounded(T.r.ctrl).bg(`${BAD}18`).border_1().border_color(BAD)
-      .child(div().text_size(T.text.sm).font_semibold().text_color(BAD).child("Not saved: the check refused it. Nothing was changed."))
+      .child(div().text_size(T.text.sm).font_semibold().text_color(BAD).child(S.refusedBy === "folder" ? "Not saved. Nothing was changed." : "Not saved: the check refused it. Nothing was changed."))
       .children((S.refusal ?? []).map((l) => div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(l)))))
     .when(Boolean(S.result), (e) => e.child(h_flex().id("mp-tpl-saved").gap(T.sp.md).items_start().child(iconEl("check", OK, 14))
       .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(OK).whitespace_normal().child(S.result.line))))

@@ -15,12 +15,13 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
+  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
+import { noSecondMachine } from "./ownerinputs.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
@@ -777,13 +778,20 @@ function warnUnsynced() {
 // send, or the window was closed before it went): each with its words and why, sent again until it lands.
 // Task P30.SS1.SH1.T13: only one whose sending failed is an alarm. One on its way is being saved, and one on record whose copy
 // on another machine is late is recorded: both stood in red as "not yet delivered" a second after a good answer.
+// Task P30.SS2.SH4.T11: with no second machine set nothing is being sent there, so the banner names none and shows no setting
+// names. Any other failure keeps its own words.
 export function waitingAnswers(rows) {
   const n = (k) => (k === 1 ? "1 answer" : `${k} answers`);
   const failed = rows.filter((s) => !s.delivered && s.err), saving = rows.filter((s) => !s.delivered && !s.err), copying = rows.filter((s) => s.delivered);
+  // A row not copied yet says nothing either way.
+  const alone = rows.some(noSecondMachine) && rows.every((s) => !s.copyErr || noSecondMachine(s));
   return {
     bad: failed.length > 0,
-    title: [failed.length && `${n(failed.length)}: ${RETRYING.toLowerCase()}`, saving.length && `Saving ${n(saving.length)}`, copying.length && `${n(copying.length)} recorded, backup copy still being sent`].filter(Boolean).join(" · "),
-    mark: (s) => (s.delivered ? `Recorded${s.copyErr ? `; ${s.copyErr}` : ""}` : s.err ? markOf(s.input.id) : "Saving"),
+    title: [failed.length && `${n(failed.length)}: ${RETRYING.toLowerCase()}`, saving.length && `Saving ${n(saving.length)}`, copying.length && `${n(copying.length)} ${alone ? "recorded on this computer; no second machine is set" : "recorded, backup copy still being sent"}`].filter(Boolean).join(" · "),
+    body: !alone
+      ? "Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."
+      : `Kept on this computer and in the ledger; no second machine is set.${failed.length || saving.length ? " Each answer is sent again every few seconds until it is on record." : ""}`,
+    mark: (s) => (s.delivered ? `Recorded${s.copyErr && !noSecondMachine(s) ? `; ${s.copyErr}` : ""}` : s.err ? markOf(s.input.id) : "Saving"),
   };
 }
 function waitingAnswersBanner(t) {
@@ -795,7 +803,7 @@ function waitingAnswersBanner(t) {
       .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(color).whitespace_normal()
         .child(say.title)))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
-      .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
+      .child(say.body))
     .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: !s.delivered && s.err ? BAD : t.foreground })));
 }
 function unsyncedBanner(t) {

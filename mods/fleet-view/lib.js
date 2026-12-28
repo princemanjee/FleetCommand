@@ -17,9 +17,9 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
-import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
+import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
 export { AGENT_WORDS, agentWord, doesText, groupText, seenText, wordText } from "./crew.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
@@ -1633,10 +1633,12 @@ export function projectCopy() {
 // The copy whose own values the pages read: "<machine>.<spacedock>" once its data is here; until then, and on a page that does
 // not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
 function copyInView() {
-  if (!LIVE.pages?.ready()) return null;
+  // Whether the page reads a project at all is asked first: the Dashboard, which does not, asks this for each of its projects.
+  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT)) return null;
   const c = projectCopy();
-  return c?.machine && readsProject(view(), { project: c.name, machine: c.machine }) ? `${c.machine}.${liveToken(c.name)}` : null;
+  return c?.machine && c.name ? `${c.machine}.${liveToken(c.name)}` : null;
 }
+const ANY_PROJECT = { project: "any" };
 // The same with a "~" after it while that copy came from a cache older than the summaries: its summary is then drawn over it
 // until it is read, or an agent that ended since was drawn at work (task P30.SS1.SH1.T19).
 const viewKey = () => { const at = copyInView(); return at && LIVE.pages?.behind?.() ? `${at}~` : at; };
@@ -1968,7 +1970,9 @@ export async function runProjectsBuild(sleep) {
     for (;;) {
       const r = steps.next();
       longest = Math.max(longest, Date.now() - sliceAt);
-      if (r.done) { LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      if (r.done) {
+        await readyForDraws(r.value, sleep);
+        LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
       if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
       slices++;
       await sleep(1);
@@ -1983,6 +1987,23 @@ export async function runProjectsBuild(sleep) {
   if (LIVE.building === mine) LIVE.building = null;
   if (done) copyChanged();
   return done;
+}
+/** How long one step of `readyForDraws` works before it pauses (ms). */
+const READY_SLICE_MS = 8;
+/**
+ * Task P30.SS1.SH1.T101: what every view looks up in the projects, worked out before they are handed to the draws. Whichever
+ * view drew first after a change gathered every plan's Tasks by itself: 49 ms in the LCARS side panel, 25 to 36 in the status bar.
+ */
+export async function readyForDraws(list, sleep) {
+  let from = Date.now();
+  const steps = arr(list).flatMap((p) => (Array.isArray(p?.tasks) ? [() => readyPlan(p.tasks), () => taskIndexOf(p.tasks)] : []));
+  // The Tasks tab of the project in view draws from the newest list at once (workspace.js liveNewest).
+  const at = currentSlug(), seen = arr(list).find((p) => p?.slug === at && Array.isArray(p.tasks));
+  if (seen) steps.push(() => taskTally(seen.tasks), () => boardFacts(seen.tasks), () => dayTasks(seen.tasks), () => boardColumnsOf(seen.tasks, TASK_COLS));
+  for (const step of [...steps, () => planCopies(list), () => taskSets(list)]) {
+    if (Date.now() - from >= READY_SLICE_MS) { await sleep(1); from = Date.now(); }
+    try { step(); } catch {} // the draw that needs it works it out, and says what is wrong
+  }
 }
 /**
  * Task P30.SS1.SH1.T62: the runtime stopped a build for good (a slice over its limit ends the whole task, and nothing can
