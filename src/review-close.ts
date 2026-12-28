@@ -203,10 +203,18 @@ export function reviewTasks(plan: Plan): PlanItem[] {
   );
 }
 
-/** The owner's last answer to a decision on `id`, if any. */
+/**
+ * The last answer, whoever gave it, to the review question on `id` (`REVIEW_PROMPT`), if any. An answer to another
+ * question says nothing about accepting the Task (task P30.SS1.SH1.T123); the owner's is `ownerWait`'s to see.
+ */
 function lastAnswer(plan: Plan, id: string): string | undefined {
   const last = plan.items
-    .filter((h) => h.hold?.origin === id && h.hold.answer !== undefined)
+    .filter(
+      (h) =>
+        h.hold?.origin === id &&
+        h.hold.answer !== undefined &&
+        h.hold.prompt.startsWith(REVIEW_PROMPT),
+    )
     .sort((a, b) =>
       String(b.hold?.answer?.at).localeCompare(String(a.hold?.answer?.at)),
     )[0];
