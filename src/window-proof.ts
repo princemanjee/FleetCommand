@@ -83,7 +83,7 @@ const PLAN_PAGES = ["artifacts", "plan-tree", "plan-map"];
  * `test/window-proof.test.ts` holds against the imports.
  */
 export const VIEW_PAGES: Record<string, readonly string[]> = {
-  "activityview.js": ["project-activity", "project-agents", "agent"],
+  "activityview.js": ["project-activity", "project-agents", "agent", "map"],
   "agentsview.js": ["project-agents", "agent"],
   "artifacts.js": PLAN_PAGES,
   "assimilationfixture.js": [
