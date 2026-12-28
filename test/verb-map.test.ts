@@ -115,6 +115,25 @@ test("ternaries, verb tables and callers' literals are expanded", () => {
   }
 });
 
+test("a call that goes through onMachine is read, with its arguments", () => {
+  const root = fixture(
+    [
+      'const list = M.onMachine({ positional: ["agent", "kit", "list"] }, S.fleet);',
+      "await hp(list.positional, {}, 30000);",
+      'const show = onMachine({ positional: ["agent", "kit", "show", k.slug] }, S.fleet);',
+      "await hp(show.positional, {}, 30000);",
+    ].join("\n"),
+    [],
+  );
+  try {
+    expect([...scanScreens(verbMapPaths(root).screens)]).toEqual([
+      ["agent kit", { minArgs: 1, maxArgs: 2 }],
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a placeholder such as <name> is written so that the page shows it, not as an HTML tag", () => {
   const table = renderTable(buildRows(repoRoot()));
   expect(table).toContain("&lt;name>");

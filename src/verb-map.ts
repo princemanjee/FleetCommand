@@ -290,9 +290,12 @@ function siteOf(
   };
 }
 
-/** The literal arrays passed to hp() and its wrappers: hp([..]), change([..]), act(cx, [..]). */
+/**
+ * The literal arrays passed to hp() and its wrappers: hp([..]), change([..]), act(cx, [..]),
+ * and onMachine({ positional: [..] }), which names the machine and hands the call on to hp().
+ */
 const CALL_RE =
-  /(?<![\w$])(?:hp|change|hpDo)\(\s*\[|(?<![\w$])act\(\s*cx\s*,\s*\[|(?<![\w$.])steps\.push\(\s*\[\s*\[|(?<![\w$.])run2\(\s*cx\s*,\s*\[\s*\[\s*\[/g;
+  /(?<![\w$])(?:hp|change|hpDo)\(\s*\[|(?<![\w$])onMachine\(\s*\{\s*positional:\s*\[|(?<![\w$])act\(\s*cx\s*,\s*\[|(?<![\w$.])steps\.push\(\s*\[\s*\[|(?<![\w$.])run2\(\s*cx\s*,\s*\[\s*\[\s*\[/g;
 
 /** Every engine call in one screens file. */
 function sitesIn(name: string, file: string): Site[] {
