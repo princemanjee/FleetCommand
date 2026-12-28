@@ -23,7 +23,17 @@ export { RETRYING };
 /** How long between two tries of what has not landed yet. */
 export const RETRY_MS = 10000;
 
-const S = (globalThis.__fvOwnerInputs ??= { states: new Map(), listeners: new Set(), looping: false, started: false, version: 0 });
+// `loop`: the loop that sends again, { at: its last step }, or null; `start`: the newest startOwnerInputs. Both are marks:
+// work that finds another one in its place is over (takeOver).
+const S = (globalThis.__fvOwnerInputs ??= { states: new Map(), listeners: new Set(), started: false, version: 0 });
+S.loop ??= null;
+S.start ??= null;
+/** The inputs keepInput is writing now, by id. */
+S.writing ??= new Map();
+/** A loop that took no step for this long waits for an answer that never comes: the longest step is a send of 45 s. */
+const LOOP_LOST_MS = 150000;
+/** `busy` of a line whose send into a terminal nobody waits for any more: whether it arrived is not known (takeOver). */
+const LOST = "lost";
 
 export const backupFolder = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/owner-inputs`;
 let BACKUP = null;
@@ -54,7 +64,7 @@ function backupStep(m) {
 /** Tests point the backup at their own files. */
 export function setBackupForTest(b, { keepStates = false } = {}) {
   TEST_BACKUP = b;
-  if (!keepStates) { S.states.clear(); S.started = false; }
+  if (!keepStates) { S.states.clear(); S.writing.clear();S.started = false; S.start = null; S.loop = null; }
 }
 
 /** How long the first write and one backup step may take before the input goes on without them. */
@@ -62,7 +72,11 @@ export const WAITS = { first: 15000, backup: 10000 };
 function within(promise, ms) {
   return new Promise((resolve, reject) => {
     promise.then(resolve, reject);
-    later(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
+    const over = () => reject(new Error(`no answer within ${ms / 1000} s`));
+    if (later(ms, over)) return;
+    // No view lends a timer: a program waits instead. One that ends early (it could not be started) says nothing.
+    const from = Date.now();
+    sleepMs(ms).then(() => { if (Date.now() - from >= ms / 2) over(); });
   });
 }
 // One line into the backup. A step that never answers would hold every later one behind it (they run one at a time),
@@ -136,6 +150,7 @@ export async function keepInput(fields) {
   // Task P30.SS1.SH1.T21: a proof or test window's words are nobody's; every reader knows them by this mark.
   if (temporaryFolder(appHome())) rec.proof = true;
   if (rec.act?.type === "fleetctl") rec.act = { ...rec.act, argv: withInput(rec.act.argv, id) };
+  S.writing.set(id, rec);
   // Nothing that can fail or hang runs before this: not the trace, not the backup.
   const firstErr = await writeFirst(rec);
   trace(`keep ${id} (${rec.kind}): ${firstErr ? `the first write failed: ${firstErr}; ` : ""}writing the backup`);
@@ -145,9 +160,13 @@ export async function keepInput(fields) {
     trace(`keep ${id} (${rec.kind}): in the backup`);
   } catch (e) {
     trace(`keep ${id} (${rec.kind}): the backup could not be written: ${String(e?.message ?? e)}`);
-    if (firstErr) throw e;
+    if (firstErr && !S.states.has(id)) { S.writing.delete(id); throw e; }
     backedUp = false;
   }
+  // New views took the line over (takeOver), and the old write answered after all. They type it, so a caller that would
+  // type it too hears nothing. Any other goes on: fleetctl and mateline.js know the line by its id and send it once.
+  if (S.states.has(id)) return rec.act?.type === "terminal" ? new Promise(() => {}) : id;
+  S.writing.delete(id);
   S.states.set(id, { input: rec, delivered: null, kept: null, superseded: null, err: null, copyErr: null, busy: false, backedUp });
   changed();
   copySoon();
@@ -173,6 +192,7 @@ export async function sentOk(id) {
 export function sentFailed(id, err) {
   const s = S.states.get(id);
   if (!s) return;
+  if (s.busy === LOST) s.busy = false; // it did not arrive after all, so it goes again
   s.err = plainError(err || "not sent");
   if (!s.busy) trace(`send ${id} (${s.input.kind}): not delivered: ${s.err}`);
   changed();
@@ -228,10 +248,44 @@ export function terminalLines(to) {
     .map(typedLine);
 }
 
-/** At the window's start: reads the backup, and sends again whatever had not landed when the window last closed. */
+/**
+ * Task P30.SS1.SH1.T132: a layout switch or a mod reload drops the views, and nothing they waited for ever answers (lib.js
+ * dropAskedRuns). The loop, the copy and the read of the start stayed "running" for good, so a line not yet delivered
+ * waited until the app was started again. The new views take it all over; what still answers the old ones changes nothing.
+ */
+function takeOver() {
+  S.loop = null;
+  const waiters = copying?.waiters ?? [];
+  copying = null;
+  backingUp = null;
+  BACKUP = null; // its appends run one at a time, behind one that may never end
+  tracing = Promise.resolve();
+  for (const w of waiters) w();
+  for (const s of S.states.values()) {
+    const how = s.input.act?.type;
+    if (!how || s.delivered || s.superseded || how === "first-mate") continue; // those are the chat's (mateline.js)
+    // fleetctl knows an input by its id, so it goes again. A terminal does not: a line whose send had not ended may be
+    // there already, so it is marked and never typed twice, unless that send still says that it failed (sentFailed).
+    if (how !== "terminal") s.busy = false;
+    else if (s.busy || !(s.err || s.restored)) {
+      s.busy = LOST;
+      s.err = "the window changed while it was typed; look in its terminal whether it arrived";
+    }
+  }
+  // Task P30.SS1.SH1.T133: a line whose write had not ended was in no state, so it waited for the next start of the app. It
+  // was not sent yet: it stands among the others now, under its own id, and is written into the backup again. One that is
+  // never sent again by itself (no `act`) says so.
+  for (const [id, input] of S.writing) {
+    S.states.set(id, { input, delivered: null, kept: null, superseded: null, err: input.act ? null : "the window changed before it was sent", copyErr: null, busy: false, restored: true, backedUp: false });
+  }
+  S.writing.clear();
+}
+
+/** As the window's views start: reads the backup once, and sends again whatever has not landed. */
 export async function startOwnerInputs() {
-  if (S.started) return;
-  S.started = true;
+  takeOver();
+  const mine = (S.start = {});
+  if (S.started) { changed(); loop(true); return; }
   trace(`start: reading ${backupFolder()}`);
   let all = null;
   try { all = await within(backup().readAll(), WAITS.backup); } catch (e) {
@@ -239,11 +293,10 @@ export async function startOwnerInputs() {
   }
   // What only the first write holds: the backup step failed for it, or the window died before it ended.
   const first = await firstOnly();
-  if (!all && !first.inputs.length) {
-    // Read again on the next send (keepInput) or window start; said in the trace, never silent.
-    S.started = false;
-    return;
-  }
+  if (S.start !== mine) return; // newer views read it themselves
+  // Nothing could be read: read again at the next start; said in the trace, never silent.
+  if (!all && !first.inputs.length) return;
+  S.started = true;
   const have = new Set((all?.inputs ?? []).map((x) => x.id));
   const unsaved = new Set(first.inputs.filter((x) => !have.has(x.id)).map((x) => x.id));
   all = { inputs: [...(all?.inputs ?? []), ...first.inputs.filter((x) => unsaved.has(x.id))], receipts: [...(all?.receipts ?? []), ...first.receipts] };
@@ -252,7 +305,7 @@ export async function startOwnerInputs() {
     // Inputs with no way to send them again (typed into a terminal, a dialog that is not a message) and no receipt
     // are kept; they are not re-run.
     if (!s.delivered && !s.input.act) s.delivered = "not re-sent";
-    S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false, backedUp: !unsaved.has(s.input.id) });
+    S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false, restored: true, backedUp: !unsaved.has(s.input.id) });
   }
   const st = [...S.states.values()];
   trace(`start: ${all.inputs.length} inputs, ${all.receipts.length} receipts in the backup; to send again ${st.filter((s) => !s.delivered && !s.superseded && s.input.act).map((s) => s.input.id).join(" ") || "none"}; not yet kept ${st.filter((s) => !s.kept).length}`);
@@ -276,12 +329,12 @@ async function firstOnly() {
 let copying = null;
 function copySoon() {
   if (copying) { copying.again = true; return; }
-  copying = { again: false };
+  const mine = (copying = { again: false });
   // Task P30.SS1.SH1.T13: work of no view, so the copy and its receipts never end with the dialog that started them.
   freeTask(async () => {
     try {
       do {
-        copying.again = false;
+        mine.again = false;
         const ids = [...S.states.values()].filter((s) => !s.kept).map((s) => s.input.id);
         if (!ids.length) break;
         const r = await fleetctlUrgent("local", ["owner-inputs", "keep", "--dir", backupFolder(), "--json", ...(ids.length <= 40 ? ids.flatMap((id) => ["--id", id]) : [])], { timeout: 90000, write: false });
@@ -303,13 +356,14 @@ function copySoon() {
             await receipt({ v: 1, receipt: row.id, step: "kept", at: s.kept });
           } else s.copyErr = row.ledger !== "ok" ? `ledger: ${row.ledger}` : `copy: ${row.copy}`;
         }
-      } while (copying.again);
+      } while (mine.again && copying === mine);
     } finally {
-      const waiters = copying?.waiters ?? [];
-      copying = null;
-      for (const w of waiters) w();
+      if (copying === mine) {
+        copying = null;
+        for (const w of mine.waiters ?? []) w();
+        if ([...S.states.values()].some((s) => !s.kept)) loop();
+      }
       changed();
-      if ([...S.states.values()].some((s) => !s.kept)) loop();
     }
   }).catch(() => {});
 }
@@ -317,7 +371,8 @@ function copySoon() {
 // ---- into the backup again, for what only the first write holds; one pass at a time, so no line goes in twice.
 let backingUp = null;
 function backUp() {
-  backingUp ??= (async () => {
+  if (backingUp) return backingUp;
+  const run = (async () => {
     for (const s of [...S.states.values()].filter((x) => x.backedUp === false)) {
       try {
         await save(s.input, Date.parse(s.input.at));
@@ -327,15 +382,16 @@ function backUp() {
         trace(`keep ${s.input.id}: the backup could not be written: ${String(e?.message ?? e)}`);
       }
     }
-  })().finally(() => { backingUp = null; });
-  return backingUp;
+  })().finally(() => { if (backingUp === run) backingUp = null; });
+  backingUp = run;
+  return run;
 }
 
 // ---- sending again until it lands
 async function resend(s) {
   const a = s.input.act;
   if (!a) return;
-  s.busy = true;
+  const mine = (s.busy = {});
   const id = s.input.id;
   try {
     if (a.type === "fleetctl") {
@@ -360,11 +416,13 @@ async function resend(s) {
     trace(`send again ${id}: ${String(e?.message ?? e)}`);
     sentFailed(id, String(e?.message ?? e));
   } finally {
-    s.busy = false;
+    if (s.busy === mine) s.busy = false;
   }
 }
 // A line for a First Mate goes into its terminal, in order and only while it runs: the chat gives it those (mateline.js).
-const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && s.input.act.type !== "first-mate" && !s.busy);
+// One the chat types into a terminal is due only once that send failed, or at the next start: a terminal knows no ids, so
+// one typed here meanwhile would be there twice (task P30.SS1.SH1.T132).
+const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && s.input.act.type !== "first-mate" && !s.busy && (s.input.act.type !== "terminal" || s.err || s.restored));
 /** One pass: every input not yet delivered is sent again, and the copies brought up to date. */
 export async function retryNow() {
   await backUp();
@@ -372,24 +430,53 @@ export async function retryNow() {
   if ([...S.states.values()].some((s) => !s.kept)) copySoon();
   while (copying) await new Promise((r) => (copying?.waiters ?? (copying.waiters = [])).push(r));
 }
+// The loop's own pass (task P30.SS1.SH1.T132): the lines first, and no wait for the copies: a copy that does not answer held
+// back every line for 90 s. One that runs is left to run.
+async function pass(mine) {
+  for (const s of dueNow()) {
+    if (S.loop !== mine) return;
+    mine.at = Date.now();
+    if (!s.delivered && !s.busy) await resend(s);
+  }
+  if (S.loop !== mine) return;
+  mine.at = Date.now();
+  await backUp();
+  if (S.loop === mine && !copying && [...S.states.values()].some((s) => !s.kept)) copySoon();
+}
+// The wait between two passes; false when none could be had. The timer a view lends needs no program, so the loop goes on
+// while fleetctl cannot be started (an upgrade puts it back a moment later); it ended there, and the line waited for the
+// next send. With no timer lent the wait runs through fleetctl.
+async function waitTurn() {
+  const from = Date.now(), t = globalThis.__fvTimer;
+  if (t && (!t.alive || t.alive())) {
+    let atOnce = true; // a stand-in timer that calls back in the same step is no wait
+    const waited = new Promise((r) => { if (!later(RETRY_MS, () => r(!atOnce))) r(false); });
+    atOnce = false;
+    if (await waited) return true;
+  }
+  await sleepMs(RETRY_MS);
+  return Date.now() - from >= RETRY_MS / 2;
+}
 // `first`: the window just started, so what was left over is sent at once; otherwise the next try is RETRY_MS away.
+// One loop at a time; it ends when nothing waits, or once another has taken its place.
 function loop(first = false) {
-  if (S.looping) return;
-  S.looping = true;
+  if (S.loop) {
+    if (Date.now() - S.loop.at < LOOP_LOST_MS) return;
+    takeOver();
+  }
+  const mine = (S.loop = { at: Date.now() });
   freeTask(async () => { // work of no view (task P30.SS1.SH1.T13)
     try {
-      if (first) await retryNow();
-      for (;;) {
+      if (first) await pass(mine);
+      while (S.loop === mine) {
         if (!dueNow().length && ![...S.states.values()].some((s) => !s.kept || s.backedUp === false)) break;
-        const before = Date.now();
-        await sleepMs(RETRY_MS);
-        // The wait runs through fleetctl (the mod has no timer): when it returns at once (fleetctl missing, a test's
-        // stand-in) the loop stops rather than spin; the next send, failure or window start runs it again.
-        if (Date.now() - before < RETRY_MS / 2) break;
-        await retryNow();
+        mine.at = Date.now();
+        // No wait to be had: it stops rather than spin; the next send, failure or window start runs it again.
+        if (!(await waitTurn())) break;
+        if (S.loop === mine) await pass(mine);
       }
     } finally {
-      S.looping = false;
+      if (S.loop === mine) S.loop = null;
     }
   }).catch(() => {});
 }

@@ -33,16 +33,14 @@ describe("freeTask", () => {
     };
     (globalThis as Record<string, unknown>).__fvTimer = undefined; // a lender of an earlier test file is not this one
     lib.lendTimer(cx, () => true);
-    // Before the lender's timer has ticked, nothing is queued: the work runs as it is.
-    expect(await lib.freeTask(async () => "direct")).toBe("direct");
-    expect(spawned).toEqual([]);
-    (pump as unknown as (cx: unknown) => void)(cx); // it ticks: the pump runs
     let ran = false;
     const got = lib.freeTask(async () => {
       ran = true;
       return 7;
     });
-    // Nothing runs from the caller: only the lender's timer starts it.
+    // Nothing runs from the caller, also before the first tick (task P30.SS1.SH1.T133: at a layout switch such work was
+    // still the dropped views' and got no answer): only the lender's timer starts it.
+    await Promise.resolve();
     expect(ran).toBe(false);
     expect(pump).not.toBeNull();
     (pump as unknown as (cx: unknown) => void)(cx);
@@ -80,6 +78,59 @@ describe("freeTask", () => {
     } finally {
       Date.now = real;
     }
+  });
+
+  /** A view that lends its timer: `tick()` runs its pump, `drop()` takes the view away. */
+  function lender() {
+    let pump: (cx: unknown) => void = () => {};
+    let here = true;
+    const cx = {
+      timer: {
+        after: () => {},
+        every: (_ms: number, f: (cx: unknown) => void) => {
+          pump = f;
+        },
+      },
+      spawn: (f: () => Promise<unknown>) => void f(),
+    };
+    lib.lendTimer(cx, () => here);
+    return {
+      tick: () => pump(cx),
+      drop: () => {
+        here = false;
+      },
+    };
+  }
+
+  // Task P30.SS1.SH1.T133.
+  it("a job queued before the first tick runs once, in the next view, when its view is dropped before that tick", async () => {
+    (globalThis as Record<string, unknown>).__fvTimer = undefined;
+    const first = lender();
+    let runs = 0;
+    const got = lib.freeTask(async () => ++runs);
+    first.drop();
+    const next = lender();
+    first.tick();
+    expect(runs).toBe(0);
+    next.tick();
+    next.tick();
+    expect(await got).toBe(1);
+    await new Promise((r) => setTimeout(r, 1100)); // past the time limit of a job nobody started
+    next.tick();
+    expect(runs).toBe(1);
+  });
+
+  it("nor does the next view run it again when the time limit ran it first", async () => {
+    (globalThis as Record<string, unknown>).__fvTimer = undefined;
+    const first = lender();
+    let runs = 0;
+    const got = lib.freeTask(async () => ++runs);
+    first.drop();
+    const next = lender();
+    expect(await got).toBe(1); // no tick for a second
+    next.tick();
+    await Promise.resolve();
+    expect(runs).toBe(1);
   });
 
   it("with no timer lent (or its view gone) the work runs as it is", async () => {
