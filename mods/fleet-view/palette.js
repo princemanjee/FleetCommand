@@ -107,7 +107,7 @@ export const VIEWS = [
 // The pages `go:<name>` opens by name alone: every page the workspace draws but a spacedock's and a machine's.
 const PAGES = new Set(["machines", "services", "secrets", "settings", "clipboard", "artifacts", "decisions", "shipslog", "mailbox", "spend", "dashboard", "projects-page", "map", "assimilations", "bugs", "templates", "limits", "topology", "tasks-page"]);
 // A name nobody has is answered in words: the page before never just stays, saying nothing (task P30.SS2.SH4.T3).
-const noSuch = (what, name) => toast(`There is no ${what} called "${name}"`, "Press Ctrl+K to see the list.", "warning");
+const noSuch = (what, name) => toast(`No such ${what}`, `"${name}". Ctrl+K lists them.`, "warning");
 // Runs a palette action / view by its command name (Ctrl+K etc. arrive here via notifier.js).
 export function runCommand(c) {
   if (c === "palette") return openPaletteToggle();

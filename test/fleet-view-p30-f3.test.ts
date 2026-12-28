@@ -46,15 +46,15 @@ describe("a page name (go:<name>)", () => {
     sharedStore.set("mp.view", { kind: "dashboard" });
     palette.runCommand("go:engine-room");
     expect(kind()).toBe("dashboard");
-    expect(notifyCalls.map((n) => n.title)).toEqual([
-      'There is no page called "engine-room"',
+    expect(notifyCalls.map((n) => `${n.title}: ${n.body}`)).toEqual([
+      'No such page: "engine-room". Ctrl+K lists them.',
     ]);
   });
 
   it("says so for a command nobody has", () => {
     palette.runCommand("engine-bay");
-    expect(notifyCalls.map((n) => n.title)).toEqual([
-      'There is no command called "engine-bay"',
+    expect(notifyCalls.map((n) => `${n.title}: ${n.body}`)).toEqual([
+      'No such command: "engine-bay". Ctrl+K lists them.',
     ]);
   });
 
@@ -72,7 +72,7 @@ describe("a page name (go:<name>)", () => {
 });
 
 describe("every key binding names a command there is", () => {
-  it("answers no key of keys.json with 'there is no command'", () => {
+  it("answers no key of keys.json with 'no such command'", () => {
     const keys = readFileSync(file("keys.json"), "utf8");
     const names = new Set(
       [...keys.matchAll(/"fleet-view\.([a-z0-9-]+)"/g)].map(
@@ -82,7 +82,7 @@ describe("every key binding names a command there is", () => {
     expect(names.size).toBeGreaterThan(10);
     for (const c of names) palette.runCommand(c);
     const said = notifyCalls.map((n) => String(n.title));
-    expect(said.filter((t) => t.startsWith("There is no"))).toEqual([]);
+    expect(said.filter((t) => t.startsWith("No such"))).toEqual([]);
   });
 });
 

@@ -90,6 +90,16 @@ git(
   "init",
 );
 fc("commission", ".");
+// The fleet's name is this computer's unless it is given, and pages show it: a made-up one.
+writeFileSync(
+  join(home, "settings.json"),
+  JSON.stringify({
+    schema_version: 1,
+    fleet_name: "proof-one",
+    name: "proof-one",
+  }),
+);
+writeFileSync(join(home, "fleet.name"), "proof-one\n");
 fc("plan", "init");
 fc("plan", "add", "--level", "epic", "--title", "Harbour lights");
 fc("plan", "add", "--level", "feature", "--title", "Signals", "--parent", "P1");
@@ -106,6 +116,31 @@ fc(
 );
 
 const core = startCore(hc, home);
+// A core is named after this computer unless its core.json says otherwise (as dev/window-check.ts does).
+{
+  const hcRun = (...a: string[]) =>
+    spawnSync(hc, a, { env: core.env, encoding: "utf8", timeout: 60_000 });
+  const root = (
+    process.platform === "win32"
+      ? core.env.LOCALAPPDATA
+      : core.env.XDG_STATE_HOME
+  ) as string;
+  const file = join(
+    root,
+    "herdr-core",
+    core.env.HC_SESSION as string,
+    "core.json",
+  );
+  hcRun("server", "stop");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(file, "utf8")),
+      name: "proof-one",
+    }),
+  );
+  hcRun("server", "start");
+}
 const env: Record<string, string | undefined> = {
   ...core.env,
   HOME: user,
@@ -292,10 +327,7 @@ try {
     doIt(c);
     await frames(1500);
     const text = await allText();
-    check(
-      /no page called|no command called/i.test(text),
-      `${c} is answered in words`,
-    );
+    check(/no such (page|command)/i.test(text), `${c} is answered in words`);
     shot(n);
     await frames(6000);
   }
