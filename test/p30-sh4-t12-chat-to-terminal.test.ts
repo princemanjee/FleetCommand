@@ -48,6 +48,8 @@ beforeAll(async () => {
   limits = await load("limitsview.js");
   plan = await load("planview.js");
   bar = await load("toolbar.js");
+  // Load workspace.js before keepModState(): its later load would set globalThis.__fvMap after the snapshot, and putBack() would then remove it for the other test files in this process.
+  await load("workspace.js");
   const had = new Map(sharedStore);
   const modState = keepModState();
   putBack = () => {
