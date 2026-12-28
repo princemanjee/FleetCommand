@@ -640,9 +640,92 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
       "1",
       "--words",
       "blue, then show me",
+      "--owner-words",
     );
     delete process.env.FLEETCTL_NO_AUTO_APPROVE;
     await leftForOwner(pc, /owner answered a decision/);
+  });
+
+  /** A question on T2, answered with its second option; by the First Mate unless `owners`. */
+  async function answerSecond(
+    pc: string,
+    prompt: string,
+    owners = false,
+  ): Promise<void> {
+    process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
+    await run(
+      "hold",
+      T2,
+      "--root",
+      pc,
+      "--prompt",
+      prompt,
+      "--option",
+      "Blue",
+      "--reason",
+      "a",
+      "--option",
+      "Green",
+      "--reason",
+      "b",
+      "--recommend",
+      "1",
+      "--no-suggest",
+    );
+    const id = (readPlan(pc) as Plan).items.find((i) => i.hold?.origin === T2)
+      ?.id as string;
+    if (owners)
+      await run(
+        "hold",
+        "answer",
+        id,
+        "--root",
+        pc,
+        "--option",
+        "2",
+        "--words",
+        "green",
+        "--owner-words",
+      );
+    else await run("answer", id, "--root", pc, "--option", "2");
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    expect(item(pc, id)?.hold?.state).toBe("answered");
+  }
+
+  test("a question the First Mate answered holds nothing back (P30.SS1.SH1.T123)", async () => {
+    const { pc } = fleet();
+    await answerSecond(pc, "Which colour?");
+    expect((await settleReviews(pc)).accepted).toContain(T2);
+  });
+
+  test("with landing by itself on, a Task the First Mate answered is listed for review, naming no owner", async () => {
+    const { pc } = fleet();
+    setLandAuto(pc, true);
+    await answerSecond(pc, "Which colour?");
+    const r = await settleReviews(pc);
+    const why = r.waiting.find((w) => w.task === T2)?.why;
+    expect(why).toBeDefined();
+    expect(why).not.toMatch(/owner/i);
+  });
+
+  test("with landing by itself on, the line for a Task the owner answered names the owner", async () => {
+    const { pc } = fleet();
+    setLandAuto(pc, true);
+    await answerSecond(pc, "Which colour?", true);
+    const r = await settleReviews(pc);
+    expect(r.waiting.find((w) => w.task === T2)?.why).toMatch(
+      /the owner answered/,
+    );
+  });
+
+  test("an answer to the review question other than unblock stands, whoever gave it", async () => {
+    for (const owners of [false, true]) {
+      const { pc } = fleet();
+      await answerSecond(pc, "Ready for review: Build the screen", owners);
+      const r = await settleReviews(pc);
+      expect(r.accepted).not.toContain(T2);
+      expect(item(pc, T2)?.accepted).toBeUndefined();
+    }
   });
 
   test("its branch is stacked on another Task's branch that is not done", async () => {

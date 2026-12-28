@@ -8,8 +8,14 @@
 // A check's window is one whose kept value mp.windowCheck is set; the check writes it into the Herdr home it made before
 // the window starts. In any other window nothing here runs: no element is touched and nothing is kept.
 //
-// Of the mod this module imports only safefs.js.
+// Beside the words it says the controls each part drew, by name, and `fleet-view.words:press:<json>` presses one (task
+// P30.SS2.SH1.T2). That is press.js, which only a check's window loads; in any other window the command is refused.
+//
+// Of the mod this module imports only safefs.js and modreg.js.
 import { shared, appHome } from "herdr";
+// A namespace: a Herdr without one of its names must still load this file.
+import * as base from "gpui-base";
+import { modOf } from "./modreg.js";
 // The app's fs, by way of safefs.js as every file of the mod takes it (a refusal reaches .catch).
 import * as fs from "./safefs.js";
 
@@ -19,6 +25,17 @@ const W = (globalThis.__fvWords ??= { on: null, patched: false, cur: null, parts
 function on() {
   if (W.on === null) { try { W.on = Boolean(shared("mp.windowCheck")); } catch { W.on = false; } }
   return W.on;
+}
+
+/**
+ * Load press.js, in a check's window only. It is done while this module loads, so the fields a part makes before its first
+ * draw are known too.
+ */
+export async function loadPress(makers = base) {
+  if (!on() || W.press) return;
+  W.press = await modOf("press", () => import("./press.js"));
+  W.undoMakers = [];
+  W.press.hookMakers(makers, W.undoMakers);
 }
 
 const keep = (x) => { if (W.cur && (typeof x === "string" || typeof x === "number") && String(x).trim() !== "") W.cur.push(String(x)); };
@@ -43,6 +60,7 @@ function patch(makers) {
         proto[name] = function (...a) { for (const x of a.flat()) keep(x); return was.apply(this, a); };
         undo.push(() => { proto[name] = was; });
       }
+      W.press?.hookElements(proto, undo);
     }
   }
   W.undo = () => { for (const u of undo) u(); };
@@ -62,6 +80,7 @@ export function wordsBegin(v, ...makers) {
   // at once): the draws open are a stack, and a word belongs to the innermost.
   W.open.push(e.next);
   W.cur = e.next;
+  W.press?.watchPart(v, e, W);
 }
 
 /** The part's draw finished: its words are those of this draw. `name` is the part, and for the page its page too. */
@@ -71,6 +90,9 @@ export function wordsEnd(v, name) {
   if (!e) return;
   e.part = name;
   e.words = e.next ?? [];
+  e.els = e.next?.els ?? [];
+  e.root = e.next?.root;
+  e.at = Date.now();
   e.marks = [...new Set(e.next?.marks ?? [])];
   e.drawing = false;
   W.open = (W.open ?? []).filter((a) => a !== e.next);
@@ -94,16 +116,46 @@ export const wordsFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fl
  * draw again, so the check would change what it looks at (a Dashboard still grey looked drawn in the next picture).
  */
 export async function sayWords(tag, more = {}) {
+  const m = /^press:([\s\S]*)$/.exec(String(tag));
+  if (m) return sayPress(m[1]);
   if (!on()) return;
-  const said = JSON.stringify({
+  await say(wordsFile(), {
     tag: String(tag),
     at: Date.now(),
-    parts: [...W.parts.values()].map((e) => ({ part: e.part, words: [...e.words], drawing: e.drawing, ...(e.marks?.length ? { marks: e.marks } : {}) })),
+    parts: [...W.parts.values()].map((e) => {
+      const controls = W.press?.sayControls(e) ?? [];
+      return { part: e.part, words: [...e.words], drawing: e.drawing, ...(e.marks?.length ? { marks: e.marks } : {}), ...(controls.length ? { controls } : {}) };
+    }),
     // What the caller adds: the app's own list of pages (palette.js).
     ...more,
   });
+}
+
+/** Where the answer to a press goes. */
+export const pressFile = () => wordsFile().replace(/window-words\.json$/, "window-press.json");
+export const PRESS_REFUSED = "It works only in a check's own window.";
+
+/**
+ * Answer `fleet-view.words:press:{"tag","part","name","text"?,"key"?}`: press that control, then say how it went. In a window
+ * that is not a check's it is refused, in that window, and nothing of it is loaded or run.
+ */
+async function sayPress(json) {
+  if (!on() || !W.press) {
+    try {
+      const lib = await modOf("lib", () => Promise.reject(new Error("no lib.js in this window")));
+      lib.toast("Press command refused", PRESS_REFUSED, "warning");
+    } catch {}
+    return { ok: false, error: PRESS_REFUSED };
+  }
+  let job;
+  try { job = JSON.parse(json); } catch { return { ok: false, error: "the press command takes JSON" }; }
+  // The answer is written by whoever carries the press out: this function may end with the dialog the press closes.
+  return W.press.press(job, W, (how) => say(pressFile(), { tag: String(job.tag ?? ""), at: Date.now(), ...how }));
+}
+
+async function say(file, what) {
+  const said = JSON.stringify(what);
   try {
-    const file = wordsFile();
     await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true }).catch(() => {});
     await fs.writeFile(file, said);
   } catch {}
@@ -112,9 +164,13 @@ export async function sayWords(tag, more = {}) {
 /** Tests: as a window just started. */
 export function resetWords() {
   W.undo?.();
-  W.on = null; W.patched = false; W.cur = null; W.open = []; W.undo = undefined;
+  for (const u of W.undoMakers ?? []) u();
+  W.on = null; W.patched = false; W.cur = null; W.open = []; W.undo = undefined; W.press = undefined; W.undoMakers = [];
   W.parts = new Map();
 }
+
+// Before any part is made. A window whose Herdr cannot load it goes on without it: the check then finds no control.
+try { await loadPress(); } catch {}
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./words.js";

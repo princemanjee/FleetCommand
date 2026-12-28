@@ -51,7 +51,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "proof",
   ],
   proof: ["run", "check"],
-  retro: ["run", "show", "settle", "epic"],
+  retro: ["run", "show", "settle", "epic", "make", "drop"],
   brief: ["render"],
   import: ["firstmate"],
   inbox: ["send", "list", "ack"],
@@ -126,6 +126,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   tests: ["queue"],
   sync: [],
   dev: ["gate"],
+  limits: [],
   lint: ["agents", "skills"],
   delta: [
     "up",

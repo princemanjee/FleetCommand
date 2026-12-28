@@ -1500,6 +1500,25 @@ async function landOne(
   return { kind: "landed" };
 }
 
+/**
+ * The Tasks whose work landed inside `task`'s merge close now, not at the watcher's next look (task
+ * P30.SS1.SH1.T126). The landing is over by then; nothing here fails it.
+ */
+async function closeWhatItCarried(
+  root: string,
+  task: string,
+  o: LandOptions,
+): Promise<void> {
+  if (isSyncTask(task)) return;
+  try {
+    const { settleCarried } = await import("./review-close.ts");
+    for (const id of (await settleCarried(root, popts(o))).closed)
+      o.log?.(`${id}: closed, its work is on the default branch`);
+  } catch (e) {
+    o.log?.(`${task}: what it carried is not closed yet: ${problem(e)}`);
+  }
+}
+
 /** Why this machine is marked degraded in the charter's `[director]` machines, or undefined. */
 function degradedHere(
   charter: Charter | undefined,
@@ -2115,6 +2134,7 @@ export async function runLandQueue(
           await record(root, LAND_LANDED_EVENT, { task: next.task }, o);
           await recordLanding(root, next.task, popts(o));
           result.landed.push(next.task);
+          await closeWhatItCarried(root, next.task, o);
         } else if (out.kind === "stuck") {
           await patchEntry(
             root,

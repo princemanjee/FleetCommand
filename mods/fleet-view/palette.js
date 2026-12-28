@@ -16,7 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
-  agentsText,
+  agentsText, planSlugOf,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -104,6 +104,10 @@ export const VIEWS = [
   { cmd: "settings", title: "Settings", icon: "settings", words: "preferences", key: "ctrl-,", go: () => run("app.settings", {}) },
   { cmd: "bridge-settings", title: "Bridge settings", icon: "settings", words: "preferences appearance colors colours theme nightdrive lcars", go: goView(openSettings) },
 ];
+// The pages `go:<name>` opens by name alone: every page the workspace draws but a spacedock's and a machine's.
+const PAGES = new Set(["machines", "services", "secrets", "settings", "clipboard", "artifacts", "decisions", "shipslog", "mailbox", "spend", "dashboard", "projects-page", "map", "assimilations", "bugs", "templates", "limits", "topology", "tasks-page"]);
+// A name nobody has is answered in words: the page before never just stays, saying nothing (task P30.SS2.SH4.T3).
+const noSuch = (what, name) => toast(`No such ${what}`, `"${name}". Ctrl+K lists them.`, "warning");
 // Runs a palette action / view by its command name (Ctrl+K etc. arrive here via notifier.js).
 export function runCommand(c) {
   if (c === "palette") return openPaletteToggle();
@@ -139,12 +143,15 @@ export function runCommand(c) {
   }
   // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab and "go:vm:<name>[@<tab>]" a
   // machine's page, without switching terminal spaces.
-  const gm = /^go:(?:project:(.+?)|vm:(.+?)|([a-z]+))(?:@([a-z]+))?$/.exec(String(c));
+  const gm = /^go:(?:project:(.+?)|vm:(.+?)|([a-z]+(?:-[a-z]+)*))(?:@([a-z]+))?$/.exec(String(c));
   if (gm) {
     const kind = gm[1] ? "project" : gm[2] ? "vm" : gm[3];
+    if (gm[3] && !PAGES.has(kind)) { noSuch("page", kind); return; }
     // A spacedock named without its fleet ("accept3" for "local:accept3") is the spacedock of that name, not a
     // blank page under a slug nothing has.
     if (kind === "project") gm[1] = cachedSpacedock(gm[1])?.slug ?? gm[1];
+    // The First Mate's plan is FleetCommand's (task P30.SS2.SH4.T12).
+    if (kind === "project" && (gm[4] === "plan" || gm[4] === "board")) gm[1] = planSlugOf(gm[1]) ?? gm[1];
     // A machine's Editor tab is the editor itself, opened as its sidebar link opens it (task 166: the page showed
     // the Overview under an "Editor" crumb).
     if (kind === "vm" && gm[4] === "editor") { modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(gm[2])).catch(() => {}); return; }
@@ -392,7 +399,10 @@ export function runCommand(c) {
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);
   if (a) { a.go(); return; }
-  runNav(c);
+  if (!runNav(c)) {
+    const page = /^go:(.*)$/.exec(String(c));
+    if (page) noSuch("page", page[1]); else noSuch("command", c);
+  }
 }
 
 // ------------------------------------------------------------ open / toggle

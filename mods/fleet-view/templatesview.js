@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle, pause } from "./lib.js";
+import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, listProjects, showCenter, OK, WARN, BAD, INFO, liveHandle, pause } from "./lib.js";
 import { longBox, longBoxState, segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
@@ -18,7 +18,7 @@ import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBui
 const S = (globalThis.__fvTemplates ??= {
   slug: null, root: "", rows: [], listErr: "", listAt: 0, busy: false,
   sel: null, show: null, showErr: "", showBusy: false, orig: null, draft: null,
-  scope: "project", saving: false, result: null, refusal: null, inputs: {}, ask: 0,
+  scope: "project", saving: false, result: null, refusal: null, inputs: {}, ask: 0, first: null,
 });
 
 const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
@@ -33,7 +33,8 @@ const sampleShow = (slug) => {
     check: { ok: true, problems: [] }, skills: [], load: r.load };
 };
 
-export const templatesProject = () => shared("mp.view")?.slug ?? currentSlug();
+const pickedProject = () => shared("mp.view")?.slug ?? currentSlug();
+export const templatesProject = () => pickedProject() ?? S.first;
 export function openTemplates(slug = null) {
   setShared("mp.view", { kind: "templates", ...(slug ? { slug } : {}), at: Date.now() });
   showCenter("mp-view");
@@ -63,12 +64,13 @@ function fillInputs() {
 }
 
 export async function loadTemplates({ force = false } = {}) {
-  const slug = templatesProject();
   if (S.busy) return;
-  if (!force && S.slug === slug && S.listAt && Date.now() - S.listAt < RELOAD_MS) return;
+  if (!force && S.slug === templatesProject() && S.listAt && Date.now() - S.listAt < RELOAD_MS) return;
   S.busy = true;
   try {
     await ensureInputs();
+    if (!pickedProject()) S.first = M.projectFor(null, await listProjects().catch(() => []));
+    const slug = templatesProject();
     if (S.slug !== slug) { S.slug = slug; S.sel = null; S.show = null; S.draft = null; S.orig = null; S.result = null; S.refusal = null; }
     S.root = slug ? cachedSpacedock(slug)?.path ?? "" : "";
     if (demo()) { S.rows = M.rowsOf({ templates: SAMPLE }); S.listErr = ""; }
@@ -111,16 +113,13 @@ const until = async (ok, ms = 90000) => { for (let t = 0; !ok() && t < ms; t += 
 export async function devTemplates(slug, op, arg = "") {
   if (slug) setShared("mp.project", slug);
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
-  // A driven page says what it was told last (a proof frame shows it; a page nobody drives never has it).
-  const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}; sel ${S.sel ?? "-"}, draft ${S.draft ? "yes" : "no"}, busy ${S.busy ? "yes" : "no"}, list ${S.listAt ? "read" : "not read"}`; };
-  note("heard");
   // A slow machine reads a template after the next command arrives: each op waits for what it needs.
   if (op === "open" || op === "") { S.listAt = 0; closeBuilder(); await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
   // The New agent builder (task P27.SS4.SH1.T3): `new` opens it, then from, kit, name, bset, badd, bdel, bsave and use drive it.
   // They go straight into the builder's own queue, in the order they arrive. Each one opens the builder itself if it is not open, so a
   // slow machine (the PC's window) that reads a command late, or a reload of the mod, cannot leave a later command with no builder.
-  if (op === "new") { await devBuilder("new"); S.dev = ""; return; }
-  if (["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use", "way", "step", "next", "back", "job", "draft", "droppedsample"].includes(op)) { await devBuilder(op, arg); S.dev = ""; return; }
+  if (op === "new") { await devBuilder("new"); return; }
+  if (["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use", "way", "step", "next", "back", "job", "draft", "droppedsample"].includes(op)) { await devBuilder(op, arg); return; }
   await until(() => !S.busy && !S.showBusy && S.listAt > 0);
   if (op === "pick" && arg) { await pickTemplate(arg, cx); await until(() => S.draft && S.sel === arg); }
   else if (op === "set" && (await until(() => S.draft))) {
@@ -128,7 +127,6 @@ export async function devTemplates(slug, op, arg = "") {
     if (k === "effort" || k === "class" || k === "model") { S.draft[k] = v; if (k === "model") setVal("model", v); }
     else if (k === "scope") S.scope = v === "fleet" ? "fleet" : "project";
   } else if (op === "save") await saveTemplate(cx);
-  note(S.refusal ? "refused" : "done");
 }
 
 export async function saveTemplate(cx) {
@@ -161,7 +159,7 @@ export function templatesView(ws, t, cx) {
   if (stale && !S.busy) cx.spawn(async (cx) => { await loadTemplates(); cx.notify(); });
   syncDraft();
 
-  if (!slug && !demo()) return card(t, "mp-tpl-none").child(empty(t, "Pick a project first: the list shows the templates that project sees (its own copies and the built-in ones)."));
+  if (!slug && !demo()) return card(t, "mp-tpl-none").child(S.listAt ? empty(t, "There is no project yet. Add one, and this page shows the templates it sees (its own copies and the built-in ones).") : div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 4)));
   const sd = slug ? cachedSpacedock(slug) : null;
   setBuilderContext({ root: S.root, rows: S.rows }); // the builder starts from what this page has read
   if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, width: ws?.contentW?.(), onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
@@ -173,8 +171,6 @@ export function templatesView(ws, t, cx) {
   const rowsBox = (el) => (narrow ? scrollY("mp-tpl-rows", el.max_h(260), { grow: false }) : el.id("mp-tpl-rows"));
   const list = (narrow ? card(t, "mp-tpl-list").w_full() : card(t, "mp-tpl-list").w(340)).flex_none()
     .child(cardHeader(t, "Templates", newBtn, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
-    // What a driven page was told last (only a proof sets it; the full words, since a proof frame is the only place they are read).
-    .when(Boolean(S.dev), (e) => e.child(div().id("mp-tpl-dev").px(T.pad.card).pb(T.sp.md).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`driver: ${S.dev}`)))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
       : S.rows.length ? rowsBox(v_flex().children(S.rows.map((r) => {

@@ -12,8 +12,8 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions, engineHas,
-  button, currentSlug, fleetctlFor, fleetLabel, isEngineProject,
+  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, engineHas, planOld, plansPart,
+  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -443,11 +443,16 @@ function row(t, r, i) {
 // One line that asks for work in a project: `fleetctl ask` on the machine that holds it keeps the words as typed and
 // makes their Intake (questions, spec, tickets). Nothing is started from here.
 const A = (globalThis.__fvAsk ??= { input: null, slug: null, goal: false, pick: false, busy: false, focused: 0 });
-export const askProjects = (projects) => arr(projects).filter((p) => p && !p.loose && isEngineProject(p));
-// The project the next ask goes to: the one picked, else the one in view, else FleetCommand, else the first.
+// A window on the live store may never read the fleet list, so a container is known by its name too, as in livepages.js.
+const isBox = (fleet) => !isLocalFleet(fleet) && (hostedFleet(fleet) || /^fc-/.test(String(fleet)));
+// This machine's projects first, then the other machines', the test containers' last (task P29.SS1.SH1.T3).
+export const askProjects = (projects) => arr(projects).filter((p) => p && !p.loose && isEngineProject(p))
+  .sort((a, b) => Number(isLocalFleet(b.fleet)) - Number(isLocalFleet(a.fleet)) || Number(isBox(a.fleet)) - Number(isBox(b.fleet)) || fleetOrder(a.fleet, b.fleet));
+// The project the next ask goes to: the one picked, else the one in view, else FleetCommand on this machine, else on another
+// that is no test container, else the first of the list (this machine's first, when it has one).
 export function askProject(projects, picked, current) {
   const list = askProjects(projects);
-  return list.find((p) => p.slug === picked) ?? list.find((p) => p.slug === current) ?? list.find((p) => p.name === "FleetCommand") ?? list[0] ?? null;
+  return list.find((p) => p.slug === picked) ?? list.find((p) => p.slug === current) ?? list.find((p) => p.name === "FleetCommand" && !isBox(p.fleet)) ?? list[0] ?? null;
 }
 export const askCall = (sd, text, goal) => ({
   fleet: sd?.fleet ?? "local",
@@ -522,7 +527,8 @@ export function askBox(t, cx) {
       .children(list.map((p) => chip(`mp-dk-ask-p-${p.slug.replace(/[^A-Za-z0-9_-]/g, "_")}`, nameOf(p), p.slug === sd?.slug, () => { A.slug = p.slug; A.pick = false; })))));
 }
 function tabs(t, G) {
-  const all = GROUPS.map(([g, label]) => [g, label, groupCount(g, G[g])]);
+  const least = plansPart(S.projects) ? "+" : ""; // as the tiles, for the two counted from the plans
+  const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" ? least : ""}`]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
       const on = S.filter === g;
@@ -707,7 +713,7 @@ function series() {
     : U.days && U.ext ? { gemini: tok.map((x) => U.days[x.day]?.gemini ?? 0), agy: tok.map((x) => U.days[x.day]?.agy ?? 0) }
     : extDays(tok.map((x) => x.day));
   const otherTok = tok.map((x) => (!D && U.days ? U.days[x.day]?.other ?? 0 : 0));
-  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, other: otherTok, gemini: ext.gemini, agy: ext.agy, tasks };
+  SER = { at: S.at, of: S.projects.length, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, other: otherTok, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
@@ -781,8 +787,10 @@ function tiles(t, G, X, cw, cx, short = false) {
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
   const blockedNow = stillCurrent(TSd.blocked, S.freed);
-  const old = oldText(), aged = (sub) => (old ? `${old} · ${sub}` : sub);
+  const old = oldText() || planOld(S.projects), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
+  // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
+  const least = plansPart(S.projects) ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
   const needsN = needsTotal(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
@@ -791,12 +799,12 @@ function tiles(t, G, X, cw, cx, short = false) {
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
-    { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || "nothing blocked", values: [blocked, blocked], spark: BAD,
+    { label: "Blocked · waiting on you", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
-    { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
+    { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
-    { label: "Open tasks", value: TSd.open, sub: aged(`${blocked} blocked · ${review} in review · ${TSd.open - TSd.board} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
+    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
     { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
@@ -863,10 +871,10 @@ function tokensPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {
-  const total = sum(X.done);
+  const total = sum(X.done), least = plansPart(S.projects) ? "+" : ""; // as the tiles
   const cols = X.labels.map((l, i) => ({ label: l, segs: [], tip: `${l} · ${X.done[i]} done · ${X.created[i]} created` }));
   return panel(t, "mp-dk-thr").flex_1()
-    .child(chartHead(t, "Tasks throughput", `${total} done · ${(total / N).toFixed(1)}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
+    .child(chartHead(t, "Tasks throughput", `${total}${least} done · ${(total / N).toFixed(1)}${least}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
@@ -878,6 +886,7 @@ export function boardOrder(sets) {
   return by;
 }
 function boardPanel(t, cw) {
+  const least = plansPart(S.projects) ? "+" : ""; // as the tiles
   const by = boardOrder(taskSets(S.projects));
   const card = ({ x, p }) => {
     const live = x.agent ? liveAgent(p, x.agent) : null;
@@ -902,14 +911,14 @@ function boardPanel(t, cw) {
       .child(h_flex().h(T.h.rowDense - 4).gap(T.sp.sm).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
         .child(txt(T.text.xs, t.muted).font_medium().child(lab))
-        .child(txt(T.text.xs, t.dim).child(String(items.length))))
+        .child(txt(T.text.xs, t.dim).child(`${items.length}${least}`)))
       .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("—")))
       .children(items.slice(0, 4).map(card))
       .when(rest.length > 0, (e) => e.child(link(t, `mp-dk-bm-${s}`, `+${rest.length} more`, () => { selectProject(top[0], "tasks"); showCenter("mp-view"); })));
   });
   const total = BOARD.reduce((n, [s]) => n + by[s].length, 0);
   return panel(t, "mp-dk-board").flex_1()
-    .child(head(t, "Board", `${total} on the board · ${taskSets(S.projects).open} open with backlog · ${S.projects.filter((p) => !p.loose).length} projects`))
+    .child(head(t, "Board", `${total}${least} on the board · ${taskSets(S.projects).open}${least} open with backlog · ${S.projects.filter((p) => !p.loose).length} projects`))
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
 function machinesPanel(t) {
@@ -949,7 +958,7 @@ function limits(t) {
       const lab = r.label, v = r.pct, color = r.key === "claude" ? CLAUDE : CODEX;
       const c = v < 15 ? BAD : v < 35 ? WARN : color;
       return h_flex().gap(T.sp.md).items_center()
-        .child(txt(T.text.xs, t.dim).w(84).flex_none().truncate().child(lab))
+        .child(txt(T.text.xs, t.dim).w(112).flex_none().truncate().child(lab))
         .child(div().flex_1().h(4).rounded_full().bg(t.border).overflow_hidden().child(div().h_full().w(`${v}%`).rounded_full().bg(c)))
         .child(txt(T.text.xs, v < 35 ? c : t.muted).w(36).flex_none().text_right().child(`${Math.round(v)}%`));
     }));
@@ -970,6 +979,11 @@ function straysPanel(t) {
 }
 
 // ------------------------------------------------------------ view
+/**
+ * Task P30.SS1.SH1.T60: the page's list was read before the store's projects were in, so it is empty while the store has some
+ * (or has not said), or the charts were made from that empty list (`of` projects). Its 0s are then not totals.
+ */
+export const dashUnread = (mine, of = null) => liveUsable() && (mine.length ? of === 0 : !liveProjectsReady() || liveHasProjects());
 export function dashboardView(ws, t, cx) {
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
@@ -983,9 +997,9 @@ export function dashboardView(ws, t, cx) {
   const needsN = needsTotal(G);
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
-  if (!S.at) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!S.at || dashUnread(S.projects)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   const X = seriesNow(cx);
-  if (!X) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!X || dashUnread(S.projects, X.of)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   sample(G);
   const cw = ws.contentW();
   const wide = cw >= 1000;

@@ -65,7 +65,23 @@ import {
   sameTwice,
   type Truth,
 } from "../src/window-check.ts";
+import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
+import {
+  type ButtonRule,
+  type ButtonsRow,
+  buttonFindings,
+  type Control,
+  findAll,
+  judgePress,
+  named,
+  type Pressed,
+  RULES,
+  ruleFor,
+  SETTLE,
+  type Step,
+  unwritten,
+} from "../src/window-check-buttons.ts";
 import {
   putFault,
   sawFault,
@@ -82,6 +98,7 @@ import {
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { playBadDays } from "./window-check-bad.ts";
 import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
 
@@ -115,7 +132,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, and writes report.html; exits 1 when a page is red or not proven)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -123,6 +140,27 @@ function option(argv: string[], name: string): string | undefined {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** The days named after --bad-days (none: all of them), or undefined without it. */
+export function badDaysAsked(argv: string[]): string[] | undefined {
+  const i = argv.indexOf("--bad-days");
+  if (i < 0) return undefined;
+  const next = argv[i + 1];
+  return next === undefined || next.startsWith("--")
+    ? []
+    : next.split(",").filter(Boolean);
+}
+
+/** Nothing of this computer goes into a report: the run's folder is named as such. */
+function cleaned(text: string, tree: string, never: string[]): string {
+  let t = text.split(tree).join("<run folder>");
+  for (const n of never)
+    t = t.replace(
+      new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+      "<withheld>",
+    );
+  return t;
+}
 
 /** The second machine's environment: the first one's, with its own home, fleet home and core. */
 /** The router's address in the throwaway fleet before its stand-in store answers: a port nothing listens on. */
@@ -204,12 +242,30 @@ export async function runWindowCheck(
     return 0;
   }
   // A word the command does not know is refused before anything is started.
-  const known = ["--out", "--page", "--look", "--keep"];
+  const known = [
+    "--out",
+    "--page",
+    "--look",
+    "--press",
+    "--button",
+    "--keep",
+    "--bad-days",
+  ];
   const unknown = argv.find(
     (a, i) =>
       !known.includes(a) &&
-      !["--out", "--page", "--look"].includes(argv[i - 1] as string),
+      (argv[i - 1] === "--keep" || !known.includes(argv[i - 1] as string)),
   );
+  // The days after --bad-days, all of them when none is named.
+  const strangeDay = badDaysAsked(argv)?.find(
+    (d) => !PLAYS.some((p) => p.id === d),
+  );
+  if (strangeDay !== undefined) {
+    io.err(
+      `window check: --bad-days takes ${PLAYS.map((p) => p.id).join(", ")}`,
+    );
+    return 2;
+  }
   if (unknown !== undefined) {
     io.err(`window check: ${unknown} is not an option`);
     io.err(USAGE);
@@ -240,6 +296,29 @@ export async function runWindowCheck(
     ) {
       io.err(
         `window check: --look takes ${ids.join(", ")} or none (the LCARS look is always visited)`,
+      );
+      return 2;
+    }
+  }
+  // What is pressed: "page" the pages' own buttons, "all" also those of the frame around them, "none" nothing.
+  if (
+    argv.includes("--press") &&
+    !["page", "frame", "all", "none"].includes(option(argv, "--press") ?? "")
+  ) {
+    io.err("window check: --press takes page, frame, all or none");
+    return 2;
+  }
+  // Only some of the buttons, by the names the report gives them (`*` for any text): to look again at one that was wrong.
+  if (argv.includes("--button")) {
+    const names = (option(argv, "--button") ?? "").split(",").filter(Boolean);
+    const strange = names.filter(
+      (n) => !RULES.some((r) => r.name === n || named(n, r.name)),
+    );
+    if (names.length === 0 || strange.length > 0) {
+      io.err(
+        names.length === 0
+          ? "window check: --button names no button"
+          : `window check: no written expectation is named ${strange.join(", ")}`,
       );
       return 2;
     }
@@ -291,6 +370,16 @@ export async function runWindowCheck(
       `#!/bin/sh\nexec ${self.map((a) => `'${a}'`).join(" ")} "$@"\n`,
     );
     chmodSync(join(bin, "fleetctl"), 0o755);
+    // Each is a stand-in that writes down what it was given, for the run's own programs. The window does not find
+    // them: Herdr gives its scripts the system's PATH. So a control that opens a link or a folder is not pressed at
+    // all (`skip` in src/window-check-buttons.ts), and the press command refuses one it can tell (press.js).
+    for (const opener of ["open", "xdg-open", "osascript", "pbcopy"]) {
+      writeFileSync(
+        join(bin, opener),
+        `#!/bin/sh\necho "$*" >> '${join(tree, "opened.log")}'\n`,
+      );
+      chmodSync(join(bin, opener), 0o755);
+    }
   }
   const env: Env = { ...process.env };
   for (const name of [
@@ -490,11 +579,19 @@ async function storeProgram(): Promise<number> {
   const tree = process.env[INNER] as string;
   const env1 = process.env as Env;
   const store = new FakeStore();
+  // How the store answers, set by the bad days (--bad-days) at /mood: at once, each answer 4 s late, or not at all.
+  let mood = "normal";
+  const sockets = new Set<{ close: () => void }>();
   const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(req, srv) {
+    async fetch(req, srv) {
       const u = new URL(req.url);
+      if (u.pathname === "/mood") {
+        mood = u.searchParams.get("to") ?? "normal";
+        if (mood === "silent") for (const s of [...sockets]) s.close();
+        return new Response(mood);
+      }
       // What the store holds, by kind, for the report.
       if (u.pathname === "/stats")
         return Response.json(
@@ -557,25 +654,30 @@ async function storeProgram(): Promise<number> {
       }
       if (u.pathname === "/api/keys") return Response.json({ keys: [] });
       if (u.pathname === "/health") return new Response("ok");
+      // Silent: the connection is taken and nothing comes back, as from a machine that dropped off the network.
+      if (mood === "silent") await sleep(200_000);
       if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
       return new Response("the store of a window check", { status: 404 });
     },
     websocket: {
       open(ws) {
+        sockets.add(ws);
         void (async () => {
           for (;;) {
             const b = await ws.data.s.read();
             if (b === null) return;
-            ws.send(b);
+            if (mood !== "silent") ws.send(b);
           }
         })();
       },
       message(ws, m) {
-        void ws.data.s.write(
-          typeof m === "string" ? m : new TextDecoder().decode(m),
-        );
+        const text = typeof m === "string" ? m : new TextDecoder().decode(m);
+        if (mood === "silent") return;
+        if (mood === "slow") setTimeout(() => void ws.data.s.write(text), 4000);
+        else void ws.data.s.write(text);
       },
       close(ws) {
+        sockets.delete(ws);
         ws.data.s.close();
       },
     },
@@ -669,6 +771,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
   const looks = (option(argv, "--look") ?? "plain,dark").split(",");
+  const onlyButtons = option(argv, "--button")?.split(",").filter(Boolean);
+  const pressing = option(argv, "--press") ?? (only ? "page" : "all");
   const t0 = Date.now();
   const notes: string[] = [];
   const note = (s: string) => {
@@ -1384,7 +1488,14 @@ local_allowed = false
       join(appHome, "window.json"),
       JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1100] }),
     );
+    // The run's own `open` is a stand-in that opens nothing (see above); the window itself needs the real one.
+    const realOpen = ((program: string, ...rest: [string[], object]) =>
+      spawnSync(
+        program === "open" ? "/usr/bin/open" : program,
+        ...rest,
+      )) as unknown as typeof spawnSync;
     pw = openProofWindow({
+      spawnSync: realOpen,
       app,
       env: env1,
       appHome,
@@ -1455,14 +1566,75 @@ local_allowed = false
     await sleep(10_000); // the window's first read of the store, as after a start
 
     // ---- every page
-    const pages = pagesFor({
+    const allPages = pagesFor({
       shop: SHOP,
       here: HERE,
       alone: !twoCores,
       ...(win ? { kind: "PC" } : {}),
-    }).filter((p) => !only || only.includes(p.id));
+    });
+    const pages = allPages.filter((p) => !only || only.includes(p.id));
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
+    /** What Herdr has open over the window (dialogs, menus, notices), by the name of the mod that draws it. */
+    const overlaysNow = (): string[] => {
+      try {
+        return (
+          (JSON.parse(sh(app, ["status"]).stdout) as { overlays?: string[] })
+            .overlays ?? []
+        );
+      } catch {
+        return [];
+      }
+    };
+    /** Record the window as it is now: a picture, and the words and controls of every part after it. */
+    const take = async (
+      second: number,
+      picture: string,
+      from = Date.now(),
+    ): Promise<Capture> => {
+      const r = sh(app, ["shot", join(out, picture)]);
+      const tookAt = Math.round((Date.now() - from) / 100) / 10;
+      const taken = r.status === 0 && existsSync(join(out, picture));
+      if (!taken) {
+        note(`${picture}: no picture: ${r.stderr.trim()}`);
+        runFaults.push(`${picture} was not taken`);
+      }
+      const all = await words();
+      const clock = wordsAt;
+      // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
+      const noChat = Boolean(shared()["mp.chatHidden"]);
+      const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
+      // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
+      // picture, and those words are blanked. The page's row says so, in red.
+      let withheld: string | undefined;
+      const blank = (w: string, p: Part) => {
+        const low = w.toLowerCase();
+        if (!never.some((s) => low.includes(s))) return w;
+        withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
+        return "<withheld>";
+      };
+      for (const p of parts) {
+        p.words = p.words.map((w) => blank(w, p));
+        for (const c of p.controls ?? []) {
+          c.name = blank(c.name, p);
+          if (c.label !== undefined) c.label = blank(c.label, p);
+          if (c.tip !== undefined) c.tip = blank(c.tip, p);
+          if (c.value !== undefined) c.value = blank(c.value, p);
+        }
+      }
+      if (withheld !== undefined) rmSync(join(out, picture), { force: true });
+      return {
+        second,
+        at: tookAt,
+        picture: withheld === undefined && taken ? picture : "",
+        ...(withheld === undefined ? {} : { withheld }),
+        ...(clock === undefined ? {} : { clock }),
+        parts,
+        cut: [],
+        overlays: overlaysNow(),
+        ...(noChat ? { hidden: ["chat"] } : {}),
+      };
+    };
     /** Open one page and record it at each second. `name` begins the pictures' file names. */
     const visit = async (spec: PageOf, name = spec.id): Promise<Capture[]> => {
       for (const c of spec.first ?? []) {
@@ -1481,37 +1653,10 @@ local_allowed = false
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
-        const picture = `${name}-${second}s.png`;
-        const r = sh(app, ["shot", join(out, picture)]);
-        const tookAt = Math.round((Date.now() - from) / 100) / 10;
-        const taken = r.status === 0 && existsSync(join(out, picture));
-        if (!taken) {
-          note(`${picture}: no picture: ${r.stderr.trim()}`);
-          runFaults.push(`${picture} was not taken`);
-        }
-        const all = await words();
-        const clock = wordsAt;
-        // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
-        const noChat = Boolean(shared()["mp.chatHidden"]);
-        const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
-        // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
-        // picture, and those words are blanked. The page's row says so, in red.
-        let withheld: string | undefined;
-        for (const p of parts)
-          p.words = p.words.map((w) => {
-            const low = w.toLowerCase();
-            if (!never.some((s) => low.includes(s))) return w;
-            withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
-            return "<withheld>";
-          });
-        if (withheld !== undefined) rmSync(join(out, picture), { force: true });
+        const shot = await take(second, `${name}-${second}s.png`, from);
         const now = cuts();
         captures.push({
-          second,
-          at: tookAt,
-          picture: withheld === undefined && taken ? picture : "",
-          ...(withheld === undefined ? {} : { withheld }),
-          ...(clock === undefined ? {} : { clock }),
+          ...shot,
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
@@ -1522,30 +1667,15 @@ local_allowed = false
                 },
               }
             : {}),
-          parts,
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
-          ...(noChat ? { hidden: ["chat"] } : {}),
         });
       }
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
       return captures;
     };
-    for (const spec of pages) {
-      results.push({ spec, captures: await visit(spec) });
-      io.out(`  ${spec.title}`);
-    }
-
-    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
-    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
-    const broken: {
-      fault: WindowFault;
-      spec?: PageOf;
-      captures: Capture[];
-      no?: string;
-    }[] = [];
-    const modDir = join(appHome, "mods", "fleet-view");
     const openWindow = async () => {
       pw = openProofWindow({
+        spawnSync: realOpen,
         app,
         env: env1,
         appHome,
@@ -1569,6 +1699,80 @@ local_allowed = false
       for (let i = 0; i < 40 && sh(app, ["status"]).status === 0; i++)
         await sleep(250);
     };
+
+    const days = badDaysAsked(argv);
+    if (days !== undefined) {
+      const code = await playBadDays(
+        {
+          pages,
+          out,
+          tree,
+          run: (a) => sh(app, a),
+          take,
+          words,
+          wordsFile,
+          shared,
+          cuts,
+          mood: async (to) => {
+            await fetch(`${storeUrl}/mood?to=${to}`);
+          },
+          closeWindow,
+          openWindow,
+          agent: (name, labels, cwd, script) => {
+            const file = join(tree, `${name}.mjs`);
+            writeFileSync(file, script);
+            const r = sh(hc, [
+              "run",
+              "--bg",
+              "--no-parent",
+              "--name",
+              name,
+              ...Object.entries(labels).flatMap(([k, v]) => [
+                "--label",
+                `${k}=${v}`,
+              ]),
+              "--cwd",
+              cwd,
+              "--",
+              process.execPath,
+              file,
+            ]);
+            if (r.status !== 0) throw new Error(`agent ${name}: ${r.stderr}`);
+          },
+          kill: (name) => void sh(hc, ["kill", name]),
+          fleetctl: (a, cwd) => fc(a, cwd),
+          docs: { path: docs, name: DOCS },
+          fleetHome,
+          env: env1,
+          note,
+          out_: io.out,
+          clean: (text) => cleaned(text, tree, never),
+          commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
+        },
+        days.length ? (days as PlayId[]) : undefined,
+      );
+      await end();
+      note("closed: the window, the store and both cores");
+      const log = join(out, "window-output.log");
+      if (existsSync(log))
+        writeFileSync(log, cleaned(readFileSync(log, "utf8"), tree, never));
+      return code;
+    }
+
+    for (const spec of pages) {
+      results.push({ spec, captures: await visit(spec) });
+      io.out(`  ${spec.title}`);
+    }
+
+    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
+    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
+    const broken: {
+      fault: WindowFault;
+      spec?: PageOf;
+      captures: Capture[];
+      no?: string;
+    }[] = [];
+    const modDir = join(appHome, "mods", "fleet-view");
     const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
     for (const fault of faults) {
       const spec = pages.find((p) => p.id === fault.page);
@@ -2092,6 +2296,327 @@ local_allowed = false
         .join(", ")}`,
     );
 
+    // ---- every button. Last in the window: a press changes the made-up fleet (a decision is answered, a bug is
+    // closed), and everything above was read before that.
+    const buttons = new Map<string, ButtonsRow>();
+    if (pressing !== "none") {
+      if (looks.some((l) => LOOKS.some((x) => x.id === l))) {
+        sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
+        await sleep(5000);
+      }
+      const pressFile = join(dirname(wordsFile), "window-press.json");
+      const openedFile = join(tree, "opened.log");
+      const opened = () =>
+        existsSync(openedFile)
+          ? readFileSync(openedFile, "utf8").split("\n").filter(Boolean)
+          : [];
+      type Answer = {
+        tag?: string;
+        ok?: boolean;
+        error?: string;
+        out?: { url?: string; clipboard?: string }[];
+      };
+      /** Press one control of the window. The window answers once the page's own code has run. */
+      const press = async (step: Step): Promise<Answer> => {
+        const tag = `p${++tagN}`;
+        sh(app, [
+          "do",
+          `fleet-view.words:press:${JSON.stringify({ ...step, tag })}`,
+        ]);
+        for (let i = 0; i < 160; i++) {
+          try {
+            const a = JSON.parse(readFileSync(pressFile, "utf8")) as Answer;
+            if (a.tag === tag) return a;
+          } catch {
+            // not written yet, or half written
+          }
+          // A hidden window now and then lets its work wait until a picture is asked for.
+          if (i % 40 === 39) sh(app, ["shot", join(tree, "first-draw.png")]);
+          await sleep(50);
+        }
+        return { error: "the window did not answer the press within 8 s" };
+      };
+      /** The parts as they are drawn now; the picture is thrown away. */
+      const look = async () => {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        return words();
+      };
+      /** The controls a step names, waited for: a page may still be reading. */
+      const waitFor = async (step: Step): Promise<Control[]> => {
+        for (const until = Date.now() + 5000; ; await sleep(250)) {
+          const found = findAll(await look(), step);
+          if (found.length > 0 || Date.now() > until) return found;
+        }
+      };
+      const OVER = [
+        "form",
+        "palette",
+        "pmenu",
+        "termpeek",
+        "termshell",
+        "waste",
+        "tour",
+      ];
+      /** Pressed before a press, where they are on the screen: each puts one part back as a project's page has it. */
+      const AS_OPENED: {
+        part: string;
+        name: string;
+        tip?: string;
+        unless?: string;
+        filled?: string;
+        /** The page it is on; a project's page when left out. */
+        page?: string;
+        label?: string;
+      }[] = [
+        // What a page keeps open when it is left and opened again.
+        { page: "templates", part: "view", name: "mp-bld-back" },
+        ...["project-plan", "project-epics", "plan-tree", "plan-map"].flatMap(
+          (page) => [
+            { page, part: "view", name: "mp-pe-*-cancel" },
+            { page, part: "view", name: "mp-pe-*-close" },
+          ],
+        ),
+        {
+          page: "dashboard",
+          part: "view",
+          name: "mp-dk-half",
+          label: "Show the top",
+        },
+        { page: "dashboard", part: "view", name: "mp-dk-none-act" },
+        { page: "dashboard", part: "view", name: "mp-dk-act-all" },
+        { page: "machines", part: "view", name: "mp-mo-none-act" },
+        { page: "project-agents", part: "view", name: "mp-agb-clear" },
+        { page: "project-plan", part: "view", name: "mp-plan-dno-*" },
+        { page: "map", part: "view", name: "mp-map-card-x" },
+        { page: "map", part: "view", name: "mp-map-past-x" },
+        { page: "map", part: "view", name: "mp-map-legend-x" },
+        { part: "lights", name: "mp-logo-rail" },
+        // Escape empties the side list's filter, where something stands in it.
+        {
+          part: "sidebar",
+          name: "key:hv_tree_esc",
+          filled: "field:Filter",
+        },
+        { part: "chat", name: "mp-tp-back" },
+        { part: "chat", name: "mp-chat-expand" },
+        { part: "chat", name: "mp-chat-full", tip: "Restore width" },
+        { part: "chat", name: "mp-chat-filter" },
+        { part: "chat", name: "mp-chat-fm" },
+        // Pressed on its own list it would fold it.
+        { part: "sidebar", name: "mp-act-projects", unless: "Again:" },
+      ];
+      /** The page as it is when it is opened, with no dialog over it. */
+      const reset = async (spec: PageOf) => {
+        for (let i = 0; i < 4; i++) {
+          const over =
+            (await look()).some((p) => OVER.includes(p.part)) ||
+            overlaysNow().some((o) => o !== "fleet-view");
+          if (!over) break;
+          sh(app, ["do", "overlay.close"]);
+          await sleep(200);
+        }
+        sh(app, ["do", spec.go]);
+        await sleep(300);
+        // An earlier press may have folded the side list or the chat, or left another conversation or a filter in it.
+        const backs = AS_OPENED.filter((b) =>
+          b.page === undefined
+            ? spec.id.startsWith("project-")
+            : b.page === spec.id,
+        );
+        if (backs.length > 0) await sleep(300);
+        for (const back of backs) {
+          const now = await look();
+          const found = findAll(now, back)[0];
+          if (
+            found === undefined ||
+            (back.tip && found.tip !== back.tip) ||
+            (back.label && !found.label?.includes(back.label)) ||
+            (back.unless && found.tip?.includes(back.unless)) ||
+            (back.filled &&
+              !findAll(now, { part: back.part, name: back.filled })[0]?.value)
+          )
+            continue;
+          await press({ part: back.part, name: found.name });
+          await sleep(300);
+        }
+      };
+      const at = {
+        shop: [shop, env1],
+        docs: [docs, env1],
+        site: [site, env2],
+      } as const;
+      const errorsNow = () => {
+        try {
+          return (
+            (JSON.parse(sh(app, ["status"]).stdout) as { errors?: unknown[] })
+              .errors ?? []
+          ).map((e) => (typeof e === "string" ? e : JSON.stringify(e)));
+        } catch {
+          return [];
+        }
+      };
+      let shotN = 0;
+      const pressAll = async (
+        id: string,
+        spec: PageOf,
+        captures: Capture[],
+      ) => {
+        const row: ButtonsRow = {
+          pressed: [],
+          skipped: [],
+          alike: new Map(),
+          unwritten: [],
+          notSeen: [],
+        };
+        buttons.set(id, row);
+        const shots: Capture[] = [...captures];
+        const once = async (rule: ButtonRule, name: string): Promise<void> => {
+          await reset(spec);
+          const steps: Step[] = [
+            ...(rule.first ?? []),
+            {
+              part: rule.part,
+              name,
+              ...(rule.text === undefined ? {} : { text: rule.text }),
+              ...(rule.key === undefined ? {} : { key: rule.key }),
+            },
+          ];
+          for (const [i, step] of steps.entries()) {
+            const last = i === steps.length - 1;
+            // A name with `*` also fits controls that have a line of their own: those are not this line's.
+            const found = (await waitFor(step)).filter(
+              (c) =>
+                !last ||
+                name !== rule.name ||
+                ruleFor(id, step.part, c)?.name === rule.name,
+            );
+            const control = found[0];
+            if (control === undefined && !last && step.maybe) continue;
+            if (control === undefined) {
+              if (last) row.notSeen.push(rule);
+              else
+                row.pressed.push({
+                  rule,
+                  control: { kind: "control", name: rule.name },
+                  out: [],
+                  wrong: [
+                    `"${step.name}", which is pressed before it, is not on the ${step.part}`,
+                  ],
+                });
+              return;
+            }
+            if (!last) {
+              const a = await press({ ...step, name: control.name });
+              if (a.error !== undefined)
+                note(`${id}: "${control.name}" before ${name}: ${a.error}`);
+              await sleep(step.wait === undefined ? 300 : step.wait * 1000);
+              continue;
+            }
+            if (rule.each && name === rule.name && found.length > 1) {
+              // Each of the kind by its own name; the page is opened again for each.
+              for (const c of found) await once(rule, c.name);
+              return;
+            }
+            if (!rule.each && found.length > 1)
+              row.alike.set(rule, found.length - 1);
+            const stem = `press-${id}-${String(++shotN).padStart(3, "0")}`;
+            const had = errorsNow();
+            const was = opened().length;
+            const before = await take(0, `${stem}-before.png`);
+            const said = await press({ ...step, name: control.name });
+            const from = Date.now();
+            await sleep((rule.wait === undefined ? SETTLE : 0.5) * 1000);
+            let after: Capture;
+            let wrong: string[];
+            // What must hold may take a moment (a dialog that reads, an answer fleetctl writes down): the window is
+            // looked at until it does, or until the rule's time is over.
+            for (;;) {
+              after = await take(
+                Math.round((Date.now() - from) / 1000),
+                `${stem}-after.png`,
+                from,
+              );
+              const f = rule.after?.fleetctl;
+              const where = at[f?.at ?? "shop"];
+              const answer = f
+                ? fc(f.args, where[0], where[1]).text
+                : undefined;
+              const out = [
+                ...(said.out ?? []),
+                ...opened()
+                  .slice(was)
+                  .map((url) => ({ url })),
+              ];
+              wrong = [
+                ...(said.error === undefined ? [] : [said.error]),
+                ...judgePress(rule, before, after, out, answer, control.name),
+                ...errorsNow()
+                  .filter((e) => !had.includes(e))
+                  .map((e) => `the window says an error: ${e.slice(0, 200)}`),
+              ];
+              row.pressed = row.pressed.filter((p) => p.before !== before);
+              row.pressed.push({ rule, control, before, after, out, wrong });
+              if (wrong.length === 0) break;
+              if (Date.now() - from > (rule.wait ?? 3) * 1000) break;
+              await sleep(400);
+            }
+            shots.push(before, after);
+          }
+        };
+        const mine = RULES.filter(
+          (r) =>
+            r.page === id &&
+            (onlyButtons === undefined ||
+              onlyButtons.some((n) => n === r.name || named(n, r.name))),
+        );
+        // What uses itself up or stays open is pressed after the others.
+        mine.sort((a, b) => (a.late ?? 0) - (b.late ?? 0));
+        for (const rule of mine) {
+          if (rule.skip !== undefined) continue;
+          await once(rule, rule.name);
+        }
+        // What is drawn and not pressed, with the reason that is written for it.
+        const seen = new Set<string>();
+        for (const c of shots)
+          for (const p of c.parts)
+            for (const control of p.controls ?? []) {
+              const rule = ruleFor(id, p.part, control);
+              const key = `${p.part.split(" ")[0]}|${control.name}`;
+              if (rule?.skip === undefined || rule.page !== id || seen.has(key))
+                continue;
+              seen.add(key);
+              if (row.skipped.some((s) => s.rule === rule)) {
+                row.alike.set(rule, (row.alike.get(rule) ?? 0) + 1);
+                continue;
+              }
+              row.skipped.push({ rule, control });
+            }
+        for (const rule of RULES)
+          if (
+            rule.page === id &&
+            rule.skip !== undefined &&
+            !row.skipped.some((s) => s.rule === rule)
+          )
+            row.notSeen.push(rule);
+        // The frame's presses are judged by the frame's lines: what the page under it draws is that page's row's.
+        const own =
+          id === "frame"
+            ? "none"
+            : captures[0]?.parts.find((p) => p.part.startsWith("view "))?.part;
+        row.unwritten = unwritten(id, shots, RULES, own);
+        const wrong = row.pressed.filter((p: Pressed) => p.wrong.length > 0);
+        note(
+          `${id}: ${row.pressed.length} controls pressed, ${wrong.length} did not do what is written; ${row.skipped.length} kinds not pressed; ${row.unwritten.length} with no written expectation`,
+        );
+      };
+      for (const r of pressing === "frame" ? [] : [...results])
+        await pressAll(r.spec.id, r.spec as PageOf, r.captures);
+      // What stands around every page is pressed on a project's page: there the side list and the chat are open.
+      const project = allPages.find((p) => p.id === "project-overview");
+      if (pressing !== "page" && project !== undefined)
+        await pressAll("frame", project, []);
+    }
+
     await end();
     note("closed: the window, the store and both cores");
     // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
@@ -2131,6 +2656,12 @@ local_allowed = false
       const again = judgeRun(rows, truth, known).rows;
       sameTwice(firstRows, again);
       report.rows.push(...again);
+    }
+    for (const [id, b] of buttons) {
+      const row = report.rows.find((r) => r.spec.id === id);
+      if (row === undefined) continue;
+      row.buttons = b;
+      row.findings.push(...buttonFindings(b));
     }
     for (const p of noRow) {
       const row = report.rows.find(
@@ -2277,16 +2808,7 @@ local_allowed = false
         held.unproven.length +
         held.gone.length +
         held.bad.length;
-    // Nothing of this computer goes into the report: the run's folder is named as such.
-    const clean = (s: string) => {
-      let t = s.split(tree).join("<run folder>");
-      for (const n of never)
-        t = t.replace(
-          new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-          "<withheld>",
-        );
-      return t;
-    };
+    const clean = (s: string) => cleaned(s, tree, never);
     // The window's own log lies beside the report: the same goes for it.
     const logFile = join(out, "window-output.log");
     if (existsSync(logFile))

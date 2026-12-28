@@ -21,7 +21,7 @@ import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
   moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
@@ -595,7 +595,7 @@ function signs(t, G, counts, dropZone) {
         .when(z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openAssimilations()))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
-        .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));
+        .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(`${n}${z === "blocked" ? counts.blockedLeast ?? "" : ""}`))));
   });
 }
 // Every filter chip names the machine its spacedock is on, so "FleetCommand · Mac" and "FleetCommand · PC" are never
@@ -620,9 +620,9 @@ function chips(t, all) {
   return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(Math.max(240, (S.W || 900) - 420)).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
     .on_mouse_down("left", stopDown).children(items);
 }
-function countsBar(t, by, extra, nb = 0) {
+function countsBar(t, by, extra, nb = 0, least = "") {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
-    .child(div().text_size(T.text.xs).text_color(t.foreground).child(String(by[k]))).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
+    .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
   const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
@@ -845,15 +845,17 @@ function card(t, G, f) {
       .child(h_flex().flex_none().size(36).rounded(T.r.panel).bg(alpha(colorFor(`agent:${f.a.name}`), "33")).items_center().justify_center()
         .child(image(ghostImg(f.a, stopped)).w(24).h(29)))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_size(T.text.base).font_semibold().child(f.a.name))
+        .child(div().w_full().whitespace_normal().text_size(T.text.base).font_semibold().child(f.a.name))
         .child(h_flex().gap(T.sp.sm).items_center().min_w(0)
           .child(div().flex_none().size(T.dot).rounded(2).bg(f.p.loose ? "#5f7f76" : f.p.color ?? colorFor(`project:${f.p.name}`)))
-          .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(f.p.loose ? "loose agent" : f.p.name))
+          .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(t.muted).child(f.p.loose ? "loose agent" : f.p.name)))
+        // Chips and state have their own row, which wraps: on the project's row they pushed its name out of the card.
+        .child(h_flex().flex_wrap().gap(T.sp.sm).items_center().min_w(0)
           .child(machineChip(t, f.mach))
           .child(tagChips(t, agentTags(f.a, f.live)))
-          .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("·"))
-          .child(div().flex_none().size(T.dot).rounded_full().bg(c))
-          .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(c).child(says(f)))))
+          .child(h_flex().id("mp-map-card-state").gap(T.sp.sm).items_center().min_w(0)
+            .child(div().flex_none().size(T.dot).rounded_full().bg(c))
+            .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).font_medium().text_color(c).child(says(f))))))
       .child(iconButton(t, "mp-map-card-x", "x", (_e, cx) => select(null, cx), "Close  (Esc)", { size: 22 })))
     .child(div().mx(T.pad.card).mb(T.sp.md).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`${says(f)}: ${f.why}${f.tool ? ` · ${f.tool}` : ""}`))
     .when(Boolean(f.a.startReq), (e) => e.child(h_flex().mx(T.pad.card).mb(T.sp.md).px(T.sp.sm).py(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
@@ -913,8 +915,8 @@ function confirmBar(t) {
   return h_flex().id("mp-map-confirm").absolute().bottom(T.sp.xl).left(0).right(0).justify_center()
     .child(panel(t).p(T.sp.md).pl(T.pad.card).gap(T.sp.lg).items_center().max_w(560).on_mouse_down("left", stopDown)
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_size(T.text.sm).font_medium().child(c.text))
-        .when(Boolean(c.sub), (e) => e.child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(c.sub))))
+        .child(div().w_full().whitespace_normal().text_size(T.text.sm).font_medium().child(c.text))
+        .when(Boolean(c.sub), (e) => e.child(div().w_full().whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(c.sub))))
       .child(button(t, "mp-map-cf-no", "Cancel", (_e, cx) => { S.confirm = null; cx.notify(); }, { small: true, ghost: true }))
       .child(button(t, "mp-map-cf-yes", c.label, (_e, cx) => { S.confirm = null; c.go(cx); cx.notify(); }, { small: true, primary: !c.danger, danger: c.danger })));
 }
@@ -957,7 +959,11 @@ export function mapView(ws, t, cx) {
   if (lost.length) by.unheard = lost.length;
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked} ${blockedLabel(nBlocked)}` : ""}` : "No agents";
+  // "At least" while a plan is here in part only (task P30.SS1.SH1.T60).
+  const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
+  const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
+  zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${planAge ? ` · ${planAge}` : ""}` : "No agents";
   // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
   if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
@@ -1066,7 +1072,7 @@ export function mapView(ws, t, cx) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child("No agents yet: the village is empty."))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all)))
-    .child(countsBar(t, by, all.length - shown.length, nBlocked))
+    .child(countsBar(t, by, all.length - shown.length, nBlocked, least))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))

@@ -21,14 +21,50 @@ export interface RetroFix {
   text: string;
   /** What was done about it. */
   done?: string;
+  /** The retro's call said this is a finding decided before: what was decided, and where. */
+  decided?: string;
   /** A lesson that needs no offer any more: it was offered, or never will be. */
   offered?: true;
 }
+
+/** Follow-up work a retro proposes; the First Mate makes it a Task or turns it down (src/retro-proposals.ts). */
+export interface Proposal {
+  n: number;
+  text: string;
+  /** Of an epic retro: the first item whose retro names it; its Task goes to that item's Ship. */
+  from?: string;
+  task?: string;
+  dropped?: true;
+  /** The commit that had repaired it already, when the retro's call said it repeats a settled defect. */
+  fixed?: string;
+  /**
+   * The retro's call said this is a finding decided elsewhere. Beside `task`, `dropped` or `fixed` it names where;
+   * on one that waits it is only a hint, with what was decided there.
+   */
+  like?: string;
+}
+
+export interface Proposals {
+  /** The highest number given so far. */
+  last: number;
+  list: Proposal[];
+  /** The First Mate has the message about those that wait. */
+  told?: true;
+}
+
+export const isDecided = (x: Proposal): boolean =>
+  x.task !== undefined || x.dropped === true || x.fixed !== undefined;
+
+/** Those that wait for the First Mate. */
+export const openProposals = (p: Proposals | undefined): Proposal[] =>
+  (p?.list ?? []).filter((x) => !isDecided(x));
 
 export interface RetroDefect {
   text: string;
   fix?: string;
   followUp?: string;
+  /** The number of the proposal that repairs it. */
+  proposal?: number;
 }
 
 export interface RetroRecord {
@@ -44,6 +80,7 @@ export interface RetroRecord {
   causes: string[];
   fixes: RetroFix[];
   defects: RetroDefect[];
+  proposals?: Proposals;
 }
 
 export function dueOf(item: PlanItem): Due | undefined {
@@ -89,6 +126,15 @@ export const withDue = (item: PlanItem, due: Due): PlanItem =>
 
 const bytes = (r: RetroRecord) => Buffer.byteLength(JSON.stringify(r));
 
+/** Proposals that wait are never dropped; of the decided ones the oldest go first. */
+function cutDecided(p: Proposals | undefined, tooBig: () => boolean): void {
+  while (p !== undefined && tooBig()) {
+    const i = p.list.findIndex(isDecided);
+    if (i < 0) return;
+    p.list.splice(i, 1);
+  }
+}
+
 /**
  * The record cut to its limit: texts get shorter first, then what went wrong, why and the fixes go, last first.
  * A defect is never dropped, since it blocks the accept.
@@ -107,6 +153,7 @@ export function fitRecord(record: RetroRecord): RetroRecord {
   }
   for (const list of [r.wrong, r.causes, r.fixes])
     while (bytes(r) > MAX_RECORD && list.length > 0) list.pop();
+  cutDecided(r.proposals, () => bytes(r) > MAX_RECORD);
   return r;
 }
 
@@ -131,6 +178,27 @@ function unsettled(plan: Plan, task: string, d: RetroDefect): boolean {
   );
 }
 
+/** What the refusal says about the proposal that repairs a defect. */
+function repairOf(
+  task: string,
+  all: Proposals | undefined,
+  d: RetroDefect,
+): string[] {
+  const p = all?.list.find((x) => x.n === d.proposal);
+  if (p === undefined) return [];
+  const make = `fleetctl retro make ${task} ${p.n}`;
+  if (!isDecided(p)) return [`make its proposed fix a Task with: ${make}`];
+  if (p.task !== undefined)
+    return [
+      `its fix looks like Task ${p.task}: if that repairs it, fleetctl retro settle ${task} <number> --follow-up ${p.task}`,
+    ];
+  if (p.fixed !== undefined)
+    return [
+      `its fix looks like one made by commit ${p.fixed} already; the defect is named again, so check it`,
+    ];
+  return [];
+}
+
 /** Why `task` may not be accepted yet, in lines, or undefined. A Task that never owed a retro is never held. */
 export function retroRefusal(
   plan: Plan | undefined,
@@ -152,13 +220,30 @@ export function retroRefusal(
     ];
   const open = retro.defects.flatMap((d, i) =>
     unsettled(plan, task, d)
-      ? [`the retro of ${task} names a defect, ${i + 1}: ${d.text}`]
+      ? [
+          `the retro of ${task} names a defect, ${i + 1}: ${d.text}`,
+          ...repairOf(task, retro.proposals, d),
+        ]
       : [],
   );
   if (open.length === 0) return undefined;
   return [
     ...open,
     `settle each with: fleetctl retro settle ${task} <number> --fix <commit> | --follow-up <task>`,
+  ];
+}
+
+function renderProposals(id: string, p: Proposals | undefined): string[] {
+  if (p === undefined || p.list.length === 0) return [];
+  return [
+    "## Proposed follow-up work",
+    ...p.list.flatMap((x) => [
+      `${x.n}. ${x.text}`,
+      isDecided(x)
+        ? `   ${x.task !== undefined ? `Task ${x.task}` : x.dropped ? "turned down" : `fixed by commit ${x.fixed}`}${x.like ? `, the same as ${x.like}` : ""}`
+        : `   waits for the First Mate: fleetctl retro make ${id} ${x.n}, or fleetctl retro drop ${id} ${x.n}${x.like ? ` (looks like ${x.like})` : ""}`,
+    ]),
+    "",
   ];
 }
 
@@ -195,8 +280,12 @@ export function renderRetro(task: string, r: RetroRecord): string {
           `${i + 1}. ${d.text}`,
           ...(d.fix ? [`   fix: ${d.fix}`] : []),
           ...(d.followUp ? [`   follow-up: ${d.followUp}`] : []),
+          ...(d.proposal && !d.fix && !d.followUp
+            ? [`   proposal: ${d.proposal}`]
+            : []),
         ])),
     "",
+    ...renderProposals(task, r.proposals),
   ].join("\n");
 }
 
@@ -225,6 +314,7 @@ export interface EpicRecord {
   mistakes: EpicMistake[];
   /** Mistakes left out to stay within {@link MAX_RECORD}. */
   more?: number;
+  proposals?: Proposals;
 }
 
 export function epicRetroOf(item: PlanItem): EpicRecord | undefined {
@@ -258,6 +348,7 @@ export function fitEpicRecord(record: EpicRecord): EpicRecord {
     r.mistakes.pop();
     r.more = (r.more ?? 0) + 1;
   }
+  cutDecided(r.proposals, () => size() > MAX_RECORD);
   return r;
 }
 
@@ -293,5 +384,6 @@ export function renderEpicRetro(planet: string, r: EpicRecord): string {
     ]),
     ...(r.more ? [`And ${r.more} more, not kept.`] : []),
     "",
+    ...renderProposals(planet, r.proposals),
   ].join("\n");
 }

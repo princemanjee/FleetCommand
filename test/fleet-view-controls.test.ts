@@ -83,8 +83,8 @@ describe("FleetView controls for missing commands (plan task 145, V3r)", () => {
       ["project", "docs"],
       ["mr", "show"],
     ].filter(([a, b]) => !lib.engineHas(a, b));
-    const bare = ["limits", "maintain"].filter((c) => !lib.engineHas(c));
-    expect(missing.length + bare.length).toBe(8);
+    const bare = ["maintain"].filter((c) => !lib.engineHas(c));
+    expect(missing.length + bare.length).toBe(7);
     const offenders: string[] = [];
     for (const name of readdirSync(modDir).filter(
       (f) => f.endsWith(".js") && f !== "lib.js",

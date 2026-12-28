@@ -14,7 +14,7 @@
 //         an idle live owner to renew or release.
 //       * Quiet working agent check: after 20 min with no normalized screen/task change, ask
 //         the agent if it is stuck; after 15 min more without change, escalate; after 5 min more save
-//         its work, end what is stuck and restart it once, and the next time ask the owner
+//         its work, end what is stuck and restart it once, and the next time ask the First Mate
 //         (task P10.SS1.SH1.T239, src/stuck.ts). The three times are fleet settings.
 //       * New task assignment nudge: an idle agent with a newly active assigned task is nudged.
 //       * Idle ready/assigned work nudge: an agent idle for >= 2 min with ready or assigned
@@ -23,7 +23,11 @@
 //     and nudge the idle owner.
 //   - Chat/mailbox nudges: check every 3 s; nudge idle recipients for direct messages,
 //     @mentions, and human team messages (lead), throttled to once per 20 s per agent.
+// Each machine's watcher supervises the agents of its own core only: another machine's (`mac/t7`) are left to
+// the watcher there. Words a person wrote (owner nudges, chat) still go to an agent wherever it runs. What it gave
+// up on and already said is kept in `<fleet home>/watcher/supervisor-memory.json` (task P30.SS2.SH5.T3).
 // Standard library only.
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -68,10 +72,12 @@ import {
   LABEL_TASK,
   terminalNameOf,
 } from "./dispatch.ts";
+import { sameMachine } from "./dispatch-template.ts";
 import {
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
+  thisSector,
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
@@ -205,6 +211,8 @@ const isHumanSender = (name: string): boolean =>
   name === ADMIRAL || name === "ty";
 const MAX_ACTIONS = 100;
 const HANDOFF_READ_LINES = 40;
+/** What was said longer ago than this is forgotten, so the kept file does not grow for ever. */
+const MEMORY_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -304,6 +312,8 @@ export interface SupervisorPaths {
   dir: string;
   stateFile: string;
   controlFile: string;
+  /** What the supervisor gave up on and already said, for the next watcher. */
+  memoryFile: string;
   handoffDir: string;
 }
 
@@ -328,17 +338,27 @@ interface StuckState {
   busyAt?: number;
 }
 
+/** When the supervisor stopped starting an agent again, and the dispatch that was for: a later one starts afresh. */
+interface GaveUp {
+  ts: number;
+  dispatch?: string;
+}
+
 export interface SupervisorRuntime {
   bootAt: number;
+  /** The fleet home whose kept memory was read into this runtime, and the text last written there. */
+  memoryOf?: string;
+  memoryText?: string;
   restarts: Map<string, number[]>;
-  gaveUp: Set<string>;
+  gaveUp: Map<string, GaveUp>;
   seen: Map<string, { status: string; since: number }>;
   knownTasks: Map<string, Set<string>>;
   tails: Map<string, string>;
   waiting: Map<string, boolean>;
   limitWarned: Map<string, number>;
   wokeMessage: Map<string, string>;
-  readyNudged: Map<string, { sig: string; ts: number }>;
+  readyNudged: Map<string, { sig: string; ts: number; terminal: string }>;
+  /** `sig` is a hash: it is kept on disk, and an agent's screen is not. */
   activity: Map<string, { sig: string; ts: number }>;
   stuck: Map<string, StuckState>;
   /** The processor times of a quiet agent's processes at the last look. */
@@ -349,7 +369,6 @@ export interface SupervisorRuntime {
   chatSeenCount: Map<string, number>;
   /** Chat nudges not delivered yet (recipient busy, gone or throttled), by `<spacedock>/<agent>`; retried each scan. */
   chatPending: Map<string, PendingChatTarget>;
-  appliedResets: Map<string, number>;
   actions: SupervisorAction[];
   status: Record<string, Record<string, AgentSupervisorStatus>>;
 }
@@ -401,6 +420,7 @@ export function supervisorPaths(fleetHome: string): SupervisorPaths {
     dir,
     stateFile: joinPath(PLAT, dir, "supervisor-state.json"),
     controlFile: joinPath(PLAT, dir, "supervisor-control.json"),
+    memoryFile: joinPath(PLAT, dir, "supervisor-memory.json"),
     handoffDir: joinPath(PLAT, dir, "handoff"),
   };
 }
@@ -483,7 +503,7 @@ export function createSupervisorRuntime(
   return {
     bootAt,
     restarts: new Map(),
-    gaveUp: new Set(),
+    gaveUp: new Map(),
     seen: new Map(),
     knownTasks: new Map(),
     tails: new Map(),
@@ -499,7 +519,6 @@ export function createSupervisorRuntime(
     chatNudgedAt: new Map(),
     chatSeenCount: new Map(),
     chatPending: new Map(),
-    appliedResets: new Map(),
     actions: [],
     status: {},
   };
@@ -534,6 +553,183 @@ export function writeSupervisorState(
   snapshot: SupervisorStateSnapshot,
 ): void {
   writeAtomic(paths.stateFile, `${JSON.stringify(snapshot, null, 2)}\n`);
+}
+
+type Fields = Record<string, unknown>;
+
+const isFields = (v: unknown): v is Fields =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+const fieldsOf = (v: unknown): Fields => (isFields(v) ? v : {});
+
+/** How a stuck agent's work was saved, as kept on disk; undefined for anything else. */
+function savedOf(v: unknown): Saved | undefined {
+  if (!isFields(v)) return undefined;
+  const ok =
+    v.how === "none" ||
+    (typeof v.files === "number" &&
+      ((v.how === "commit" &&
+        typeof v.sha === "string" &&
+        typeof v.branch === "string") ||
+        (v.how === "folder" &&
+          typeof v.dir === "string" &&
+          Array.isArray(v.leftOut))));
+  return ok ? (v as Saved) : undefined;
+}
+
+/**
+ * Read once what an earlier watcher kept. Each entry is checked by itself, so a file that is missing, broken or
+ * from another version costs only what cannot be read; what it gave up on then comes from the state file, which
+ * every version wrote. A time ahead of this clock counts as now.
+ */
+function recallMemory(
+  runtime: SupervisorRuntime,
+  fleetHome: string,
+  now: number,
+): void {
+  if (runtime.memoryOf === fleetHome) return;
+  runtime.memoryOf = fleetHome;
+  let kept: Fields = {};
+  try {
+    kept = fieldsOf(
+      JSON.parse(readFileSync(supervisorPaths(fleetHome).memoryFile, "utf8")),
+    );
+  } catch {
+    // missing or broken
+  }
+  const time = (v: unknown): number | undefined =>
+    typeof v === "number" && Number.isFinite(v) ? Math.min(v, now) : undefined;
+  const each = (name: string, take: (key: string, v: unknown) => void) => {
+    for (const [key, v] of Object.entries(fieldsOf(kept[name]))) take(key, v);
+  };
+
+  const state = readSupervisorState(fleetHome);
+  runtime.actions.unshift(
+    ...state.actions
+      .filter(
+        (a) =>
+          isFields(a) &&
+          [a.ts, a.spacedock, a.agent, a.kind, a.detail].every(
+            (x) => typeof x === "string",
+          ),
+      )
+      .slice(-MAX_ACTIONS),
+  );
+  if (isFields(kept.gaveUp))
+    each("gaveUp", (key, v) => {
+      const g = fieldsOf(v);
+      const ts = time(g.ts);
+      if (ts !== undefined)
+        runtime.gaveUp.set(key, {
+          ts,
+          ...(typeof g.dispatch === "string" ? { dispatch: g.dispatch } : {}),
+        });
+    });
+  else
+    for (const [dock, agents] of Object.entries(state.status))
+      for (const [agent, info] of Object.entries(fieldsOf(agents)))
+        if (fieldsOf(info).gaveUp === true)
+          runtime.gaveUp.set(`${dock}/${agent}`, {
+            ts: time(Date.parse(state.updated)) ?? now,
+          });
+
+  each("restarts", (key, v) => {
+    const at = (Array.isArray(v) ? v : [])
+      .map(time)
+      .filter((ts) => ts !== undefined);
+    if (at.length > 0) runtime.restarts.set(key, at);
+  });
+  each("limitWarned", (key, v) => {
+    const ts = time(v);
+    if (ts !== undefined) runtime.limitWarned.set(key, ts);
+  });
+  each("wokeMessage", (key, v) => {
+    if (typeof v === "string") runtime.wokeMessage.set(key, v);
+  });
+  each("leaseSeen", (key, v) => {
+    if (typeof v === "string") runtime.leaseSeen.set(key, v);
+  });
+  each("readyNudged", (key, v) => {
+    const { sig, ts: at, terminal } = fieldsOf(v);
+    const ts = time(at);
+    if (
+      typeof sig === "string" &&
+      typeof terminal === "string" &&
+      ts !== undefined
+    )
+      runtime.readyNudged.set(key, { sig, ts, terminal });
+  });
+  each("quiet", (key, v) => {
+    const q = fieldsOf(v);
+    const ts = time(q.ts);
+    if (typeof q.sig !== "string" || ts === undefined) return;
+    runtime.activity.set(key, { sig: q.sig, ts });
+    // What was seen of its processes and token counts is not kept: this watcher first looks for the whole
+    // wait itself before it ends anything.
+    const spell: StuckState = {};
+    for (const k of ["asked", "told", "savedAt"] as const) {
+      const at = time(q[k]);
+      if (at !== undefined) spell[k] = at;
+    }
+    for (const k of ["shown", "leftRunning", "remoteTold"] as const)
+      if (q[k] === true) spell[k] = true;
+    const saved = savedOf(q.saved);
+    if (saved !== undefined) spell.saved = saved;
+    runtime.stuck.set(key, spell);
+  });
+}
+
+/** Keep what `recallMemory` reads. A failed write is logged and never stops a pass. */
+function keepMemory(
+  runtime: SupervisorRuntime,
+  paths: SupervisorPaths,
+  now: number,
+  restartWindowMs: number,
+  log?: (line: string) => void,
+): void {
+  const recent = (ts: number) => now - ts < MEMORY_KEEP_MS;
+  const quiet: Fields = {};
+  for (const [key, act] of runtime.activity) {
+    if (!recent(act.ts)) continue;
+    const {
+      tokens: _t,
+      seenAt: _s,
+      busyAt: _b,
+      ...said
+    } = runtime.stuck.get(key) ?? {};
+    quiet[key] = { ...said, ...act };
+  }
+  const text = `${JSON.stringify(
+    {
+      version: 1,
+      gaveUp: Object.fromEntries(runtime.gaveUp),
+      restarts: Object.fromEntries(
+        [...runtime.restarts].filter(([, at]) =>
+          at.some((ts) => now - ts < restartWindowMs),
+        ),
+      ),
+      limitWarned: Object.fromEntries(runtime.limitWarned),
+      wokeMessage: Object.fromEntries(runtime.wokeMessage),
+      leaseSeen: Object.fromEntries(
+        [...runtime.leaseSeen].filter(([, until]) => recent(Date.parse(until))),
+      ),
+      readyNudged: Object.fromEntries(
+        [...runtime.readyNudged].filter(([, n]) => recent(n.ts)),
+      ),
+      quiet,
+    },
+    null,
+    2,
+  )}\n`;
+  if (text === runtime.memoryText) return;
+  try {
+    writeAtomic(paths.memoryFile, text);
+    runtime.memoryText = text;
+  } catch (e) {
+    log?.(
+      `supervisor memory not kept: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 }
 
 export function readSupervisorControl(
@@ -732,6 +928,26 @@ export function mentionsOf(
     if (hit !== undefined && !out.includes(hit)) out.push(hit);
   }
   return out;
+}
+
+/** A terminal of this machine's own core; another machine's has its name in front (`mac/t7`). */
+const isHere = (t: Terminal): boolean => !t.address.includes("/");
+
+/**
+ * Whether the plan has a Task on another machine than this one, whatever this ledger says of an earlier run here.
+ * A teleport leaves the plan's machine as it was, so a Task that came from there is this machine's.
+ */
+function runsElsewhere(
+  item: PlanItem,
+  records: readonly LedgerRecord[],
+  here: string,
+): boolean {
+  if (item.machine === undefined || item.machine === "") return false;
+  const at = item.machine;
+  const last = lastDispatch(records, item.id, PLAT.platform)?.dispatch.data;
+  return ![here, last?.machine, last?.teleported_from].some(
+    (m) => typeof m === "string" && sameMachine(m, at),
+  );
 }
 
 function isSupervisedTerminal(t: Terminal): boolean {
@@ -940,19 +1156,27 @@ export async function runSupervisorPass(
   const ops = createTerminalOps(client);
   const actionsThisPass: SupervisorAction[] = [];
 
+  recallMemory(runtime, fleetHome, now);
+  const keep = () => keepMemory(runtime, paths, now, t.restartWindowMs, o.log);
+  // Kept at every action, not only at the end: a watcher that ends mid-pass has still said it.
   const emit = (action: SupervisorAction) => {
     pushAction(runtime, action);
     actionsThisPass.push(action);
+    keep();
   };
 
   // Sync manual-stop and reset commands from the UI / CLI.
   const control = readSupervisorControl(fleetHome);
+  // A reset stays in its file, so it counts only for what was before it.
   for (const [key, resetTs] of Object.entries(control.resetAt)) {
-    if ((runtime.appliedResets.get(key) ?? 0) < resetTs) {
-      runtime.appliedResets.set(key, resetTs);
-      runtime.restarts.delete(key);
+    const at = runtime.restarts.get(key);
+    if (at !== undefined)
+      runtime.restarts.set(
+        key,
+        at.filter((ts) => ts > resetTs),
+      );
+    if ((runtime.gaveUp.get(key)?.ts ?? Number.POSITIVE_INFINITY) <= resetTs)
       runtime.gaveUp.delete(key);
-    }
   }
 
   const listed = await client.call("terminal.list", { all: true });
@@ -962,6 +1186,9 @@ export async function runSupervisorPass(
   const liveTerminals = allTerminals.filter(
     (term) => term.state !== "finished" && !agentMissingHere(term),
   );
+  // Only these are acted on; the others only count as running.
+  const ownTerminals = liveTerminals.filter(isHere);
+  const machine = thisSector({ fleetHome });
   const roster = readRoster(fleetHome);
   const rosterByName = new Map(roster.map((a) => [a.name, a]));
   const rosterNames = roster.map((a) => a.name);
@@ -983,6 +1210,19 @@ export async function runSupervisorPass(
     const byId = new Map((plan?.items ?? []).map((i) => [i.id, i]));
     const leases = readLeases(dock.path);
 
+    // A new dispatch of a Task, or its end, ends the giving up on it.
+    for (const [key, gave] of runtime.gaveUp) {
+      if (!key.startsWith(`${dock.name}/`)) continue;
+      const task = key.slice(dock.name.length + 1);
+      const last = lastDispatch(records, task, PLAT.platform)?.dispatch.id;
+      if (gave.dispatch === undefined) gave.dispatch = last;
+      if (
+        (last !== undefined && gave.dispatch !== last) ||
+        byId.get(task)?.status === "done"
+      )
+        runtime.gaveUp.delete(key);
+    }
+
     // --- Rule A: Dependency unblocked nudge & Rule E: Expired claim leases
     if (plan !== undefined) {
       for (const item of plan.items) {
@@ -1002,7 +1242,7 @@ export async function runSupervisorPass(
           item.status !== "done" &&
           !paused
         ) {
-          const live = findLiveTerminal(liveTerminals, dock.name, item.id);
+          const live = findLiveTerminal(ownTerminals, dock.name, item.id);
           if (live !== undefined && agentState(live) !== "working") {
             const agent = terminalAgentName(live);
             const msg = `Task ${item.id} (${item.title}) is unblocked (all dependencies done). Run: fleetctl task show ${item.id}`;
@@ -1045,10 +1285,18 @@ export async function runSupervisorPass(
           const ownerName = lease.by;
           const ownerRoster = rosterByName.get(ownerName);
           const ownerKey = `${dock.name}/${ownerName}`;
-          const live =
-            findLiveTerminal(liveTerminals, dock.name, item.id) ??
-            findLiveTerminal(liveTerminals, dock.name, ownerName);
-          if (live === undefined || agentState(live) !== "working") {
+          const find = (among: readonly Terminal[]) =>
+            findLiveTerminal(among, dock.name, item.id) ??
+            findLiveTerminal(among, dock.name, ownerName);
+          const live = find(ownTerminals);
+          const elsewhere =
+            live === undefined &&
+            (find(liveTerminals) !== undefined ||
+              runsElsewhere(item, records, machine));
+          if (
+            !elsewhere &&
+            (live === undefined || agentState(live) !== "working")
+          ) {
             runtime.leaseSeen.set(wk, lease.until);
             const willNotRestart =
               ownerRoster?.autorestart === false ||
@@ -1123,7 +1371,7 @@ export async function runSupervisorPass(
 
     /**
      * The last steps on an agent still stuck after the First Mate was woken: save its work, then end it
-     * for its one restart, or ask the owner. True when it was ended.
+     * for its one restart, or ask the First Mate. True when it was ended.
      */
     const wakeRemote = (agent: string, remote: string, sk: StuckState) => {
       sk.remoteTold = true;
@@ -1206,7 +1454,7 @@ export async function runSupervisorPass(
       }
       const last = lastDispatch(records, task, PLAT.platform);
       const { ended: again, endFailed } = stuckSoFar(records, task);
-      // It may be working, or nobody can say: it is left alone, its files too, and the owner is asked.
+      // It may be working, or nobody can say: it is left alone, its files too, and the First Mate is asked.
       const unseen =
         a.look === undefined
           ? "its processes could not be read"
@@ -1350,12 +1598,18 @@ export async function runSupervisorPass(
             busy: unseen === undefined && busy,
           }),
           noAuto: true,
+          // The First Mate decides, or passes it up to the owner (task P30.SS1.SH1.T82): `questionPass` wakes it.
+          levels: {
+            with: "orchestrator",
+            category: "routine",
+            asked: isoNow,
+          },
           source,
           reuse: (p) => openStuckHold(p, task),
         });
         await step(
           "decision",
-          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): put ${item.id} on the Decisions page`,
+          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): asked the First Mate what to do (${item.id})`,
           "stuck_decision",
           { decision: item.id },
         );
@@ -1380,9 +1634,12 @@ export async function runSupervisorPass(
       liveAgentNames.add(agent);
       const key = `${dock.name}/${agent}`;
       const st: AgentState = agentState(live);
+      const here = isHere(live);
 
-      if (runtime.seen.get(key)?.status !== st)
-        runtime.seen.set(key, { status: st, since: now });
+      // An agent of the same name may run on another machine too.
+      const seenKey = here ? key : `${key}@${live.address}`;
+      if (runtime.seen.get(seenKey)?.status !== st)
+        runtime.seen.set(seenKey, { status: st, since: now });
 
       // Assigned active tasks for this terminal.
       const assignedTask = taskId !== undefined ? byId.get(taskId) : undefined;
@@ -1407,14 +1664,21 @@ export async function runSupervisorPass(
 
       const existingStatus: AgentSupervisorStatus = {
         status: st,
-        since: new Date(runtime.seen.get(key)?.since ?? now).toISOString(),
+        since: new Date(runtime.seen.get(seenKey)?.since ?? now).toISOString(),
         open: mine.length,
-        restarts: (runtime.restarts.get(key) ?? []).filter(
-          (ts) => now - ts < t.restartWindowMs,
-        ).length,
-        gaveUp: runtime.gaveUp.has(key),
-        manualStop: Boolean(control.manualStops[key]),
+        restarts: here
+          ? (runtime.restarts.get(key) ?? []).filter(
+              (ts) => now - ts < t.restartWindowMs,
+            ).length
+          : 0,
+        gaveUp: here && runtime.gaveUp.has(key),
+        manualStop: here && Boolean(control.manualStops[key]),
       };
+      if (!here) {
+        // Shown, and left to its own machine's supervisor, which has its reports and its Task's records.
+        dockStatus[agent] ??= existingStatus;
+        continue;
+      }
       dockStatus[agent] = existingStatus;
 
       if (paused) continue;
@@ -1441,10 +1705,11 @@ export async function runSupervisorPass(
       }
 
       // --- Rule D: Quiet/stuck working agent nudge (20 min), escalation (+15 min), then its work is
-      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the owner is asked.
+      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the First Mate is asked.
       const doing = mine.filter((x) => x.status === "doing");
       const screen = runtime.tails.get(key) ?? "";
-      const actSig = `${screenProgress(screen)}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
+      const actText = `${screenProgress(screen)}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
+      const actSig = createHash("sha256").update(actText).digest("hex");
       let prevAct = runtime.activity.get(key);
       const spell = runtime.stuck.get(key);
       if (
@@ -1464,8 +1729,7 @@ export async function runSupervisorPass(
         st === "working" &&
         taskId !== undefined &&
         history?.dispatch != null &&
-        live.labels?.[LABEL_ROLE] === "commander" &&
-        !live.address.includes("/");
+        live.labels?.[LABEL_ROLE] === "commander";
       const berthOf = (): string =>
         typeof history?.dispatch?.data?.berth === "string"
           ? history.dispatch.data.berth
@@ -1625,7 +1889,7 @@ export async function runSupervisorPass(
                 ? history.dispatch.data.class
                 : "claude-code",
             berth: berthOf(),
-            sig: actSig,
+            sig: actText,
             off:
               rosterByName.get(taskId)?.autorestart === false ||
               Boolean(control.manualStops[key]),
@@ -1666,6 +1930,7 @@ export async function runSupervisorPass(
             runtime.readyNudged.set(key, {
               sig: readyList.map((x) => x.id).join(","),
               ts: now,
+              terminal: live.address,
             });
             const act: SupervisorAction = {
               ts: isoNow,
@@ -1715,6 +1980,7 @@ export async function runSupervisorPass(
           if (
             candidates.length > 0 &&
             (last === undefined ||
+              last.terminal !== live.address ||
               (last.sig !== sig && now - last.ts >= t.readyEveryMs))
           ) {
             const summary = candidates
@@ -1726,7 +1992,11 @@ export async function runSupervisorPass(
                 : `You are idle and there is ready work: ${summary}. Run: fleetctl task show ${candidates[0]?.id}`;
             try {
               await ops.send(live.address, msg, sendNudgeOptions(live));
-              runtime.readyNudged.set(key, { sig, ts: now });
+              runtime.readyNudged.set(key, {
+                sig,
+                ts: now,
+                terminal: live.address,
+              });
               const act: SupervisorAction = {
                 ts: isoNow,
                 spacedock: dock.name,
@@ -1800,7 +2070,7 @@ export async function runSupervisorPass(
       if (asleepOf(records, taskId) !== null) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
-      // Stuck twice: nothing starts it again until the owner answered (task P10.SS1.SH1.T239).
+      // Stuck twice: nothing starts it again until its question is answered (task P10.SS1.SH1.T239).
       if (waitsOnStuckHold(plan, records, taskId)) continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
       if (waitsOnOpenReport(history.reports)) continue;
@@ -1811,6 +2081,8 @@ export async function runSupervisorPass(
         !ACTIVE_TASK_STATUSES.has(item.status)
       )
         continue;
+      // It runs on another machine now, which may only be out of reach.
+      if (runsElsewhere(item, records, machine)) continue;
       // Task P10.SS1.SH1.T235: an accepted Task, one on the landing queue, or one whose own last
       // report (across every dispatch, a catch-up worker's included) is done belongs to its landing
       // now, never to an agent to resume.
@@ -1922,7 +2194,14 @@ export async function runSupervisorPass(
       if (!c.autorestart || manualStop || gaveUp) continue;
 
       if (recent.length >= t.maxRestarts) {
-        runtime.gaveUp.add(key);
+        const dispatch =
+          c.task === undefined
+            ? undefined
+            : lastDispatch(records, c.task, PLAT.platform)?.dispatch.id;
+        runtime.gaveUp.set(key, {
+          ts: now,
+          ...(dispatch === undefined ? {} : { dispatch }),
+        });
         dockStatus[c.agent] = {
           ...(dockStatus[c.agent] as AgentSupervisorStatus),
           gaveUp: true,
@@ -2044,6 +2323,7 @@ export async function runSupervisorPass(
       for (const old of allTerminals) {
         if (
           old.state === "finished" &&
+          isHere(old) &&
           (old.name === termName ||
             (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
         ) {
@@ -2060,6 +2340,7 @@ export async function runSupervisorPass(
 
       runtime.restarts.set(key, [...recent, now]);
       if (c.ask !== null) runtime.wokeMessage.set(key, c.ask.id);
+      keep(); // before it starts: an attempt counts however it ends
 
       // A Commander is started by `resumeTask` alone (task P30.SS1.SH1.T31): into its own
       // conversation when its native session is ready (task P16.SS1.SH1.T3), else fresh with handoff
@@ -2237,6 +2518,7 @@ export async function runSupervisorPass(
     }
   }
 
+  keep();
   writeSupervisorState(paths, {
     updated: isoNow,
     status: runtime.status,
@@ -2289,6 +2571,7 @@ export async function flushOwnerNudges(
   const actions: SupervisorAction[] = [];
 
   if (!hasDueOwnerNudges(fleetHome, now, nudgeWaitMs)) return actions;
+  recallMemory(runtime, fleetHome, now);
 
   const { terminals } = await client.call("terminal.list", {});
   const ops = createTerminalOps(client);
@@ -2588,6 +2871,7 @@ export async function scanChatNudges(
     ([, t]) => !paused.has(t.dockName),
   );
   if (targets.length === 0) return actions;
+  recallMemory(runtime, fleetHome, now);
 
   const { terminals } = await client.call("terminal.list", {});
   const ops = createTerminalOps(client);

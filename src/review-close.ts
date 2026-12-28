@@ -21,9 +21,16 @@
 //     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
 //     desc says never land on main. The first is not closed as done even when its branch is on main, until it is
-//     accepted. A Task accepted or done is never named as waiting (task P30.SS1.SH1.T99).
+//     accepted. A Task accepted or done is never named as waiting (task P30.SS1.SH1.T99);
+//   * before that, every open Task is looked at, whatever its status (task P30.SS1.SH1.T126, `settleCarried`): one tied
+//     to a carrier (`fleetctl task lands-with`) closes when the carrier is done and its merge is on the default branch,
+//     and one reported done whose whole branch came in with another Task's merge is tied to that Task and closes. The
+//     words name the carrier and the merge. An open question, the owner's sign-off, a block, a proof that has not held
+//     and work of its own that is not on main or not reported done keep it open. One that only looks finished (a note,
+//     a part of its branch) is never closed: it is in `looks`, which the watcher tells the First Mate once.
 
 import { autoApproveHere } from "./auto-approve-home.ts";
+import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { NO_BRANCH } from "./branch-head.ts";
 import {
   AUTO_WORDS,
@@ -39,15 +46,25 @@ import { holdTask } from "./hold.ts";
 import { autoLandOn, mergeLineClash } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
+  broughtInBy,
+  inDefaultBranch,
+  type MainLine,
   type MergedProof,
   type MergedProofInput,
+  madeAt,
+  mainLine,
   mergedProof,
+  mergeOfTask,
+  partBroughtInBy,
   type RepoSnapshot,
   repoSnapshot,
 } from "./merged-proof.ts";
 import { originFresh, readOrigin, readOriginRead } from "./origin-read.ts";
+import { goneKey, goneRecords } from "./plan-merge.ts";
+import { sharedConflicts } from "./plan-share.ts";
 import {
   acceptItem,
+  closeCarried,
   moveItem,
   openHoldsFor,
   type Plan,
@@ -60,6 +77,7 @@ import {
   doneKind,
   withoutProof,
 } from "./proof-cli.ts";
+import { proofRecordOf } from "./proof-record.ts";
 import { retroRefusal } from "./retro-record.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
@@ -67,6 +85,9 @@ import { landingGate, WindowProofError } from "./window-proof.ts";
 /** The words a Task merged elsewhere is accepted with. */
 export const MERGED_WORDS =
   "Accepted automatically: its branch is already merged into the default branch (owner standing order of 7 Dec)";
+/** How the words begin that a Task is accepted with when its work landed inside another Task's merge. */
+export const CARRIED_WORDS =
+  "Accepted automatically: its work landed inside the merge of";
 /** The words a finished Task is accepted with when its fixed-option decision was approved automatically. */
 export const REVIEW_WORDS =
   "Accepted automatically: owner standing order of 7 Dec (finished work is merged as soon as it is done)";
@@ -112,8 +133,21 @@ export interface SettleResult {
    * on the default branch (task P30.SS1.SH1.T89).
    */
   unproven: Unproven[];
+  /** Open Tasks that look finished with no proof of it: never closed, named to the First Mate once each. */
+  looks: LooksDone[];
   /** When the watcher last read origin's default branch here, ISO; left out when it never did. */
   originRead?: string;
+}
+
+/** An open Task that looks finished and is not closed (task P30.SS1.SH1.T126). */
+export interface LooksDone {
+  task: string;
+  /**
+   * `tie`: it is tied to a carrier (`task lands-with`) and something keeps it open. `branch`: its branch is on the
+   * default branch, wholly or in part. `note`: a note says its work was done elsewhere.
+   */
+  kind: "tie" | "branch" | "note";
+  why: string;
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -169,10 +203,18 @@ export function reviewTasks(plan: Plan): PlanItem[] {
   );
 }
 
-/** The owner's last answer to a decision on `id`, if any. */
+/**
+ * The last answer, whoever gave it, to the review question on `id` (`REVIEW_PROMPT`), if any. An answer to another
+ * question says nothing about accepting the Task (task P30.SS1.SH1.T123); the owner's is `ownerWait`'s to see.
+ */
 function lastAnswer(plan: Plan, id: string): string | undefined {
   const last = plan.items
-    .filter((h) => h.hold?.origin === id && h.hold.answer !== undefined)
+    .filter(
+      (h) =>
+        h.hold?.origin === id &&
+        h.hold.answer !== undefined &&
+        h.hold.prompt.startsWith(REVIEW_PROMPT),
+    )
     .sort((a, b) =>
       String(b.hold?.answer?.at).localeCompare(String(a.hold?.answer?.at)),
     )[0];
@@ -217,29 +259,520 @@ async function proofAllows(
   return p;
 }
 
-/** Settle every Task in review of the plan at `root` (see the head of this file). */
+export interface SettleOptions extends DecisionFileOptions {
+  /** The other machine that holds a Task's done report, when one does (src/reported-elsewhere.ts); the watcher asks. */
+  reportedOn?: (task: string) => Promise<string | undefined>;
+}
+
+const emptyResult = (): SettleResult => ({
+  closed: [],
+  accepted: [],
+  waiting: [],
+  said: [],
+  unproven: [],
+  looks: [],
+});
+
+function recordsHere(root: string, o: DecisionFileOptions) {
+  try {
+    return readLedger(ledgerPath(root, o)).records;
+  } catch {
+    return []; // no ledger here: the branches and the plan alone say what is known
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Work that landed inside another Task's merge (task P30.SS1.SH1.T126)
+
+/** What this machine's ledger says of a Task's latest run. */
+interface Run {
+  sent: number;
+  report?: { state: string; at: number };
+  sha?: string;
+  rejected: number;
+}
+
+function runsOf(records: readonly LedgerRecord[]): Map<string, Run> {
+  const out = new Map<string, Run>();
+  const of = (task: string) => {
+    let r = out.get(task);
+    if (r === undefined) {
+      r = { sent: 0, rejected: 0 };
+      out.set(task, r);
+    }
+    return r;
+  };
+  for (const r of records) {
+    const at = Date.parse(r.ts) || 0;
+    const task = typeof r.data?.task === "string" ? r.data.task : undefined;
+    if (r.kind === "ship.dispatch" && task !== undefined)
+      out.set(task, { sent: at, rejected: 0 });
+    else if (r.kind === "task.rejected" && task !== undefined)
+      of(task).rejected = at;
+    else {
+      const by =
+        r.kind === "berth.push"
+          ? task
+          : r.kind === "ship.report" && r.actor?.startsWith(BERTH_PREFIX)
+            ? r.actor.slice(BERTH_PREFIX.length)
+            : undefined;
+      if (by === undefined) continue;
+      const run = of(by);
+      const { sha, state } = r.data ?? {};
+      if (typeof sha === "string" && /^[0-9a-f]{40,64}$/.test(sha))
+        run.sha = sha;
+      // `resolved` closes a question; it says nothing of the work.
+      if (typeof state === "string" && state !== "resolved")
+        run.report = { state, at };
+    }
+  }
+  return out;
+}
+
+/** The words that say a Task's work was done under another one. A denial or a plan ("will be built in") is none. */
+const DONE_ELSEWHERE =
+  /(?<!\b(?:not|never|be|to)\s)\b(?:built|done|finished|merged|landed|fixed|shipped|included|covered|replaced|superseded|taken\s+over)\b/gi;
+/** Where it was done: each id-like word after one of these. */
+const WHERE_DONE =
+  /\b(?:in|by|with|on|inside|under|of)\s+(?:the\s+)?([A-Za-z0-9][\w-]*(?:\.[\w-]+)*)/gi;
+const COMMITS_ON_MAIN =
+  /\b(?:commits?|work|branch|changes?)\s+(?:is|are)\s+(?:already\s+|all\s+)?(?:on|in)\s+main\b/i;
+
+/** The newest note of `t` that says its work was done elsewhere, with the Task it names. */
+function elsewhereNote(
+  t: PlanItem,
+  byId: ReadonlyMap<string, PlanItem>,
+): { said: string; by?: PlanItem } | undefined {
+  for (const { text } of [...(t.notes ?? [])].reverse()) {
+    const said =
+      text.length > 160 ? `${text.slice(0, 157).trimEnd()}...` : text;
+    for (const m of text.matchAll(DONE_ELSEWHERE)) {
+      // The rest of its sentence, a few words of it.
+      const rest = text
+        .slice(m.index + m[0].length)
+        .split(/\.(?:\s|$)|[;\n]/)[0] as string;
+      for (const w of rest.slice(0, 80).matchAll(WHERE_DONE)) {
+        const by = byId.get(w[1] as string);
+        if (by?.level === "task" && by.id !== t.id) return { said, by };
+      }
+    }
+    if (COMMITS_ON_MAIN.test(text)) return { said };
+  }
+  return undefined;
+}
+
+/** One look at the plan, the ledger and the default branch, for every open Task. */
+interface Look {
+  root: string;
+  plan: Plan;
+  byId: Map<string, PlanItem>;
+  runs: Map<string, Run>;
+  records: readonly LedgerRecord[];
+  snap?: RepoSnapshot;
+  line?: MainLine;
+  /** When the Task's status was last set back, ms, on whichever machine (the shared plan's records). */
+  setBack: (task: string) => number;
+}
+
+function lookAt(
+  root: string,
+  plan: Plan,
+  records: readonly LedgerRecord[],
+  runs: Map<string, Run>,
+): Look {
+  const snap = repoSnapshot(root);
+  const line = snap === undefined ? undefined : mainLine(root, snap);
+  let gone: ReturnType<typeof goneRecords> | undefined;
+  return {
+    root,
+    plan,
+    byId: new Map(plan.items.map((i) => [i.id, i])),
+    runs,
+    records,
+    ...(snap === undefined ? {} : { snap }),
+    ...(line === undefined ? {} : { line }),
+    setBack: (task) => {
+      gone ??= goneRecords(sharedConflicts(root));
+      return Date.parse(gone.get(goneKey(task, "status"))?.at ?? "") || 0;
+    },
+  };
+}
+
+const ms = (v: unknown): number =>
+  typeof v === "string" ? Date.parse(v) || 0 : 0;
+
+/** When the Task's latest run began, ms: the plan's start or a dispatch, here or on another machine. */
+const runStart = (l: Look, t: PlanItem): number =>
+  Math.max(ms(t.started), ms(t.detail?.started), l.runs.get(t.id)?.sent ?? 0);
+
+/** Whether the Task's agent reported this run done, here or on another machine, and nothing took that back since. */
+function reportedDone(l: Look, t: PlanItem): boolean {
+  const from = runStart(l, t);
+  const run = l.runs.get(t.id);
+  const here = run?.report;
+  const there = ms(proofRecordOf(t)?.at);
+  let at = 0;
+  if (here !== undefined && here.at >= from && here.at >= there)
+    at = here.state === "done" ? here.at : 0;
+  else if (there >= from) at = there;
+  return at > 0 && (run?.rejected ?? 0) <= at && l.setBack(t.id) <= at;
+}
+
+/** Every commit known to be the tip of the Task's work: reported in this run, its branch here and on origin. */
+function tipsOf(l: Look, t: PlanItem): string[] {
+  const name = `${BERTH_BRANCH_PREFIX}${t.id}`;
+  return [
+    ...new Set(
+      [
+        l.runs.get(t.id)?.sha,
+        l.snap?.refs.get(`refs/heads/${name}`),
+        l.snap?.refs.get(`refs/remotes/origin/${name}`),
+      ].filter((x): x is string => x !== undefined),
+    ),
+  ];
+}
+
+const onDefault = (l: Look, sha: string): boolean =>
+  l.snap !== undefined && inDefaultBranch(l.root, l.snap, sha);
+
+/** The merge that brought a done Task's work onto the default branch: its own, or its carrier's. */
+function mergeOf(
+  l: Look,
+  t: PlanItem,
+  seen = new Set<string>(),
+): string | undefined {
+  if (l.line === undefined || t.status !== "done" || seen.has(t.id))
+    return undefined;
+  seen.add(t.id);
+  const from = ms(t.started);
+  const own = mergeOfTask(l.line, t.id, from);
+  if (own !== undefined) return own;
+  // What its landing recorded: a fast-forward leaves no merge in the commits.
+  const kept = t.detail?.merge_commit;
+  if (
+    typeof kept === "string" &&
+    /^[0-9a-f]{40,64}$/.test(kept) &&
+    onDefault(l, kept) &&
+    (madeAt(l.root, kept) ?? 0) + 999 >= from
+  )
+    return kept;
+  const by = t.lands_with === undefined ? undefined : l.byId.get(t.lands_with);
+  return by === undefined ? undefined : mergeOf(l, by, seen);
+}
+
+type Verdict =
+  /** Its work landed inside `carrier`'s merge; `tied`: the plan says so. */
+  | { close: "carried"; carrier: string; merge: string; tied: boolean }
+  /** Its own branch is merged, whatever the plan says of its status. */
+  | { close: "own" }
+  /** It is named; `again`: origin is read first, since this machine's copy may only be old. */
+  | { look: LooksDone; again?: true };
+
+/** What is known of the open Task `t`: whether it closes, or only looks finished. Undefined: neither. */
+function judge(l: Look, t: PlanItem): Verdict | undefined {
+  // A question still open on it is the owner's.
+  if (openHoldsFor(l.plan, t.id).length > 0) return undefined;
+  const look = (kind: LooksDone["kind"], why: string, again = false) => ({
+    look: { task: t.id, kind, why },
+    ...(again ? { again: true as const } : {}),
+  });
+  const name = l.snap?.name ?? "main";
+  const tips = tipsOf(l, t);
+  const missing = tips.find((s) => !onDefault(l, s));
+  const blocked =
+    t.status === "blocked"
+      ? `it is blocked${t.blocked_reason === undefined ? "" : ` (${t.blocked_reason})`}`
+      : undefined;
+  const gate = () =>
+    t.accepted === undefined ? ownerGate(l.root, t) : undefined;
+
+  if (t.lands_with !== undefined) {
+    const by = l.byId.get(t.lands_with);
+    if (by === undefined)
+      return look(
+        "tie",
+        `it lands with ${t.lands_with}, which is not in the plan`,
+      );
+    if (by.status === "done") {
+      const merge = mergeOf(l, by);
+      const said = `it lands with ${by.id}, which is done, but`;
+      if (merge === undefined)
+        return look("tie", `${said} no merge of ${by.id} is on ${name}`, true);
+      if (missing !== undefined)
+        return look(
+          "tie",
+          `${said} its own branch is at ${missing.slice(0, 8)}, which is not on ${name}`,
+          true,
+        );
+      const held = blocked ?? gate();
+      if (held !== undefined) return look("tie", `${said} ${held}`);
+      const ran =
+        (l.runs.get(t.id)?.sent ?? 0) > 0 ||
+        l.runs.get(t.id)?.report !== undefined ||
+        t.detail?.worktree !== undefined ||
+        t.detail?.branch !== undefined;
+      if (t.status === "doing" && ran && !reportedDone(l, t))
+        return look(
+          "tie",
+          `${said} an agent was started on it and has not reported it done`,
+        );
+      return { close: "carried", carrier: by.id, merge, tied: true };
+    }
+    // Its carrier is not finished: nothing to say yet, unless its work came in another way (below).
+  }
+
+  const from = runStart(l, t);
+  // A Task in review is judged by `settleReviews` itself, and named there.
+  const review = t.status === "review";
+  const done = review || reportedDone(l, t);
+  if (l.line !== undefined && tips.length > 0 && from > 0) {
+    if (missing === undefined) {
+      // Its own merge is found by its name alone; only another Task's has to be looked for commit by commit.
+      const own = mergeOfTask(l.line, t.id, from);
+      const ins = (own === undefined ? tips : [])
+        .map((s) => ({
+          s,
+          by: broughtInBy(l.root, l.line as MainLine, s),
+        }))
+        .filter(
+          (x) => x.by !== undefined && (madeAt(l.root, x.s) ?? 0) + 999 >= from,
+        )
+        .sort((a, b) => (b.by?.at ?? 0) - (a.by?.at ?? 0));
+      const by =
+        own === undefined ? ins[0]?.by : { merge: own, at: 0, task: t.id };
+      const carrier =
+        by?.task === undefined || by.task === t.id
+          ? undefined
+          : l.byId.get(by.task);
+      if (done && by !== undefined && carrier !== undefined) {
+        if (carrier.status !== "done") return undefined;
+        const held = blocked ?? gate();
+        if (held === undefined)
+          return {
+            close: "carried",
+            carrier: carrier.id,
+            merge: by.merge,
+            tied: false,
+          };
+        if (!review)
+          return look(
+            "branch",
+            `it was reported done and its branch is on ${name}, merged with ${carrier.id}, but ${held}`,
+          );
+      }
+      if (!done && by !== undefined)
+        return look(
+          "branch",
+          `its whole branch is on ${name} (${by.task === undefined ? "" : `merged with ${by.task} in `}${by.merge.slice(0, 8)}), but no done report of it stands`,
+        );
+    }
+    if (done && !review) {
+      const proof = mergedProof(l.root, t.id, {
+        records: l.records,
+        since: ms(t.started),
+        fresh: true,
+        ...(l.snap === undefined ? {} : { snap: l.snap }),
+      });
+      if (proof.merged) {
+        const held = blocked ?? gate();
+        return held === undefined
+          ? { close: "own" }
+          : look(
+              "branch",
+              `it was reported done and its branch is on ${name}, but ${held}`,
+            );
+      }
+    }
+    if (missing !== undefined && !review) {
+      const part = partBroughtInBy(l.root, l.line, missing, from);
+      if (part !== undefined)
+        return look(
+          "branch",
+          `part of its branch is on ${name} (${part.task === undefined ? "" : `merged with ${part.task} in `}${part.merge.slice(0, 8)}), but ${missing.slice(0, 8)} is not`,
+        );
+    }
+  }
+  if (t.lands_with !== undefined) return undefined; // it closes with its carrier
+  const note = elsewhereNote(t, l.byId);
+  if (note === undefined) return undefined;
+  const by = note.by;
+  return look(
+    "note",
+    `its note says "${note.said}", which is no proof${by === undefined ? "" : `; ${by.id} is ${by.status}. If that is so: fleetctl task lands-with ${t.id} ${by.id}`}`,
+  );
+}
+
+/** The open Tasks that are work (not decisions). */
+const openTasks = (plan: Plan): PlanItem[] =>
+  plan.items.filter(
+    (i) => i.level === "task" && i.status !== "done" && i.hold === undefined,
+  );
+
+/** One pass over every open Task; the Tasks it closed. */
+async function carriedPass(
+  root: string,
+  o: SettleOptions,
+  out: SettleResult,
+  records: readonly LedgerRecord[],
+  runs: Map<string, Run>,
+): Promise<string[]> {
+  const first = readPlan(root, o);
+  if (first === undefined || openTasks(first).length === 0) return [];
+  let l = lookAt(root, first, records, runs);
+  const verdicts = new Map<string, Verdict>();
+  for (const t of openTasks(first)) {
+    const v = judge(l, t);
+    if (v !== undefined) verdicts.set(t.id, v);
+  }
+  // What is here may be old: a commit pushed after the merge, or the merge itself, is on origin first. Those about to
+  // close, and those only a newer reading can settle, are read there once, together, and judged again.
+  const ask = [...verdicts]
+    .filter(([, v]) => "close" in v || v.again === true)
+    .map(([id]) => id);
+  if (ask.length > 0 && l.snap?.hasOrigin === true) {
+    const { read } = await readOrigin(root, {
+      tasks: ask,
+      timeoutMs: CLOSE_READ_MS,
+      budgetMs: CLOSE_READ_MS,
+      record: false,
+    });
+    const plan = readPlan(root, o);
+    if (plan === undefined) return [];
+    l = lookAt(root, plan, records, runs);
+    for (const id of ask) {
+      const was = verdicts.get(id) as Verdict;
+      verdicts.delete(id);
+      const t = l.byId.get(id);
+      if (t === undefined || t.status === "done") continue;
+      if (read.includes(id)) {
+        const v = judge(l, t);
+        if (v !== undefined) verdicts.set(id, v);
+      } else if ("close" in was && !out.unproven.some((u) => u.task === id))
+        out.unproven.push({
+          task: id,
+          why: "its work looks merged, but origin did not answer when its branch was read once more before closing it",
+          lacks: ["merge"],
+        });
+    }
+  }
+
+  const closed: string[] = [];
+  out.looks = [];
+  for (const [id, v] of verdicts) {
+    if ("look" in v) {
+      out.looks.push(v.look);
+      continue;
+    }
+    const t = l.byId.get(id) as PlanItem;
+    const kind = v.close === "carried" && v.tied ? "tie" : "branch";
+    // Its own try-it steps and retro, as for any accept. One the plan ties, never reported done itself, has no proof
+    // of its own: its carrier's stands for it.
+    let commit: string | undefined;
+    if (t.accepted === undefined) {
+      let why: string | undefined;
+      if (kind === "tie" && !reportedDone(l, t))
+        why = retroRefusal(l.plan, id)?.[0];
+      else {
+        const told = emptyResult();
+        const reportedOn = withoutProof(root, [id], o).has(id)
+          ? await o.reportedOn?.(id)
+          : undefined;
+        const p = await proofAllows(root, id, o, told, {
+          reportedOn,
+          merged: true,
+        });
+        if (p.ok) {
+          commit = p.commit;
+          out.said.push(...told.said);
+        } else why = told.waiting[0]?.why ?? "its proof does not hold";
+      }
+      if (why !== undefined) {
+        // A Task in review is named by `settleReviews` for this.
+        if (kind === "tie" || t.status !== "review")
+          out.looks.push({
+            task: id,
+            kind,
+            why:
+              v.close === "carried"
+                ? `its work landed with ${v.carrier}, but ${why}`
+                : `it was reported done and its branch is merged, but ${why}`,
+          });
+        continue;
+      }
+    }
+    const acceptedCommit = commit ?? tipsOf(l, t)[0] ?? NO_BRANCH;
+    if (v.close === "carried") {
+      const words = `${CARRIED_WORDS} ${v.carrier}, whose merge into ${l.snap?.name ?? "main"} is ${v.merge.slice(0, 12)}`;
+      const r = await closeCarried(root, t, v.carrier, words, {
+        ...o,
+        acceptedCommit,
+        replaces: isAutomatic,
+      });
+      if (r !== undefined) closed.push(id);
+    } else {
+      if (t.accepted === undefined)
+        await acceptItem(root, id, MERGED_WORDS, { ...o, acceptedCommit });
+      await moveItem(root, id, "done", o);
+      closed.push(id);
+    }
+  }
+  // From the plan home alone: every machine sees the same Tasks, and the First Mate gets one line for each.
+  if (!autoApproveHere(o)) out.looks = [];
+  return closed;
+}
+
+async function closeCarriedInto(
+  root: string,
+  o: SettleOptions,
+  out: SettleResult,
+  records: readonly LedgerRecord[],
+): Promise<void> {
+  const runs = runsOf(records);
+  // One that closes may carry others in turn.
+  for (;;) {
+    const closed = await carriedPass(root, o, out, records, runs);
+    out.closed.push(...closed);
+    if (closed.length === 0) return;
+  }
+}
+
+/**
+ * Close every open Task whose work landed inside another Task's merge, or whose own branch is merged whatever its
+ * status, and name the ones that only look finished (see the head of this file). Nothing is merged or landed here.
+ */
+export async function settleCarried(
+  root: string,
+  o: SettleOptions = {},
+): Promise<SettleResult> {
+  const out = emptyResult();
+  await closeCarriedInto(root, o, out, recordsHere(root, o));
+  return out;
+}
+
+/** Settle every Task in review of the plan at `root`, and every open one that landed (see the head of this file). */
 export async function settleReviews(
   root: string,
-  o: DecisionFileOptions & {
-    /** The other machine that holds a Task's done report, when one does (src/reported-elsewhere.ts); the watcher asks. */
-    reportedOn?: (task: string) => Promise<string | undefined>;
-  } = {},
+  o: SettleOptions = {},
 ): Promise<SettleResult> {
-  const out: SettleResult = {
-    closed: [],
-    accepted: [],
-    waiting: [],
-    said: [],
-    unproven: [],
-  };
+  const out = emptyResult();
+  if (readPlan(root, o) === undefined) return out;
+  const records = recordsHere(root, o);
+  await closeCarriedInto(root, o, out, records);
+  const before = out.closed.length;
+  await settleInReview(root, o, out, records);
+  // A Task closed just now may carry others.
+  if (out.closed.length > before) await closeCarriedInto(root, o, out, records);
+  return out;
+}
+
+async function settleInReview(
+  root: string,
+  o: SettleOptions,
+  out: SettleResult,
+  records: readonly LedgerRecord[],
+): Promise<SettleResult> {
   let plan = readPlan(root, o);
   if (plan === undefined) return out;
-  let records: readonly LedgerRecord[] = [];
-  try {
-    records = readLedger(ledgerPath(root, o)).records;
-  } catch {
-    // no ledger here: the branches alone say what is known
-  }
   let tasks = reviewTasks(plan);
   const bare = withoutProof(
     root,
@@ -468,6 +1001,7 @@ export function isAutomatic(words: string | undefined): boolean {
     words === AUTO_WORDS ||
     words === OLD_AUTO_WORDS ||
     words === REVIEW_WORDS ||
-    words === MERGED_WORDS
+    words === MERGED_WORDS ||
+    words?.startsWith(`${CARRIED_WORDS} `) === true
   );
 }

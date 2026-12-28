@@ -26,10 +26,12 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { commitDecisions, DECISIONS_DIR } from "../src/decision-files.ts";
+import { gitStartCount } from "../src/git-run.ts";
 import { holdTask } from "../src/hold.ts";
 import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
 import {
   beforeSharedPath,
+  ensureMergeDriver,
   finishUnmergedPlan,
   MERGE_DRIVER,
   sharedPlanPath,
@@ -384,6 +386,29 @@ describe("one plan on every machine", () => {
 
   const startPlan = () =>
     planOf([...ship(), task(T1, "Build the store"), task(T2, "Write docs")]);
+
+  test("with nothing to merge or set up, git is started once for each question", async () => {
+    const { pc, mac } = fleet(undefined, undefined);
+    let before = gitStartCount();
+    expect(await finishUnmergedPlan(pc)).toBeUndefined();
+    expect(gitStartCount() - before).toBe(1);
+
+    // No driver yet: one read of both, then each one's command and name.
+    before = gitStartCount();
+    ensureMergeDriver(pc);
+    expect(gitStartCount() - before).toBe(5);
+    // Both drivers already right: the one read says so.
+    for (const name of [MERGE_DRIVER, `${MERGE_DRIVER}-2`])
+      git(
+        mac,
+        "config",
+        `merge.${name}.driver`,
+        git(pc, "config", "--get", `merge.${name}.driver`),
+      );
+    before = gitStartCount();
+    ensureMergeDriver(mac);
+    expect(gitStartCount() - before).toBe(1);
+  });
 
   test("a plan write shares the plan in .fleet-plan/ and the commit holds only it", async () => {
     const { pc } = fleet(startPlan(), undefined);

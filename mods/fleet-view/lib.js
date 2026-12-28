@@ -16,7 +16,7 @@ import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
-import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
+import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
@@ -327,11 +327,15 @@ export const currentSlug = () => { const v = shared("mp.view"); return (v?.kind 
 // project: the next spacedock is picked only to have a page to show, and must not move the owner to its space
 // (task P8.SS1.SH1.T10: deleting a scratch project switched his active space to FleetCommand).
 export function selectProject(slug, tab, opts = {}) {
+  const planned = (k) => k === "plan" || k === "board";
+  // Task P30.SS2.SH4.T12: the First Mate's plan is FleetCommand's, so that page opens.
+  if (planned(tab) && !demo()) slug = planSlugOf(slug) ?? slug;
   setShared("mp.project", slug);
   const v = view();
   // The tab carries over to the next spacedock, except an agent's page: that agent is the last spacedock's
-  // (task 154: the header said "agent" over the new spacedock's Overview).
-  const kept = v.kind === "project" && v.tab !== "agent" ? v.tab : null;
+  // (task 154: the header said "agent" over the new spacedock's Overview). Nor does Plan to a space that has no plan of its own:
+  // the First Mate's, opened from a project's Plan, said "not inside a git repository: .".
+  const kept = v.kind === "project" && v.tab !== "agent" && !(planned(v.tab) && !demo() && planSlugOf(slug) !== slug) ? v.tab : null;
   setShared("mp.view", { kind: "project", slug, tab: tab ?? kept ?? "overview" });
   // The terminals always follow the selected project. Several places select a project without
   // switching the window to its space, which left the terminal area on the last space shown (for example
@@ -553,7 +557,7 @@ export function buildEngineArgs(positional, options = {}) {
 // out of scope; the task verbs, berth diff, berth merge, attach / detach and Delete machine
 // (`sector rm`) have a command (toFleetctlCalls below names each one).
 const NO_ENGINE_COMMAND = new Set([
-  "lock", "unlock", "limits", "maintain", "install",
+  "lock", "unlock", "maintain", "install",
   "vm add", "vm set", "vm sudo", "vm password", "vm trust",
   "project docs",
   "worktree prune",
@@ -1695,7 +1699,63 @@ export function liveUsable() {
  * saved copy complete with it was restored. A Plan page then says "Reading the plan" and counts nothing, so a part of the
  * plan is never shown as all of it. A cached plan is in at once. This machine's own records (fleetctl) do not count.
  */
-export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() === false;
+// Task P30.SS1.SH1.T60: nor is the end of the read enough. The projects are built from the values after it, and the tab's
+// model from the project after that; until both are done the tab still draws the rows of a moment before. `rows`: the plan
+// rows that are drawn (none given: the read alone). Every build notes how many task changes its rows were built from.
+export function liveReadingPlans(rows = null) {
+  if (!liveUsable() || !LIVE.pages?.planRead) return false;
+  if (!LIVE.pages.planRead()) return true;
+  const at = LIVE.pages.planReadAt?.();
+  return at != null && Array.isArray(rows) && builtAt(rows) < at;
+}
+const ROWS_BUILT = (LIVE.rowsBuilt ??= new WeakMap()); // a project's planItems -> the count of task changes they hold
+const builtAt = (rows) => ROWS_BUILT.get(rows) ?? -1;
+const taskRev = () => { const v = LIVE.values; return typeof v.revOf === "function" ? v.revOf("tasks") : v.rev; };
+const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.planItems)) ROWS_BUILT.set(p.planItems, rev); };
+/**
+ * Task P30.SS1.SH1.T60: how much of project `p`'s plan its rows hold, the one guard of every screen that counts one:
+ * "all"; "open", every item not finished, from the project's summary (its counts by status are `p.counts`); or null, a part of
+ * it, whose numbers are never shown as totals.
+ */
+const machineOf = (p) => (isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)));
+/** When the last whole plan on show is from (ms), while the store it came from is filled again after a restart; else null. */
+export const planOldAt = (p) => (demo() || !p || p.loose || !liveUsable() ? null : LIVE.pages?.planOld?.(`${machineOf(p)}.${liveToken(p.name)}`) ?? null);
+/** That as words, "as of 11:40", or "": of one project, or the oldest of a list. */
+export const planOld = (ps) => { const at = arr(Array.isArray(ps) ? ps : [ps]).map(planOldAt).filter((x) => x != null); return at.length ? asOfText(Math.min(...at) || NaN) : ""; };
+export function planHolds(p, rows = p?.planItems) {
+  if (demo() || !p || p.loose || !liveUsable() || !LIVE.pages?.planAt) return "all";
+  const m = machineOf(p), copy = `${m}.${liveToken(p.name)}`;
+  const at = LIVE.pages.planAt(copy);
+  if (at != null && builtAt(rows) >= at) return "all";
+  // The summary is drawn over what is loaded, except on a page that takes the project's own values.
+  if (viewKey() !== copy && LIVE.values.has("spacedocks", `${copy}.summary`) && keepsSummaries(LIVE.values, m)) return "open";
+  return at != null || rows?.length || LIVE.values.get("spacedocks", `${copy}.listing`)?.planAt ? null : "all";
+}
+/** The number `n` counted from project `p`'s rows, or "…" while they hold a part of its plan. `need`: "open" or "all". */
+export const planNumber = (p, n, need = "open") => { const has = planHolds(p); return has === "all" || has === need ? n : "…"; };
+/** The Tasks done of project `p`: its rows' own (`n`), else its summary's, else "…". */
+export const planDone = (p, n) => planNumber(p, n, "all") !== "…" ? n : planHolds(p) === "open" && p.counts ? Number(p.counts["task:done"] ?? 0) : "…";
+/** Over many projects a number is at least `n` while one of them is a part: "12+". */
+export const plansPart = (projects) => arr(projects).some((p) => planHolds(p) === null);
+/** The live store stopped answering and the plan in view is not whole here: it is not being read, whatever its page says. */
+export const planStopped = () => LIVE.state?.phase === "down" && ![...(LIVE.values.progress?.values() ?? [])].some((g) => g.fresh && !g.done);
+/** What a page says of a plan it holds a part of (`n` items, or none), in its header. */
+export const planPartText = (n) => (planStopped() ? `The live store stopped answering: ${n ? `${n} items of the plan` : "nothing of the plan"} came in`
+  : n ? `Reading the plan: ${n} so far` : "Reading the plan…");
+/** Project `p` as last built from the copy: a page reads its project again every 4 s only. */
+export const liveNewest = (p) => (p && !demo() && liveUsable() && LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p.slug)) || p;
+/** The plan rows of project `p` as last built: a page may hold the project of the build before. */
+export const livePlanRows = (p) => (LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p?.slug)?.planItems) || p?.planItems;
+/**
+ * Whether Planet `id` of project `p` was read whole (it was opened, so its own read ran) and `rows` hold that read: its
+ * count is then true while the rest of the plan is still read.
+ */
+export function livePlanetWhole(p, rows, id) {
+  const c = projectCopy();
+  const m = c?.machine && liveToken(c.name) === liveToken(p?.name) ? c.machine : LIVE.here;
+  const r = LIVE.values.progress?.get(`tasks|${liveToken(m)}.${liveToken(p?.name)}.${id}.>`);
+  return Boolean(r?.done) && r.at != null && builtAt(rows) >= r.at;
+}
 /**
  * Task P10.SS1.SH1.T230: while the plan in view is read, how many of its items are in the page so far: { read }. Null when
  * the plan is not being read or nothing of it is in yet. No total is given while it reads: the summary's counts are tasks
@@ -1703,7 +1763,7 @@ export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() =
  * and the whole plan shows with its own totals.
  */
 export function liveReadingCount(p) {
-  if (!liveReadingPlans() || !p) return null;
+  if (!p) return null;
   const read = Array.isArray(p.planItems) ? p.planItems.length : 0;
   if (read === 0) return null;
   return { read };
@@ -1863,9 +1923,11 @@ function liveProjectsAll() {
   // (livestart.js runs runProjectsBuild): a draw only asks for it, since a draw may not start a task, and gets the last
   // whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
   if (LIVE.stepper) { LIVE.buildWanted = true; return c?.list ?? []; }
+  const tasksAt = taskRev();
   const list = livePages.liveProjects(pageVals(), opts);
   d.set = new Set(); d.all = false;
   LIVE.proj = { ...who, list };
+  noteBuilt(list, tasksAt);
   cacheSpacedocks(list);
   return list;
 }
@@ -1897,6 +1959,7 @@ export async function runProjectsBuild(sleep) {
   if (d.all) d.cache.clear(); // what is in it from here on was built by this build, or by one that goes on after it
   d.doing = d.set;
   d.set = new Set(); d.all = false;
+  const tasksAt = taskRev(); // with the changed set taken: what changes from here on is in the next build
   const from = Date.now();
   let slices = 0, longest = 0, done = false, sliceAt = Date.now();
   LIVE.projError = null;
@@ -1905,7 +1968,7 @@ export async function runProjectsBuild(sleep) {
     for (;;) {
       const r = steps.next();
       longest = Math.max(longest, Date.now() - sliceAt);
-      if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      if (r.done) { LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
       if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
       slices++;
       await sleep(1);
@@ -1933,6 +1996,8 @@ export function projectsBuildLost() {
 }
 /** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
+/** Whether the store names any project, built into the list or not yet: an empty list is then not "none" (task P30.SS1.SH1.T60). */
+export const liveHasProjects = () => LIVE.values.keys("spacedocks").some((k) => k.endsWith(".listing"));
 /** How the last stepwise build went: { ms, slices, longest, at }. */
 export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
 /**
@@ -2537,6 +2602,20 @@ export function projectKind(p) {
   return "real";
 }
 export const isEngineProject = (p) => projectKind(p) === "real";
+/**
+ * Whose plan the Plan row and tab of `p` (a project or a slug) show, as a slug: its own; FleetCommand's for the First Mate's space,
+ * which has none of its own; null for any other space (task P30.SS2.SH4.T12: fleetctl was asked there with no folder, and the page
+ * said "not inside a git repository: ."). This machine's copy of FleetCommand goes first.
+ */
+export function planSlugOf(p) {
+  const slug = String((typeof p === "string" ? p : p?.slug) ?? "");
+  if (isEngineProject(p)) return slug || null;
+  if (!isFirstMateSpace(p)) return null;
+  let all = [];
+  try { all = liveUsable() ? liveProjectsNow() : [...SPACEDOCK_CACHE.values()]; } catch {}
+  const mine = all.filter((x) => !x.loose && String(x.name).toLowerCase() === "fleetcommand");
+  return (mine.find((x) => isLocalFleet(x.fleet)) ?? mine[0])?.slug ?? null;
+}
 // One sentence saying why an engine action does not apply to this kind, and where to go instead.
 export function engineRefusal(p, what = "This project") {
   const k = projectKind(p);
@@ -4173,9 +4252,9 @@ export function sentLineState(e, now = Date.now(), busy = true) {
   // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
   // until it lands.
   if (e?.saving) return { kind: "waiting", text: "Saving…" };
-  if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
+  if (e?.failed) return { kind: "failed", text: e.input && !e.once ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   // Task P30.SS1.SH1.T96: nothing was typed, and it is not lost.
-  const whose = String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
+  const whose = e?.once ? String(e.to) : String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
   if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : `Kept · ${whose} is not running; it gets this line when it is back` };
   if (e?.wait) {
     const age = now - new Date(e.ts).getTime();
@@ -4450,8 +4529,8 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   // It only wakes this screen's own loop below: the reload runs in that loop's task. Run here, it ran with this view's cx
   // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
   // first copy said "Updating…" for good).
-  let poke = null, pending = false; // a wake before the loop waits is kept, not lost
-  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
+  let poke = null, pending = false, copied = false; // a wake before the loop waits is kept, not lost
+  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; copied = true; const p = poke; poke = null; if (p) p(); else pending = true; };
   COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
@@ -4469,8 +4548,11 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
         if (!alive()) return;
       }
       at = Date.now();
-      if (refreshPaused()) continue;
-      dropReads();
+      // Task P30.SS1.SH1.T74: the owner reads this window while he types in another. What came into the copy is in memory, so it
+      // is drawn then too; the answers of programs are kept, so none is started for it.
+      const paused = refreshPaused(), own = copied; copied = false;
+      if (paused && (!own || otherLayout())) continue;
+      if (!paused) dropReads();
       gate.woke();
       go(cx);
     }
@@ -5464,6 +5546,31 @@ export function terminalOnShow() {
     if (pn) address = String(pn.terminal);
   } catch {}
   return { space: sp?.name ?? null, tab: tab?.name ?? null, address };
+}
+/**
+ * The agent whose terminal is on show (task P30.SS2.SH4.T12), or null for a page, a plain shell or the watcher: { address, name,
+ * machine, role, slug }. `address` is as `hc` takes it ("<machine>/t7" on another machine), `machine` null here, `role` a First
+ * Mate's or the Orchestrator's, `slug` the project or the Herdr space its lines belong to.
+ */
+export function agentOnShow(term = terminalOnShow()) {
+  if (demo() || !term?.address) return null;
+  const same = (x) => String(x?.address) === term.address;
+  let sp = null, t = null, a = null;
+  try { sp = activeSpace(); } catch {}
+  try { t = (terminals() ?? []).find(same) ?? null; } catch {}
+  try { a = (agents() ?? []).find(same) ?? null; } catch {}
+  const cut = term.address.indexOf("/");
+  const machine = cut > 0 ? term.address.slice(0, cut) : sp?.machine ?? null;
+  const address = cut > 0 || !machine ? term.address : `${machine}/${term.address}`;
+  const rec = terminalRecord(address), role = t?.labels?.["fleet.role"] ?? rec?.role ?? null;
+  if (role === "watcher" || (t && noAgent(terminalState(t)))) return null;
+  if (!a && !(t && isAgentTerminal(t)) && !rec?.role) return null; // a shell, or a program that is no agent
+  const dock = t?.labels?.["fleet.spacedock"] || rec?.spacedock || null;
+  return {
+    address, machine, name: String(t?.name || rec?.name || a?.name || term.tab || address),
+    role: role === FIRST_MATE_ROLE || role === ORCHESTRATOR ? role : null,
+    slug: dock ? spacedockSlug(machine, dock) : sp ? `herdr-${String(sp.id).replace(/[^A-Za-z0-9]+/g, "-")}` : null,
+  };
 }
 /** The header's breadcrumb for a terminal on show: "Terminals", its space, its tab (the parts that are known). */
 export const terminalCrumbs = (term) => ["Terminals", term?.space, term?.tab].filter((x) => x != null && String(x) !== "").map(String);

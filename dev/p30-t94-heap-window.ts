@@ -6,7 +6,8 @@
 //   bun dev/p30-t94-heap-window.ts --live <fleet home>/live [--updates 5] [--settle 25] [--every 10] [--pages] [--shot <file.png>]
 // An update within 65 s of the window's start, or of the last one, is loaded in place (modreg.js), so --settle 66 --every 66
 // shows each one getting a new runtime.
-// Exits 1 when the window ends or the heap passes --most MiB (default 192).
+// Exits 1 when the window ends, the heap passes --most MiB (default 192), or a step ends with no number because it cannot
+// tell which counters are the live runtime's.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -87,20 +88,22 @@ try {
     }
   };
   let peak = 0;
+  const untold: string[] = [];
   const watch = async (what: string, seconds: number) => {
     const until = Date.now() + seconds * 1000;
     let max = 0;
-    let last = 0;
+    let last = Number.NaN; // the number at the end of the step, never an earlier one
     while (Date.now() < until && alive()) {
       heap ??= openHeap(win?.pid as number);
-      const n = heap.bytes();
-      if (n > 1024 * 1024) last = n; // a runtime just let go reads as next to nothing
+      last = heap.bytes();
       if (last > max) max = last;
       await Bun.sleep(20);
     }
     if (max > peak) peak = max;
+    const told = !Number.isNaN(last);
+    if (!told) untold.push(what);
     console.log(
-      `${what}: ${mib(last)}, at most ${mib(max)}${alive() ? "" : "; THE WINDOW ENDED"}`,
+      `${what}: ${told ? mib(last) : `unknown (${heap?.why()})`}, at most ${max ? mib(max) : "unknown"}${alive() ? "" : "; THE WINDOW ENDED"}`,
     );
     if (!alive()) throw new Error(`the window ended: ${what}`);
   };
@@ -126,6 +129,7 @@ try {
   const errors = /"errors": \[[\s\S]*?\]/.exec(run(["status"]).stdout)?.[0];
   console.log(`window's ${errors}`);
   if (peak > most) bad = `the heap reached ${mib(peak)}, over ${mib(most)}`;
+  else if (untold.length) bad = `no number after: ${untold.join(", ")}`;
 } catch (e) {
   bad = String((e as Error).message ?? e);
 } finally {

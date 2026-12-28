@@ -4,14 +4,16 @@
 // Task in review is left for the owner, or nothing when the standing order may settle it:
 //
 //   * its desc, or the ticket it names, asks for the owner's sign-off, play, approval or check-in;
-//   * a decision on it is open, or was answered by the owner (not by the standing order);
+//   * a decision on it is open, or was answered by the owner (not by the standing order or a level below);
 //   * its branch carries commits of another Task that is not done (a stacked branch lands that work too);
 //   * its desc says never land on main (integration-branch work).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+import { RANKS } from "./chain.ts";
 import { runGitHidden } from "./git-run.ts";
-import type { Plan, PlanItem } from "./plan-store.ts";
+import { ownersOnly } from "./hold-fields.ts";
+import type { Hold, Plan, PlanItem } from "./plan-store.ts";
 
 /** Words that ask for the owner's own sign-off, play, approval or check-in. */
 const OWNER_GATE = [
@@ -164,7 +166,18 @@ export function stackedOn(
   bases: string[],
 ): string | undefined {
   if (bases.length === 0) return undefined;
-  const tips = branchTips(root, t.id);
+  // Every branch in one listing (task P30.SS1.SH1.T90): two questions for each open Task took seconds on Windows.
+  // A listing that fails is never read as "no branch": git is then asked for each one, as before.
+  const listed = listBranches(root, []);
+  const tipsOf = (id: string): string[] => {
+    if (listed === undefined) return branchTips(root, id);
+    const branch = `${BERTH_BRANCH_PREFIX}${id}`;
+    return [
+      listed.get(`refs/heads/${branch}`),
+      listed.get(`refs/remotes/origin/${branch}`),
+    ].filter((x): x is string => x !== undefined);
+  };
+  const tips = tipsOf(t.id);
   if (tips.length === 0) return undefined;
   const open = new Map(
     plan.items
@@ -181,12 +194,54 @@ export function stackedOn(
   const log = git(root, ["log", "--format=%B", ...tips, ...notBase]);
   if (log.ok)
     for (const m of log.out.matchAll(TASK_ID)) if (open.has(m[0])) return m[0];
-  for (const id of open.keys())
-    for (const other of branchTips(root, id)) {
+  // The branches whose tip is in `t`'s branch and in no default branch.
+  const carried =
+    listed === undefined
+      ? undefined
+      : listBranches(root, [
+          ...tips.map((tip) => `--merged=${tip}`),
+          ...bases.map((b) => `--no-merged=${b}`),
+        ]);
+  for (const id of open.keys()) {
+    const branch = `${BERTH_BRANCH_PREFIX}${id}`;
+    if (carried !== undefined) {
+      if (
+        carried.has(`refs/heads/${branch}`) ||
+        carried.has(`refs/remotes/origin/${branch}`)
+      )
+        return id;
+      continue;
+    }
+    for (const other of tipsOf(id)) {
       if (bases.some((b) => isAncestor(root, other, b))) continue;
       if (tips.some((tip) => isAncestor(root, other, tip))) return id;
     }
+  }
   return undefined;
+}
+
+/** The Task branches, local and origin's, that pass `filters`, with their tips; undefined when git cannot say. */
+function listBranches(
+  root: string,
+  filters: string[],
+): Map<string, string> | undefined {
+  const r = git(root, [
+    "for-each-ref",
+    "--format=%(objectname) %(refname)",
+    ...filters,
+    `refs/heads/${BERTH_BRANCH_PREFIX}`,
+    `refs/remotes/origin/${BERTH_BRANCH_PREFIX}`,
+  ]);
+  if (!r.ok) return undefined;
+  return new Map(
+    r.out
+      .split(/\r?\n/)
+      .filter((line) => line !== "")
+      .map((line) => {
+        const [sha = "", ref = ""] = line.split(" ");
+        return [ref, sha];
+      }),
+  );
 }
 
 function isAncestor(root: string, a: string, b: string): boolean {
@@ -225,18 +280,44 @@ export function ownerWait(o: OwnerWaitInput): string | undefined {
   const holds = plan.items.filter((i) => i.hold?.origin === t.id);
   if (holds.some((h) => h.hold?.state !== "answered"))
     return "a decision on it is open";
-  if (
-    holds.some(
-      (h) =>
-        h.hold?.answer !== undefined && !o.isAutomatic(h.hold.answer.words),
-    )
-  )
+  const answered = holds
+    .map((h) => h.hold as Hold)
+    .filter((h) => h.answer !== undefined && !o.isAutomatic(h.answer.words));
+  if (answered.some((h) => ownersWord(plan, h)))
     return "the owner answered a decision on it";
-  if (saysNeverMain(t.desc)) return "it never lands on main";
+  if (answered.some((h) => ownersOnly(h)))
+    return "a decision on it that only the owner answers was answered by another";
+  // A level below holds nothing back; where something else does, it is named.
+  const levels = [...new Set(answered.map(levelName))];
+  const said =
+    levels.length === 0
+      ? ""
+      : `; ${levels.join(" and ")} answered a decision on it`;
+  if (saysNeverMain(t.desc)) return `it never lands on main${said}`;
   const other = stackedOn(root, plan, t, o.bases);
   if (other !== undefined)
-    return `its branch carries ${other}, which is not done`;
+    return `its branch carries ${other}, which is not done${said}`;
   return undefined;
+}
+
+/**
+ * Whether an answered hold carries the owner's own word: by them, from before `by` was recorded, or their words
+ * recorded by another (`quoted`). A copy (`copyOf`) is signed by the First Mate, so its original says whose it is;
+ * with the original not here, it is taken for the owner's. A proof window's answer is no level's, so it counts too.
+ */
+function ownersWord(plan: Plan, h: Hold): boolean {
+  if (h.answer?.by !== "first-mate" || h.answer.quoted === true) return true;
+  if (h.copyOf === undefined) return false;
+  const from = plan.items.find((i) => i.id === h.copyOf)?.hold;
+  return from?.answer === undefined || ownersWord(plan, from);
+}
+
+/** The level below the owner that answered: the one that held the question, else the First Mate. */
+function levelName(h: Hold): string {
+  const at = h.with;
+  return at === undefined || at === "owner" || at === "orchestrator"
+    ? "the First Mate"
+    : `the ${RANKS[at].title}`;
 }
 
 function tidy(phrase: string): string {

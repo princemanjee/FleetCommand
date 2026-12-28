@@ -415,6 +415,7 @@ describe("4. the Claude and Codex figures say what they are (P30.SS2.SH4.T5)", (
       limits.limitFigure({
         name: "Codex",
         err: "Not logged in",
+        signedOut: true,
         wins: [],
         ended: [],
       }).text,
@@ -696,7 +697,7 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
     const hints = [
       ...src("chat.js").matchAll(/placeholder: "(Message [^"]+)"/g),
     ].map((m) => m[1]);
-    expect(hints.length).toBe(3);
+    expect(hints.length).toBe(4); // the team's, the First Mate's, the Orchestrator's, the agent on show's
     for (const h of hints) expect(String(h).length).toBeLessThanOrEqual(26);
   });
 
@@ -822,7 +823,7 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
   });
 
   // Message 17: review point 2 is withdrawn. The owner asked what the figures mean, not to remove them.
-  it("2: the limits are shown although no command reads them again: with their age, or not read once the window ended", async () => {
+  it("2: the limits are shown while none is read again: with their age, or not read once the window ended", async () => {
     const side = await import(url("sidebar.js"));
     const status = await import(url("status.js"));
     const now = Date.now();
@@ -849,13 +850,12 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
       },
       checked: now - 3 * DAY,
     });
-    expect(lib.engineHas("limits")).toBe(false);
+    expect(lib.engineHas("limits")).toBe(true); // `fleetctl limits` (P30.SS1.SH1.T120)
     const rows = side.limitRows(now);
     expect(rows.map((r: Any) => r.key)).toEqual(["claude", "codex"]);
     expect(side.limitText(rows[0], now).text).toBe("Claude limit: not read");
     const codex = side.limitText(rows[1], now);
     expect(codex.text).toBe("Codex month 99% left, read 6 d ago");
-    expect(codex.tip).toContain("no command that reads the limits");
     // The status bar draws both, whatever the version can read.
     const bar = Object.assign(new status.Status(), {
       machines: [],
@@ -995,7 +995,11 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
     });
     // A sign-in error the same way, in the status bar's words.
     const out = limits.limitPanel(
-      { claude: { ok: false, err: "not logged in" }, codex, checked: now },
+      {
+        claude: { ok: false, err: "not logged in", signed_out: true },
+        codex,
+        checked: now,
+      },
       { now },
     );
     expect(out.rows[0].text).toBe("Claude log in");

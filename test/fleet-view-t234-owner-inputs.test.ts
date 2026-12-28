@@ -32,7 +32,10 @@ const keep: Any = await import(modUrl("ownerkeep.js"));
 const drafts: Any = await import(modUrl("drafts.js"));
 
 const base = mkdtempSync(join(tmpdir(), "fc-t234-"));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+afterAll(() => {
+  keep.setBackupForTest(null);
+  rmSync(base, { recursive: true, force: true });
+});
 let n = 0;
 
 /** The backup over a real folder, with the app's write-if-unchanged. */

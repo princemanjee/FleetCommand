@@ -17,6 +17,8 @@
 // After the review the rule is turned round: a row is green only when everything on it was proven. What is wrong is red;
 // what could not be proven is NOT PROVEN (src/window-check-proof.ts holds those proofs).
 // Standard library only.
+import type { ButtonsRow, Control } from "./window-check-buttons.ts";
+import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
   isCutOff,
   isLoading,
@@ -43,6 +45,8 @@ export interface Part {
   drawing: boolean;
   /** What the part drew that is not words: "skeleton" for the grey bars shown while it reads. */
   marks?: string[];
+  /** Every button, menu, field and key it drew, by name (mods/fleet-view/press.js). */
+  controls?: Control[];
 }
 
 /** What was recorded `second` seconds after the page was opened. */
@@ -68,6 +72,8 @@ export interface Capture {
   truth?: Truth;
   /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
   read?: Read;
+  /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
+  overlays?: string[];
   /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
   shown?: boolean;
 }
@@ -153,6 +159,7 @@ export type Rule =
   | "no value"
   | "failed"
   | "unstable"
+  | "button"
   | "private";
 
 /** A line in which the window says that the live store gives it no answer (mods/fleet-view/livestore-read.js). */
@@ -1295,6 +1302,8 @@ export interface PageResult {
   frameOpen?: number;
   /** What was proven on this page, in plain words. */
   proven?: string[];
+  /** What came of pressing its buttons. Left out: none was pressed. */
+  buttons?: ButtonsRow;
 }
 
 /**
@@ -1676,16 +1685,68 @@ export function countRows(rows: PageResult[]): {
     red,
     open,
     green,
-    line: `${rows.length} rows: ${red} red, ${open} not proven, ${green} green; buttons not pressed on any row`,
+    line: `${rows.length} rows: ${red} red, ${open} not proven, ${green} green; ${sayPressed(rows)}`,
   };
 }
 
-/**
- * Said on every row and in the summary (the third review): the check opens each page and reads it; it presses nothing.
- * A green row says the page reads right, not that its controls work. A later stage presses them.
- */
+/** How many controls were pressed on these rows, and how many of them did what is written. */
+export function sayPressed(rows: PageResult[]): string {
+  const with_ = rows.flatMap((r) => (r.buttons ? [r.buttons] : []));
+  if (with_.length === 0) return "buttons not pressed on any row";
+  const all = with_.flatMap((b) => b.pressed);
+  const bad = all.filter((p) => p.wrong.length > 0).length;
+  return `${all.length} controls pressed on ${with_.length} row${with_.length === 1 ? "" : "s"}, ${bad} did not do what is written`;
+}
+
+/** Said on a row whose buttons were not pressed: green then says the page reads right, not that its controls work. */
 export const NOT_PRESSED =
-  "Buttons not pressed: the check opened this page and read it, and pressed no button, tab, link or field on it. Whether its controls work is not checked until a later stage presses them.";
+  "Buttons not pressed: the check opened this page and read it, and pressed no button, tab, link or field on it here. Whether its controls work is not said by this row.";
+
+/** The buttons of a page: each one pressed with the picture before and after, and each one not pressed with the reason. */
+function buttonsSection(b: ButtonsRow): string {
+  const pic = (c: Capture | undefined, what: string) =>
+    c === undefined
+      ? ""
+      : c.withheld !== undefined
+        ? `<figure><p class="withheld">Picture withheld: ${esc(c.withheld)}.</p><figcaption>${what}</figcaption></figure>`
+        : c.picture
+          ? `<figure><a href="${attr(c.picture)}"><img loading="lazy" src="${attr(c.picture)}" alt="${what}"></a><figcaption>${what}</figcaption></figure>`
+          : `<figure><figcaption>${what}: no picture</figcaption></figure>`;
+  const called = (c: Control) => {
+    const more = c.label || c.tip?.split("\n")[0];
+    return `<b>${esc(more || c.name)}</b> <span class="kind">${esc(c.kind)}</span> <code>${esc(c.name)}</code>`;
+  };
+  const like = (r: ButtonsRow["pressed"][number]["rule"]) => {
+    const n = b.alike.get(r) ?? 0;
+    return n > 0
+      ? ` <i>and ${n} more of the kind, not pressed one by one</i>`
+      : "";
+  };
+  const pressed = b.pressed
+    .map((p) => {
+      const ok = p.wrong.length === 0;
+      const how = [
+        ...(p.rule.first ?? []).map((s) => `first "${s.name}"`),
+        ...(p.rule.text === undefined ? [] : [`typed "${p.rule.text}"`]),
+        ...(p.rule.key === undefined ? [] : [`key ${p.rule.key}`]),
+      ].join(", ");
+      const out = p.out
+        .map((o) =>
+          o.url !== undefined
+            ? `it would have opened ${o.url}`
+            : `it would have copied "${o.clipboard ?? ""}"`,
+        )
+        .join("; ");
+      return `<details class="press ${ok ? "ok-press" : "bad-press"}"${ok ? "" : " open"}><summary><span class="mark">${ok ? "WORKS" : "WRONG"}</span> ${called(p.control)}${like(p.rule)}</summary><p>${esc(p.rule.what)}${how ? ` (${esc(how)})` : ""}. <b>You should see:</b> ${esc(p.rule.see)}</p>${out ? `<p class="also">Held back: ${esc(out)}.</p>` : ""}${ok ? "" : `<ul class="findings wrong">${p.wrong.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`}<div class="pictures">${pic(p.before, "before")}${pic(p.after, "after")}</div></details>`;
+    })
+    .join("");
+  const bad = b.pressed.filter((p) => p.wrong.length > 0).length;
+  return `<div class="buttons"><h3>Buttons: ${b.pressed.length} pressed, ${bad} wrong, ${b.skipped.length} kind${b.skipped.length === 1 ? "" : "s"} not pressed, ${b.unwritten.length} with no written expectation</h3>${pressed}${
+    b.skipped.length
+      ? `<p class="head">Not pressed, and why:</p><ul class="findings">${b.skipped.map((x) => `<li>${called(x.control)}${like(x.rule)}: ${esc(x.rule.skip ?? "")} ${esc(x.rule.what)}. You should see: ${esc(x.rule.see)}</li>`).join("")}</ul>`
+      : ""
+  }</div>`;
+}
 
 /** The report's lines about the check's test of itself: how many breaks it saw, and each one it did not see. */
 function selfSection(r: Report): string {
@@ -1727,7 +1788,7 @@ export function renderReport(r: Report): string {
         p.proven?.length
           ? `<p class="head">Proven:</p><ul class="findings proven">${p.proven.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
           : ""
-      }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}<p class="also">${NOT_PRESSED}</p>`;
+      }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}${p.buttons ? "" : `<p class="also">${NOT_PRESSED}</p>`}`;
       const frame =
         p.frame || p.frameOpen
           ? `<p class="also">The frame around this page: ${p.frame ?? 0} fault${p.frame === 1 ? "" : "s"}, ${p.frameOpen ?? 0} not proven. They are listed once, in <a href="#page-${FRAME_ROW.id}">the frame's row</a>, and are judged there, not here.</p>`
@@ -1752,7 +1813,11 @@ export function renderReport(r: Report): string {
               )}${(c.hidden ?? []).map((h) => `<tr><th>${esc(partName(h))}</th><td><i>hidden on this page by its layout</i></td></tr>`).join("")}</table></details>`,
         )
         .join("");
-      return `<section id="page-${attr(p.spec.id)}" class="row ${cls(v)}"><h2><span class="mark">${MARK[v]}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}<div class="pictures">${pictures}</div>${words}</section>`;
+      const line = pageLine(p.spec.id);
+      const should = line
+        ? `<p class="should"><b>You should see</b> (content within ${line.within.content} s, complete within ${line.within.complete} s): ${esc(sentenceOf(line))} <span class="kind">True values: ${esc(line.truth)}</span></p>`
+        : "";
+      return `<section id="page-${attr(p.spec.id)}" class="row ${cls(v)}"><h2><span class="mark">${MARK[v]}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}${should}<div class="pictures">${pictures}</div>${p.buttons ? buttonsSection(p.buttons) : ""}${words}</section>`;
     })
     .join("\n");
   const index = r.pages
@@ -1780,12 +1845,12 @@ h1{margin:0 0 4px}h2{margin:0 0 8px;font-size:17px}code{font-size:12px;color:#66
 .findings{margin:0 0 10px;padding-left:20px}.also{margin:0 0 10px;color:#555}.ok{margin:0 0 10px;color:#1e7d32}
 .pictures{display:flex;gap:10px;flex-wrap:wrap}figure{margin:0}
 .withheld{width:560px;max-width:100%;padding:40px 12px;border:1px dashed #b00;color:#b00;box-sizing:border-box}figure img{width:560px;max-width:100%;border:1px solid #ccc;display:block}figcaption{font-size:12px;color:#555}
-details{margin-top:8px}table.words{border-collapse:collapse;margin-top:6px}
+details{margin-top:8px}.buttons h3{font-size:15px;margin:14px 0 4px}.press{border-left:4px solid #1e7d32;padding:2px 0 2px 10px}.press.bad-press{border-color:#b3261e}.press .mark{background:#1e7d32!important}.press.bad-press .mark{background:#b3261e!important}.press summary{cursor:pointer}.press p{margin:6px 0}.kind{color:#666}table.words{border-collapse:collapse;margin-top:6px}
 table.words th{text-align:left;vertical-align:top;padding:3px 12px 3px 0;white-space:nowrap}
 table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;padding:0 4px;margin:1px;display:inline-block}
 </style></head><body>
 <h1>FleetView window check</h1>
-<p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven by reading it: no button was pressed on any page, so green says a page reads right, not that its controls work. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
+<p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven: what it says by reading it, and its buttons by pressing them where the row lists them. A row without a list of buttons says that the page reads right, not that its controls work. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
 ${selfSection(r)}
