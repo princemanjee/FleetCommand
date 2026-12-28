@@ -392,8 +392,12 @@ function herdrModule(): Record<string, unknown> {
     H.o.appHome ??
     herdrHomeDir({ platform: H.o.platform ?? (process.platform as Platform) });
   const never = () => new Promise<never>(() => {});
-  return {
-    exec,
+  const mod: Record<string, unknown> & {
+    hc: (args: string[]) => Promise<ExecResult>;
+  } = {
+    // The `hc` program itself is answered as hc() is, never started.
+    exec: (command: string, args?: string[], options?: object) =>
+      command === "hc" ? mod.hc(args ?? []) : exec(command, args, options),
     home: () => homedir(),
     appHome,
     checking: () => false,
@@ -488,6 +492,7 @@ function herdrModule(): Record<string, unknown> {
       platform: process.platform,
     }),
   };
+  return mod;
 }
 
 const kitModule = () => ({
