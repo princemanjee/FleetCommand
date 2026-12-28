@@ -1173,8 +1173,8 @@ describe("the machine a run was made on", () => {
 
 describe("the Python the text reader tries", () => {
   test("on Windows its own folder comes before python and py -3", () => {
-    expect(pythonsToTry("win32", "C:\Users\x\AppData\Local")).toEqual([
-      [join("C:\Users\x\AppData\Local", "FleetCommandReader", "python.exe")],
+    expect(pythonsToTry("win32", "C:/Users/x/AppData/Local")).toEqual([
+      [join("C:/Users/x/AppData/Local", "FleetCommandReader", "python.exe")],
       ["python"],
       ["py", "-3"],
     ]);
