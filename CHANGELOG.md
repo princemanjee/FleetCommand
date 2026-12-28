@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- The team chat is told what is going on: a line when a fix starts, lands, fails its check or has been stuck for 2 hours, when a stage ends, and one summary at 20:00. The fleet setting `team_news: "off"` turns it off.
 - **A FleetView change lands only with a passed whole-app check (P30.SS2.SH1.T5).** `fleetctl task accept`, `fleetctl ship merge`, `fleetctl berth merge` and the landing queue refuse a Task that changes FleetView, or a file a page reads through, until `bun src/cli.ts window check` has run on that exact commit, with a picture of every page the change touches and every button on those pages pressed. The refusal names the pages and buttons that are missing. Pictures recorded by hand no longer count. A check made on another machine of the fleet counts too: the machine that lands brings the result and compares it first. Only the owner's own word passes it without the check.
 - `fleetctl window check` passes a fault, or something not proven, only when `dev/window-check-known-faults.json` names it with an open Task; the landing gate uses the same rule and the list on origin's default branch (P30.SS2.SH1.T5).
 - `fleetctl window check --split <windows>` runs the whole-app check in several hidden windows side by side and judges them as one (P30.SS2.SH1.T5). On a Mac with 28 cores it takes about 20 minutes in six windows, where one window took 85. A finding now has the same words in every run, so a known fault stays known.
