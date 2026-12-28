@@ -642,11 +642,6 @@ export function provePicture(
       .map((l) => l.text)
       .join(" "),
   );
-  if (!nearIn(top, plain(o.head)))
-    out.wrong.push(
-      `the picture's header does not say "${o.head}": the picture is of another page`,
-    );
-  else out.proven.push(`the picture's header says "${o.head}"`);
   const { judged, cut, covered, dotted, unseen } = textsInPicture(
     read,
     o.words,
@@ -654,6 +649,14 @@ export function provePicture(
     o.all,
   );
   const gone = cut.length + covered.length + unseen.length;
+  // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
+  // are in the picture the page is the right one, and the header may then have one wrong letter in every four.
+  const itsTexts = judged.length >= 5 && gone / judged.length < 0.2;
+  if (!nearIn(top, plain(o.head), itsTexts ? { per: 4 } : {}))
+    out.wrong.push(
+      `the picture's header does not say "${o.head}": the picture is of another page`,
+    );
+  else out.proven.push(`the picture's header says "${o.head}"`);
   say("wrong", sayCovered(covered));
   say("wrong", sayDotted(dotted));
   if (judged.length >= 3 && gone / judged.length > 0.4)
@@ -680,7 +683,16 @@ export function provePicture(
       },
     ]);
 
-  const over: string[] = [];
+  // One finding for each place, named by the text the window drew there: the reader makes other letters of it each time.
+  // A place where no drawn text is known again has the sentence without a name, which no named place excuses.
+  const drawnAt = (...read: string[]) =>
+    [...new Set([...o.words, ...o.all])]
+      .filter((w) => {
+        const p = plain(w);
+        return p.length >= 8 && read.some((r) => nearIn(plain(r), p));
+      })
+      .sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0];
+  const over = new Map<string, string[]>();
   const seenAtOnce = read.whole ?? lines;
   seenAtOnce.forEach((a, i) => {
     for (const b of seenAtOnce.slice(i + 1)) {
@@ -692,17 +704,21 @@ export function provePicture(
       const [pa, pb] = [plain(a.text), plain(b.text)];
       if (pa.length < 4 || pb.length < 4) continue;
       if (nearIn(pa, pb) || nearIn(pb, pa)) continue;
-      over.push(`"${a.text.trim()}" and "${b.text.trim()}"`);
+      const at = drawnAt(a.text, b.text);
+      const text = `texts lie over each other in the picture${at === undefined ? "" : `, at "${short(withoutFigures(at))}"`}`;
+      over.set(text, [
+        ...(over.get(text) ?? []),
+        `"${a.text.trim()}" and "${b.text.trim()}"`,
+      ]);
     }
   });
-  if (over.length)
-    // The reader makes other letters of such a place each time, so the two texts cannot be named in the sentence.
-    say("wrong", [
-      {
-        text: "texts lie over each other in the picture",
-        detail: over.join("; "),
-      },
-    ]);
+  if (over.size)
+    say(
+      "wrong",
+      [...over]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([text, pairs]) => ({ text, detail: pairs.join("; ") })),
+    );
   else out.proven.push("no text lies over another");
   return out;
 }
@@ -802,6 +818,13 @@ export function textsInPicture(
   const drawn = [...new Set([...words, ...every].map(plain))].filter(
     (q) => q.length >= 5,
   );
+  const endsInMoreOf = (lead: string, p: string, k: number) =>
+    drawn.some((q) => {
+      if (q === p) return false;
+      for (let j = Math.min(lead.length, q.length - 1); j > k; j--)
+        if (lead.endsWith(q.slice(0, j))) return true;
+      return false;
+    });
   const leads = lines.map((l) => {
     const lead = plain((l.text.split(/…|\.{2,}/)[0] as string).trim());
     return {
@@ -827,6 +850,8 @@ export function textsInPicture(
           )
         )
           return false;
+        // The line ends in more of another text ("2 working in sample…"): it is that one that is cut, not this.
+        if (endsInMoreOf(lead, p, k)) return false;
         return dots || p[k] !== " " || k >= p.length / 2;
       }
       return false;
@@ -904,7 +929,9 @@ export function textsInPicture(
         for (let k = Math.min(lead.length, p.length - 1); k >= 4; k--)
           if (lead.endsWith(p.slice(0, k)))
             return (
-              k === lead.length || (k >= 6 && lead[lead.length - k - 1] === " ")
+              (k === lead.length ||
+                (k >= 6 && lead[lead.length - k - 1] === " ")) &&
+              !endsInMoreOf(lead, p, k)
             );
         return false;
       });

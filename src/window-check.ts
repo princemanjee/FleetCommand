@@ -75,6 +75,8 @@ export interface Capture {
   read?: Read;
   /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
   overlays?: string[];
+  /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
+  late?: boolean;
   /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
   shown?: boolean;
 }
@@ -781,6 +783,20 @@ export function asShown(spec: PageSpec, shots: Capture[]): Capture[] {
 }
 
 /**
+ * Whether a part whose draw was stopped is whole in the last picture: it has words, no draw of it is open, no red bar was
+ * read, and for a page the one that stands there is not another (then the page asked for never came).
+ */
+function drawnAgain(captures: Capture[], part: string, bar: string[]): boolean {
+  const last = captures.at(-1);
+  if (last === undefined || last.read === undefined || bar.length > 0)
+    return false;
+  const now = part.startsWith("view")
+    ? partOf(last, "view")
+    : last.parts.find((p) => p.part === part);
+  return now !== undefined && now.words.length > 0 && !now.drawing;
+}
+
+/**
  * One page held against the made-up fleet: what is wrong (red), what could not be proven, and what was proven. A rule is
  * reported once for each part.
  */
@@ -833,6 +849,17 @@ export function provePage(
       ...(detail === undefined ? {} : { detail }),
     });
   };
+  // A draw that Herdr stopped at its 50 ms and that was then drawn again whole: which page meets it is chance (it goes by
+  // the clock, so a busy machine has more). It is one fault of the frame; a page that stays broken keeps its own.
+  const stopped = (c: Capture, part: string) =>
+    add(
+      "interrupted",
+      c,
+      "draws",
+      "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+      "",
+      `the ${partName(part)}`,
+    );
   for (const c of captures) {
     const atLimit = c.second >= LIMITS.complete;
     if (c.withheld !== undefined)
@@ -864,6 +891,10 @@ export function provePage(
         part !== `view ${spec.view}`
       )
         continue;
+      if (drawnAgain(captures, part, bar)) {
+        stopped(c, part);
+        continue;
+      }
       add(
         "interrupted",
         c,
@@ -883,7 +914,9 @@ export function provePage(
       );
     }
     for (const p of c.parts) {
-      if (p.drawing)
+      if (p.drawing && !atLimit && drawnAgain(captures, p.part, bar))
+        stopped(c, p.part);
+      else if (p.drawing)
         add(
           "interrupted",
           c,
@@ -955,6 +988,14 @@ export function provePage(
         );
     }
     if (!atLimit) continue;
+    // How long a slow page takes is chance; that it has nothing to show after 3 seconds is one fault, said once.
+    if (c.late) {
+      const slow = `the page shows no words after ${LIMITS.content} seconds (grey bars)`;
+      const said = out.find((f) => f.text === slow);
+      const when = `it was still grey after ${c.second} seconds; the last picture is of second ${c.at ?? "?"}`;
+      if (said) said.detail = when;
+      else add("loading", c, page?.part ?? "view", slow, "", when);
+    }
     for (const role of REQUIRED) {
       // The plain look has no LCARS frame: its bottom line is not there to be missing.
       if (spec.look !== undefined && role.startsWith("lcars-")) continue;
@@ -1252,17 +1293,19 @@ export function provePage(
           ...twoStates(p.words),
         ])
           add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
-      if (n.open.length)
+      // One finding for each: a line for one number excuses no other, and a new number is seen beside the listed ones.
+      const by = new Map<string, Set<string>>();
+      for (const o of n.open) {
+        const named = withoutFigures(o);
+        by.set(named, (by.get(named) ?? new Set()).add(o));
+      }
+      for (const [named, all] of [...by].sort(([a], [b]) => (a < b ? -1 : 1)))
         open(
           "number",
           c,
           p.part,
-          `numbers in the ${partName(p.part)} with no expected value: ${[
-            ...new Set(n.open.map(withoutFigures)),
-          ]
-            .sort()
-            .join(", ")}`,
-          `${n.open.length}: ${[...new Set(n.open)].join(", ")}`,
+          `a number in the ${partName(p.part)} with no expected value: ${named}`,
+          [...all].join(", "),
         );
     }
     if (right > 0)
@@ -1393,6 +1436,8 @@ const FRAME = [
   "chat",
   "status",
   "lcars-bottom",
+  // No part of the window: the draws of all of them.
+  "draws",
 ];
 /** The parts that change with the page but are drawn by the frame's code. */
 const SHARED = ["header", "sidebar"];

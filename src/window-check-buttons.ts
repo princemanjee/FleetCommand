@@ -1748,7 +1748,8 @@ const FRAME: ButtonRule[] = [
   // whose names begin the same way.
   frame(
     "chat",
-    "mp-cr-cmd-P*",
+    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
+    "mp-cr-*P1.SS1.SH1.T1",
     "An agent that ended, on the strip",
     "The chat opens with its lines.",
     { changes: "chat" },
@@ -1756,7 +1757,7 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "chat",
-    "mp-cs-cmd-P*",
+    "mp-cs-*P1.SS1.SH1.T1",
     "The conversation of an agent that ended",
     "Its lines.",
     { at: "chat", changes: "chat" },
@@ -2763,7 +2764,9 @@ const DASHBOARD: ButtonRule[] = [
     "mp-dk-c-needs",
     'The tab "Needs you"',
     "Only what waits for the owner.",
-    { at: "view", shows: [ASK_STAGING], lacks: ["#P1.SS1.SH1.T3"] },
+    // The board further down names every Task that is worked on, where the rest of the page is shown: no text of a
+    // working Task can be held to be gone.
+    { at: "view", shows: [ASK_STAGING] },
   ),
   choice(
     "dashboard",
@@ -3664,6 +3667,11 @@ const MORE_OF_PAGES: ButtonRule[] = [
     },
   ),
   ...planPanel("project-plan", "plan", [
+    // After "Move down" its card may be past the first cards of its column, behind "1 more".
+    at("view", "mp-plan-more-todo", {
+      maybe: true,
+      unless: "mp-plan-card-P1.SS2.SH1.T1",
+    }),
     at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),
   on("project-plan")(

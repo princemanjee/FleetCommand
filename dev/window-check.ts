@@ -113,7 +113,11 @@ import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
-import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
+import {
+  nameNotHidden,
+  preloadOption,
+  VM_STAT,
+} from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
 import {
   frameRules,
@@ -435,6 +439,13 @@ export async function runWindowCheck(
       );
       chmodSync(join(bin, opener), 0o755);
     }
+    // A Mac's free memory is read from this program: the made-up machine's, not this computer's.
+    writeFileSync(join(tree, "vm_stat.txt"), VM_STAT);
+    writeFileSync(
+      join(bin, "vm_stat"),
+      `#!/bin/sh\ncat '${join(tree, "vm_stat.txt")}'\n`,
+    );
+    chmodSync(join(bin, "vm_stat"), 0o755);
   }
   const env: Env = { ...process.env };
   for (const name of [
@@ -1670,6 +1681,12 @@ local_allowed = false
         sh(app, ["do", c]);
         await sleep(2000);
       }
+      // The chat left at full width covers the page that opens: a switch of the look brings it back so now and then.
+      if (!spec.full && shared()["mp.chatFull"]) {
+        note(`${name}: the chat was at full width before this page; put back`);
+        sh(app, ["do", "fleet-view.chat-full"]);
+        await sleep(1000);
+      }
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
@@ -1682,10 +1699,32 @@ local_allowed = false
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
-        const shot = await take(second, `${name}-${second}s.png`, from);
+        const file = `${name}-${second}s.png`;
+        let shot = await take(second, file, from);
+        // A page that is still all grey bars at the limit has nothing to hold against the fleet: it is waited for, for
+        // half a minute more, and judged as it then is. That it was late is said by itself.
+        const grey = (c: Capture) =>
+          c.parts.some(
+            (p) => p.part.startsWith("view") && p.marks?.includes("skeleton"),
+          );
+        const late = second >= LIMITS.complete && grey(shot);
+        while (late && grey(shot) && Date.now() - from < 40_000) {
+          await sleep(1000);
+          shot = await take(second, file, from);
+        }
+        // After a draw that Herdr stopped, the page draws only its first rows for ten seconds (drawpace.js LIGHT_MS), then
+        // all of them: judged is what it then shows.
+        const cutHere = Object.entries(cuts()).some(
+          ([k, n]) => k.startsWith("view") && n > (before[k] ?? 0),
+        );
+        if (second >= LIMITS.complete && cutHere) {
+          await sleep(11_000);
+          shot = await take(second, file, from);
+        }
         const now = cuts();
         captures.push({
           ...shot,
+          ...(late ? { late: true } : {}),
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
@@ -2043,7 +2082,8 @@ local_allowed = false
         "working",
         agents.filter((a) => last(a.cwd ?? "") !== SITE),
       ),
-      degraded: "range:0..2",
+      // The made-up machines have room to spare (MACHINE in dev/window-check-preload.ts).
+      degraded: 0,
       templates: count(
         json<unknown>(["agent", "template", "list", "--json"], [], shop),
         "templates",
@@ -2552,6 +2592,13 @@ local_allowed = false
           ];
           for (const [i, step] of steps.entries()) {
             const last = i === steps.length - 1;
+            // Asked before the step's own control is waited for: that one may never come.
+            if (
+              step.unless !== undefined &&
+              findAll(await look(), { part: step.part, name: step.unless })
+                .length > 0
+            )
+              continue;
             // A name with `*` also fits controls that have a line of their own: those are not this line's.
             const found = (await waitFor(step)).filter(
               (c) =>
@@ -2561,12 +2608,6 @@ local_allowed = false
             );
             const control = found[0];
             if (control === undefined && !last && step.maybe) continue;
-            if (
-              step.unless !== undefined &&
-              findAll(await look(), { part: step.part, name: step.unless })
-                .length > 0
-            )
-              continue;
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
               else

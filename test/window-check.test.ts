@@ -8,14 +8,16 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { cpus, hostname, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import {
   nameNotHidden,
   preloadOption,
   standIn,
+  VM_STAT,
 } from "../dev/window-check-preload.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
+import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
   inLook,
@@ -585,14 +587,84 @@ describe("window check: green only when everything was proven", () => {
     expect(row(more)[1]?.findings.map((f) => [f.level, f.text])).toEqual([
       [
         "unproven",
-        'numbers in the page (bugs) with no expected value: "# runs"',
+        'a number in the page (bugs) with no expected value: "# runs"',
       ],
     ]);
-    expect(row(more)[1]?.findings[0]?.detail).toBe('1: "7 runs"');
+    expect(row(more)[1]?.findings[0]?.detail).toBe('"7 runs"');
+    // One finding for each: a second number beside a listed one is a finding of its own.
+    expect(
+      row(proven([...good, "7 runs", "4 kits"]))[1]?.findings.map(
+        (f) => f.text,
+      ),
+    ).toEqual([
+      'a number in the page (bugs) with no expected value: "# kits"',
+      'a number in the page (bugs) with no expected value: "# runs"',
+    ]);
     const bare: PageSpec = { id: "bugs", title: "Bugs", go: "fleet-view.bugs" };
     expect(verdicts(proven(["Bugs"]), bare)).toEqual(["green", "not proven"]);
     const { read: _read, ...unread } = proven();
     expect(verdicts(unread as Capture)).toEqual(["green", "not proven"]);
+  });
+
+  test("a draw that was stopped and drawn again is one fault of the frame; a page that stays broken keeps its own", () => {
+    const texts = (c: Capture) =>
+      row(c).map((r) => [
+        r.spec.id,
+        r.findings.filter((f) => f.level !== "unproven").map((f) => f.text),
+      ]);
+    expect(texts(proven(good, { cut: ["view bugs"] }))).toEqual([
+      [
+        "frame",
+        [
+          "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+        ],
+      ],
+      ["bugs", []],
+    ]);
+    const bar = proven(good, { cut: ["view bugs"] });
+    bar.read = {
+      ...(bar.read as NonNullable<Capture["read"]>),
+      texts: [
+        ...(bar.read?.lines.map((l) => l.text) ?? []),
+        "this input state has been released and can no longer be rendered",
+      ],
+    };
+    expect(texts(bar)).toEqual([
+      ["frame", []],
+      [
+        "bugs",
+        [
+          "a draw of the page (bugs) was cut off: it uses a field that was released, and a red bar says so",
+        ],
+      ],
+    ]);
+  });
+
+  test("a page still grey at 10 seconds is waited for and judged as it then is; that it was late is one red finding", () => {
+    const r = row(proven(good, { late: true, at: 14.2 }))[1];
+    expect(r?.findings.map((f) => [f.text, f.detail])).toEqual([
+      [
+        "the page shows no words after 3 seconds (grey bars)",
+        "it was still grey after 10 seconds; the last picture is of second 14.2",
+      ],
+    ]);
+  });
+
+  test("the made-up machines have the same figures whatever this computer does", async () => {
+    const real = { cores: cpus().length, memory: totalmem() };
+    const back = standIn({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
+    try {
+      const s = await collectStats({
+        sampleMs: 50,
+        freeMemory: async () => vmStatFree(VM_STAT) ?? 0,
+      });
+      expect(Math.round(s.cpu.usagePercent / 5)).toBe(5);
+      expect([s.memory.usedPercent, s.disk?.usedPercent]).toEqual([40, 50]);
+      expect(s.cpu.cores).toBe(real.cores);
+    } finally {
+      back();
+    }
+    expect(totalmem()).toBe(real.memory);
   });
 
   test("the reviewer's breaks are red: wrong page, never loads, raw error, wrong count, cut-off text, old value as live, wrong header, overlap", () => {

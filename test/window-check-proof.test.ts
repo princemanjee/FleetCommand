@@ -494,6 +494,41 @@ describe("window check proofs: the picture is read", () => {
       "the picture shows too few of the page's texts: it is not a picture of the words that were read",
     ]);
   });
+  test("a header read a little wrongly over the page's own texts is that page; over other texts it is another", () => {
+    const wrong = { ...good, lines: [...good.lines] };
+    wrong.lines[0] = line("Sett1nqs", 283, 82);
+    expect(provePicture(wrong, o).wrong).toEqual([]);
+    const other = {
+      ...wrong,
+      lines: [wrong.lines[0] as ReadLine, line("Spent today", 300, 180)],
+    };
+    expect(provePicture(other, o).wrong[0]).toContain("of another page");
+  });
+  test("texts over each other are named by the text the window drew there: a listed place excuses no other", () => {
+    const at = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 302, 120)] },
+        { ...o, all: [...words, "Build script for staging"] },
+      ).wrong;
+    expect(at("P1.SS2.SH Build script for staging", "1.T1.T61")).toEqual([
+      'texts lie over each other in the picture, at "Build script for staging"',
+    ]);
+    expect(at("some other label", "1.T1.T61")).toEqual([
+      "texts lie over each other in the picture",
+    ]);
+  });
+  test("a line that ends in more of another text is not this one cut", () => {
+    const ws = [...words, "sample-site"];
+    const p = provePicture(
+      {
+        ...good,
+        lines: [...good.lines, line("2 working in sample…", 300, 960)],
+      },
+      { ...o, words: ws, all: [...ws, "2 working in sample-shop"] },
+    );
+    expect(p.wrong).toEqual([]);
+    expect(p.open.length).toBe(1);
+  });
   test("two texts that the reading of the whole picture saw over each other are red; one text read twice is not", () => {
     const two = [
       line("cmd-p1.ss1", 900, 300, 120),
