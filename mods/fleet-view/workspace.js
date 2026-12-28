@@ -93,8 +93,13 @@ const KBS = new WeakMap();
 const READING_AGENT = "Reading what this agent does…";
 const agentsRead = () => demo() || everyPageRead();
 const agentWord = (p, a, live) => (live || agentsRead() ? stateText(p, a, live) : "Reading…");
-/** Whether this computer's session logs were read once (activity.js counts its rounds), or could not be: a round that found nothing new is a read too. */
-const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err); };
+/**
+ * Whether a round over this computer's session logs ended (activity.js), whatever it found. A change of look clears the
+ * round's error and the next round comes a minute later, so a round that began and is not running counts too.
+ */
+const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err || (x?.startAt && !x.busy)); };
+/** Why the session logs are not known, or "" once a round worked. */
+const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
 /** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
 const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
@@ -945,7 +950,7 @@ export class Workspace {
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${!p.loose && f.allMachines ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
       cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "–" : "…",
-        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : activityError() ? `This computer's session logs could not be read: ${activityError()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
+        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
       cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
     const per = W >= 1000 ? 6 : 3;

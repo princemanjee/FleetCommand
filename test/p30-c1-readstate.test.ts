@@ -268,7 +268,12 @@ describe("the pages", () => {
     });
     it("its tokens are being read until the first round over the logs ended, whatever it found", () => {
       const act = g.__fvActivity;
-      const was = { polls: act.polls, err: act.err };
+      const was = {
+        polls: act.polls,
+        err: act.err,
+        startAt: act.startAt,
+        busy: act.busy,
+      };
       const full = { ...p, agents: [a] };
       const strip = () =>
         said(() =>
@@ -280,8 +285,12 @@ describe("the pages", () => {
           ),
         );
       try {
-        Object.assign(act, { polls: 0, err: null });
+        Object.assign(act, { polls: 0, err: null, startAt: 0, busy: 0 });
         expect(strip()).toContain("Tokens today · 7d | …");
+        Object.assign(act, { startAt: 1, busy: 1 });
+        expect(strip()).toContain("Tokens today · 7d | …");
+        act.busy = 0; // the round failed and a change of look cleared its error
+        expect(strip()).toContain("Tokens today · 7d | –");
         act.polls = 1;
         expect(strip()).toContain("Tokens today · 7d | –");
       } finally {
