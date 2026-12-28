@@ -377,12 +377,51 @@ describe("go:project:<name> (t156)", () => {
 });
 
 describe("chat quick answers (t156)", () => {
-  it("Approve / Reject / Wait are not offered under a question already answered", () => {
-    const ch = src("chat.js");
-    expect(ch).toContain("this.item(t, e, i, list[i - 1], list)");
-    expect(ch).toContain(
-      ".when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)",
+  it("Approve / Reject / Wait are not offered under a question already answered", async () => {
+    const { pathToFileURL } = await import("node:url");
+    const { idOf, walk } = await import("../src/screen-check-host.ts");
+    const { setRecordElements } = await import("./herdr-mod-mock.ts");
+    const { Chat } = await import(
+      pathToFileURL(joinPath(p, modDir, "chat.js")).href
     );
+    const line = (id: string, from: string, to: string, text: string) => ({
+      id,
+      type: "message",
+      from,
+      to,
+      thread: "q1",
+      ts: `2026-12-28T05:0${id.slice(1)}:00.000Z`,
+      text,
+    });
+    const question = line("q1", "first-mate", "ty", "Shall I light the lamp?");
+    const answer = line("q2", "ty", "first-mate", "Approved. Go ahead.");
+    /** The quick-answer buttons drawn under the question when the chat holds these lines. */
+    const buttons = (events: unknown[]) => {
+      const chat = Object.create(Chat.prototype);
+      Object.assign(chat, {
+        project: { slug: "local:x", name: "x", agents: [], planItems: [] },
+        events,
+        sent: [],
+        doneIds: new Set(),
+        hoverMsg: null,
+        selMsg: null,
+        w: 400,
+      });
+      return walk(chat.item({}, question, 0, undefined, events))
+        .map((el) => String(idOf(el) ?? ""))
+        .filter((id) => /^mp-c-q[arw]-/.test(id));
+    };
+    setRecordElements(true);
+    try {
+      expect(buttons([question])).toEqual([
+        "mp-c-qa-0",
+        "mp-c-qr-0",
+        "mp-c-qw-0",
+      ]);
+      expect(buttons([question, answer])).toEqual([]);
+    } finally {
+      setRecordElements(false);
+    }
   });
 });
 

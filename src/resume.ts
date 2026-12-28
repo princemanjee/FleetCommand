@@ -82,7 +82,12 @@ import {
 import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { REA_MCP_SERVER } from "./rea.ts";
-import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
+import {
+  type FullPackSource,
+  launchFullPack,
+  launchRuleCard,
+  type RuleCardSource,
+} from "./rule-cards.ts";
 import {
   dispatchSession,
   type PreflightDeps,
@@ -296,6 +301,8 @@ export interface ResumeInput {
 export interface ResumeDeps {
   /** Finds the rule card a fresh start sends again (src/rule-cards.ts); default: this machine's fleet home. */
   ruleCard?: RuleCardSource;
+  /** Finds the whole rule pack for a templated agent with no card; default: this machine's fleet home. */
+  fullPack?: FullPackSource;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -463,7 +470,13 @@ export async function resumeTask(
   // (task P30.SS1.SH1.T30). A template that cannot be read any more is a refusal, never more access.
   const skills = strings(d.skills) ?? [];
   const rea = d.rea === true;
-  const hadCard = d.rule_card === true;
+  // Whether the conversation has the rule card, or the whole pack, from its brief or a later resume.
+  let hadCard = d.rule_card === true;
+  for (const r of last.after)
+    if (r.kind === RESUME_EVENT && sameTaskOn(platform)(r.data?.task, task))
+      if (r.data?.rule_card === true) hadCard = true;
+      else if (r.data?.how === "fresh") hadCard = false;
+  let templated = false;
   /** The launch's limits with the rule card's settings on or off; with no template, only those. */
   const limitsWith = (card: boolean): LimitsLaunch | undefined => {
     const was = limitsOfRecord(d, {
@@ -473,6 +486,7 @@ export async function resumeTask(
     });
     if (was.unreadable !== undefined)
       throw new Error(`${was.unreadable} cannot be read`);
+    templated = was.limits !== undefined;
     if (was.limits === undefined)
       return card ? globalInstructionsOff(cls.name, { platform }) : undefined;
     const l = harnessLimits(cls, was.limits, {
@@ -488,11 +502,24 @@ export async function resumeTask(
     return l;
   };
   let launchLimits: LimitsLaunch | undefined;
-  // What a fresh conversation gets when the card cannot be sent with it: the global instructions on.
+  // What a conversation gets when it has no rules and none can be sent: the global instructions on.
   let plainLimits: LimitsLaunch | undefined;
+  let cardLimits: LimitsLaunch | undefined;
+  // The card as it is now; a templated agent with none gets the whole pack (task P29.SS5.SH1.T2).
+  let rules: string[] | null = null;
   try {
     plainLimits = limitsWith(false);
-    launchLimits = hadCard ? limitsWith(true) : plainLimits;
+    if (hadCard || templated) {
+      rules = (deps.ruleCard ?? ((rank) => launchRuleCard(rank)))("commander");
+      if (rules === null && templated)
+        rules = (deps.fullPack ?? (() => launchFullPack("commander")))();
+      cardLimits = limitsWith(true);
+    }
+    // A quiet resume types nothing, so rules the conversation has not had cannot be sent with it.
+    launchLimits =
+      hadCard || (rules !== null && input.quiet !== true)
+        ? cardLimits
+        : plainLimits;
   } catch (e) {
     throw new ResumeError(
       "limits",
@@ -642,12 +669,18 @@ export async function resumeTask(
   let launched: Launched | undefined;
   let session: string | null = null;
   let message = "";
+  let sentRules = false;
 
   if (preflight.status === "ready" && preflight.id !== null) {
     message =
       input.quiet === true
         ? ""
         : (input.message ?? resumeMessage)(task, uncertain);
+    // A templated conversation from before its brief carried the rules gets them now.
+    if (!hadCard && rules !== null && input.quiet !== true) {
+      message = `${message}\n\n${rules.join("\n")}`;
+      sentRules = true;
+    }
     try {
       launched = await launch(
         client,
@@ -692,16 +725,12 @@ export async function resumeTask(
       warnings.push(`no handoff text: ${problem(e)}`);
     }
     message = freshMessage(task, reason as string, uncertain, handoff);
-    // A fresh conversation has lost the brief, and the rule card with it (task P29.SS5.SH1.T1): the card is
-    // sent again with this message, and when there is none now, the global instructions stay on.
-    let freshLimits = launchLimits;
-    if (hadCard) {
-      const card = (deps.ruleCard ?? ((rank) => launchRuleCard(rank)))(
-        "commander",
-      );
-      if (card === null) freshLimits = plainLimits;
-      else message = `${message}\n\n${card.join("\n")}`;
-    }
+    // A fresh conversation has lost the brief, and the rule card with it (task P29.SS5.SH1.T1): the card,
+    // or the pack in its place, is sent with this message, and when there is neither now, the global
+    // instructions stay on.
+    const freshLimits = rules === null ? plainLimits : cardLimits;
+    sentRules = rules !== null;
+    if (rules !== null) message = `${message}\n\n${rules.join("\n")}`;
     const plan = planSession(cls, deps.makeSession);
     const launchedAt = (deps.now ?? Date.now)();
     try {
@@ -781,6 +810,8 @@ export async function resumeTask(
           how,
           ...(reason === null ? {} : { reason }),
           ...(session === null ? {} : { session }),
+          // Never the rules' text: only that the conversation has them.
+          ...(sentRules ? { rule_card: true } : {}),
           preflight: preflight.status,
           terminal: launched.address,
           name,

@@ -135,3 +135,10 @@ export const toggled = (list, word) => (list.includes(word) ? without(list, word
 import * as SELF_MOD from "./templatesmodel.js";
 import { registerMod } from "./modreg.js";
 registerMod("templatesmodel", SELF_MOD);
+
+/** The project the page shows: the picked one; else the first project on this machine, else the first anywhere (task P30.SS2.SH4.T3: with none picked there was no New agent button). */
+export function projectFor(picked, projects) {
+  if (picked) return picked;
+  const real = (projects ?? []).filter((p) => !p.loose && !p.herdr);
+  return (real.find((p) => p.local !== false) ?? real[0])?.slug ?? null;
+}

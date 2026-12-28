@@ -6,8 +6,9 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
+import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
 import { oneLine } from "./answershape.js";
+import { asksForYes } from "./onechat.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -16,7 +17,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions, needsYouNow,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
@@ -211,6 +212,7 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
     const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
     const key = keyOf.get(slug) ?? slug;
     items.push({ id: `${key}:task:${x.id}:${x.status}`, legacy: `${slug}:task:${x.id}:${x.status}`, slug, proj: key === slug ? proj : { ...proj, conversation: true }, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
+      owner: waitsOnOwner(x, proj.planItems ?? proj.tasks), // the notice says so; the Decisions page counts it
       text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
   }
   if (demo()) items.push(...demoExtras(projs));
@@ -302,8 +304,12 @@ function refresh(cx) {
     try {
       const r = await loadMailbox();
       S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
+      S.okAt = now();
       saveMailbox(r);
-    } catch { S.failed = true; }
+    } catch {
+      S.failed = true;
+      if (!countNeeds()) publishCount(undefined); // nothing on the list, and it could not be read: not "0" (task P30.SS2.SH4.T6)
+    }
     S.at = now();
     cx.notify();
   });
@@ -396,7 +402,8 @@ function decide(cx, it, verb, note, input = null) {
   setDone(cx, it, true);
 }
 // A / X: approve or reject an approval request, or answer a question with a yes / no.
-const canDecide = (it) => isOpen(it) && ((it.kind === "approval" && it.approvalId) || it.kind === "ask");
+// The chat's own rule for a question (onechat.js asksForYes): "Which host?" has no yes to give (task P30.SS2.SH4.T6).
+const canDecide = (it) => isOpen(it) && ((it.kind === "approval" && it.approvalId) || (it.kind === "ask" && asksForYes(it)));
 function approve(cx, it) { if (!canDecide(it)) return; if (it.kind === "approval") decide(cx, it, "approve"); else say(cx, it, "Approved. Go ahead."); }
 function reject(cx, it) {
   if (!canDecide(it)) return;
@@ -585,6 +592,11 @@ export function mailboxView(ws, t, cx) {
   const decN = shared("mp.decisions")?.old ? 0 : shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
   const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
   const doneN = S.items.filter(isDone).length;
+  // A nought is said only of what was read: until then, and when the read failed, a dash and no "nothing" (task P30.SS2.SH4.T6).
+  const read = S.at > 0 && !S.failed, count = (n) => (read || n ? n : "–");
+  const needsAll = needsN + decN || (read && needsYouNow() !== null ? 0 : "–");
+  const unread = S.failed ? `The mailbox could not be read, so what waits for you is not known. ${S.okAt ? `The last good read is ${asOfText(S.okAt)}.` : "No read has worked since this window opened."} The page tries again by itself.`
+    : S.filter === "needs" && needsAll === "–" ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
   const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
   const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
   const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
@@ -596,7 +608,7 @@ export function mailboxView(ws, t, cx) {
   const empty = { needs: ["Nothing here waits for you.", openN ? `Show the ${openN} open` : "Show done", openN ? "open" : "done"], open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
   return v_flex().gap(12)
     .child(h_flex().gap(8).items_center().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-      .child(chip("needs", "Needs you", needsN + decN)).child(chip("open", "All open", openN)).child(chip("snoozed", "Snoozed", snoozedN)).child(chip("done", "Done", doneN)))
+      .child(chip("needs", "Needs you", needsAll)).child(chip("open", "All open", count(openN))).child(chip("snoozed", "Snoozed", count(snoozedN))).child(chip("done", "Done", count(doneN))))
       .child(div().id("mp-mb-keys").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .tooltip("j/k move · Enter open · A approve · X reject · R reply · E done · S snooze (1-4 picks the time)")
         .child("A approve · X reject · R reply · E done · S snooze"))
@@ -614,7 +626,7 @@ export function mailboxView(ws, t, cx) {
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(`${decN} decision${decN === 1 ? " waits" : "s wait"} for your answer on the Decisions page`))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.accent).child("Open Decisions")))))
     .when(groups.length === 0 && !S.at, (el) => el.child(skeleton(t, 6)))
-    .when(groups.length === 0 && Boolean(S.at) && !(S.filter === "needs" && decN > 0), (el) => el.child(emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
+    .when(groups.length === 0 && Boolean(S.at) && !(S.filter === "needs" && decN > 0), (el) => el.child(unread ? div().id("mp-mb-unread").px(T.sp.md).py(T.sp.sm).whitespace_normal().text_size(T.text.sm).text_color(S.failed ? WARN : t.dim).child(unread) : emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
     .children(groups.map(({ g, label, color, items }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(color ?? (g === "review" ? TASK_COLOR.review : t.dim)))

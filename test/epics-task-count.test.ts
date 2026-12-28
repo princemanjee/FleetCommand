@@ -114,8 +114,8 @@ describe("one plan with Tasks, decisions and a duplicate", () => {
     const map = () => art.planMap(t, ITEMS, "m103");
     const words = texts(map());
     expect(words).toContain("2 of 4 tasks done");
-    expect(words).toContain("1 blocked, waiting on you");
-    expect(words).toContain(`Blocked: waiting on you · ${of("P1")}`);
+    expect(words).toContain("1 blocked");
+    expect(words).toContain(`Blocked · ${of("P1")}`);
     expect(words).toContain(of("P1.SS1"));
     expect(words).toContain(`Secured · ${of("P2")}`);
     // Every one of them is still drawn.

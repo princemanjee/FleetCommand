@@ -22,6 +22,8 @@ export interface HelloData {
   offset: number;
   folder: string;
   shell: string[];
+  /** Whether the bridge says for each line what became of it (SENT frames). */
+  answers?: boolean;
 }
 
 export interface ExitData {

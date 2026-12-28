@@ -34,6 +34,7 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
 import type { CarryCall } from "./inbox-carry.ts";
+import { lookAfterError } from "./inbox-error.ts";
 import { inboxHookInstalled, runInboxHookCommand } from "./inbox-hook.ts";
 import {
   appendEvent,
@@ -995,7 +996,8 @@ async function waitsOnlyOnShell(
  * accepted message is typed only while the Commander is idle (claim first, then type, then record
  * `inbox.delivered`); delivered messages are completed when the Commander goes idle after having worked,
  * or has been idle for `settleMs` since the delivery, or has reported since. Returns what happened;
- * `held` says a message waits because somebody's typed text stands at the prompt. An agent on another machine is
+ * `held` says a message waits because somebody's typed text stands at the prompt. An agent that stopped on an error and
+ * stands at its empty prompt (src/inbox-error.ts) counts as idle; without `readScreen` it does not. An agent on another machine is
  * never typed into: its messages are carried to that machine's inbox (src/inbox-carry.ts), whose watcher gives them.
  */
 export async function inboxPass(
@@ -1031,7 +1033,12 @@ export async function inboxPass(
         )
       : { seen: false, confirmed: false, typed: false };
   const shellOnly = behind.confirmed;
-  const idle = state === "idle" || shellOnly;
+  // Stopped on an error and back at its prompt (task P30.SS2.SH4.T4): the core never calls it idle.
+  const error =
+    terminal !== undefined && state === "error" && readers !== undefined
+      ? await lookAfterError(terminal, readers)
+      : { free: false, typed: false };
+  const idle = state === "idle" || shellOnly || error.free;
   // Working means a turn was seen in progress; a prompt behind a shell, confirmed or not, is not one.
   const live = terminal !== undefined && state !== "exited" && !behind.seen;
   const reports = existsSync(ledgerPath(root, o))
@@ -1049,7 +1056,8 @@ export async function inboxPass(
     const reported = reports.some((x) => x.ts > (r.delivered as string));
     const settled =
       idle &&
-      (tracker.working.has(m.request) ||
+      // A turn that ended on an error may do so again: the next message then waits its time.
+      ((tracker.working.has(m.request) && !error.free) ||
         now - Date.parse(r.delivered) >= (o.settleMs ?? COMPLETE_SETTLE_MS));
     if (!reported && !settled) continue;
     await recordReceipt(
@@ -1065,7 +1073,11 @@ export async function inboxPass(
   }
   // Delivered: only the oldest accepted message, only while idle, never one already claimed.
   if (terminal === undefined || !idle || awayOf(terminal.address) !== undefined)
-    return { delivered, completed, ...(behind.typed ? { held: true } : {}) };
+    return {
+      delivered,
+      completed,
+      ...(behind.typed || error.typed ? { held: true } : {}),
+    };
   const next = pending.find(
     (m) =>
       m.request !== "" &&
@@ -1076,7 +1088,11 @@ export async function inboxPass(
   if (next === undefined) return { delivered, completed };
   // Look once more just before typing: the shell ending starts a new turn, and the core submits
   // somebody's typed text together with the message.
-  if (readers !== undefined) {
+  if (readers !== undefined && error.free) {
+    const again = await lookAfterError(terminal, readers);
+    if (!again.free)
+      return { delivered, completed, ...(again.typed ? { held: true } : {}) };
+  } else if (readers !== undefined) {
     const again = await lookAtPrompt(terminal.address, readers);
     if (again.typed || (shellOnly && !again.waits)) {
       tracker.shellOnly?.delete(terminal.address);
@@ -1113,7 +1129,7 @@ export async function inboxPass(
     INBOX_DELIVERED,
     task,
     next,
-    shellOnly ? { behindShell: true } : {},
+    shellOnly ? { behindShell: true } : error.free ? { afterError: true } : {},
     o,
   );
   tracker.working.delete(next.request);
@@ -1475,6 +1491,10 @@ export function commanderAmong(
 const TYPED_WORDS =
   "text is typed at its prompt, so the message waits until that is sent or cleared";
 
+/** Why a message waits for an agent that stopped on an error (task P30.SS2.SH4.T4). */
+const ERROR_WORDS =
+  "the agent stopped on an error and is not at a free prompt (a sign-in, a usage limit, a question, or it tries again), so the message waits until it is";
+
 const readersOf = (c: InboxCore): ScreenReaders => ({
   readScreen: async (address) =>
     (await createTerminalOps(c.client as HcClient).read(address)).text,
@@ -1580,6 +1600,7 @@ export async function tellAgent(
     if (nextStep && agentState(agent) === "working")
       return "the agent is mid-turn and gets it at its next step (accepted)";
     if (r.held) return `${TYPED_WORDS} (accepted)`;
+    if (agentState(agent) === "error") return `${ERROR_WORDS} (accepted)`;
     return now
       ? `the agent is mid-turn, so the watcher delivers it at its next prompt, a background shell or not (accepted)`
       : `the agent is busy, so the watcher delivers it when the agent is idle or at its prompt behind a background shell (accepted)`;
@@ -1641,13 +1662,17 @@ export async function nowViaCore(
     const look = await lookAtPrompt(agent.address, readersOf(c));
     if (look.typed) throw new InboxError(`${TYPED_WORDS}; it stays accepted`);
     const behindShell = state === "working" && look.waits;
+    // One that stopped on an error has no turn to stop either, and may sit at a sign-in.
+    const stopped = state === "error";
+    if (stopped && !(await lookAfterError(agent as never, readersOf(c))).free)
+      throw new InboxError(`${ERROR_WORDS}; it stays accepted`);
     return await nowInbox(
       repo,
       task,
       num,
       {
         address: agent.address,
-        idle: state === "idle" || behindShell,
+        idle: state === "idle" || behindShell || stopped,
         interrupt: () => ops.interrupt(agent.address, 10),
         send: async (text) => {
           await ops.send(agent.address, text);

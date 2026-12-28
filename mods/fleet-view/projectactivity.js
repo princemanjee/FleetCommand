@@ -94,6 +94,13 @@ export function projectRuns(ws, p, agent) {
   RUNS.set(p.slug, { key, items, p, runs });
   return runs;
 }
+/** The names of the agents that ran in a project, one that is only in the record too; the owner's own messages are no agent's. */
+export const agentsThatRan = (ws, p) => new Set(projectRuns(ws, p, null).map((r) => r.a).filter((a) => a && a !== "ty"));
+/**
+ * What a place without a running agent says: how many ended, or that there was none (task P30.SS2.SH4.T6). `all`: whether every
+ * project's record was read. When it was not, the number is "at least", and "No agents yet" is not said.
+ */
+export const noneRunningText = (ended, all = true) => (ended ? `None running, ${all ? "" : "at least "}${ended} ended.` : all ? "No agents yet." : "No agent is running.");
 function runsNow(items, p, agent, read) {
   const names = (r) => r.names ?? [r.a];
   const ix = liveIndex(read);

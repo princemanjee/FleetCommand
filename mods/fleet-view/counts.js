@@ -16,6 +16,43 @@ export const heldBelow = (x, now = Date.now()) => {
   return Boolean(h?.with) && !waitsOnMe({ ...h, since: h.since ?? path[path.length - 1]?.at ?? h.asked }, now);
 };
 /**
+ * What a Task that has not started waits for, from its own plan's items (task P30.SS2.SH4.T6: it said only "waiting"):
+ * { question, holder } an open question about it, `holder` null when the owner is to answer; { after: [ids] } the Tasks it comes
+ * after that are not done; null when nothing holds it. A blocked Task is not here: `waitsOnOwner` says whether it is the owner's.
+ */
+const WAITS = new WeakMap();
+export function taskWaits(item, items, now = Date.now()) {
+  if (!item || !Array.isArray(items)) return null;
+  let x = WAITS.get(items);
+  if (!x || x.n !== items.length) {
+    x = { n: items.length, status: new Map(), asks: new Map() };
+    for (const i of items) {
+      if (!i) continue;
+      x.status.set(String(i.id), i);
+      if (i.hold?.state !== "open") continue;
+      const of = i.hold.origin ?? i.hold.gates?.id ?? /^(.+)\.D\d+$/.exec(String(i.id))?.[1];
+      if (of != null && !x.asks.has(String(of))) x.asks.set(String(of), i);
+    }
+    WAITS.set(items, x);
+  }
+  const q = x.asks.get(String(item.id));
+  if (q?.hold?.state === "open") return { question: String(q.id), holder: heldBelow(q, now) ? q.hold : null };
+  // One that is not in the list is not known, so it is not said to be waited for.
+  const after = (Array.isArray(item.after) ? item.after : []).map(String).filter((id) => x.status.has(id) && x.status.get(id).status !== "done");
+  return after.length ? { after } : null;
+}
+/**
+ * THE rule of what in a plan waits on the owner, for every page, count and notice (task P30.SS2.SH4.T6): an open question held for
+ * the owner, or a blocked Task about outside work, such as a release (task P10.SS1.SH1.T74), that no open question is about.
+ * Not any other blocked Task, a finished one, or a question a level below holds. `items`: its plan; the Decisions page leaves it
+ * out, because it finds the question about a Task itself, in more ways (`coveringDecision`).
+ */
+export function waitsOnOwner(item, items = null, now = Date.now()) {
+  if (!item) return false;
+  if (item.hold) return item.hold.state === "open" && !heldBelow(item, now);
+  return item.status === "blocked" && !isPlanet(item) && !routedTask(item) && !taskWaits(item, items, now)?.question;
+}
+/**
  * Whether a finished Task may be put before the owner: its proof (`task.proof_*`, see livestore-keys) was made or held.
  * One with no proof, or one refused, waits for the First Mate, and so does one whose proof is not read yet.
  */
@@ -509,6 +546,6 @@ export function briefOf(text) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./counts.js";
-import { waitsOnMe } from "./decisionspec.js";
+import { routedTask, waitsOnMe } from "./decisionspec.js";
 import { registerMod } from "./modreg.js";
 registerMod("counts", SELF_MOD);

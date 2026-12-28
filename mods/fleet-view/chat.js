@@ -28,7 +28,7 @@ import { joinEvents, saveKept } from "./chatkept.js";
 import * as fs from "./safefs.js";
 import { loadConversation, loadFirstMateConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { decisionsNow } from "./decisions.js";
-import { routeSlug } from "./onechat.js";
+import { asksForYes, routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, windowWidth, openChat, toggleFullChat } from "./toolbar.js";
 
@@ -1815,7 +1815,9 @@ export class Chat {
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
     const onPage = Boolean(qState.page);
-    const hints = askedMe && !answered && !onPage && (hovered || kbSel);
+    // Only a line that asks for a yes has them: Approve under any other sends an approval of nothing (P30.SS2.SH4.T4).
+    const forYes = askedMe && !answered && !onPage && asksForYes(e);
+    const hints = forYes && (hovered || kbSel);
     const quick = (id, label, color, text, key) => h_flex().id(id).h(22).pl(8).pr(hints ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
       .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1863,7 +1865,7 @@ export class Chat {
         .when(askedMe && onPage, (el) => el.child(h_flex().pt(3).pb(2).child(div().id(`mp-c-dec-${i}`).cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
           .hover((s) => s.opacity(0.8)).tooltip("This question is answered on the Decisions page")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => { openDecisions(); showCenter("mp-view"); }).child("Open Decisions"))))
-        .when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
+        .when(forYes, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
           .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key)))))
         .when(askedMe && Boolean(ans), (el) => el.child(h_flex().id(`mp-c-ans-${i}`).pt(3).pb(2).gap(6).items_center()
           .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(formatAnswerLabel(ans)))
@@ -1923,6 +1925,7 @@ export class Chat {
   // `fleetctl approve|reject <id>`, as the Mailbox does (a message would leave it open); Wait, and any other
   // question, goes to the asker as a message.
   answerAsk(cx, e, key, text) {
+    if (!asksForYes(e)) return; // the keys A, R and W reach a question that has no buttons too
     if (e?.type === "approval" && e.approvalId != null && (key === "a" || key === "r")) {
       const verb = key === "a" ? "approve" : "reject";
       const at = e.src ?? this.project?.slug;

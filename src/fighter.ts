@@ -62,7 +62,12 @@ import {
   release,
   reserve,
 } from "./reservations.ts";
-import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
+import {
+  type FullPackSource,
+  launchFullPack,
+  launchRuleCard,
+  type RuleCardSource,
+} from "./rule-cards.ts";
 
 export const FIGHTER_LAUNCH_EVENT = "fighter.launch";
 export const FIGHTER_ACCEPT_EVENT = "fighter.accept";
@@ -101,6 +106,8 @@ export interface FighterDeps {
   probe?: (argv: string[]) => string | null;
   /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
   ruleCard?: RuleCardSource;
+  /** Finds the whole rule pack for a templated launch with no card; default: this machine's fleet home. */
+  fullPack?: FullPackSource;
 }
 
 /**
@@ -458,15 +465,17 @@ export async function launchFighter(
 
   let address: string;
   let limits: LimitsLaunch | undefined;
-  // The Fighter's rule card, when this machine has one: only then are the global instructions off.
-  const cardLines = (
-    deps.ruleCard ??
-    ((rank: ChainRank) =>
-      launchRuleCard(
-        rank,
-        deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
-      ))
+  // The Fighter's rule card, or for a templated launch with none the whole rule pack, when this
+  // machine has one: only then are the global instructions off.
+  const rulesFrom =
+    deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome };
+  let cardLines = (
+    deps.ruleCard ?? ((rank: ChainRank) => launchRuleCard(rank, rulesFrom))
   )("fighter");
+  if (cardLines === null && input.template !== undefined)
+    cardLines = (
+      deps.fullPack ?? (() => launchFullPack("fighter", rulesFrom))
+    )();
   try {
     // The template's effort, tools and MCP servers, as dispatch gives them (same arguments).
     if (input.template !== undefined) {

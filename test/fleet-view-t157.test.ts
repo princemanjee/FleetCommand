@@ -287,6 +287,7 @@ const MAIN = pathToFileURL(
   join(import.meta.dir, "..", "mods", "fleet-view", "main.js"),
 ).href;
 let lib: Mod;
+let spend: Mod;
 let views: Mod[] = [];
 function startApp() {
   views = ROLES.map((role) => {
@@ -322,6 +323,7 @@ function freshState() {
   lib.resetFleetctl?.();
   lib.resetFleetHome?.();
   lib.clearSpacedockCache?.();
+  spend.forgetKeptMoney();
   for (const slots of [
     (globalThis as Mod).__fvSlots,
     (globalThis as Mod).__fvSlots2,
@@ -469,6 +471,11 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
         .href
     );
+    spend = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "spendview.js"),
+      ).href
+    );
     // Under an address of its own (Herdr too loads main.js?v=N): Bun kept this file's main.js for the next test file,
     // whose views then read this file's mock and not their own (task P30.SS1.SH1.T44).
     Main = (await import(`${MAIN}?t157`)).default;
@@ -524,7 +531,8 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       console.log(
         `T157 ${name}: most in a minute ${r.most}, per minute normal ${r.normal.toFixed(1)} slow ${r.slow.toFixed(1)} failing ${r.failing.toFixed(1)}, alive at once ${r.peak}, ${r.total} in 10 min (${r.by})`,
       );
-      expect(r.most).toBeLessThanOrEqual(12);
+      // The Dashboard has room to spare: at 12 of 12 one late start on a busy machine stopped a merge (task P30.SS2.SH4.T6).
+      expect(r.most).toBeLessThanOrEqual(name === "dashboard" ? 10 : 12);
       expect(r.peak).toBeLessThanOrEqual(2);
       expect(r.overlapSame).toBe(0); // a read already running is never started again beside it
       // A slow fleetctl is waited for: it never makes more programs start.

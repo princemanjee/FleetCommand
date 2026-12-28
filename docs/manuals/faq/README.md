@@ -265,7 +265,7 @@ The watcher also raises a system alert for blocked work (on Linux through `notif
 
 ### Why do some messages have no Approve button?
 
-Approve, Reject and Wait are offered only on a message that asks something: a question or an approval request. A plain statement, such as the First Mate's "received" line, gets only Done and Reply. A question that is already answered gets no buttons either.
+In the chat, Approve, Reject and Wait are offered only on a message that asks for a yes: a yes-or-no question, a request for your approval, or an approval request. A plain statement, such as the First Mate's "received" line, has none. Nor does a question that needs words, such as "Which one do you want?", or a line that tells you to type something in an agent's terminal: write your answer in the chat box, or do what the line says. In the Mailbox, every question has Approve, and a plain statement has only Done and Reply. A question that is already answered gets no buttons either.
 
 ### What is the small pop-up with Hold and Run now?
 

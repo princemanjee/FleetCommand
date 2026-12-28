@@ -70,7 +70,7 @@ describe("Dashboard chart legends (P1.SS2.SH1.T12)", () => {
     expect(labels).toEqual([
       "Agents working",
       "Needs you",
-      "Blocked · waiting on you",
+      "Blocked",
       "Tasks done · 7d",
       "Open tasks",
       "Machines online",

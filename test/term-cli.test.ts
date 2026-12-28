@@ -268,6 +268,7 @@ describe("term serve on localhost", () => {
       offset: 0,
       folder: "/berth/T2",
       shell: ["/bin/zsh", "-l"],
+      answers: true,
     });
     await viewer.waitOutput("READY");
     viewer.sendInput("echo from-viewer\n");
@@ -320,6 +321,38 @@ describe("term serve on localhost", () => {
 
     stop.abort();
     expect(await finished).toBe(0);
+  });
+
+  test("a bridge that loses the core says so, drops its viewers and ends (P30.SS2.SH4.T13)", async () => {
+    const core = serveFakeCore();
+    let end: (e: Error) => void = () => {};
+    const out: string[] = [];
+    const err: string[] = [];
+    const finished = runTermServeCommand(["--json"], {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      connect: async () => ({
+        ...core.session,
+        onClose: (h: (e: Error) => void) => {
+          end = h;
+        },
+      }),
+      pollMs: 15,
+      infoEveryMs: 0,
+      signal: new AbortController().signal,
+    });
+    const info = JSON.parse(await waitForLine(out)) as {
+      url: string;
+      token: string;
+    };
+    const viewer = await connectViewer(`${info.url}?token=${info.token}`);
+    viewers.push(viewer);
+    end(new Error("the connection closed"));
+    await viewer.closed;
+    expect(await finished).toBe(0);
+    expect(err).toEqual([
+      "fleetctl term serve: lost the core: the connection closed",
+    ]);
   });
 
   test("a wrong token is refused by the running command; usage errors return 2", async () => {

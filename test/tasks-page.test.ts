@@ -47,10 +47,10 @@ describe("task states in plain words (ticket 17)", () => {
 
   it("names every plan status the way the owner reads it", () => {
     const w = (item: Record<string, unknown>) => model.taskState(item);
-    expect(w({ status: "backlog" })).toBe("waiting");
-    expect(w({ status: "todo" })).toBe("waiting");
+    expect(w({ status: "backlog" })).toBe("waiting to start");
+    expect(w({ status: "todo" })).toBe("waiting to start");
     expect(w({ status: "doing" })).toBe("started, no agent");
-    expect(w({ status: "blocked" })).toBe("waiting on you");
+    expect(w({ status: "blocked" })).toBe("blocked, no reason given");
     expect(w({ status: "todo", hold: { state: "open" } })).toBe(
       "waiting on you",
     );
@@ -559,7 +559,7 @@ describe("the other machines' repos (P1.SS2.SH1.T13)", () => {
     expect(
       model.taskRows(page.repos).map((r: Mod) => [r.repo, r.id, r.state]),
     ).toEqual([
-      ["here", "T1", "waiting"],
+      ["here", "T1", "waiting to start"],
       ["there on pc", "P1.T1", "started, no agent"],
     ]);
     expect(page.repos[2]).toMatchObject({
@@ -729,9 +729,9 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
       listed.map((t) => [t.id, t.title]),
     );
     expect(rows.map((r: Mod) => r.state)).toEqual([
-      "waiting",
+      "waiting to start",
       "started, no agent",
-      "waiting on you",
+      "blocked, no reason given",
       "in review",
     ]);
     expect(view.tasksPage().error).toBeNull();

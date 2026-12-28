@@ -16,6 +16,7 @@ import {
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
+import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
 import { lastLineFrom } from "./counts.js";
@@ -280,13 +281,15 @@ export function projectAgents(ws, p, { brief = false } = {}) {
   // The ones of a machine not heard from: nothing says whether they run, so they are named with the machine and nowhere else.
   const away = crew.away.filter((m) => !m.old && m.rows.length);
   for (const m of away) for (const r of m.rows) if (r.p?.slug === p.slug) mine.delete(r.a.name);
+  // `over`: how many ended, also for the short list that names none of them (the Overview said "No agents yet" beside three that ran).
+  let over = crew.ended.length;
   for (const a of mine.values()) {
-    if (brief && !a.asleep && !liveAgent(p, a.name)) continue;
+    if (!a.asleep && !liveAgent(p, a.name)) { over++; if (brief) continue; }
     const f = { ...agentFacts(ws, p, a), p, own: true, listed: true };
     if (f.live) on.push({ ...f, works: false }); // started by hand, or known to this page alone
     else (a.asleep ? asleep : ended).push({ ...f, status: offTextOf(a) });
   }
-  return { on, seen, asleep, ended, away, working: crew.working.length };
+  return { on, seen, asleep, ended, away, working: crew.working.length, over };
 }
 
 // ------------------------------------------------------------ the tab
@@ -411,6 +414,8 @@ function row(ws, t, p, f, cols, on, toggle) {
 export function agentsSummary(ws, t, p) {
   const A = projectAgents(ws, p, { brief: true });
   const agents = [...A.on, ...A.asleep], facts = A.on;
+  // An agent that is only in the record still ran: the Activity card under this one lists its run (task P30.SS2.SH4.T6).
+  const over = agents.length ? 0 : Math.max(A.over, agentsThatRan(ws, p).size);
   const by = (k) => (k === "asleep" ? A.asleep.length : k === "working" ? A.working : facts.filter((f) => f.word === k).length);
   const stats = [["working", OK], ["waiting", WARN], ["asks", WARN], ["error", BAD], ["starting", t.dim], ["silent", BAD], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
@@ -420,7 +425,7 @@ export function agentsSummary(ws, t, p) {
     .child(cardHead(t, `Agents (${facts.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
-    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", noneRunningText(over), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
     .when(agents.length > 0, (el) => el
       .child(h_flex().px(T.pad.card).pb(T.sp.md).gap(T.sp.lg).items_center().flex_wrap()
         .children(stats.map(([n, label, c]) => h_flex().gap(T.sp.sm).items_center()

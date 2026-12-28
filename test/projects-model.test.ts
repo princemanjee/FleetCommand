@@ -191,7 +191,8 @@ describe("the state rules", () => {
     expect(s.headline).toBe("Waiting on you: 1 decision");
   });
 
-  test("waiting on the Fleet Admiral: work ready for sign-off, named; accepted work is not", () => {
+  // Task P30.SS2.SH4.T6: the First Mate accepts finished work, so a proved Task is not the owner's either.
+  test("finished work with a proof waits for the First Mate's check, named; accepted work waits for nobody", () => {
     const s = summary({
       plan: plan(
         task("P1.SS1.SH1.T1", "review", { title: "New logo" }),
@@ -201,11 +202,12 @@ describe("the state rules", () => {
       ),
       proofs: { "P1.SS1.SH1.T1": { state: "held" } },
     });
-    expect(s.state).toBe("admiral");
-    expect(s.admiral.map((a: Any) => [a.kind, a.task, a.text])).toEqual([
-      ["review", "P1.SS1.SH1.T1", "New logo is ready for your sign-off"],
+    expect(s.state).toBe("waiting");
+    expect(s.admiral).toEqual([]);
+    expect(s.other.map((o: Any) => [o.kind, o.id, o.text])).toEqual([
+      ["check", "P1.SS1.SH1.T1", "Finished: waits for the First Mate's check"],
     ]);
-    expect(s.headline).toBe("Waiting on you: 1 Task to sign off");
+    expect(s.headline).toBe("Waiting: New logo");
   });
 
   // Task P29.SS2.SH1.T1: 26 Tasks from before proofs were asked for stood before the owner for a sign-off.
@@ -228,11 +230,8 @@ describe("the state rules", () => {
 
   test("what waits on the Fleet Admiral leads even while a Commander works", () => {
     const s = summary({
-      proofs: { "P1.SS1.SH1.T2": { state: "made" } },
-      plan: plan(
-        task("P1.SS1.SH1.T1", "doing"),
-        task("P1.SS1.SH1.T2", "review"),
-      ),
+      holds: [{ id: "D1", prompt: "Which host?", state: "open" }],
+      plan: plan(task("P1.SS1.SH1.T1", "doing")),
       live: [{ task: "P1.SS1.SH1.T1", name: "c1" }],
     });
     expect(s.state).toBe("admiral");
@@ -409,8 +408,7 @@ describe("the page", () => {
         dock({
           name: "Asks",
           path: "/a",
-          plan: plan(task("P1.SS1.SH1.T1", "review")),
-          proofs: { "P1.SS1.SH1.T1": { state: "held" } },
+          holds: [{ id: "D1", prompt: "Which host?", state: "open" }],
         }),
       ],
       NOW,
@@ -439,7 +437,7 @@ describe("the page", () => {
             task("P1.SS1.SH1.T2", "review"),
           ),
           live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
-          proofs: { "P1.SS1.SH1.T2": { state: "held" } },
+          holds: [{ id: "D1", prompt: "Which host?", state: "open" }],
         }),
       ],
       NOW,
@@ -523,13 +521,9 @@ describe("the page", () => {
   test("headlines are plain words", () => {
     expect(
       headline("admiral", {
-        admiral: [
-          { kind: "decision" },
-          { kind: "decision" },
-          { kind: "review" },
-        ],
+        admiral: [{ kind: "decision" }, { kind: "decision" }],
       }),
-    ).toBe("Waiting on you: 2 decisions and 1 Task to sign off");
+    ).toBe("Waiting on you: 2 decisions");
     expect(
       headline("working", {
         working: [{ title: "A" }, { title: "B" }, { title: "C" }],

@@ -6,7 +6,7 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
-import { heldBelow } from "./counts.js";
+import { heldBelow, taskWaits, waitsOnOwner } from "./counts.js";
 import { holderName } from "./decisionspec.js";
 import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
@@ -28,26 +28,37 @@ export function proofWords(proof) {
   return { good: false, text: `Accepted without a proof that held${on}${why}` };
 }
 
-/** A task's state in the owner's words, from its plan record. One in progress is only started: `taskNow` says whether anyone works on it. */
-export function taskState(item) {
+/** A reason's first part, for a row: "the galley parts are late; they come on Friday" is cut at the semicolon, never in a word. */
+const firstPart = (s) => String(s ?? "").trim().split(/[;.](?:\s|$)/)[0].trim();
+/**
+ * A task's state in the owner's words, from its plan record. One in progress is only started: `taskNow` says whether anyone works
+ * on it. `items`: its plan, to say what a waiting one waits for. "waiting on you" is said by counts.js waitsOnOwner alone: every
+ * blocked Task said it, so the pages gave three numbers for one plan (task P30.SS2.SH4.T6).
+ */
+export function taskState(item, items = null) {
   const status = item?.status;
   if (status === "done") return "done";
   if (item?.accepted) return "accepted";
   if (item?.hold && item.hold.state !== "answered" && heldBelow(item)) return `waiting on ${holderName(item.hold)}`;
-  if (item?.hold?.state === "open") return "waiting on you";
+  if (waitsOnOwner(item, items)) return item.blocked_reason && !item.hold ? `waiting on you: ${firstPart(item.blocked_reason)}` : "waiting on you";
   switch (status) {
     case "backlog":
     case "todo":
-      return "waiting";
+      return waitText(taskWaits(item, items));
     case "doing":
       return STARTED;
     case "blocked":
-      return "waiting on you";
+      return item.blocked_reason ? `blocked: ${firstPart(item.blocked_reason)}` : "blocked, no reason given";
     case "review":
       return "in review"; // the First Mate's to look at; only one with a proof reaches the owner (task P29.SS2.SH1.T1)
     default:
       return String(status ?? "unknown");
   }
+}
+function waitText(w) {
+  if (w?.question) return w.holder ? `waiting for the answer of ${holderName(w.holder)}` : `waiting for the answer to ${w.question}`;
+  if (w?.after) return `waiting for ${w.after[0]}${w.after.length > 1 ? ` and ${w.after.length - 1} more` : ""}`;
+  return "waiting to start";
 }
 const STARTED = "started, no agent";
 /**
@@ -59,16 +70,23 @@ export function taskNow(row, agents, off = []) {
   if (row?.state !== STARTED) return row?.state;
   const on = taskAgent(row, agents);
   if (on) return on.state === AGENT_WORDS.working ? on.state : `started, its agent ${doesText(Object.keys(AGENT_WORDS).find((k) => AGENT_WORDS[k] === on.state) ?? on.state)}`;
+  if (row.refused != null) return `proof refused${row.refused ? `: ${row.refused}` : ""}`;
   const was = taskAgent(row, off);
   return was?.say ? `started, ${was.say}` : STARTED;
 }
 
-/** One row for each task of each repo, in the order fleetctl lists them: { key, repo, id, title, state }. */
+/**
+ * One row for each task of each repo, in the order fleetctl lists them: { key, repo, id, title, state }, and `refused`: why its
+ * proof was refused, for one still in progress.
+ */
 export function taskRows(repos) {
   const rows = [];
   for (const r of arr(repos))
-    for (const t of arr(r.tasks))
-      rows.push({ key: `${repoKey(r)}:${t.id}`, repo: repoKey(r), id: String(t.id), title: String(t.title ?? ""), state: taskState(t) });
+    for (const t of arr(r.tasks)) {
+      const proof = t.status === "doing" ? r.proofs?.[t.id] : null;
+      rows.push({ key: `${repoKey(r)}:${t.id}`, repo: repoKey(r), id: String(t.id), title: String(t.title ?? ""), state: taskState(t, r.tasks),
+        ...(proof?.state === "refused" ? { refused: firstPart(proof.why) } : {}) });
+    }
   return rows;
 }
 
@@ -328,6 +346,7 @@ export function livePage(projects, { isLocal = (f) => f === "local", inView, cre
     const items = arr(p.planItems).filter((t) => t && (t.level == null || t.level === "task"));
     const base = {
       name: String(p.label ?? p.name ?? p.path ?? ""), spacedock: String(p.name ?? ""), path: p.path, remote: p.remote ? String(p.remote) : "",
+      ...(p.proofs ? { proofs: p.proofs } : {}),
       ...(local ? {} : { machine: String(p.fleet), missing: Boolean(p.missing) }),
     };
     if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
