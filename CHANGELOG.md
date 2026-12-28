@@ -7,6 +7,9 @@ What changed in each FleetCommand release. The newest release comes first.
 - **Pages no longer say "nothing" before they have read (P30.SS2.SH2.T1).** Artifacts and its Breakdown, the Map, an agent's page, Decisions, Bugs, Assimilations and the Dashboard say "Reading…" until a read worked, say why when one failed, and give the time of the last good read when it is old. "None" and 0 appear only after a read that worked.
 - Bugs: a machine that was just upgraded is being read, not "older than this page" (P30.SS2.SH2.T1).
 - Assimilations: this machine's own are listed also while the live store is used, and the machines that send none are named (P30.SS2.SH2.T1).
+- Projects: a project held only by a test container or a machine that is away is no longer called "No plan yet" with "0 of 0 done". Its card says it is reading until every copy has answered (P30.SS2.SH2.T1).
+- The chat and the side list no longer stop halfway when they slide open or shut (P30.SS2.SH2.T1).
+- The Map shows the whole name of an Assimilation (P30.SS2.SH2.T1).
 - A Merge press in the Task panel on a busy Mac is no longer stopped at 30 s and shown as "Refused" (P30.SS2.SH5.T14). It gets the 90 s the panel asks for. A press stopped by its time limit says it is not known whether the merge went through, and shows the Task's state now: merged, landing or not begun.
 - A chat line or report to the Orchestrator reaches its terminal. The watcher did not find that terminal, so the line waited 30 minutes and was dropped. When a line stays waiting because no terminal was found or typing failed, the watcher's log now says why.
 - The team chat is told what is going on: a line when a fix starts, lands, fails its check or has been stuck for 2 hours, when a stage ends, and one summary at 20:00. The fleet setting `team_news: "off"` turns it off.
