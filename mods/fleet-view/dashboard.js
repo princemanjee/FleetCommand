@@ -510,7 +510,7 @@ function askInput(cx) {
 }
 export function askBox(t, cx) {
   const inp = askInput(cx);
-  const list = askProjects(S.projects);
+  const list = A.pick ? askProjects(S.projects) : []; // only the open list shows them
   const sd = askProject(S.projects, A.slug, currentSlug());
   const nameOf = (p) => (isLocalFleet(p.fleet) ? p.name : `${p.name} · ${fleetLabel(p.fleet)}`);
   const chip = (id, label, on, fn) => h_flex().id(id).flex_none().h(T.h.btn).px(T.sp.md).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -530,7 +530,7 @@ export function askBox(t, cx) {
       .children(list.map((p) => chip(`mp-dk-ask-p-${p.slug.replace(/[^A-Za-z0-9_-]/g, "_")}`, nameOf(p), p.slug === sd?.slug, () => { A.slug = p.slug; A.pick = false; })))));
 }
 function tabs(t, G) {
-  const least = plansPart(S.projects) ? "+" : ""; // as the tiles, for the two counted from the plans
+  const least = plansPartNow() ? "+" : ""; // as the tiles, for the two counted from the plans
   const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" ? least : ""}`]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
@@ -797,7 +797,7 @@ function tiles(t, G, X, cw, cx, short = false) {
   const old = oldText() || planOld(S.projects), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
-  const least = plansPart(S.projects) ? "+" : "";
+  const least = plansPartNow() ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
   const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
@@ -880,7 +880,7 @@ function tokensPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {
-  const total = sum(X.done), least = plansPart(S.projects) ? "+" : ""; // as the tiles
+  const total = sum(X.done), least = plansPartNow() ? "+" : ""; // as the tiles
   const cols = X.labels.map((l, i) => ({ label: l, segs: [], tip: `${l} · ${X.done[i]} done · ${X.created[i]} created` }));
   return panel(t, "mp-dk-thr").flex_1()
     .child(chartHead(t, "Tasks throughput", `${total}${least} done · ${(total / N).toFixed(1)}${least}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
@@ -889,13 +889,22 @@ function throughputPanel(t, X, h) {
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
 // Each column's rows in order, kept as long as taskSets keeps its answer (task P30.SS1.SH1.T64: sorted at every draw).
 const ORDERED = new WeakMap();
+// Whether a project's plan is held in part, asked once a draw: four panels ask, each of every project (task P30.SS1.SH1.T101).
+let PART = null;
+function plansPartNow() {
+  if (PART?.of !== S.projects) {
+    PART = { of: S.projects, is: plansPart(S.projects) };
+    Promise.resolve().then(() => { PART = null; });
+  }
+  return PART.is;
+}
 export function boardOrder(sets) {
   let by = ORDERED.get(sets);
   if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
   return by;
 }
 function boardPanel(t, cw) {
-  const least = plansPart(S.projects) ? "+" : ""; // as the tiles
+  const least = plansPartNow() ? "+" : ""; // as the tiles
   const by = boardOrder(taskSets(S.projects));
   const card = ({ x, p }) => {
     const live = x.agent ? liveAgent(p, x.agent) : null;

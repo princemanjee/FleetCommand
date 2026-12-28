@@ -36,7 +36,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, wind
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines, sameLines } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyAsks, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { isPlain, LETTER_PX } from "./answershape.js";
 import { answerView } from "./selectable.js";
@@ -194,10 +194,23 @@ function cmdNames(events) {
   CMD_NAMES.set(events, m);
   return m;
 }
+// A project's agents by name in lower case, the first of two alike, gathered once per list: the strip asks for every agent the
+// project ever had in each draw, and each asking went through them all (task P30.SS1.SH1.T101).
+const ROSTERS = new WeakMap();
+function rosterOf(agents) {
+  if (!Array.isArray(agents)) return new Map();
+  let x = ROSTERS.get(agents);
+  if (x?.n !== agents.length) {
+    x = { n: agents.length, by: new Map() };
+    for (const a of agents) { const k = String(a?.name ?? "").toLowerCase(); if (k && !x.by.has(k)) x.by.set(k, a); }
+    ROSTERS.set(agents, x);
+  }
+  return x.by;
+}
 // The Task id of the agent `name`, as the ledger and the inbox spell it: its roster entry's task, else the id in a
 // report it wrote (`cmd-<Task>`), else its terminal name without `cmd-`; null for an agent with no Task.
 export function boxTask(project, events, name) {
-  const a = (project?.agents ?? []).find((x) => sameName(x?.name, name));
+  const a = rosterOf(project?.agents).get(String(name ?? "").toLowerCase());
   // Another machine's agent carries its machine ("P1.SS1.SH1.T5@pc", src/livestore-agents.ts): its Task is what comes before.
   const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "");
   if (a?.task) return bare(a.task);
@@ -231,19 +244,28 @@ export function shortLabel(project, events, name) {
  */
 export function stripAgents(project, events, keep = null) {
   const all = sideAgents(project, events);
+  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
+  // Each one's short name and Task stand as long as the list does; only who runs is asked again with each crew. Worked out
+  // before the terminals are known too, or the first draw that knows them does it all.
+  let boxes = BOXES.get(all);
+  if (!boxes) {
+    boxes = { list: all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) })), roster: new Set((project?.agents ?? []).map((a) => bare(a?.name))) };
+    BOXES.set(all, boxes);
+  }
   if (!terminalsKnown()) return all;
-  const c = crewOfProject(project), bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
+  // Kept with the crew's own answer for the project, which is another one as soon as a terminal or a row moves (T101).
+  const c = crewOfProject(project), was = STRIPS.get(c);
+  if (was && was.project === project && was.all === all && was.keep === keep) return was.out;
   // One whose last live sign is old may still run, and its machine is reached: it keeps its box.
   const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
   const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
   const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
-  const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
-  return all.filter((n) => {
-    const task = boxTask(project, events, n);
-    if (n === keep || names.has(bare(n)) || liveAgent(project, n) || (task && tasks.has(bare(task)))) return true;
-    return !task && !roster.has(bare(n)) && !lost.has(bare(n));
-  });
+  const out = boxes.list.filter(({ n, name, task }) => n === keep || names.has(name) || (task ? tasks.has(task) : !boxes.roster.has(name) && !lost.has(name))
+    || liveAgent(project, n)).map((x) => x.n);
+  STRIPS.set(c, { project, all, keep, out });
+  return out;
 }
+const STRIPS = new WeakMap(), BOXES = new WeakMap();
 /** What an icon's dot says: the crew's word on that agent, also one of another machine or a box named by its Task; null when none runs. */
 export function stripLive(project, events, name) {
   const own = liveAgent(project, name);
@@ -469,7 +491,9 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     // Task P30.SS1.SH1.T91: with the First Mate's space open, or no project, the First Mate conversation's.
-    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
+    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null;
+      // Which of the lines the first frame shows ask something is found out here, not while it draws (T101).
+      if (saved) { for (const e of saved.events.filter((x) => x?.type === "message").slice(-15)) asksForYes(e); this.showSaved(saved, slug); } }
     // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
     // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
     const scripted = () => {
@@ -874,7 +898,12 @@ export class Chat {
     if (!saved) {
       saved = await readSavedChat(key);
       if (!still() || this.events.length) return;
-      if (saved?.events.length) { this.showSaved(saved, key); cx.notify(); }
+      if (saved?.events.length) {
+        await readyAsks(saved.events, pause, 20, asksForYes); // the lines a window that opens draws first (task P30.SS1.SH1.T101)
+        if (!still() || this.events.length) return;
+        this.showSaved(saved, key);
+        cx.notify();
+      }
     }
     // Nothing saved yet (the first start): the folder from the fleet home's list of spacedocks, read as a file.
     const copy = home && !saved?.path ? await firstMateHomeCopy().catch(() => null) : null;
@@ -884,6 +913,8 @@ export class Chat {
     // Task P30.SS1.SH1.T96: beside the saved lines, never in their place: this machine's file holds no line of the others, and
     // after a restart their lines were gone from the screen, then from the saved list too.
     const joined = joinEvents(saved?.events, fresh);
+    await readyAsks(joined, pause, 20, asksForYes);
+    if (!still() || this.project) return;
     this.events = joined;
     this.eventsSlug = key;
     if (home) this.homeChat ??= { home: null, name: copy?.name ?? "FleetCommand", path, why: null };
@@ -920,7 +951,9 @@ export class Chat {
       const keep = key && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(key);
       const events = keep || sameLines(this.events, conv.events) ? this.events : conv.events;
       // Gone through here once, in a step of its own, so that the draw finds it done (task P30.SS1.SH1.T98).
-      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); }
+      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); await readyAsks(events, pause, 80, asksForYes); }
+      // Which agents have an icon: hundreds are gone through once for each list of lines and each build of the project (T101).
+      if (project) { await pause(1); stripAgents(project, events, this.filter); await pause(1); }
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
@@ -1991,7 +2024,7 @@ export class Chat {
       .child(div().w(24).h(1).bg(t.border))
       .when(mate, (el) => el.child(own(div().id("mp-cr-orchestrator").cursor_pointer().tooltip("The Orchestrator: its own messages")
         .on_click((_e, cx) => { this.openBox(ORCHESTRATOR, cx); this.unread = 0; openChat(cx); }).child(this.mateFace(t, false, "mp-cr-label-orchestrator")))))
-      .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? NONE : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name, cx); this.unread = 0; openChat(cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`)))))))
@@ -2222,7 +2255,6 @@ export class Chat {
     const list = this.visible();
     this.stayNewest(list);
     this.drawn = list;
-    const live = Date.now() - this.lastAt < 60000 || (p && p.agents.some((a) => liveAgent(p, a.name)?.status === "working"));
     const at = Boolean(p) && this.atOpen();
     // Header pill for the conversation filter (agent or a pair); × shows everything again.
     const fLabel = this.pair ? `${this.pair[0]} ⇄ ${this.pair[1] === "ty" ? "you" : this.pair[1]}` : this.filter ? (this.filter === "ty" ? "you" : this.filter) : null;
@@ -2267,7 +2299,7 @@ export class Chat {
     const empty = list.length === 0 ? this.emptyText(note) : null;
     // Task P30.SS1.SH1.T96: a note that comes in over the lines after a start takes its room from them, and the newest (the
     // kept ones) stood below the edge. Only in the window's first minute: later the owner may be reading further up.
-    const over = `${note ?? ""}|${this.mateAway()}|${list.length}`;
+    const away = this.mateAway(), over = `${note ?? ""}|${away}|${list.length}`;
     if (over !== this.overLines) {
       this.overLines = over;
       if (this.madeAt && Date.now() - this.madeAt < 60000 && !this.back)
@@ -2306,7 +2338,7 @@ export class Chat {
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
         .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
       // Task P30.SS1.SH1.T96: said plainly, with a button that starts it.
-      .when(this.mateAway() && !to, (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
+      .when(away && !to, (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
         .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
         .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).when(full, (el) => el.items_center())

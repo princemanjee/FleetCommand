@@ -131,7 +131,13 @@ export function readsOf(view, c = {}) {
 }
 
 /** Whether `view` reads the tasks and agents of the project in view; every other page draws that project from its summary. */
-export const readsProject = (view, c) => ["tasks", "agents"].every((b) => readsOf(view, c).some((r) => r.bucket === b));
+export function readsProject(view, c) {
+  // By the page's kind alone, once: the Dashboard and the Map ask it for every project, several times a draw (task P30.SS1.SH1.T101).
+  const kind = view?.kind, k = `${kind}|${c?.project ? 1 : 0}`;
+  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind }, { project: c?.project ? "x" : null }).some((r) => r.bucket === b)));
+  return READS_PROJECT.get(k);
+}
+const READS_PROJECT = new Map();
 
 // The pages whose data is one project's: their cache is per project.
 const PER_PROJECT = new Set(["tasks-page", "project", "map", "projects-page", "bugs"]);

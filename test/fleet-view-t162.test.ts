@@ -66,11 +66,24 @@ describe("a Planet is not a second blocked Task (task 162)", () => {
       "E3.SS1.SH1.T3",
     ]);
     expect(c.tasksOnly(undefined)).toEqual([]);
-    const ws = src("workspace.js");
-    expect(ws).toContain("const tasks = tasksOnly(p.tasks);");
-    expect(ws).toContain(
-      'for (const x of tasks.filter((x) => x.status === "blocked"))',
-    );
+    // What the Today card goes through: a blocked, a begun and a finished Planet beside Tasks of each kind.
+    const started = "2026-12-01T10:00:00Z";
+    const completed = "2026-12-02T10:00:00Z";
+    const day = c.dayTasks([
+      ...plan,
+      { id: "E5", kind: "epic", status: "doing", started },
+      { id: "E6", level: "epic", status: "done", completed },
+      { id: "E5.SS1.SH1.T1", status: "doing", started },
+      { id: "E5.SS1.SH1.T2", status: "review", started },
+      { id: "E6.SS1.SH1.T1", status: "done", completed },
+    ]);
+    const ids = (l: { x: { id: string } }[]) => l.map((e) => e.x.id).sort();
+    expect(day.blocked.map((x: { id: string }) => x.id)).toEqual([
+      "E4.SS1.SH1.T2",
+      "E3.SS1.SH1.T3",
+    ]);
+    expect(ids(day.begun)).toEqual(["E5.SS1.SH1.T1", "E5.SS1.SH1.T2"]);
+    expect(ids(day.done)).toEqual(["E6.SS1.SH1.T1"]);
   });
 });
 

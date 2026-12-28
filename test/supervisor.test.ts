@@ -37,7 +37,7 @@ import {
 import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
-import { ADMIRAL, say } from "../src/mailbox.ts";
+import { ADMIRAL, acknowledge, say } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
 import { REPORT_KIND } from "../src/report.ts";
@@ -1307,6 +1307,153 @@ describe("watcher supervisor rules (unit)", () => {
     expect(hasPendingChatMessages(rt, home)).toBe(true);
   });
 
+  // Task P30.SS2.SH5.T11: what was seen and what is still to be told survive the watcher.
+  describe("a chat message waiting to be told", () => {
+    async function waiting(name: string) {
+      const home = joinPath(PLAT, base, name);
+      const repo = await makeSpacedock(name, home, []);
+      const dock = readSpacedockRegistry(home)[0]?.name as string;
+      const core = scriptedCore([
+        makeTerminal({
+          address: "tb",
+          labels: { [LABEL_SPACEDOCK]: dock, [LABEL_AGENT]: "bob" },
+          status: { state: "idle" } as never,
+        }),
+      ]);
+      const mirror = {
+        mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }),
+      };
+      const logged: string[] = [];
+      let rt = createSupervisorRuntime(0);
+      const scan = (now: number) =>
+        scanChatNudges(core.client, rt, {
+          fleetHome: home,
+          now,
+          log: (l) => logged.push(l),
+        });
+      const boot = () => {
+        rt = createSupervisorRuntime(0);
+      };
+      const tell = (text: string) => say(repo, ADMIRAL, "bob", text, mirror);
+      const due = () => hasPendingChatMessages(rt, home);
+      const file = joinPath(PLAT, home, "watcher", "chat-nudges.json");
+      await scan(1_000); // the first look: what is there already is history
+      /** One message told at 2 s, a second held back by the time limit. */
+      const heldBack = async () => {
+        await tell("first");
+        expect(await scan(2_000)).toHaveLength(1);
+        const second = await tell("second");
+        expect(await scan(3_000)).toHaveLength(0);
+        return second;
+      };
+      const after = 2_000 + CHAT_NUDGE_EVERY_MS;
+      return {
+        repo,
+        core,
+        scan,
+        boot,
+        tell,
+        due,
+        file,
+        logged,
+        heldBack,
+        after,
+        mirror,
+      };
+    }
+
+    test("held back by the time limit, it is told once by the watcher started again, and never again", async () => {
+      const s = await waiting("c-held");
+      await s.heldBack();
+      s.boot();
+      expect(s.due()).toBe(true);
+      // The limit still holds across the restart.
+      expect(await s.scan(4_000)).toHaveLength(0);
+      expect(await s.scan(s.after)).toHaveLength(1);
+      expect(s.core.sent).toHaveLength(2);
+      s.boot();
+      expect(s.due()).toBe(false);
+      expect(await s.scan(s.after + CHAT_NUDGE_EVERY_MS)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(2);
+    });
+
+    test("said while no watcher ran, it is told by the next one", async () => {
+      const s = await waiting("c-down");
+      s.boot();
+      await s.tell("are you there?");
+      expect(s.due()).toBe(true);
+      expect(await s.scan(2_000)).toHaveLength(1);
+    });
+
+    test("after a watcher was away for 2 hours, the lines that wait and those said meanwhile are told once", async () => {
+      const s = await waiting("c-away");
+      await s.heldBack();
+      s.boot();
+      await s.tell("said while away");
+      const back = 3_000 + 2 * 60 * 60_000;
+      expect(await s.scan(back)).toHaveLength(1);
+      expect(s.core.sent).toHaveLength(2);
+      s.boot();
+      expect(await s.scan(back + CHAT_NUDGE_EVERY_MS)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(2);
+    });
+
+    test("a line dropped after 30 minutes of a running watcher is logged with its agent", async () => {
+      const s = await waiting("c-dropped");
+      await s.heldBack();
+      expect(await s.scan(3_000 + ASK_FRESH_MS + 1)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(1);
+      expect(s.logged).toHaveLength(1);
+      expect(s.logged[0]).toContain("bob");
+    });
+
+    test("a message the agent has read in the meantime is not told", async () => {
+      const s = await waiting("c-read");
+      const second = await s.heldBack();
+      await acknowledge(s.repo, "bob", [second.id]);
+      s.boot();
+      expect(await s.scan(s.after)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(1);
+      expect(s.due()).toBe(false);
+    });
+
+    test("a read direct message leaves the team message that waits with it to be told", async () => {
+      const s = await waiting("c-read-team");
+      joinAgent("bob", { role: "coder" });
+      const second = await s.heldBack();
+      await say(s.repo, ADMIRAL, "all", "@bob the team words", s.mirror);
+      expect(await s.scan(4_000)).toHaveLength(0);
+      await acknowledge(s.repo, "bob", [second.id]);
+      s.boot();
+      expect(await s.scan(s.after)).toHaveLength(1);
+      expect(s.core.sent[1]?.text).toContain('"@bob the team words"');
+      expect(s.core.sent[1]?.text).not.toContain("mailbox inbox");
+    });
+
+    test("a kept file that is broken or of another shape is read as empty, with a line in the log", async () => {
+      const s = await waiting("c-broken");
+      for (const text of ["{ not json", "null", "[]"]) {
+        writeFileSync(s.file, text);
+        s.boot();
+        s.logged.length = 0;
+        expect(await s.scan(2_000)).toEqual([]);
+        expect(s.logged.join("\n")).toContain("chat-nudges.json");
+      }
+      writeFileSync(
+        s.file,
+        '{"version":1,"seen":{"x":"y"},"nudgedAt":[1],"pending":{"a":null,"b":{"agent":3}}}',
+      );
+      s.boot();
+      expect(await s.scan(3_000)).toEqual([]);
+      // A missing one is the ordinary first start: nothing to say.
+      rmSync(s.file);
+      s.boot();
+      s.logged.length = 0;
+      expect(await s.scan(4_000)).toEqual([]);
+      expect(s.logged).toEqual([]);
+    });
+  });
+
   test("fleetctl watch supervisor|manual-stop|reset-restarts CLI works", async () => {
     const home = joinPath(PLAT, base, "u-cli");
     mkdirSync(home, { recursive: true });
@@ -1802,6 +1949,81 @@ describe.skipIf(hc === undefined)(
       } finally {
         stop.abort();
         await watching;
+        session.close();
+      }
+    }, 300_000);
+
+    // Task P30.SS2.SH5.T11, its try-it steps: a real core, a real watcher stopped before the agent is told.
+    test("a chat message waiting when the watcher stops is in the agent's terminal once after it is back", async () => {
+      const home = joinPath(PLAT, base, "home-live-chat");
+      mkdirSync(home, { recursive: true });
+      const repo = await makeSpacedock("chat-dock", home, []);
+      const dock = readSpacedockRegistry(home)[0]?.name as string;
+      const mirror = {
+        mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }),
+      };
+      const session = await core.connect(60_000);
+      const client = createHcClient(session);
+      await client.hello();
+      const agent = await launchAgent(client, fakeClass, {
+        name: "cmd-bob-chat",
+        labels: { [LABEL_SPACEDOCK]: dock, [LABEL_AGENT]: "bob" },
+        readyTimeoutMs: 40_000,
+      });
+      const turns = async (): Promise<number> =>
+        (await client.call("terminal.get", { terminal: agent.address })).turn ??
+        0;
+      const said: string[] = [];
+      const until = async (done: () => Promise<boolean> | boolean) => {
+        const deadline = Date.now() + 60_000;
+        while (!(await done()) && Date.now() < deadline) await sleep(100);
+      };
+      /** A watcher over the made-up home while `use` runs. */
+      const watch = async (use: () => Promise<void>) => {
+        const stopIt = new AbortController();
+        stop = stopIt;
+        const watching = runWatcher({
+          fleetHome: home,
+          pollMs: 100,
+          connect: { env: core.env },
+          supervisorMs: null,
+          chatPollMs: 250,
+          supervisor: { chatNudgeEveryMs: 10_000 },
+          log: (l) => {
+            if (l.startsWith("supervisor [chat_nudge]")) said.push(l);
+          },
+          signal: stopIt.signal,
+        });
+        try {
+          await use();
+        } finally {
+          stopIt.abort();
+          await watching;
+        }
+      };
+      try {
+        await watch(async () => {
+          await sleep(1_000);
+          await say(repo, ADMIRAL, "bob", "first", mirror);
+          await until(async () => (await turns()) === 1 && said.length === 1);
+          // Held back by the time limit, and the watcher stops before it is told.
+          await say(repo, ADMIRAL, "bob", "second", mirror);
+          await sleep(1_000);
+        });
+        expect(said).toHaveLength(1);
+        expect(await turns()).toBe(1);
+
+        await watch(async () => {
+          await until(async () => (await turns()) === 2 && said.length === 2);
+          await sleep(1_500);
+        });
+        expect(said).toHaveLength(2);
+        expect(await turns()).toBe(2);
+
+        await watch(() => sleep(12_000));
+        expect(said).toHaveLength(2);
+        expect(await turns()).toBe(2);
+      } finally {
         session.close();
       }
     }, 300_000);
