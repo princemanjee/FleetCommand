@@ -276,8 +276,7 @@ try {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    // Tall enough that the Save box is in the picture in the LCARS look too.
-    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1500] }),
+    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1200] }),
   );
   // Opened twice: Herdr shows its "Updated to" notice for a new home's whole first launch.
   for (const launch of [1, 2]) {
@@ -293,7 +292,12 @@ try {
       await sleep(500);
     }
     doIt("layout.switch", "--name", look);
-    if (launch === 2) break;
+    if (launch === 2) {
+      // The LCARS frame takes height: zoomed out, so the Save box is in the picture there too.
+      if (look === "fleet-view-lcars")
+        for (let i = 0; i < 2; i++) doIt("app.zoom_out");
+      break;
+    }
     await frames(4000);
     win.close();
     for (let i = 0; i < 40 && run(["status"]).status === 0; i++)
