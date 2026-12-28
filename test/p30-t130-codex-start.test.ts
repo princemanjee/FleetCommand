@@ -157,14 +157,22 @@ describe("Codex startup update check switched off", () => {
 });
 
 describe("Codex on Windows gets its brief as [PROMPT] and waits for the turn to begin", () => {
-  test("codexDispatchClass uses messageFlag '' on win32 for normal briefs, and keeps paste elsewhere or past the Win32 limit", () => {
+  test("codexDispatchClass uses messageFlag '' and disable_paste_burst=true on win32 for normal briefs, and keeps paste elsewhere or past the Win32 limit", () => {
     const codex = findShipClass("codex");
-    expect(
-      codexDispatchClass(codex, "win32", "Commander's brief").messageFlag,
-    ).toBe("");
+    const win = codexDispatchClass(codex, "win32", "Commander's brief");
+    expect(win.messageFlag).toBe("");
+    expect(win.tailArgs).toEqual([
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "disable_paste_burst=true",
+    ]);
     expect(
       codexDispatchClass(codex, "darwin", "Commander's brief").messageFlag,
     ).toBeUndefined();
+    expect(
+      codexDispatchClass(codex, "darwin", "Commander's brief").tailArgs,
+    ).toEqual(["-c", "check_for_update_on_startup=false"]);
     expect(
       codexDispatchClass(codex, "linux", "Commander's brief").messageFlag,
     ).toBeUndefined();

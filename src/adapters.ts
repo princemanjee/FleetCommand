@@ -1385,7 +1385,14 @@ export function codexDispatchClass(
     message.length > WIN_CODEX_PROMPT_MAX
   )
     return cls;
-  return { ...cls, messageFlag: "" };
+  // With the brief on `argv`, only short inbox lines (<= 500 chars) are typed over ConPTY;
+  // `disable_paste_burst=true` keeps Codex 0.172 from swallowing the trailing Enter on a 250+ char
+  // inbox order (seen live when testing post-Turn-1 `fleetctl inbox send`).
+  return {
+    ...cls,
+    messageFlag: "",
+    tailArgs: [...(cls.tailArgs ?? []), "-c", "disable_paste_burst=true"],
+  };
 }
 
 /**
