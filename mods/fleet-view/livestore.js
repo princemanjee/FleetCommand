@@ -274,6 +274,11 @@ export class LiveValues {
     this.complete = false;
     /** Task P10.SS1.SH1.T230: each scoped read's progress by its id: { plan, machine, bucket, filter, left, done }. */
     this.progress = new Map();
+    /**
+     * Task P30.SS1.SH1.T60: the plans and project lists of a store that was started again, by "<bucket>|<filter>", until it is
+     * proven whole: { kept }, the keys here that it does not have (yet), or null while it is read.
+     */
+    this.refill = new Map();
     this.listeners = new Set();
   }
   bucket(name) {
@@ -661,16 +666,64 @@ export function createLiveClient(o) {
       had.set(b, st);
       return st;
     }
-    async function readScoped(r, streams) {
+    // A read has every value of its pattern in. `at` is how many changes its bucket had had by then: what is drawn from
+    // values older than that holds a part of it only (task P30.SS1.SH1.T60).
+    const ended = (prog) => { prog.done = true; prog.left = 0; prog.at = values.revOf?.(prog.bucket) ?? 0; };
+    // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
+    // `read` is readScoped, handed in: functions that name each other hold themselves, and fill the window's memory (P30.SS1.SH1.T94).
+    async function readUrgent(streams, read) {
+      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await read(r, streams); }
+    }
+    // Task P30.SS1.SH1.T60: a store started again is empty until the machines have written to it once more, so what it lacks was
+    // not deleted. Those rows stay until it is proven whole: a plan when every item is back, or when the project's new summary,
+    // which its watcher puts after the plan, counts what is here; a project's listing when its machine put lists and summaries
+    // again. How long nothing came proves nothing.
+    const refills = (values.refill ??= new Map());
+    const wholeOf = (r) => (r.bucket === "tasks" ? r.filter.split(".").slice(0, 2).join(".") + ".>" : r.bucket === "spacedocks" ? r.filter : null);
+    const isOld = (k) => [...refills].some(([id, e]) => id.startsWith("spacedocks|") && (e.kept ? e.kept.has(k) : keyMatches(id.slice(11), k)));
+    function settleRefills() {
+      for (const [id, e] of refills) {
+        if (!e.kept) continue;
+        const cut = id.indexOf("|"), bucket = id.slice(0, cut), filter = id.slice(cut + 1);
+        const news = values.keys("spacedocks").filter((k) => !isOld(k));
+        let gone;
+        if (bucket === "tasks") {
+          const sums = news.filter((k) => keyMatches(`${filter.slice(0, -1)}summary`, k)).map((k) => values.get("spacedocks", k)?.counts).filter(Boolean);
+          const told = sums.length ? sums.reduce((n, c) => n + Object.values(c).reduce((a, b) => a + Number(b || 0), 0), 0) : null;
+          // Its watcher has a plan (planAt) or has put a summary: a new summary will come. Else nothing will ever prove it whole,
+          // and what the read lacks is gone.
+          const of = (what) => values.keys("spacedocks").filter((k) => keyMatches(`${filter.slice(0, -1)}${what}`, k)).map((k) => values.get("spacedocks", k));
+          const canTell = of("listing").some((v) => v?.planAt) || of("summary").some((v) => v?.counts);
+          const here = values.keys("tasks").filter((k) => keyMatches(filter, k) && !e.kept.has(k) && k.split(".").slice(2).join(".") !== "plan").length;
+          if (e.kept.size && canTell && told !== here) continue;
+          gone = [...e.kept];
+        } else {
+          const wrote = (m, what) => news.some((k) => k.startsWith(`${m}.`) && k.endsWith(`.${what}`));
+          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && wrote(m, "summary"); });
+        }
+        for (const k of gone) { e.kept.delete(k); put(bucket, k, null, true); }
+        if (!e.kept.size) refills.delete(id);
+      }
+    }
+    // It hands on its own inner name, never the outer one.
+    const readScoped = async function readScoped(r, streams) {
+      await readScopedNow(r, streams, () => readUrgent(streams, readScoped));
+      settleRefills();
+    };
+    async function readScopedNow(r, streams, between) {
       const st = await streamOf(r.bucket, streams);
       const id = `${r.bucket}|${r.filter}`;
+      const whole = wholeOf(r), wholeId = `${r.bucket}|${whole}`, was = whole ? cursors.get(wholeId) : null;
+      if (was && !refills.has(wholeId) && (!st || was.created !== st.created || was.seq > st.last)) refills.set(wholeId, { kept: null });
+      const refill = whole ? refills.get(wholeId) : null;
       // Task P10.SS1.SH1.T230: how far this read has come, so a page can say "N of about T" while it reads (values.progress).
       const prog = { plan: r.plan ?? null, machine: r.machine ?? null, bucket: r.bucket, filter: r.filter, left: null, done: false };
       values.progress?.set(id, prog);
-      if (!st) { prog.done = true; prog.left = 0; return; }
+      if (!st) return ended(prog);
       const cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
-      if (delta && cur.seq === st.last) { prog.done = true; prog.left = 0; return; }
+      prog.fresh = !delta; // every value comes again: until the end the values are a part (task P30.SS1.SH1.T60)
+      if (delta && cur.seq === st.last) return ended(prog);
       const prefix = `$KV.${r.bucket}.`;
       // Task P10.SS1.SH1.T230: a read that a poll cut off (the connection closed, a poll ran out) goes on from its last page
       // next time, with the keys it has seen so far, rather than from the first page again (a plan is many pages).
@@ -681,20 +734,26 @@ export function createLiveClient(o) {
           const op = headerOf(m.headers, "KV-Operation");
           const del = op === "DEL" || op === "PURGE";
           if (!del) seen?.add(key);
+          refill?.kept?.delete(key);
           put(r.bucket, key, m.data, del);
         }, r.filter);
-        if (got.missing) { partial.delete(id); prog.done = true; prog.left = 0; return; }
+        if (got.missing) { partial.delete(id); return ended(prog); }
         prog.left = got.left;
         if (got.left <= 0 || got.last === 0) break;
         from = got.last + 1;
         if (seen) partial.set(id, { created: st.created, from, seen });
+        // Task P30.SS1.SH1.T60: a Planet opened while a long read runs is read between two of its pages, not after it.
+        await between();
       }
       partial.delete(id);
-      prog.done = true;
-      prog.left = 0;
-      if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
+      if (seen) {
+        const lacks = values.keys(r.bucket).filter((k) => keyMatches(r.filter, k) && !seen.has(k));
+        if (!refill) for (const k of lacks) put(r.bucket, k, null, true);
+        else if (r.filter === whole) refill.kept = new Set(lacks);
+      }
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
+      ended(prog);
     }
     // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
     // left the list since is asked for once more, so its last value (answered) is what the window holds.
@@ -810,15 +869,11 @@ export function createLiveClient(o) {
       if (reads) {
         const streams = new Map();
         // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
-        // after the reads before it are in: it is the one that names the Planets' own reads. One read at a time: the window's
+        // after the reads before it are in (it may name none). One read at a time: the window's
         // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
-        // `urgent()` is asked before each read: reads it returns (an opened Planet's tasks) run next, ahead of the rest.
-        const queue = [...reads];
-        while (queue.length) {
-          const jump = urgent?.();
-          if (jump?.length) queue.unshift(...jump);
-          const x = queue.shift();
+        for (const x of reads) {
           for (const r of typeof x === "function" ? x() : [x]) {
+            await readUrgent(streams, readScoped);
             if (r.tail) await readLog();
             else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);
@@ -886,6 +941,8 @@ export function createLiveClient(o) {
       const error = plainError(e instanceof AuthError && !refused ? new Error("it is not in charge now") : e, { host, user, pass });
       // Task P10.SS1.SH1.T227: the sentence is set at the first failed poll (the status bar says it), but the phase, and
       // with it the link and the values, stays until DOWN_AFTER in a row (a sign-in that cannot work is down at once).
+      // A read that broke off comes to no more for now: what was whole before it is what there is (P30.SS1.SH1.T60).
+      for (const g of values.progress?.values() ?? []) if (!g.done) g.fresh = false;
       const down = ++missed >= DOWN_AFTER || refused || Boolean(e?.noPassword);
       // Task P30.SS1.SH1.T64: the plain sentence hides which wait or socket failed; `cause` keeps the last one's own words.
       const said = String(e?.message ?? e).split(/\r?\n/)[0];

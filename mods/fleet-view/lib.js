@@ -16,7 +16,7 @@ import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
-import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
+import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
@@ -1695,7 +1695,63 @@ export function liveUsable() {
  * saved copy complete with it was restored. A Plan page then says "Reading the plan" and counts nothing, so a part of the
  * plan is never shown as all of it. A cached plan is in at once. This machine's own records (fleetctl) do not count.
  */
-export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() === false;
+// Task P30.SS1.SH1.T60: nor is the end of the read enough. The projects are built from the values after it, and the tab's
+// model from the project after that; until both are done the tab still draws the rows of a moment before. `rows`: the plan
+// rows that are drawn (none given: the read alone). Every build notes how many task changes its rows were built from.
+export function liveReadingPlans(rows = null) {
+  if (!liveUsable() || !LIVE.pages?.planRead) return false;
+  if (!LIVE.pages.planRead()) return true;
+  const at = LIVE.pages.planReadAt?.();
+  return at != null && Array.isArray(rows) && builtAt(rows) < at;
+}
+const ROWS_BUILT = (LIVE.rowsBuilt ??= new WeakMap()); // a project's planItems -> the count of task changes they hold
+const builtAt = (rows) => ROWS_BUILT.get(rows) ?? -1;
+const taskRev = () => { const v = LIVE.values; return typeof v.revOf === "function" ? v.revOf("tasks") : v.rev; };
+const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.planItems)) ROWS_BUILT.set(p.planItems, rev); };
+/**
+ * Task P30.SS1.SH1.T60: how much of project `p`'s plan its rows hold, the one guard of every screen that counts one:
+ * "all"; "open", every item not finished, from the project's summary (its counts by status are `p.counts`); or null, a part of
+ * it, whose numbers are never shown as totals.
+ */
+const machineOf = (p) => (isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)));
+/** When the last whole plan on show is from (ms), while the store it came from is filled again after a restart; else null. */
+export const planOldAt = (p) => (demo() || !p || p.loose || !liveUsable() ? null : LIVE.pages?.planOld?.(`${machineOf(p)}.${liveToken(p.name)}`) ?? null);
+/** That as words, "as of 11:40", or "": of one project, or the oldest of a list. */
+export const planOld = (ps) => { const at = arr(Array.isArray(ps) ? ps : [ps]).map(planOldAt).filter((x) => x != null); return at.length ? asOfText(Math.min(...at) || NaN) : ""; };
+export function planHolds(p, rows = p?.planItems) {
+  if (demo() || !p || p.loose || !liveUsable() || !LIVE.pages?.planAt) return "all";
+  const m = machineOf(p), copy = `${m}.${liveToken(p.name)}`;
+  const at = LIVE.pages.planAt(copy);
+  if (at != null && builtAt(rows) >= at) return "all";
+  // The summary is drawn over what is loaded, except on a page that takes the project's own values.
+  if (viewKey() !== copy && LIVE.values.has("spacedocks", `${copy}.summary`) && keepsSummaries(LIVE.values, m)) return "open";
+  return at != null || rows?.length || LIVE.values.get("spacedocks", `${copy}.listing`)?.planAt ? null : "all";
+}
+/** The number `n` counted from project `p`'s rows, or "…" while they hold a part of its plan. `need`: "open" or "all". */
+export const planNumber = (p, n, need = "open") => { const has = planHolds(p); return has === "all" || has === need ? n : "…"; };
+/** The Tasks done of project `p`: its rows' own (`n`), else its summary's, else "…". */
+export const planDone = (p, n) => planNumber(p, n, "all") !== "…" ? n : planHolds(p) === "open" && p.counts ? Number(p.counts["task:done"] ?? 0) : "…";
+/** Over many projects a number is at least `n` while one of them is a part: "12+". */
+export const plansPart = (projects) => arr(projects).some((p) => planHolds(p) === null);
+/** The live store stopped answering and the plan in view is not whole here: it is not being read, whatever its page says. */
+export const planStopped = () => LIVE.state?.phase === "down" && ![...(LIVE.values.progress?.values() ?? [])].some((g) => g.fresh && !g.done);
+/** What a page says of a plan it holds a part of (`n` items, or none), in its header. */
+export const planPartText = (n) => (planStopped() ? `The live store stopped answering: ${n ? `${n} items of the plan` : "nothing of the plan"} came in`
+  : n ? `Reading the plan: ${n} so far` : "Reading the plan…");
+/** Project `p` as last built from the copy: a page reads its project again every 4 s only. */
+export const liveNewest = (p) => (p && !demo() && liveUsable() && LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p.slug)) || p;
+/** The plan rows of project `p` as last built: a page may hold the project of the build before. */
+export const livePlanRows = (p) => (LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p?.slug)?.planItems) || p?.planItems;
+/**
+ * Whether Planet `id` of project `p` was read whole (it was opened, so its own read ran) and `rows` hold that read: its
+ * count is then true while the rest of the plan is still read.
+ */
+export function livePlanetWhole(p, rows, id) {
+  const c = projectCopy();
+  const m = c?.machine && liveToken(c.name) === liveToken(p?.name) ? c.machine : LIVE.here;
+  const r = LIVE.values.progress?.get(`tasks|${liveToken(m)}.${liveToken(p?.name)}.${id}.>`);
+  return Boolean(r?.done) && r.at != null && builtAt(rows) >= r.at;
+}
 /**
  * Task P10.SS1.SH1.T230: while the plan in view is read, how many of its items are in the page so far: { read }. Null when
  * the plan is not being read or nothing of it is in yet. No total is given while it reads: the summary's counts are tasks
@@ -1703,7 +1759,7 @@ export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() =
  * and the whole plan shows with its own totals.
  */
 export function liveReadingCount(p) {
-  if (!liveReadingPlans() || !p) return null;
+  if (!p) return null;
   const read = Array.isArray(p.planItems) ? p.planItems.length : 0;
   if (read === 0) return null;
   return { read };
@@ -1863,9 +1919,11 @@ function liveProjectsAll() {
   // (livestart.js runs runProjectsBuild): a draw only asks for it, since a draw may not start a task, and gets the last
   // whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
   if (LIVE.stepper) { LIVE.buildWanted = true; return c?.list ?? []; }
+  const tasksAt = taskRev();
   const list = livePages.liveProjects(pageVals(), opts);
   d.set = new Set(); d.all = false;
   LIVE.proj = { ...who, list };
+  noteBuilt(list, tasksAt);
   cacheSpacedocks(list);
   return list;
 }
@@ -1897,6 +1955,7 @@ export async function runProjectsBuild(sleep) {
   if (d.all) d.cache.clear(); // what is in it from here on was built by this build, or by one that goes on after it
   d.doing = d.set;
   d.set = new Set(); d.all = false;
+  const tasksAt = taskRev(); // with the changed set taken: what changes from here on is in the next build
   const from = Date.now();
   let slices = 0, longest = 0, done = false, sliceAt = Date.now();
   LIVE.projError = null;
@@ -1905,7 +1964,7 @@ export async function runProjectsBuild(sleep) {
     for (;;) {
       const r = steps.next();
       longest = Math.max(longest, Date.now() - sliceAt);
-      if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      if (r.done) { LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
       if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
       slices++;
       await sleep(1);
@@ -1933,6 +1992,8 @@ export function projectsBuildLost() {
 }
 /** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
+/** Whether the store names any project, built into the list or not yet: an empty list is then not "none" (task P30.SS1.SH1.T60). */
+export const liveHasProjects = () => LIVE.values.keys("spacedocks").some((k) => k.endsWith(".listing"));
 /** How the last stepwise build went: { ms, slices, longest, at }. */
 export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
 /**

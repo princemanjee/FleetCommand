@@ -11,7 +11,7 @@ const lib: Any = await import(mod("lib.js"));
 const plan: Any = await import(mod("planview.js"));
 const { LiveValues }: Any = await import(mod("livestore.js"));
 const pagereads: Any = await import(mod("pagereads.js"));
-const pagereadsPlan = pagereads.planReadsOf as (c: Any, v: Any) => Any[];
+const pagereadsPlan = pagereads.planReadsOf as (c: Any) => Any[];
 // biome-ignore lint/suspicious/noExplicitAny: shared live state of the mod
 const LIVE = (globalThis as any).__fvLive;
 
@@ -127,15 +127,13 @@ describe("a Plan page while its project is still being read", () => {
     expect(lib.liveReadingCount({ ...p, planItems: [] })).toBeNull();
   });
 
-  test("the plan's Planets are read first, then their items side by side", () => {
-    const v = storeWith(1); // the Planet P1 is in the store
-    const reads = pagereadsPlan({ project: "DeskCam", machine: MACHINE }, v);
-    expect(reads[0]).toMatchObject({ bucket: "tasks", plan: "DeskCam" });
-    expect(reads[0].filter).toBe("macstudio.DeskCam.*");
-    expect(typeof reads[1]).toBe("function");
-    const items = reads[1]();
-    expect(items).toHaveLength(1);
-    expect(items[0].filter).toContain(".P1.>");
+  test("the plan's Planets are read first, then all of it", () => {
+    const reads = pagereadsPlan({ project: "DeskCam", machine: MACHINE });
+    expect(reads.map((r) => r.filter)).toEqual([
+      "macstudio.DeskCam.*",
+      "macstudio.DeskCam.>",
+    ]);
+    expect(reads[1]).toMatchObject({ bucket: "tasks", plan: "DeskCam" });
   });
 
   test("a plan-select command selects its task once, as a click on its row does", async () => {
