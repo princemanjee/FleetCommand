@@ -649,6 +649,8 @@ const EDITOR =
   "it starts the editor of the person using this computer in a terminal, with their own files: no picture of it may be taken";
 const BROWSER =
   "it opens the browser or the Finder of the person using this computer: the window finds the system's own program, not the run's stand-in";
+const UNDER_TOUR =
+  "it is there only during the tour, whose dark cover takes every press";
 const ONE_ASK =
   "the made-up fleet asks one question, and Approve takes it away";
 const OUTSIDE = "it writes to the pull request on its own site";
@@ -697,10 +699,6 @@ const github = [
   at("form", "mp-sw-t-*"),
 ];
 const database = [...newSecret, at("form", "mp-sw-p-db")];
-const ownEditor = [
-  at("sidebar", "mp-act-settings"),
-  at("view", "mp-set-ed-*-custom"),
-];
 const FORMS: ButtonRule[] = [
   // ---- a team of agents, and more of a Task
   ...many("frame", "form", [
@@ -823,7 +821,6 @@ const FORMS: ButtonRule[] = [
   ),
   fill(database, "5432", "The port of the database", "5433"),
   fill(database, "app*", "The database, and who reads it", "sample"),
-  fill(ownEditor, "code -n", "The command of your own editor", "vim"),
   // ---- a bug
   fill(
     newBug,
@@ -1215,6 +1212,7 @@ const taskPanel = [
   at("sidebar", "mp-tr-p:local:sample-shop"),
   at("sidebar", "mp-tr-p:*/tasks"),
   at("view", "mp-card-P1.SS2.SH1.T3"),
+  at("chat", "mp-tp-tab-overview"),
 ];
 const waste = [at("sidebar", "mp-act-dash"), at("view", "mp-dk-t7")];
 const FRAME: ButtonRule[] = [
@@ -2374,7 +2372,12 @@ const FRAME: ButtonRule[] = [
     '"Back to workspace" over the terminals',
     "The page is back.",
     { page: "tasks-page" },
-    { first: [at("sidebar", "mp-act-tasks"), at("view", "mp-tasks-agent-*")] },
+    {
+      first: [
+        at("sidebar", "mp-act-tasks-page"),
+        at("view", "mp-tasks-agent-*"),
+      ],
+    },
   ),
   frame(
     "tabs",
@@ -2515,6 +2518,46 @@ const FRAME: ButtonRule[] = [
     "The tour is over.",
     { closes: "tour" },
     { first: [at("lights", "mp-tutorial")] },
+  ),
+  frame(
+    "lcars-side",
+    "lcars-ended-label",
+    '"+ Ended" at the left',
+    "The agents that ended are listed.",
+    { changes: "lcars-side" },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-p:*/agents/ended",
+    '"Ended" under a project',
+    "Its agents that ended are listed.",
+    { changes: "sidebar" },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-p:demo-*",
+    "A made-up project of the tour, in the side list",
+    "Its page opens.",
+    {},
+    { skip: UNDER_TOUR },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-chev-p:demo-*",
+    "The arrow before a made-up project of the tour",
+    "Its lines are shown.",
+    {},
+    { skip: UNDER_TOUR },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-fl:*:listerr",
+    "The line that says a list could not be read",
+    "Nothing: it is a message.",
+    {},
+    {
+      skip: "it is there only when a read failed, and does nothing when pressed",
+    },
   ),
   // ---- the notice
   frame(
@@ -2723,7 +2766,7 @@ const TASKS: ButtonRule[] = [
     "mp-tasks-fin-*",
     '"finished · show" under a project',
     "The finished Tasks are listed too.",
-    { at: "view", shows: ["hide"] },
+    { changes: "view" },
     { first: [at("view", "mp-tasks-open-sample-shop")] },
   ),
   choice(
@@ -2845,6 +2888,7 @@ const PROJECT_TASKS: ButtonRule[] = [
     'The filter "Blocked"',
     "Only the blocked Tasks.",
     { at: "view", lacks: ["The cart total ignores the delivery cost"] },
+    { late: 1 },
   ),
   choice(
     "project-tasks",
@@ -2852,12 +2896,15 @@ const PROJECT_TASKS: ButtonRule[] = [
     'The filter "Waiting"',
     "Only the Tasks that wait for another: none here.",
     { at: "view", lacks: ["The cart total ignores the delivery cost"] },
+    { late: 1 },
   ),
   choice(
     "project-tasks",
     "mp-tqk-urgent",
     'The filter "High+"',
     "Only the Tasks of high priority.",
+    {},
+    { late: 1 },
   ),
   choice(
     "project-tasks",
@@ -2872,7 +2919,7 @@ const PROJECT_TASKS: ButtonRule[] = [
     "The filter in the list of agents",
     "The words stand in the field.",
     { page: "project/tasks" },
-    { first: [at("view", "mp-tfd")], text: "cmd", late: 1 },
+    { first: [at("view", "mp-tfd")], text: "cmd", late: 2 },
   ),
 ];
 
@@ -3373,10 +3420,16 @@ const MACHINE: ButtonRule[] = [
 const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
   ...many(page, "view", [
     [
+      `mp-pe-${ns}-panel-prio-*-menu`,
+      "The priority beside the plan",
+      "The list of priorities.",
+      [...open],
+    ],
+    [
       `mp-pe-${ns}-panel-prio-*-*`,
       "A priority in the list",
       "The list closes and it stands on the Task.",
-      [...open, at("view", `mp-pe-${ns}-panel-prio-*`)],
+      [...open, at("view", `mp-pe-${ns}-panel-prio-*-menu`)],
     ],
     [
       `mp-pe-${ns}-panel-prio-*`,
@@ -3391,10 +3444,15 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
       [...open],
     ],
     [
+      `mp-pe-${ns}-row-prio-*-menu`,
+      "The priority on a line",
+      "The list of priorities.",
+    ],
+    [
       `mp-pe-${ns}-row-prio-*-*`,
       "A priority in a line's list",
       "The list closes and it stands on the line.",
-      [at("view", `mp-pe-${ns}-row-prio-*`)],
+      [at("view", `mp-pe-${ns}-row-prio-*-menu`)],
     ],
     [
       `mp-pe-${ns}-form-prio-*`,
@@ -3490,7 +3548,7 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
     },
   ),
 ];
-const CARD = at("view", "mp-plan-card-P1.SS2.SH1.T3");
+const CARD = at("view", "mp-plan-card-P2.SS1.SH1.T1");
 const MORE_OF_PAGES: ButtonRule[] = [
   ...planPanel("project-plan", "plan", [
     at("view", "mp-plan-card-P1.SS2.SH1.T3"),
@@ -3585,19 +3643,19 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-plan-dc-*",
       "The program to delegate to",
       "The choice is lit.",
-      [at("view", "mp-plan-delegate-P1.SS2.SH1.T3")],
+      [at("view", "mp-plan-delegate-P2.SS1.SH1.T1")],
     ],
     [
       "mp-plan-dm-*",
       "The model to delegate to",
       "The choice is lit.",
-      [at("view", "mp-plan-delegate-P1.SS2.SH1.T3")],
+      [at("view", "mp-plan-delegate-P2.SS1.SH1.T1")],
     ],
     [
       "mp-plan-dno-*",
       '"Cancel" of the delegation',
       "The choice of programs is gone.",
-      [at("view", "mp-plan-delegate-P1.SS2.SH1.T3")],
+      [at("view", "mp-plan-delegate-P2.SS1.SH1.T1")],
     ],
   ]),
   on("project-plan")(
@@ -3964,6 +4022,27 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     { skip: ONE_ASK },
   ),
+  on("mailbox")(
+    "view",
+    "right:mp-sel-*",
+    "The right mouse button on the words of a message",
+    "The menu to copy them.",
+    {},
+    {
+      skip: "the menu is the runtime's own, drawn outside FleetView: the check cannot see it",
+    },
+  ),
+  on("mailbox")(
+    "view",
+    "field:Reply…",
+    "The reply to a message",
+    "The words stand in the field.",
+    { page: "mailbox" },
+    {
+      first: [at("view", "mp-mb-f-needs"), at("view", "mp-mb-ask-*")],
+      text: "Yes, renew it",
+    },
+  ),
   ...many("mailbox", "view", [
     [
       "mp-mb-msg-*-w",
@@ -4137,19 +4216,17 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "view",
     "mp-dk-r-local_*",
     "A message in the list",
-    "The conversation it stands in.",
-    { page: "project" },
-    { first: [at("view", "mp-dk-c-needs")] },
+    "A box for the answer opens under it.",
+    { changes: "view" },
+    { first: [at("view", "mp-dk-c-needs")], late: 1 },
   ),
   on("dashboard")(
     "view",
     "field:Answer…",
     "The answer to a message in the list",
     "The words stand in the field.",
-    {},
-    {
-      skip: "it is there only while a message is answered in the list: the same words go through the Mailbox, which has lines of its own",
-    },
+    { page: "dashboard" },
+    { first: [at("view", "mp-dk-c-needs")], text: "Yes, go on", late: 2 },
   ),
   on("dashboard")(
     "view",
@@ -4191,9 +4268,9 @@ const MORE_OF_PAGES: ButtonRule[] = [
   on("tasks")(
     "view",
     "mp-tasks-sample-*",
-    "A Task in the list with no agent on it",
-    "A notice says that no agent is running it.",
-    { shows: ["has no terminal"] },
+    "A Task in the list with an agent on it",
+    "The terminals are shown, under a bar with the way back.",
+    { opens: "tabs" },
   ),
   on("project-overview")(
     "view",
@@ -4533,6 +4610,14 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The bars around the window are back.",
     {},
     { first: [at("view", "mp-set-lcars-off")] },
+  ),
+  on("settings")(
+    "form",
+    "field:code -n",
+    "The command of your own editor",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-set-ed-*-custom")], text: "vim" },
   ),
   dialog(
     "settings",
@@ -4928,6 +5013,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
         at("view", "mp-bld-from-builder", { wait: 3 }),
+        at("view", "field:Name*", { text: "sample-agent", wait: 3 }),
       ],
     ],
     [
@@ -4938,6 +5024,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
         at("view", "mp-bld-from-builder", { wait: 3 }),
+        at("view", "field:Name*", { text: "sample-agent", wait: 3 }),
         at("view", "mp-bld-next-step"),
       ],
     ],
@@ -4949,6 +5036,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
         at("view", "mp-bld-from-builder", { wait: 3 }),
+        at("view", "field:Name*", { text: "sample-agent", wait: 3 }),
         at("view", "mp-bld-next-step"),
       ],
     ],
