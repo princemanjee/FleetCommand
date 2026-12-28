@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
 import {
   readFleetSettings,
@@ -26,6 +27,7 @@ import { LAND_DIR, LAND_QUEUE_FILE } from "../src/land.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { SAY_KIND } from "../src/mailbox.ts";
 import { acceptItem, addItem, setItem } from "../src/plan-store.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-news-")));
@@ -158,6 +160,36 @@ describe("the team chat is told", () => {
       "Started: Lines are kept. The Mac is working on it.",
       "Landed: Lines are kept. To try it: Open the chat. You should see your line.",
     ]);
+  });
+
+  test("by the watcher itself", async () => {
+    const f = await fleet();
+    const stop = new AbortController();
+    const off = [
+      ...["landMs", "verifyMs", "monitorMs", "unblockMs", "servicesMs"],
+      ...["clonesMs", "providerMs", "macSecurityMs", "kernelMs", "memoryMs"],
+      ...["berthPushMs", "homePullMs", "fleetMainMs", "rosterMs", "presenceMs"],
+    ];
+    const run = runWatcher({
+      ...Object.fromEntries(off.map((k) => [k, null])),
+      fleetHome: f.home,
+      connect: null,
+      pollMs: 50,
+      newsMs: 50,
+      signal: stop.signal,
+    });
+    try {
+      // The watcher's first look marks the start; what comes after it is news.
+      await sleep(500);
+      await f.ledger("ship.dispatch", { task: "T2", machine: "macos" });
+      for (let i = 0; i < 200 && f.chat().length === 0; i++) await sleep(50);
+      expect(f.chat()).toEqual([
+        "Started: The menu opens. The Mac is working on it.",
+      ]);
+    } finally {
+      stop.abort();
+      await run;
+    }
   });
 
   test("a failed check and a fix that no longer fits, in plain words", async () => {
