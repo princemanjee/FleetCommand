@@ -15,7 +15,7 @@ import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 import { pause, planHolds, planOld } from "./lib.js";
 
@@ -295,13 +295,12 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
-  const row = ({ x, lead }) => {
+  const row = ({ item: x, lead, toggle }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
-    const toggle = has ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null;
     const mark = rowMark(o, t, x);
     return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
       .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
@@ -340,7 +339,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
-        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense))
+        .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
+          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowDense, ROWS_TOP + (edit.above ?? 0)))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
@@ -382,6 +382,8 @@ function mapFacts(view) {
 // The rows of Planets a short draw (drawpace.js) draws whole; below them it leaves the done Tasks' pictures for the next full one.
 const MAP_ROWS_LIGHT = 3;
 const SKY_TOP = 200;
+// How much of the sky is drawn above and below the screen: a row is 520 high and some 70 pictures, so less than of the lists' rows.
+const SKY_MORE = 150;
 const HULL = [[44, 33], [48, 36], [52, 39], [56, 42]];
 // The same item always gets the same ship.
 const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
@@ -440,11 +442,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   // `where()` gives its middle. A done one that is not picked is a still picture and nearly all of a plan's: its place and words are
   // kept, and it is two elements. 1,158 of them built anew took 48 ms of each draw, and the Map was cut off (task P30.SS1.SH1.T101).
   const spots = spotsOf(o.view, `${ns}\0${W}\0${LEVELS.map(name).join("\0")}`);
-  let later = false; // the row being drawn is far from the part on screen, or waits for the full draw: without its done Tasks' pictures
-  // The sky begins about SKY_TOP down the page; an open item's panel over it makes that unknown, and then all is drawn.
-  const band = panel ? null : edit.host?.pageBand?.() ?? null;
-  if (band) edit.host.bandDrawn = band.top;
-  const far = (row) => (band ? SKY_TOP + (row + 1) * ch < band.top - ch || SKY_TOP + row * ch > band.bottom + ch : Boolean(edit.host?.shortDraw) && row >= MAP_ROWS_LIGHT);
+  let later = false; // the row being drawn waits for the full draw: without its done Tasks' pictures
+  // The sky begins about SKY_TOP down the page, below what the page has over it; an open item's panel over it makes that unknown,
+  // and then all is drawn. A row far from the part on screen is not drawn at all: the sky keeps its height, and with 189 Tasks
+  // blocked, each of three pictures, the Map took 52 ms and was cut off (task P30.SS2.SH2.T3).
+  const part = panel ? null : drawnPart(edit.host, SKY_MORE), skyTop = SKY_TOP + (edit.above ?? 0);
+  const far = (row) => Boolean(part) && (skyTop + (row + 1) * ch < part.top || skyTop + row * ch > part.bottom);
+  // Of a row that is half on screen, its pictures there: `y` is a picture's middle in the sky.
+  const off = (y) => Boolean(part) && (skyTop + y + 40 < part.top || skyTop + y - 40 > part.bottom);
   const target = (x, where, ti) => {
     if (x.status === "done" && sel !== x.id) {
       if (later) return;
@@ -454,10 +459,12 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
         spots.set(x.id, (s = { id: `mp-pm-${ns}-t-${x.id}`, left: Math.round(tx - 18), top: Math.round(ty - 16),
           tip: `${x.title}\n${STATE.done[0]} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}` }));
       }
+      if (off(s.top + 16)) return;
       els.push(div().id(s.id).absolute().left(s.left).top(s.top).cursor_pointer().tooltip(s.tip).on_click(show(x.id)).child(image(DEBRIS).w(36).h(32)));
       return;
     }
     const [tx, ty] = where();
+    if (off(ty)) return;
     const n = (kids.get(x.id) ?? []).length;
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
@@ -469,9 +476,8 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}`)
       .on_click(show(x.id))
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
-      .child(div().absolute().left(0).top(0).w(w).h(h)
-        .when(isHot, (e) => e.when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })))
-        .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
+      .child(((pic) => (isHot ? div().absolute().left(0).top(0).w(w).h(h).when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })).child(pic) : pic))(
+        image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
     if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
       .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
     // The task's open work items fly beside it as small raiders: up to three, then "+N".
@@ -485,7 +491,9 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
   };
   roots.forEach((p, pi) => {
-    later = far(Math.floor(pi / cols));
+    const line = Math.floor(pi / cols);
+    if (far(line)) return;
+    later = !part && Boolean(edit.host?.shortDraw) && line >= MAP_ROWS_LIGHT;
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
     const r = sum(p), [label, color] = LOOK[r.state];
     els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));
@@ -689,7 +697,10 @@ export function artifactsView(ws, t, cx) {
   const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : PART) : null;
   // Its text only for the Plan tab, the one that shows it.
   if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
-  const edit = { host: ws, part, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+  // In a narrow page (the LCARS look's always is) the list of plans stands over the plan, not beside it: the rows and the Map
+  // begin below it, as high as it was last drawn (before that: about a line and a half of text for each).
+  const above = wide || picked ? 0 : A.sideH ?? list.length * 46;
+  const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).held : [],
@@ -731,7 +742,12 @@ export function artifactsView(ws, t, cx) {
     .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
     .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, words, edit)
       : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
-  const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
+  const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item))
+    .when(!wide, (el) => el.on_size_change((size, cx) => {
+      const h = Math.round(size.height / (settings().zoom || 1)), moved = Math.abs(h - (A.sideH ?? 0)) > 100;
+      A.sideH = h;
+      if (moved) cx.notify();
+    }));
   if (picked && !wide) return detail;
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }

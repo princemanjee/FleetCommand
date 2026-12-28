@@ -8,7 +8,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle, pause } from "./lib.js";
+import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle, pause, cachedSpacedock, parseSpacedockSlug, spacedockRootOf, noRootError, isHerdrSlug, LOOSE_PREFIX } from "./lib.js";
 import { longBox, longBoxState, segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as TM from "./templatesmodel.js";
@@ -20,17 +20,34 @@ const S = (globalThis.__fvBuilder ??= {
   kits: null, kitErr: "", kitBusy: false,
   preview: null, pvKey: "", pvWanted: "", pvBusy: false, pvAt: 0, root: "", rows: [],
   saving: false, saved: null, saveErr: "", usedOn: null, useErr: "", using: false,
+  fleet: "local", slug: null,
 });
 
+// The folder of the project a page shows, and the machine it is on (task P30.SS2.SH4.T1). Straight after a start the
+// projects are not read yet, so the folder is asked of that machine. With none found `err` says why, and a caller must
+// send nothing that writes: fleetctl without --root writes in FleetView's own folder.
+export async function projectFolder(slug) {
+  const none = (err) => ({ root: "", fleet: "local", err });
+  if (!slug) return none("Nothing was recorded: no project is picked.");
+  const known = cachedSpacedock(slug);
+  if (known?.path) return { root: known.path, fleet: known.fleet || "local", err: "" };
+  if (isHerdrSlug(slug) || slug.startsWith(LOOSE_PREFIX)) return none("Nothing was recorded: this is a terminal space and has no folder. Open a project, then Templates.");
+  const { fleet, name } = parseSpacedockSlug(slug);
+  // Two spacedocks of one name carry their folder in the slug (`name@folder`).
+  const at = name.indexOf("@");
+  const root = at > 0 ? name.slice(at + 1) : await spacedockRootOf(fleet, name);
+  return root ? { root, fleet, err: "" } : none(noRootError(name, fleet));
+}
+
 export const builderOpen = () => S.open;
-export function openBuilder({ root = "", rows = [] } = {}) {
-  S.open = true; S.root = root; S.rows = rows;
+export function openBuilder({ root = "", rows = [], fleet = "local", slug = S.slug } = {}) {
+  S.open = true; S.root = root; S.rows = rows; S.fleet = fleet; S.slug = slug;
   S.way = "page"; S.step = 0; S.drafting = false; S.draftErr = ""; S.drafted = null;
   S.draft = B.blankDraft(); S.preview = null; S.pvKey = ""; S.pvWanted = ""; S.saved = null; S.saveErr = ""; S.usedOn = null; S.useErr = ""; S.scope = "project";
   for (const k of Object.keys(S.inputs)) { try { S.inputs[k]?.set_value(""); } catch {} }
 }
 export function closeBuilder() { S.open = false; }
-export function setBuilderContext({ root, rows }) { S.root = root ?? S.root; S.rows = rows ?? S.rows; }
+export function setBuilderContext({ root, rows, fleet, slug }) { S.root = root ?? S.root; S.rows = rows ?? S.rows; S.fleet = fleet ?? S.fleet; S.slug = slug ?? S.slug; }
 
 // ------------------------------------------------------------ the sample the demo window shows
 const SAMPLE_KITS = [
@@ -73,11 +90,13 @@ export async function loadBuilder() {
   S.kitBusy = true;
   try {
     if (demo()) { S.kits = SAMPLE_KITS; return; }
-    const r = await hp(["agent", "kit", "list"], S.root ? { root: S.root } : {}, 30000);
+    const list = TM.onMachine({ positional: ["agent", "kit", "list"] }, S.fleet);
+    const r = await hp(list.positional, S.root ? { root: S.root } : {}, 30000);
     if (!r.ok) { S.kitErr = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0]; S.kits = []; return; }
     const kits = B.kitsOfList(r.out);
     for (const k of kits) {
-      const s = await hp(["agent", "kit", "show", k.slug], S.root ? { root: S.root } : {}, 30000);
+      const show = TM.onMachine({ positional: ["agent", "kit", "show", k.slug] }, S.fleet);
+      const s = await hp(show.positional, S.root ? { root: S.root } : {}, 30000);
       k.detail = B.kitDetailOf(s.out);
     }
     S.kits = kits; S.kitErr = "";
@@ -96,7 +115,7 @@ async function runPreview(cx) {
     for (let guard = 0; guard < 6; guard++) {
       const key = callKey(S.draft);
       S.pvWanted = key;
-      const call = B.newCall(S.draft, { dryRun: true, root: S.root });
+      const call = TM.onMachine(B.newCall(S.draft, { dryRun: true, root: S.root }), S.fleet);
       const r = demo() ? sampleReply(call) : await hp(call.positional, call.options, 60000);
       S.preview = B.previewOf(r); S.pvKey = key; S.pvAt = Date.now();
       cx?.notify();
@@ -131,7 +150,7 @@ export async function draftIt(cx) {
   if (S.drafting || !job) return;
   S.drafting = true; S.draftErr = ""; cx?.notify();
   try {
-    const call = B.draftCall(job, { from: S.draft.from, root: S.root });
+    const call = TM.onMachine(B.draftCall(job, { from: S.draft.from, root: S.root }), S.fleet);
     const r = demo() ? { ok: true, out: "", err: "", json: SAMPLE_DRAFT } : await hp(call.positional, call.options, 180000);
     const x = B.draftOf(r);
     if (!x.ok) { S.draftErr = x.refused; return; }
@@ -149,7 +168,14 @@ export async function saveAgent(cx) {
   if (S.saving || B.saveBlockers(S.draft, checked()).length) return;
   S.saving = true; S.saved = null; S.saveErr = ""; cx?.notify();
   try {
-    const call = B.newCall(S.draft, { dryRun: false, scope: S.scope, why: val("why"), root: S.root });
+    let { root, fleet } = S;
+    if (S.scope === "project" && !root && !demo()) {
+      const f = await projectFolder(S.slug);
+      if (!f.root) { S.saveErr = f.err; return; }
+      ({ root, fleet } = f);
+    }
+    const made = B.newCall(S.draft, { dryRun: false, scope: S.scope, why: val("why"), root });
+    const call = S.scope === "project" ? TM.onMachine(made, fleet) : made;
     const r = demo() ? { ...sampleReply(call), json: { ...sampleReply(call).json, saved: true, path: `.fleet/agents/${S.draft.slug}.toml`, task: "P0.T1" } } : await hp(call.positional, call.options, 60000);
     const p = B.previewOf(r);
     if (p.saved) S.saved = { slug: S.draft.slug, scope: S.scope, line: B.savedLine(p, S.scope), path: p.path, task: p.task };
@@ -161,7 +187,7 @@ export async function useOnTask(cx) {
   if (S.using || !S.saved || !id) return;
   S.using = true; S.useErr = ""; S.usedOn = null; cx?.notify();
   try {
-    const call = B.useOnTaskCall(id, S.saved.slug, S.root);
+    const call = TM.onMachine(B.useOnTaskCall(id, S.saved.slug, S.root), S.fleet);
     const r = demo() ? { ok: true, out: `Task ${id} updated`, err: "" } : await hp(call.positional, call.options, 60000);
     if (r.ok) S.usedOn = { task: id, slug: S.saved.slug }; else S.useErr = String(r.err || r.out || "fleetctl gave no reason").split(/\r?\n/)[0].replace(/^fleetctl plan set:\s*/, "");
   } finally { S.using = false; cx?.notify(); }
@@ -181,7 +207,7 @@ export function devBuilder(op, arg = "") {
 async function devBuilderNow(op, arg) {
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
   // Open first: waiting for the project's folder before opening left the builder shut for up to 90 s (task P30.SS2.SH4.T3).
-  if (!S.open || op === "new") openBuilder({ root: S.root, rows: S.rows }); // `new` always starts a blank draft
+  if (!S.open || op === "new") openBuilder({ root: S.root, rows: S.rows, fleet: S.fleet }); // `new` always starts a blank draft
   if (!demo()) await until(() => S.root, 90000); // the project's folder, given by the page once its list is read
   await loadBuilder();
   await until(() => S.inputs.slug);
@@ -383,7 +409,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(button(t, "mp-bld-save-btn", S.saving ? "Saving…" : "Save template", (_e, cx2) => { saveAgent(cx2); }, { primary: !S.saved, disabled: S.saving || blockers.length > 0 }))
       .child(div().id("mp-bld-save-why").flex_1().min_w(0).pt(T.sp.xs).text_size(T.text.sm).text_color(whyNot === "Checking…" ? t.muted : WARN).whitespace_normal().child(whyNot))
-      .child(button(t, "mp-bld-reset", "Start over", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { ghost: true })));
+      .child(button(t, "mp-bld-reset", "Start over", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows, fleet: S.fleet }); cx2.notify(); }, { ghost: true })));
 
   // "Use on a Task...": after a save for this project the template exists, so a Task can name it as its agent.
   const useBox = v_flex().id("mp-bld-use").px(T.pad.card).py(T.sp.lg).gap(T.sp.sm).border_t_1().border_color(t.border)

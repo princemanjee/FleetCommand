@@ -4,6 +4,7 @@
 // A fake core stands in for the terminal core, so nothing is started.
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -52,11 +53,8 @@ const bin = join(base, "bin");
 const fleetHome = join(base, "fleet-home");
 const ANSWER = join(base, "answer");
 const SECRET = "sk-proj-***QZ7XW";
-const saved = {
-  PATH: process.env.PATH,
-  FLEET_HOME: process.env.FLEET_HOME,
-  FLEETCTL_NO_SIGNIN_CHECK: process.env.FLEETCTL_NO_SIGNIN_CHECK,
-};
+const NAMES = ["PATH", "FLEET_HOME", "FLEETCTL_NO_SIGNIN_CHECK"];
+const saved: Record<string, string | undefined> = {};
 
 const SAYS = {
   key: `Logged in using an API key - ${SECRET}`,
@@ -78,18 +76,24 @@ beforeAll(() => {
     `#!/bin/sh\n[ "$1 $2" = "login status" ] && cat '${ANSWER}' >&2\n`,
   );
   chmodSync(codex, 0o755);
+});
+// The environment is the whole run's: set before each test and put back after it.
+beforeEach(() => {
+  for (const name of NAMES) saved[name] = process.env[name];
   process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
   process.env.FLEET_HOME = fleetHome;
   delete process.env.FLEETCTL_NO_SIGNIN_CHECK;
+  settings({});
+  signedInWith("silent");
 });
-beforeEach(() => settings({}));
-afterAll(() => {
-  for (const [name, value] of Object.entries(saved)) {
+afterEach(() => {
+  for (const name of NAMES) {
+    const value = saved[name];
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
-  rmSync(base, { recursive: true, force: true });
 });
+afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const CODEX = (): ShipClass => findShipClass("codex") as ShipClass;
 const noSleep = { sleep: async () => {}, now: () => 0 };

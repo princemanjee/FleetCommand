@@ -634,15 +634,25 @@ function machinesOf(values, here) {
 }
 
 /**
- * `bug list --json` of each machine, from the `bugs` values and the Tasks they name: [{ fleet, ok, json: { bugs }, err }].
- * A bug's state is read from its Task as src/bugs.ts viewOf does: open while the Task waits, fixing while it is worked or
- * in review, closed when it is done (the day it was completed).
+ * `bug list --json` of each machine, from the `bugs` values: [{ fleet, ok, json: { bugs }, err, unsent, unread }]. Each bug
+ * comes with the state src/bugs.ts viewOf gave it on its own machine (task P30.SS2.SH2.T2); only one put without a state has
+ * it read from its Task. `unsent`: the machine never said that its bugs were sent (its watcher runs an older build), so its
+ * list says nothing; `unread`: its projects whose bugs it could not read.
  */
 export function liveBugs(values, { here } = {}) {
   const by = new Map(machinesOf(values, here).map((m) => [m, []]));
+  const sent = new Map(); // machine -> the names of its unread projects
   for (const [k, b] of values.entries("bugs")) {
     const p = splitKey(k);
     if (!p || !b || typeof b !== "object") continue;
+    if (p.spacedock === "_") {
+      if (p.id === "sent") sent.set(p.machine, arr(b.unread).map(str));
+      continue;
+    }
+    if (b.state) {
+      (by.get(p.machine) ?? by.set(p.machine, []).get(p.machine)).push({ ...b });
+      continue;
+    }
     const t = obj(values.get("tasks", key(p.machine, p.spacedock, str(b.task))));
     const status = t.status ? str(t.status) : "missing";
     (by.get(p.machine) ?? by.set(p.machine, []).get(p.machine)).push({
@@ -653,7 +663,7 @@ export function liveBugs(values, { here } = {}) {
   }
   const up = (m) => obj(values.get("fleet", key(m, "_", "machine"))).reachable !== false;
   return [...by].map(([m, bugs]) => (up(m)
-    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "" }
+    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "", unsent: !sent.has(m), unread: sent.get(m) ?? [] }
     : { fleet: fleetOf(m, here), ok: false, json: null, err: "not reachable" }));
 }
 

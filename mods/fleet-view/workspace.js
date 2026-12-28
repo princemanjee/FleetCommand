@@ -129,12 +129,14 @@ export class Workspace {
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
     repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && this.project?.slug === v.slug && !prsLoaded(v.slug)) { loadPrs(cx, this.project); cx.notify(); } }, claimJob("view.prs"));
-    // The Map in Artifacts draws the pictures near the part on screen; one who scrolled on gets the next (T101).
+    // The Map in Artifacts (T101) and the plan's rows (P30.SS2.SH2.T3) are drawn near the part on screen; one who scrolled on gets
+    // the next.
     try { this.pageScroll = ScrollHandle.new(); } catch {}
+    this.bandFollowed = true; // a view kept over a reload of this file has no such look, and draws all (planeditview.js drawnPart)
     repeat(cx, 100, (cx) => {
-      if (this.bandDrawn == null || view().kind !== "artifacts") return;
+      if (this.bandDrawn == null) return;
       const b = this.pageBand();
-      if (b && Math.abs(b.top - this.bandDrawn) > 200) cx.notify();
+      if (b && Math.abs(b.top - this.bandDrawn) > (this.bandStep ?? 200)) cx.notify();
     }, claimJob("view.band"));
     startDailyReport(cx);
   }
@@ -149,10 +151,11 @@ export class Workspace {
       return high > 0 ? { top, bottom: top + high } : null;
     } catch { return null; } // no handle, or one that was released
   }
-  // The page's own scroll, followed while a page asked where it stands (pageBand).
+  // The page's own scroll. Followed on every page, for all of them share it: one that was followed on some pages only stood in two
+  // places, and a page opened where the reader had left another one.
   pageArea(body) {
     const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);
-    return scrollY("mp-view-scroll", this.bandDrawn != null ? area.track_scroll(this.pageScroll) : area);
+    return scrollY("mp-view-scroll", this.pageBand() ? area.track_scroll(this.pageScroll) : area);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
   navPush(item) { (K(this).nav ??= []).push(item); }
@@ -372,6 +375,7 @@ export class Workspace {
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     this.side = null; this.sideW = 0; // an open plan item's panel (takeSide), set by the page as it is drawn
+    this.bandDrawn = null; // set by a page that draws only what is near the part on screen (pageBand)
     let body;
     const wait = livePageWait();
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
@@ -403,7 +407,7 @@ export class Workspace {
     else if (v.kind === "secrets") body = secretsView(this, t);
     else if (v.kind === "settings") body = settingsView(this, t);
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
-    else if (v.kind === "artifacts") { this.bandDrawn = null; body = artifactsView(this, t, cx); }
+    else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
     else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
     else if (v.kind === "shipslog") body = shipslogView(this, t, cx);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
