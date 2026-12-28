@@ -327,11 +327,15 @@ export const currentSlug = () => { const v = shared("mp.view"); return (v?.kind 
 // project: the next spacedock is picked only to have a page to show, and must not move the owner to its space
 // (task P8.SS1.SH1.T10: deleting a scratch project switched his active space to FleetCommand).
 export function selectProject(slug, tab, opts = {}) {
+  const planned = (k) => k === "plan" || k === "board";
+  // Task P30.SS2.SH4.T12: the First Mate's plan is FleetCommand's, so that page opens.
+  if (planned(tab) && !demo()) slug = planSlugOf(slug) ?? slug;
   setShared("mp.project", slug);
   const v = view();
   // The tab carries over to the next spacedock, except an agent's page: that agent is the last spacedock's
-  // (task 154: the header said "agent" over the new spacedock's Overview).
-  const kept = v.kind === "project" && v.tab !== "agent" ? v.tab : null;
+  // (task 154: the header said "agent" over the new spacedock's Overview). Nor does Plan to a space that has no plan of its own:
+  // the First Mate's, opened from a project's Plan, said "not inside a git repository: .".
+  const kept = v.kind === "project" && v.tab !== "agent" && !(planned(v.tab) && !demo() && planSlugOf(slug) !== slug) ? v.tab : null;
   setShared("mp.view", { kind: "project", slug, tab: tab ?? kept ?? "overview" });
   // The terminals always follow the selected project. Several places select a project without
   // switching the window to its space, which left the terminal area on the last space shown (for example
@@ -2598,6 +2602,20 @@ export function projectKind(p) {
   return "real";
 }
 export const isEngineProject = (p) => projectKind(p) === "real";
+/**
+ * Whose plan the Plan row and tab of `p` (a project or a slug) show, as a slug: its own; FleetCommand's for the First Mate's space,
+ * which has none of its own; null for any other space (task P30.SS2.SH4.T12: fleetctl was asked there with no folder, and the page
+ * said "not inside a git repository: ."). This machine's copy of FleetCommand goes first.
+ */
+export function planSlugOf(p) {
+  const slug = String((typeof p === "string" ? p : p?.slug) ?? "");
+  if (isEngineProject(p)) return slug || null;
+  if (!isFirstMateSpace(p)) return null;
+  let all = [];
+  try { all = liveUsable() ? liveProjectsNow() : [...SPACEDOCK_CACHE.values()]; } catch {}
+  const mine = all.filter((x) => !x.loose && String(x.name).toLowerCase() === "fleetcommand");
+  return (mine.find((x) => isLocalFleet(x.fleet)) ?? mine[0])?.slug ?? null;
+}
 // One sentence saying why an engine action does not apply to this kind, and where to go instead.
 export function engineRefusal(p, what = "This project") {
   const k = projectKind(p);
@@ -4234,9 +4252,9 @@ export function sentLineState(e, now = Date.now(), busy = true) {
   // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
   // until it lands.
   if (e?.saving) return { kind: "waiting", text: "Saving…" };
-  if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
+  if (e?.failed) return { kind: "failed", text: e.input && !e.once ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   // Task P30.SS1.SH1.T96: nothing was typed, and it is not lost.
-  const whose = String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
+  const whose = e?.once ? String(e.to) : String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
   if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : `Kept · ${whose} is not running; it gets this line when it is back` };
   if (e?.wait) {
     const age = now - new Date(e.ts).getTime();
@@ -5525,6 +5543,31 @@ export function terminalOnShow() {
     if (pn) address = String(pn.terminal);
   } catch {}
   return { space: sp?.name ?? null, tab: tab?.name ?? null, address };
+}
+/**
+ * The agent whose terminal is on show (task P30.SS2.SH4.T12), or null for a page, a plain shell or the watcher: { address, name,
+ * machine, role, slug }. `address` is as `hc` takes it ("<machine>/t7" on another machine), `machine` null here, `role` a First
+ * Mate's or the Orchestrator's, `slug` the project or the Herdr space its lines belong to.
+ */
+export function agentOnShow(term = terminalOnShow()) {
+  if (demo() || !term?.address) return null;
+  const same = (x) => String(x?.address) === term.address;
+  let sp = null, t = null, a = null;
+  try { sp = activeSpace(); } catch {}
+  try { t = (terminals() ?? []).find(same) ?? null; } catch {}
+  try { a = (agents() ?? []).find(same) ?? null; } catch {}
+  const cut = term.address.indexOf("/");
+  const machine = cut > 0 ? term.address.slice(0, cut) : sp?.machine ?? null;
+  const address = cut > 0 || !machine ? term.address : `${machine}/${term.address}`;
+  const rec = terminalRecord(address), role = t?.labels?.["fleet.role"] ?? rec?.role ?? null;
+  if (role === "watcher" || (t && noAgent(terminalState(t)))) return null;
+  if (!a && !(t && isAgentTerminal(t)) && !rec?.role) return null; // a shell, or a program that is no agent
+  const dock = t?.labels?.["fleet.spacedock"] || rec?.spacedock || null;
+  return {
+    address, machine, name: String(t?.name || rec?.name || a?.name || term.tab || address),
+    role: role === FIRST_MATE_ROLE || role === ORCHESTRATOR ? role : null,
+    slug: dock ? spacedockSlug(machine, dock) : sp ? `herdr-${String(sp.id).replace(/[^A-Za-z0-9]+/g, "-")}` : null,
+  };
 }
 /** The header's breadcrumb for a terminal on show: "Terminals", its space, its tab (the parts that are known). */
 export const terminalCrumbs = (term) => ["Terminals", term?.space, term?.tab].filter((x) => x != null && String(x) !== "").map(String);
