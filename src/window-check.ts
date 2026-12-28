@@ -20,6 +20,7 @@
 import type { ButtonsRow, Control } from "./window-check-buttons.ts";
 import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
+  FEW_UNSEEN,
   isCutOff,
   isLoading,
   type Known,
@@ -35,6 +36,7 @@ import {
   staleBesideLive,
   type Truth,
   textsInPicture,
+  withoutFigures,
 } from "./window-check-proof.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
@@ -74,6 +76,12 @@ export interface Capture {
   read?: Read;
   /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
   overlays?: string[];
+  /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
+  late?: boolean;
+  /** A value that was still "…" at the limit and came while it was waited for: its label and the dots. */
+  lateValue?: string;
+  /** The side list had stopped at this width, short of its own; it was folded and unfolded before this picture. */
+  narrow?: number;
   /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
   shown?: boolean;
 }
@@ -180,7 +188,10 @@ export interface Finding {
   rule: Rule;
   second: number;
   part: string;
+  /** What is wrong, in words that are the same in every run: a known-faults line names them exactly. */
   text: string;
+  /** What belongs to it and differs from one run to the next: a list of names, a count, what the reader read. */
+  detail?: string;
   /** "unproven": nothing wrong was seen, but it could not be proven right. Left out: wrong (red). */
   level?: "unproven";
   /** The Task that will fix it, when the known-faults file lists this fault: it stays red and does not fail the run. */
@@ -200,6 +211,22 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/** The side list's widths, folded and open (mods/fleet-view/toolbar.js LEFT). */
+export const SIDE_LIST = { folded: 48, open: 268 };
+/** Whether the side list stands between its two widths: a slide that did not reach its end. */
+export const stoppedShort = (width: number | undefined): boolean =>
+  width !== undefined &&
+  // Two pixels short is enough: every text beside it stands elsewhere, and the reader reads some of them otherwise.
+  width > SIDE_LIST.folded + 1 &&
+  width < SIDE_LIST.open - 1;
+/** The values of the page that still are "…": each label with the dots drawn after it, as a finding says them. */
+export const waitingValues = (parts: Part[]): string | undefined => {
+  const words = parts.find((p) => p.part.startsWith("view"))?.words ?? [];
+  const out = words.flatMap((w, i) =>
+    w.trim() === "…" ? [`"${(words[i - 1] ?? "").trim()} …"`] : [],
+  );
+  return out.length > 0 ? [...new Set(out)].join(", ") : undefined;
+};
 /** The seconds after opening a page at which the window is recorded. */
 export const SECONDS = [1, 3, 10];
 
@@ -776,6 +803,59 @@ export function asShown(spec: PageSpec, shots: Capture[]): Capture[] {
   );
 }
 
+/** The chat stands open beside the page: folded to its strip it has no title. */
+const chatOpen = (c: Capture): boolean =>
+  c.parts.some((p) => p.part === "chat" && p.words.includes("Chat"));
+
+/**
+ * The lines of the picture a part can stand in: the status bar and the bottom line are at the foot of the window, the
+ * header and the logo at its head, the side list at its left and the chat at its right. A cut "sample-sh…" in the middle
+ * of the page is not the status bar's. A line the reader drew over two parts counts for both.
+ */
+function bandOf(read: Read, part: string, c: Capture, full = false): Read {
+  const chat = !full && chatOpen(c);
+  // The status bar's row: the frame of the LCARS look has a line of its own under it.
+  const foot = c.parts.some((p) => p.part === "lcars-bottom") ? 0.93 : 0.97;
+  const { width, height } = read;
+  const role = part.split(" ")[0] as string;
+  type Line = { x: number; y: number; w: number };
+  // The open chat has the last fifth of the window: neither the page nor the header reaches into it.
+  const beside = (l: Line) => !chat || l.x < 0.79 * width;
+  const IN: Record<string, (l: Line) => boolean> = {
+    status: (l) => l.y > 0.9 * height,
+    "lcars-bottom": (l) => l.y > 0.9 * height,
+    header: (l) => l.y < 0.13 * height && beside(l),
+    view: (l) => beside(l) && l.y < foot * height,
+    lights: (l) => l.y < 0.13 * height,
+    "lcars-top": (l) => l.y < 0.13 * height,
+    sidebar: (l) => l.x < 0.27 * width && l.y < foot * height,
+    chat: (l) => l.x + l.w > 0.78 * width && l.y < foot * height,
+  };
+  const inBand = IN[role];
+  if (inBand === undefined) return read;
+  return {
+    ...read,
+    lines: read.lines.filter(inBand),
+    ...(read.whole === undefined ? {} : { whole: read.whole.filter(inBand) }),
+    // What every reading found, wherever it stands: a text is not gone because one reading missed it.
+    texts: read.texts ?? read.lines.map((l) => l.text),
+  };
+}
+
+/**
+ * Whether a part whose draw was stopped is whole in the last picture: it has words, no draw of it is open, no red bar was
+ * read, and for a page the one that stands there is not another (then the page asked for never came).
+ */
+function drawnAgain(captures: Capture[], part: string, bar: string[]): boolean {
+  const last = captures.at(-1);
+  if (last === undefined || last.read === undefined || bar.length > 0)
+    return false;
+  const now = part.startsWith("view")
+    ? partOf(last, "view")
+    : last.parts.find((p) => p.part === part);
+  return now !== undefined && now.words.length > 0 && !now.drawing;
+}
+
 /**
  * One page held against the made-up fleet: what is wrong (red), what could not be proven, and what was proven. A rule is
  * reported once for each part.
@@ -790,11 +870,24 @@ export function provePage(
   const out: Finding[] = [];
   const proven: string[] = [];
   const seen = new Set<string>();
-  const open = (rule: Rule, c: Capture, part: string, text: string) => {
+  const open = (
+    rule: Rule,
+    c: Capture,
+    part: string,
+    text: string,
+    detail?: string,
+  ) => {
     const key = `open|${rule}|${part}|${text}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ rule, second: c.second, part, text, level: "unproven" });
+    out.push({
+      rule,
+      second: c.second,
+      part,
+      text,
+      ...(detail === undefined ? {} : { detail }),
+      level: "unproven",
+    });
   };
   // A rule is said once for each part; `more` keeps two findings of one rule apart (slow at 3 s, not whole at 10 s).
   const add = (
@@ -803,14 +896,42 @@ export function provePage(
     part: string,
     text: string,
     more = "",
+    detail?: string,
   ) => {
     const key = `${rule}|${part}|${rule === "count" ? text : more}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ rule, second: c.second, part, text });
+    out.push({
+      rule,
+      second: c.second,
+      part,
+      text,
+      ...(detail === undefined ? {} : { detail }),
+    });
   };
+  // A draw that Herdr stopped at its 50 ms and that was then drawn again whole: which page meets it is chance (it goes by
+  // the clock, so a busy machine has more). It is one fault of the frame; a page that stays broken keeps its own.
+  const stopped = (c: Capture, part: string) =>
+    add(
+      "interrupted",
+      c,
+      "draws",
+      "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+      "",
+      `the ${partName(part)}`,
+    );
   for (const c of captures) {
     const atLimit = c.second >= LIMITS.complete;
+    // One fault of the frame, whichever page it met: where a slide stops goes by the clock.
+    if (c.narrow !== undefined)
+      add(
+        "picture",
+        c,
+        "slides",
+        "the side list's slide stopped before its end, between folded and open",
+        "narrow",
+        `it stopped at ${c.narrow}: folded is ${SIDE_LIST.folded}, open ${SIDE_LIST.open}`,
+      );
     if (c.withheld !== undefined)
       out.push({
         rule: "private",
@@ -840,22 +961,32 @@ export function provePage(
         part !== `view ${spec.view}`
       )
         continue;
+      if (drawnAgain(captures, part, bar)) {
+        stopped(c, part);
+        continue;
+      }
       add(
         "interrupted",
         c,
         part,
-        `a draw of the ${partName(part)} was cut off; ${
-          bar.length
-            ? `the bar in the picture says: ${bar
-                .slice(0, 2)
-                .map((t) => `"${t}"`)
-                .join(" ")}`
-            : "no bar's text was read in the page's pictures"
-        }`,
+        // A field that is used after the runtime let it go is a fault of its own kind; the rest of the bar's words are
+        // read from the picture, letter by letter, and differ from run to run.
+        bar.some((t) => /can no longer be rendered/i.test(t))
+          ? `a draw of the ${partName(part)} was cut off: it uses a field that was released, and a red bar says so`
+          : `a draw of the ${partName(part)} was cut off`,
+        "",
+        bar.length
+          ? `the bar in the picture says: ${bar
+              .slice(0, 2)
+              .map((t) => `"${t}"`)
+              .join(" ")}`
+          : "no bar's text was read in the page's pictures",
       );
     }
     for (const p of c.parts) {
-      if (p.drawing)
+      if (p.drawing && !atLimit && drawnAgain(captures, p.part, bar))
+        stopped(c, p.part);
+      else if (p.drawing)
         add(
           "interrupted",
           c,
@@ -921,12 +1052,42 @@ export function provePage(
           "loading",
           c,
           page.part,
+          // Grey bars with a reading line over them or without one: it is the same page that is not there yet.
           rest === 0
-            ? `the page shows only "${l}" after ${c.second} seconds`
+            ? `the page shows no words after ${c.second} seconds (grey bars)`
             : `the page shows little but "${l}" after ${c.second} seconds`,
+          "",
+          `it says "${l}"`,
         );
     }
     if (!atLimit) continue;
+    // How long a slow page takes is chance; that it has nothing to show after 3 seconds is one fault, said once.
+    if (c.late) {
+      const slow = `the page shows no words after ${LIMITS.content} seconds (grey bars)`;
+      const said = out.find((f) => f.text === slow);
+      const when = `it was still grey after ${c.second} seconds; the last picture is of second ${c.at ?? "?"}`;
+      if (said) said.detail = when;
+      else add("loading", c, page?.part ?? "view", slow, "", when);
+    }
+    // A value that came after the ten seconds: part of the page's being slow, where that is said; else a fault itself.
+    if (c.lateValue !== undefined) {
+      const slow = out.find(
+        (f) =>
+          f.rule === "loading" &&
+          f.text.startsWith("the page shows no words after"),
+      );
+      const when = `${c.lateValue} came only at second ${c.at ?? "?"}`;
+      if (slow) slow.detail = [slow.detail, when].filter(Boolean).join("; ");
+      else
+        add(
+          "loading",
+          c,
+          page?.part ?? "view",
+          `the ${partName(page?.part ?? "view")} still says ${c.lateValue} after ${c.second} seconds`,
+          "limit",
+          when,
+        );
+    }
     for (const role of REQUIRED) {
       // The plain look has no LCARS frame: its bottom line is not there to be missing.
       if (spec.look !== undefined && role.startsWith("lcars-")) continue;
@@ -956,7 +1117,21 @@ export function provePage(
           );
         } else if (isDash(w)) dashes.push(`"${w.trim()}"`);
       });
-      if (dashes.length === 1 && !/^"[^"]* [–—-]"$/.test(dashes[0] as string))
+      // The bar's own readings (CPU, RAM, Disk) come when they come: the check waited for them, and which are still
+      // missing on which page is chance. So it is one finding of the frame, in the same words wherever it was seen.
+      if (p.part === "status" && dashes.length > 0)
+        add(
+          "no value",
+          c,
+          p.part,
+          "the status bar shows a dash for a value",
+          "",
+          [...new Set(dashes)].join(", "),
+        );
+      else if (
+        dashes.length === 1 &&
+        !/^"[^"]* [–—-]"$/.test(dashes[0] as string)
+      )
         add(
           "no value",
           c,
@@ -1095,7 +1270,10 @@ export function provePage(
         "wrong page",
         c,
         "view",
-        `the page asked for is ${spec.view}, and the window shows ${page.part.replace(/^view ?/, "") || "a page without a name"}`,
+        // Which one it is depends on the page visited before it.
+        `the page asked for is ${spec.view}, and the window shows another`,
+        "",
+        `it shows ${page.part.replace(/^view ?/, "") || "a page without a name"}`,
       );
     else if (page !== undefined) proven.push(`the page is ${spec.view}`);
     if (spec.head !== undefined && header !== undefined) {
@@ -1207,18 +1385,19 @@ export function provePage(
           ...twoStates(p.words),
         ])
           add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
-      if (n.open.length)
+      // One finding for each: a line for one number excuses no other, and a new number is seen beside the listed ones.
+      const by = new Map<string, Set<string>>();
+      for (const o of n.open) {
+        const named = withoutFigures(o);
+        by.set(named, (by.get(named) ?? new Set()).add(o));
+      }
+      for (const [named, all] of [...by].sort(([a], [b]) => (a < b ? -1 : 1)))
         open(
           "number",
           c,
           p.part,
-          `${n.open.length} number${n.open.length === 1 ? "" : "s"} in the ${partName(p.part)} with no expected value: ${[
-            ...new Set(n.open),
-          ]
-            .slice(0, 12)
-            .join(
-              ", ",
-            )}${new Set(n.open).size > 12 ? ` and ${new Set(n.open).size - 12} more` : ""}`,
+          `a number in the ${partName(p.part)} with no expected value: ${named}`,
+          [...all].join(", "),
         );
     }
     if (right > 0)
@@ -1253,27 +1432,43 @@ export function provePage(
         words: page?.words ?? [],
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
+        ...(c.read ? { place: bandOf(c.read, "view", c, spec.full) } : {}),
       });
-      for (const w of pic.wrong) add("picture", c, "view", w, w.slice(0, 24));
-      for (const w of pic.open) open("picture", c, "view", w);
+      for (const w of pic.wrong)
+        add("picture", c, "view", w, w, pic.details[w]);
+      for (const w of pic.open) open("picture", c, "view", w, pic.details[w]);
       proven.push(...pic.proven);
+      // One or two texts of a part that the reader did not find: one thing not proven, said in the frame's row.
+      const missed = (part: string, texts: string[]) =>
+        open(
+          "picture",
+          c,
+          "reader",
+          "the text reader did not find one or two texts of a part in the picture, so cut text is not checked for those",
+          `the ${partName(part)}: ${texts.map((w) => `"${w}"`).join(", ")}`,
+        );
+      if (pic.missed) missed("view", pic.missed);
       // The texts of every other part are looked for in the picture too: the header and the side list count against
       // the page, the chat, the status bar and the bottom line against the frame. At full width the chat is the page.
       if (c.read !== undefined)
         for (const p of c.parts) {
           if (p === page || p.part.split(" ")[0] === "dialog") continue;
           const t = textsInPicture(
-            c.read,
+            bandOf(c.read, p.part, c, spec.full),
             p.words,
             [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
             c.parts.flatMap((x) => x.words),
           );
-          if (t.cut.length) add("picture", c, p.part, sayCut(t.cut), "cut");
-          if (t.dotted.length)
-            add("picture", c, p.part, sayDotted(t.dotted), "cut");
-          if (t.covered.length)
-            add("picture", c, p.part, sayCovered(t.covered), "covered");
-          if (t.unseen.length) open("picture", c, p.part, sayUnseen(t.unseen));
+          for (const s of [
+            ...sayCut(t.cut),
+            ...sayDotted(t.dotted),
+            ...sayCovered(t.covered),
+          ])
+            add("picture", c, p.part, s.text, s.text, s.detail);
+          for (const s of sayUnseen(t.unseen))
+            open("picture", c, p.part, s.text, s.detail);
+          if (t.unseen.length > 0 && t.unseen.length <= FEW_UNSEEN)
+            missed(p.part, t.unseen);
         }
     } else if (c.withheld === undefined)
       open(
@@ -1290,6 +1485,26 @@ export function provePage(
       part: "view",
       text: `the page was not recorded at ${LIMITS.complete} seconds`,
     });
+  // Where the page asked for never came, the window goes on showing the one before it, or none. What is right or wrong
+  // on that one is said in its own row; here it would name whatever happened to be open.
+  const last = captures.at(-1);
+  const stood = last && partOf(last, "view");
+  if (
+    spec.view !== undefined &&
+    stood !== undefined &&
+    stood.part !== `view ${spec.view}`
+  )
+    return {
+      findings: out.filter(
+        (f) =>
+          !f.part.startsWith("view") ||
+          f.part === `view ${spec.view}` ||
+          f.rule === "wrong page" ||
+          f.rule === "private" ||
+          f.rule === "missing",
+      ),
+      proven: [],
+    };
   return { findings: out, proven };
 }
 
@@ -1326,7 +1541,46 @@ const FRAME = [
   "chat",
   "status",
   "lcars-bottom",
+  // No parts of the window: the draws of all of them, the reading of their pictures, the columns that slide.
+  "draws",
+  "reader",
+  "slides",
 ];
+/** What goes by the clock or by the reader, not by the page or the look it met: one finding for all looks. */
+const ANY_LOOK = ["draws", "reader", "slides"];
+/** Puts those findings of the other looks' frame rows into the first look's, each once with every place it was met. */
+export function gatherLooks(rows: PageResult[]): void {
+  const first = rows.find((r) => r.spec.id === "frame");
+  for (const row of rows) {
+    if (first === undefined) break;
+    if (row === first || row.spec.id.split("@")[0] !== "frame") continue;
+    for (const f of row.findings.filter((x) => ANY_LOOK.includes(x.part))) {
+      const have = first.findings.find(
+        (x) => x.part === f.part && x.text === f.text,
+      );
+      if (have === undefined) first.findings.push(f);
+      else if (f.on) have.on = have.on ? `${have.on}; ${f.on}` : f.on;
+    }
+    row.findings = row.findings.filter((x) => !ANY_LOOK.includes(x.part));
+  }
+  // A page late at 3 seconds is late by its own reading, not by the look: said once, in the page's first row.
+  for (const row of rows) {
+    const [page, look] = row.spec.id.split("@");
+    if (look === undefined) continue;
+    const own = rows.find((r) => r.spec.id === page);
+    if (own === undefined) continue;
+    for (const f of row.findings.filter(isLate)) {
+      const where = `${row.spec.look?.name ?? look}: ${f.detail ?? "late as well"}`;
+      const have = own.findings.find(isLate);
+      if (have) have.detail = [have.detail, where].filter(Boolean).join("; ");
+      else own.findings.push({ ...f, detail: where });
+    }
+    row.findings = row.findings.filter((f) => !isLate(f));
+  }
+}
+/** The finding of a page that has no words yet at 3 seconds. */
+const LATE = `the page shows no words after ${LIMITS.content} seconds (grey bars)`;
+const isLate = (f: Finding) => f.rule === "loading" && f.text === LATE;
 /** The parts that change with the page but are drawn by the frame's code. */
 const SHARED = ["header", "sidebar"];
 const roleOf = (f: Finding) => f.part.split(" ")[0] as string;
@@ -1344,7 +1598,13 @@ export const FRAME_ROW: PageSpec = {
  * list.
  */
 export function judgeRun(
-  results: { spec: PageSpec; captures: Capture[] }[],
+  results: {
+    spec: PageSpec;
+    captures: Capture[];
+    /** The made-up fleet this page was read on, where the pages of one check were split over several. */
+    truth?: Truth;
+    known?: Known;
+  }[],
   truth: Truth,
   known?: Known,
 ): { rows: PageResult[] } {
@@ -1354,7 +1614,12 @@ export function judgeRun(
     const own: Finding[] = [];
     let n = 0;
     let open = 0;
-    const judged = provePage(r.spec, r.captures, truth, known);
+    const judged = provePage(
+      r.spec,
+      r.captures,
+      r.truth ?? truth,
+      r.known ?? known,
+    );
     for (const f of judged.findings) {
       if (!FRAME.includes(f.part.split(" ")[0] as string)) {
         own.push(f);
@@ -1368,7 +1633,8 @@ export function judgeRun(
       else frame.set(key, { f, pages: [r.spec.title] });
     }
     pages.push({
-      ...r,
+      spec: r.spec,
+      captures: r.captures,
       findings: own,
       frame: n,
       frameOpen: open,
@@ -1453,6 +1719,8 @@ export function sameTwice(first: PageResult[], again: PageResult[]): void {
           (f) =>
             f.rule !== "picture" &&
             f.rule !== "unstable" &&
+            // Late in one visit and not in the next: one finding for all looks says it (gatherLooks).
+            !isLate(f) &&
             f.level !== "unproven",
         )
         .map(
@@ -1485,7 +1753,12 @@ export function sameTwice(first: PageResult[], again: PageResult[]): void {
       rule: "unstable",
       second: 10,
       part: "view",
-      text: `the page did not give the same answer when visited again (${look.name})${onlyOne.length ? `. Only the first time: ${list(onlyOne)}` : ""}${onlyTwo.length ? `. Only the second time: ${list(onlyTwo)}` : ""}`,
+      text: `the page did not give the same answer when visited again (${look.name})`,
+      // What only one visit showed is a finding of that visit's own row, with words of its own.
+      detail: [
+        ...(onlyOne.length ? [`only the first time: ${list(onlyOne)}`] : []),
+        ...(onlyTwo.length ? [`only the second time: ${list(onlyTwo)}`] : []),
+      ].join(". "),
     });
   }
 }
@@ -1560,28 +1833,57 @@ export interface KnownFault {
   page: string;
   /** The place the fault is in, as the finding names it: "view bugs", "sidebar templates", "status". */
   part: string;
-  /** The finding's text, word for word. No pattern: a line excuses one fault, and nothing that only looks like it. */
+  /** The finding's text, word for word ({@link faultKey}). No pattern: a line excuses one finding, and nothing like it. */
   text: string;
   /** The Task that fixes it: it must be in the plan, and open. */
   task: string;
 }
+
+/** A Task in one of these states is closed: it excuses nothing. */
+export const CLOSED = ["done", "cancelled", "canceled", "closed", "dropped"];
+
+/**
+ * A finding's words with what differs from one run to the next by itself taken out: a day, a clock time, an age, a load
+ * of the computer. What else differs is in the finding's `detail` and never in its words.
+ */
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const DAY = new RegExp(
+  `\\b(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2} ${MONTH}(?: \\d{4})?|${MONTH} \\d{1,4})\\b`,
+  "gi",
+);
+const steady = (text: string): string =>
+  text
+    // A day too: the sample logs end today, so a line of yesterday would name yesterday's.
+    .replace(DAY, "<day>")
+    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, "<time>")
+    .replace(/\b\d+\s?(s|sec|m|min|h|d)\b( ago)?/g, "<age>")
+    .replace(/\b\d+(\.\d+)?%/g, "<share>");
+
+/** What makes a line and a finding the same: the check here and the landing gate (src/window-check-result.ts) both use it. */
+export const faultKey = (l: {
+  page: string;
+  part: string;
+  text: string;
+}): string => JSON.stringify([l.page, l.part, steady(l.text)]);
+
 export interface Held {
-  /** Faults no line of the file names: each fails the run. */
+  /** Faults no usable line of the file names: each fails the run. */
   fresh: { page: string; part: string; text: string }[];
-  /** What could not be proven. No line can excuse it: each fails the run. */
+  /** What could not be proven and no usable line names: each fails the run. */
   unproven: { page: string; part: string; text: string }[];
-  /** Lines whose fault was not seen in this run: each must be taken out of the file, and fails the run until then. */
+  /** Lines whose fault was not seen in this run: each can be taken out of the file. They do not fail the run. */
   gone: KnownFault[];
-  /** Lines of the file that cannot be used (no Task, no page, a broken expression): each fails the run. */
+  /** Lines of the file that excuse nothing (no Task, a closed one, no page). They do not fail the run themselves. */
   bad: string[];
   /** Lines that excused something in this run, with how many findings each. */
   used: { line: KnownFault; findings: number }[];
 }
 
 /**
- * Hold a run against the known-faults file. A listed fault stays red and is marked with its Task; it does not fail
- * the run. A finding no line lists fails it, and so does a line whose fault is gone. `pages` names the pages that were
- * visited: a line for a page that was not visited (a run with --page) is neither used nor gone.
+ * Hold a run against the known-faults file, by the rules of the landing gate (`judgeRuns`, src/window-check-result.ts).
+ * A listed finding, a fault or something not proven, keeps its colour and is marked with its Task; it does not fail the
+ * run. A finding no usable line lists fails it. A line whose fault is gone, and one that excuses nothing, are named. A
+ * line for a page that was not visited (a run with --page) is neither used nor gone.
  */
 export function holdKnown(
   rows: PageResult[],
@@ -1619,47 +1921,29 @@ export function holdKnown(
     lines.push({ line, n: 0 });
   }
   const seen = new Set(rows.map((r) => r.spec.id));
-  const same = (l: KnownFault, page: string, f: Finding) =>
-    l.page === page && l.part === f.part && l.text === f.text;
   for (const r of rows)
     for (const f of r.findings) {
       const at = { page: r.spec.id, part: f.part, text: f.text };
-      if (f.level === "unproven") {
-        out.unproven.push(at);
-        for (const l of lines.filter((x) => same(x.line, r.spec.id, f))) {
-          l.n = -1;
-          out.bad.push(
-            `${JSON.stringify(l.line)}: this is something not proven, not a fault: it cannot be excused`,
-          );
-        }
-        continue;
-      }
       // A fault of the run itself (a picture not taken, a true value not read) is never excused.
       const hit =
         f.part === "run"
           ? undefined
-          : lines.find((l) => l.n >= 0 && same(l.line, r.spec.id, f));
+          : lines.find((l) => faultKey(l.line) === faultKey(at));
       if (hit) {
         hit.n++;
         f.known = hit.line.task;
-      } else out.fresh.push(at);
+      } else (f.level === "unproven" ? out.unproven : out.fresh).push(at);
     }
   for (const l of lines) {
     if (l.n > 0) out.used.push({ line: l.line, findings: l.n });
-    else if (l.n === 0 && seen.has(l.line.page)) out.gone.push(l.line);
+    else if (seen.has(l.line.page)) out.gone.push(l.line);
   }
   return out;
 }
 
-/** A Task in one of these states is closed: it excuses nothing. */
-const CLOSED = ["done", "cancelled", "canceled", "closed", "dropped"];
-
-/** Whether the run passes: no new fault, nothing unproven, no line whose fault is gone, no bad line. */
+/** Whether the run passes: no new fault, and nothing unproven that is not listed. */
 export const heldPasses = (h: Held): boolean =>
-  h.fresh.length === 0 &&
-  h.unproven.length === 0 &&
-  h.gone.length === 0 &&
-  h.bad.length === 0;
+  h.fresh.length === 0 && h.unproven.length === 0;
 
 /** The lines of `mine` that `main` does not have word for word: the file may shrink, and may not grow or widen. */
 export function knownFaultsGrew(
@@ -1766,6 +2050,20 @@ function selfSection(r: Report): string {
   }</section>`;
 }
 
+/**
+ * The computer a run was made on, for the report (ticket G6): its system and parts, which tell one of the fleet's
+ * computers from another. Never its name: the report's pictures go into a public repository.
+ */
+export function machineRunOn(m: {
+  system: string;
+  arch: string;
+  cpu: string;
+  cores: number;
+  bytes: number;
+}): string {
+  return `${m.system}, ${m.arch}, ${m.cpu.trim()}, ${m.cores} cores, ${Math.round(m.bytes / 1024 ** 3)} GB`;
+}
+
 /** The report page: one row for each FleetView page, green or red, its pictures, and the words of the whole window. */
 export function renderReport(r: Report): string {
   const count = countRows(r.pages);
@@ -1779,7 +2077,7 @@ export function renderReport(r: Report): string {
           ? `<ul class="findings ${kind}">${fs
               .map(
                 (f) =>
-                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.on ? ` (${esc(f.on)})` : ""}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
+                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.detail ? ` <i>[${esc(f.detail)}]</i>` : ""}${f.on ? ` (${esc(f.on)})` : ""}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
               )
               .join("")}</ul>`
           : "";
@@ -1860,9 +2158,9 @@ ${
   r.held
     ? `<section class="held"><h2>Known faults</h2><p class="sum">${
         heldPasses(r.held)
-          ? "Every fault in this run is named in the known-faults file, word for word, with an open Task, and nothing is left unproven: the run passes. The rows of those faults stay red."
-          : `<b>The run fails:</b> ${r.held.fresh.length} fault${r.held.fresh.length === 1 ? "" : "s"} not in the known-faults file, ${r.held.unproven.length} thing${r.held.unproven.length === 1 ? "" : "s"} not proven, ${r.held.gone.length} line${r.held.gone.length === 1 ? "" : "s"} of the file whose fault is gone, ${r.held.bad.length} line${r.held.bad.length === 1 ? "" : "s"} that cannot be used.`
-      }</p><p class="sum">A line of the file names one page, one place, one exact text and an open Task. Something not proven cannot be excused.</p>${
+          ? "Every fault in this run, and everything not proven, is named in the known-faults file, word for word, with an open Task: the run passes. The rows of those faults stay red."
+          : `<b>The run fails:</b> ${r.held.fresh.length} fault${r.held.fresh.length === 1 ? "" : "s"} and ${r.held.unproven.length} thing${r.held.unproven.length === 1 ? "" : "s"} not proven are not in the known-faults file.`
+      }${r.held.gone.length + r.held.bad.length ? ` ${r.held.gone.length} line${r.held.gone.length === 1 ? "" : "s"} of the file whose fault was not seen, ${r.held.bad.length} that excuse${r.held.bad.length === 1 ? "s" : ""} nothing.` : ""}</p><p class="sum">A line of the file names one page, one place, one exact text and an open Task.</p>${
         r.held.used.length
           ? `<p class="head">Excused in this run (still red in its row):</p><table class="words">${r.held.used.map((u) => `<tr><th>${esc(u.line.page)}</th><td>${esc(u.line.task)}, ${esc(partName(u.line.part))}: ${esc(u.line.text)}</td></tr>`).join("")}</table>`
           : `<p class="sum">No page is excused.</p>`
@@ -1872,11 +2170,11 @@ ${
           : ""
       }${
         r.held.unproven.length
-          ? `<p class="head">Not proven (${r.held.unproven.length}): each needs an expected value or a proof, not a line in the file.</p><ul class="findings open">${r.held.unproven.map((f) => `<li><a href="#page-${attr(f.page)}">${esc(f.page)}</a>: ${esc(f.text)}</li>`).join("")}</ul>`
+          ? `<p class="head">Not proven, and not in the file (${r.held.unproven.length}): each needs an expected value, a proof, or a line with an open Task.</p><ul class="findings open">${r.held.unproven.map((f) => `<li><a href="#page-${attr(f.page)}">${esc(f.page)}</a>: ${esc(f.text)}</li>`).join("")}</ul>`
           : ""
       }${
         r.held.bad.length
-          ? `<p class="head">Lines that cannot be used:</p><ul class="findings wrong">${r.held.bad.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
+          ? `<p class="head">Lines that excuse nothing:</p><ul class="findings wrong">${r.held.bad.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
           : ""
       }${
         r.held.fresh.length

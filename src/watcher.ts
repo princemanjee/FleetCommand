@@ -84,6 +84,7 @@ import {
 } from "./first-mate-back.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
+import { createNewsRuntime, NEWS_EVERY_MS, newsPass } from "./fleet-news.ts";
 import {
   containerSelf,
   look,
@@ -711,6 +712,11 @@ export interface WatchOptions {
    * `unhandled_raise_minutes`.
    */
   unhandledMs?: number | null;
+  /**
+   * How often the team chat is told what is going on (task P30.SS2.SH5.T7, src/fleet-news.ts); `null` never. Default
+   * 10 s. The fleet setting `team_news` turns it off. It wakes no agent.
+   */
+  newsMs?: number | null;
   /**
    * How often accepted Tasks are counted by kind and a template is proposed for work that repeats (task P29.SS3.SH1.T1,
    * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
@@ -1566,6 +1572,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastQuestions = 0;
   let lastUnhandled = 0;
   const unhandledRuntime = createUnhandledRuntime();
+  let lastNews = 0;
+  const newsRuntime = createNewsRuntime();
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
   let lastRepeats = Date.now();
@@ -1888,6 +1896,18 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           log: o.log,
         }).catch((e) =>
           o.log?.(`unhandled: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
+      if (
+        o.newsMs !== null &&
+        Date.now() - lastNews >= (o.newsMs ?? NEWS_EVERY_MS)
+      ) {
+        lastNews = Date.now();
+        await newsPass(newsRuntime, {
+          fleetHome: sweepHome,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`news: ${e instanceof Error ? e.message : String(e)}`),
         );
       }
       if (

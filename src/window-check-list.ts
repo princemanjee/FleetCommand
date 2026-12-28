@@ -643,31 +643,6 @@ export const UNDRAWN: [
     "fleetctl task show <id>",
   ],
   [
-    "secrets",
-    "mp-sec-hide-*",
-    "Hide the value of a secret",
-    "The value is hidden.",
-  ],
-  [
-    "secrets",
-    "mp-sec-show-*",
-    "Show the value of a secret",
-    "The value is shown and hides again by itself. Never in a picture.",
-  ],
-  [
-    "secrets",
-    "mp-sec-copy-*",
-    "Copy the value of a secret",
-    "It is on the clipboard and is cleared again by itself.",
-  ],
-  [
-    "secrets",
-    "mp-sec-edit-*",
-    "The pencil of a secret",
-    "The form with that secret.",
-    "fleetctl secret list --json",
-  ],
-  [
     "toolbar",
     "mp-ed-again",
     '"Open Again" of the editor',

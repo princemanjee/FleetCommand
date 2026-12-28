@@ -124,9 +124,9 @@ import {
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import { testLockPath, testQueueNow } from "./test-lock.ts";
 import type { WakeEntry } from "./wake-queue.ts";
+import { landingGateAnywhere } from "./window-check-fetch.ts";
 import {
   branchChange,
-  landingGate,
   recordRefusal,
   WindowProofError,
 } from "./window-proof.ts";
@@ -512,7 +512,9 @@ export async function enqueueLanding(
 ): Promise<LandEntry> {
   // The window-proof gate on every way into the queue (task P10.SS1.SH1.T235): a FleetView change
   // with no proof on its head is never queued, whoever accepted it. Its merge is gated again.
-  const refused = isSyncTask(task) ? undefined : landingGate(root, task);
+  const refused = isSyncTask(task)
+    ? undefined
+    : await landingGateAnywhere(root, task, popts(o));
   if (refused !== undefined) {
     await recordRefusal(root, task, "land", refused, popts(o));
     throw new WindowProofError(`not queued: ${refused.message}`);

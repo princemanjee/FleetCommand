@@ -2,6 +2,7 @@
 // importing `mods/fleet-view/*.js` in the same `bun test` process share one complete
 // module registry and never collide on partial mocks.
 import { mock } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { shownText } from "../src/screen-check-host.ts";
@@ -377,6 +378,17 @@ export function resetSharedStore(): void {
  * place (plain objects, arrays, Maps and Sets, however deep); a global first made in between is removed.
  */
 export function keepModState(): () => void {
+  // A module loaded after the snapshot has its global removed at the end, while Bun 1.4.2 (Windows) keeps the module for the
+  // next file: every part that makes a global is loaded first.
+  const dir = `${import.meta.dir}/../mods/fleet-view`;
+  for (const f of readdirSync(dir))
+    if (
+      f.endsWith(".js") &&
+      /^const \w+ = \(?globalThis\.__fv\w+ \?\?=/m.test(
+        readFileSync(`${dir}/${f}`, "utf8"),
+      )
+    )
+      require(`${dir}/${f}`);
   const g = globalThis as unknown as Record<string, unknown>;
   const names = () => Object.keys(g).filter((k) => k.startsWith("__fv"));
   const undo: Array<() => void> = [];

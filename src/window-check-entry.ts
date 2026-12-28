@@ -3,8 +3,9 @@
 // when it is on disk beside the source, as src/dev-entry.ts loads the dev commands: a compiled fleetctl holds none of
 // it, and a copy of src/ alone (the pre-commit hook's own test makes one) still type checks.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { recordCheck } from "./window-check-fetch.ts";
 
 export const WINDOW_CHECK_SOURCE_ONLY =
   "fleetctl window check: this check needs a source checkout; run `bun src/cli.ts window check` in the FleetCommand repository";
@@ -16,6 +17,8 @@ export async function runWindowCheckEntry(
   args: string[],
   io: Io,
   entry: string = join(import.meta.dir, "..", "dev", "window-check.ts"),
+  /** What keeps the result for the landing gate; a test puts a stand-in here. */
+  record: typeof recordCheck = recordCheck,
 ): Promise<number> {
   if (!existsSync(entry)) {
     io.err(WINDOW_CHECK_SOURCE_ONLY);
@@ -24,5 +27,25 @@ export async function runWindowCheckEntry(
   const mod = (await import(pathToFileURL(entry).href)) as {
     runWindowCheck: (args: string[], io: Io) => Promise<number>;
   };
-  return mod.runWindowCheck(args, io);
+  // The check starts itself more than once through this same command, on its throwaway fleets and for each window of a
+  // split check: only the first run records.
+  const again =
+    process.env.FLEET_WINDOW_CHECK_TREE ||
+    process.env.FLEET_WINDOW_CHECK_STORE ||
+    process.env.FLEET_WINDOW_CHECK_SHARE;
+  if (again || args.includes("--help") || args.includes("-h"))
+    return mod.runWindowCheck(args, io);
+  // The folder is chosen here and handed on: the report the landing gate's result is made of lies in it.
+  const at = args.indexOf("--out");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const out = resolve(
+    (at < 0 ? undefined : args[at + 1]) ??
+      join(".fleet", "window-check", stamp),
+  );
+  const { code, lines } = await record(
+    { checkout: join(import.meta.dir, ".."), argv: args, out },
+    () => mod.runWindowCheck(at < 0 ? [...args, "--out", out] : args, io),
+  );
+  for (const l of lines) io.out(l);
+  return code;
 }

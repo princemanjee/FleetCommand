@@ -28,12 +28,20 @@ export interface Control {
 export interface Step {
   part: string;
   name: string;
+  /** What stands on it, in part, where its name goes by its place. */
+  label?: string;
   text?: string;
   key?: string;
   /** Seconds before the next press. */
   wait?: number;
   /** Passed over where it is not there: the page may stand that way already. */
   maybe?: boolean;
+  /** The pointer is put on it and nothing is pressed: some buttons are there only under the pointer. */
+  hover?: boolean;
+  /** Passed over where this control is on the same part already: a second press would undo what is wanted. */
+  unless?: string;
+  /** Said in the run's notes when this step was needed: it goes round something the window does wrong. */
+  note?: string;
 }
 
 /** What must hold after the press. Everything given must hold. */
@@ -164,12 +172,17 @@ export function findControl(
 }
 export function findAll(
   parts: Part[],
-  step: { part: string; name: string },
+  step: { part: string; name: string; label?: string },
 ): Control[] {
+  const { label } = step;
   return parts
     .filter((p) => roleOf(p.part) === step.part)
     .flatMap((p) => p.controls ?? [])
-    .filter((c) => named(step.name, c.name));
+    .filter(
+      (c) =>
+        named(step.name, c.name) &&
+        (label === undefined || Boolean(c.label?.includes(label))),
+    );
 }
 
 /**
@@ -320,7 +333,9 @@ export function buttonFindings(row: ButtonsRow): Finding[] {
           rule: "button",
           second: 0,
           part: p.rule.part,
-          text: `the ${called(p.control)} was pressed: ${w}`,
+          // By its line, not by what stands on it: a control's own name may hold a time, and its label a count.
+          text: `"${p.rule.name}" (${p.rule.what}) was pressed: ${w}`,
+          detail: `the ${called(p.control)}`,
         }),
       ),
     ),
@@ -329,11 +344,45 @@ export function buttonFindings(row: ButtonsRow): Finding[] {
         rule: "button",
         second: 0,
         part: r.part,
-        text: `"${r.name}" (${r.what}) has a written expectation and was not on the page, so it was not pressed`,
+        text: notSeenText(r),
         level: "unproven",
       }),
     ),
   ];
+}
+
+/** What is said of a line whose control was on no picture. The landing gate knows the button by it. */
+export const notSeenText = (r: Pick<ButtonRule, "name" | "what">): string =>
+  `"${r.name}" (${r.what}) has a written expectation and was not on the page, so it was not pressed`;
+
+/** The rows of one page that several runs pressed a share of each, as one row. */
+export function joinButtons(rows: ButtonsRow[]): ButtonsRow {
+  const out: ButtonsRow = {
+    pressed: rows.flatMap((r) => r.pressed),
+    skipped: [],
+    alike: new Map(),
+    unwritten: [],
+    notSeen: [],
+  };
+  const had = new Set<string>();
+  for (const r of rows) {
+    for (const [rule, n] of r.alike)
+      out.alike.set(rule, Math.max(n, out.alike.get(rule) ?? 0));
+    for (const s of r.skipped)
+      if (!out.skipped.some((x) => x.rule === s.rule)) out.skipped.push(s);
+    for (const u of r.unwritten) {
+      const key = `${roleOf(u.part)}|${u.control.name}`;
+      if (!had.has(key)) out.unwritten.push(u);
+      had.add(key);
+    }
+  }
+  // A line that is not pressed was looked for in every share: it was on no picture only when none of them saw it.
+  const skippedIn = new Set(out.skipped.map((s) => s.rule));
+  for (const r of rows)
+    for (const rule of r.notSeen)
+      if (!skippedIn.has(rule) && !out.notSeen.includes(rule))
+        out.notSeen.push(rule);
+  return out;
 }
 
 /** A rule needs a sentence of what should be seen, and either what must hold after the press or why it is not pressed. */
@@ -342,7 +391,7 @@ export function badRules(rules: ButtonRule[] = RULES): string[] {
   const seen = new Set<string>();
   for (const r of rules) {
     const id = `${r.page}, ${r.part}: ${r.name}`;
-    const key = `${id}|${r.text ?? ""}|${r.key ?? ""}|${JSON.stringify(r.first ?? [])}`;
+    const key = `${id}|${r.label ?? ""}|${r.text ?? ""}|${r.key ?? ""}|${JSON.stringify(r.first ?? [])}`;
     if (seen.has(key)) out.push(`${id} is written twice`);
     seen.add(key);
     if (!/\S/.test(r.what) || !/\S/.test(r.see))
@@ -640,6 +689,11 @@ const agents = at("sidebar", "mp-act-agents");
 /** On a page of the whole width the chat is a strip at the right, and the side list a narrow bar. */
 const wide = at("sidebar", "mp-act-decisions");
 /** Texts of the made-up fleet that say which list or page is there. */
+/** The box for a program's path, by the name the window gives it (form.js: the placeholder of this kind of computer). */
+const PROGRAM_BOX =
+  process.platform === "win32"
+    ? "C:\\Program Files\\App\\app.exe"
+    : "/Applications/App.app";
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
 const asksInChat = [
@@ -651,6 +705,20 @@ const EDITOR =
   "it starts the editor of the person using this computer in a terminal, with their own files: no picture of it may be taken";
 const BROWSER =
   "it opens the browser or the Finder of the person using this computer: the window finds the system's own program, not the run's stand-in";
+/**
+ * After a tour the side list now and then comes back narrower than it was, and the "Tour" button has no room beside the
+ * name. Folded and unfolded, the list has its full width again.
+ */
+const TOUR_BUTTON = "mp-tutorial";
+const TOUR = [
+  at("lights", "mp-collapse-left", {
+    maybe: true,
+    unless: TOUR_BUTTON,
+    note: 'the side list came back narrower after a tour, with no room for "Tour": folded and unfolded',
+  }),
+  at("lights", "mp-logo-rail", { maybe: true, unless: TOUR_BUTTON }),
+  at("lights", TOUR_BUTTON),
+];
 const UNDER_TOUR =
   "it is there only during the tour, whose dark cover takes every press";
 const ONE_ASK =
@@ -787,7 +855,7 @@ const FORMS: ButtonRule[] = [
   fill(newTeam, "Team name", "The name of the team", "sample-team"),
   fill(
     [...newAssimilation, at("form", "mp-f-sp-add")],
-    "/Applications/App.app#2",
+    `${PROGRAM_BOX}#2`,
     "The second program to look at",
     "/tmp/Other.app",
   ),
@@ -982,7 +1050,7 @@ const FORMS: ButtonRule[] = [
   // ---- an Assimilation
   fill(
     newAssimilation,
-    "/Applications/App.app",
+    PROGRAM_BOX,
     "The program to look at",
     "/tmp/Sample.app",
   ),
@@ -1212,11 +1280,17 @@ const FORMS: ButtonRule[] = [
 ];
 const taskPanel = [
   at("sidebar", "mp-tr-p:local:sample-shop"),
-  at("sidebar", "mp-tr-p:*/tasks"),
+  // By its whole name: with `*` the first project of the list was opened, and the Task is not on that one's page.
+  at("sidebar", "mp-tr-p:local:sample-shop/tasks"),
+  // The page keeps the view it had: an earlier press may have left it on "By agent", which has no cards.
+  at("view", "mp-tm-kanban"),
   at("view", "mp-card-P1.SS2.SH1.T3"),
   at("chat", "mp-tp-tab-overview"),
 ];
-const waste = [at("sidebar", "mp-act-dash"), at("view", "mp-dk-t7")];
+const waste = [
+  at("sidebar", "mp-act-dash"),
+  at("view", "mp-dk-t*", { label: "Dollars wasted" }),
+];
 const FRAME: ButtonRule[] = [
   // ---- the icons at the left
   opens("tasks-page", "Tasks", "tasks-page"),
@@ -1696,6 +1770,24 @@ const FRAME: ButtonRule[] = [
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-collapse")] },
   ),
+  // The strip names an agent that ended after its Task in capitals; its lines stand before those of the agents at work,
+  // whose names begin the same way.
+  frame(
+    "chat",
+    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
+    "mp-cr-*P1.SS1.SH1.T1",
+    "An agent that ended, on the strip",
+    "The chat opens with its lines.",
+    { changes: "chat" },
+    { first: [at("chat", "mp-chat-collapse")] },
+  ),
+  frame(
+    "chat",
+    "mp-cs-*P1.SS1.SH1.T1",
+    "The conversation of an agent that ended",
+    "Its lines.",
+    { at: "chat", changes: "chat" },
+  ),
   frame(
     "chat",
     "mp-cr-cmd-*",
@@ -1909,7 +2001,8 @@ const FRAME: ButtonRule[] = [
     "mp-sb-fleet",
     '"5 agents" in the bottom bar',
     "The side list shows the agents.",
-    { at: "sidebar", shows: ["cmd-docs-1"], changes: "sidebar" },
+    // Not an agent by name: its project may stand folded in the list.
+    { at: "sidebar", shows: ["AGENTS", "sample-docs"], changes: "sidebar" },
   ),
   frame(
     "status",
@@ -2304,13 +2397,6 @@ const FRAME: ButtonRule[] = [
       "The answer is given.",
       asksInChat,
     ],
-    [
-      "mp-cs-P*",
-      "The conversation of an agent that ended",
-      "Its lines.",
-      undefined,
-      { at: "chat", changes: "chat" },
-    ],
   ]),
   frame(
     "chat",
@@ -2319,14 +2405,6 @@ const FRAME: ButtonRule[] = [
     "It is marked.",
     { at: "chat", shows: ["Chat"] },
     { first: asksInChat },
-  ),
-  frame(
-    "chat",
-    "mp-cr-P*",
-    "An agent that ended, on the strip",
-    "The chat opens with its lines.",
-    { changes: "chat" },
-    { first: [at("chat", "mp-chat-collapse")] },
   ),
   ...many("frame", "termpeek", [
     [
@@ -2429,7 +2507,10 @@ const FRAME: ButtonRule[] = [
     {
       first: [
         at("sidebar", "mp-tr-p:local:sample-docs"),
-        at("sidebar", "mp-tr-chev-p:local:sample-docs/agents"),
+        // Pressed where the agents are listed already, the arrow would fold them.
+        at("sidebar", "mp-tr-chev-p:local:sample-docs/agents", {
+          unless: "mp-tr-a:*",
+        }),
       ],
     },
   ),
@@ -2438,7 +2519,8 @@ const FRAME: ButtonRule[] = [
     "mp-tr-fl:filter",
     '"Showing one machine only" in the side list',
     "Every machine's projects are back.",
-    { at: "sidebar", shows: ["sample-docs", "sample-site"] },
+    // By the machine, not its project: the machine may stand folded.
+    { at: "sidebar", shows: ["sample-docs", "sample-pc"] },
     {
       first: [
         at("sidebar", "mp-act-topology"),
@@ -2469,7 +2551,7 @@ const FRAME: ButtonRule[] = [
     '"Next" in the tour',
     "The second step.",
     { at: "tour", shows: ["2 of"] },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "tour",
@@ -2477,7 +2559,7 @@ const FRAME: ButtonRule[] = [
     '"Back" in the tour',
     "The first step again.",
     { at: "tour", shows: ["1 of"] },
-    { first: [at("lights", "mp-tutorial"), at("tour", "mp-tour-next")] },
+    { first: [...TOUR, at("tour", "mp-tour-next")] },
   ),
   frame(
     "tour",
@@ -2485,7 +2567,7 @@ const FRAME: ButtonRule[] = [
     "The × of the tour",
     "The tour is over.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "tour",
@@ -2493,7 +2575,7 @@ const FRAME: ButtonRule[] = [
     '"Skip tour"',
     "The tour is over and the made-up fleet's own page is back.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   ...(
     [
@@ -2513,7 +2595,7 @@ const FRAME: ButtonRule[] = [
       what,
       `The tour shows step ${shows[0]}.`,
       { at: "tour", shows: [shows] },
-      { first: [at("lights", "mp-tutorial")], ...(key ? { key } : {}) },
+      { first: [...TOUR], ...(key ? { key } : {}) },
     ),
   ),
   frame(
@@ -2522,7 +2604,7 @@ const FRAME: ButtonRule[] = [
     "The arrow to the left in the tour",
     "The first step again.",
     { at: "tour", shows: ["1 of"] },
-    { first: [at("lights", "mp-tutorial"), at("tour", "mp-tour-next")] },
+    { first: [...TOUR, at("tour", "mp-tour-next")] },
   ),
   frame(
     "tour",
@@ -2530,7 +2612,7 @@ const FRAME: ButtonRule[] = [
     "Escape in the tour",
     "The tour is over.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "lcars-side",
@@ -2689,6 +2771,12 @@ const dialog = (
   more: More = {},
 ) => on(page)("view", name, what, see, { opens: "form" }, more);
 
+/** The form of a secret there is, opened from its row: "Edit" is drawn under the pointer only. */
+const editSecret = [
+  at("view", "mp-sec-sample-courier-token", { hover: true }),
+  at("view", "mp-sec-edit-sample-courier-token"),
+];
+
 const DASHBOARD: ButtonRule[] = [
   opensPage(
     "dashboard",
@@ -2702,7 +2790,16 @@ const DASHBOARD: ButtonRule[] = [
     "mp-dk-c-needs",
     'The tab "Needs you"',
     "Only what waits for the owner.",
-    { at: "view", shows: [ASK_STAGING], lacks: ["#P1.SS1.SH1.T3"] },
+    // The board further down names every Task that is worked on, where the rest of the page is shown: no text of a
+    // working Task can be held to be gone.
+    { at: "view", shows: [ASK_STAGING] },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-c-unseen",
+    'The tab "Finished, not looked at"',
+    "What was reported and nobody looked at: nothing here, and the page says so.",
+    { at: "view", shows: ["Nothing here."], lacks: [ASK_STAGING] },
   ),
   choice(
     "dashboard",
@@ -2780,7 +2877,14 @@ const TASKS: ButtonRule[] = [
     '"finished · show" under a project',
     "The finished Tasks are listed too.",
     { changes: "view" },
-    { first: [at("view", "mp-tasks-open-sample-shop")] },
+    {
+      first: [
+        at("view", "mp-tasks-open-sample-shop", {
+          maybe: true,
+          unless: "mp-tasks-fin-sample-shop",
+        }),
+      ],
+    },
   ),
   choice(
     "tasks",
@@ -3603,6 +3707,11 @@ const MORE_OF_PAGES: ButtonRule[] = [
     },
   ),
   ...planPanel("project-plan", "plan", [
+    // After "Move down" its card may be past the first cards of its column, behind "1 more".
+    at("view", "mp-plan-more-todo", {
+      maybe: true,
+      unless: "mp-plan-card-P1.SS2.SH1.T1",
+    }),
     at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),
   on("project-plan")(
@@ -4189,17 +4298,20 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ]),
   on("dashboard")(
     "view",
-    "mp-dk-t7",
+    "mp-dk-t*",
     'The tile "Dollars wasted"',
     "The failures that cost money.",
     { opens: "waste" },
+    // The tiles are numbered by their place, and "Spend today" is there only until the router's spend is read.
+    { label: "Dollars wasted" },
   ),
   on("dashboard")(
     "view",
-    "mp-dk-t8",
+    "mp-dk-t*",
     'The tile "Not landed"',
     "A notice says that all of it has landed.",
     { shows: ["Everything accepted has landed."] },
+    { label: "Not landed" },
   ),
   choice(
     "dashboard",
@@ -4358,6 +4470,23 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The bugs of every project: it is chosen already.",
     { changes: undefined, at: "view", shows: ["All projects"] },
   ),
+  choice(
+    "bugs",
+    "mp-bug-p-*",
+    "A project over the bugs",
+    "Only that project's bugs, and the choice is lit.",
+    {},
+    { each: true },
+  ),
+  on("bugs")(
+    "view",
+    "mp-bug-local_*",
+    "A bug in the list",
+    "The project's Tasks open, with the bug's Task beside the chat.",
+    { page: "project" },
+    // The page keeps the state chosen last, and no bug is in every state.
+    { each: true, first: [at("view", "mp-bug-s-all")] },
+  ),
   // ---- the Plan of a project
   choice(
     "project-plan",
@@ -4514,7 +4643,8 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"End now" on an override',
     "The override is off the list.",
     {},
-    { wait: 20 },
+    // After "Add override": before it there is none.
+    { wait: 20, late: 1 },
   ),
   choice(
     "project-activity",
@@ -4618,12 +4748,112 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Change" on a service',
     "The machines it can run on are shown under it.",
   ),
-  // ---- the secrets
+  // ---- the secrets. All of them are made up and lie in the run's own folder. Edit and Revoke are there only under the
+  // pointer. The secret that opens the store for the window itself is not taken away: the window would lose its data.
+  choice(
+    "tokens",
+    "mp-sec-show-*",
+    '"Show the value" of a secret',
+    "The value stands in the row and the button now hides it.",
+    { at: "view" },
+    { wait: 10 },
+  ),
+  on("tokens")(
+    "view",
+    "mp-sec-hide-*",
+    '"Hide the value" of a secret',
+    "The value is gone from the row.",
+    { changes: "view" },
+    { first: [at("view", "mp-sec-show-sample-courier-token", { wait: 3 })] },
+  ),
+  on("tokens")(
+    "view",
+    "mp-sec-copy-*",
+    '"Copy the value" of a secret',
+    // The value is read first, so it is handed over after the window answered the press: the notice says that it was.
+    "The value is handed to the clipboard and a notice says so.",
+    { at: "toast", shows: ["Copied"] },
+    { wait: 10 },
+  ),
+  dialog(
+    "tokens",
+    "mp-sec-edit-*",
+    '"Edit" of a secret',
+    "The form with what is known of it.",
+    { first: [at("view", "mp-sec-sample-courier-token", { hover: true })] },
+  ),
+  ...(
+    [
+      [
+        "field:TOKEN",
+        "The name of the variable that holds a token",
+        "SAMPLE_TOKEN",
+      ],
+      [
+        "field:https://… or a note",
+        "What a token is used for",
+        "the sample courier",
+      ],
+    ] as const
+  ).map(([name, what, text]) =>
+    on("tokens")(
+      "form",
+      name,
+      what,
+      "The words stand in the field.",
+      { opens: "form" },
+      { first: editSecret, text },
+    ),
+  ),
+  on("tokens")(
+    "form",
+    "mp-sw-eye",
+    '"Show the value" in the form of a secret',
+    "What is typed can be read, and the button now hides it.",
+    { changes: "form" },
+    { first: editSecret },
+  ),
+  on("tokens")(
+    "view",
+    "mp-sec-rm-*-sure",
+    '"Click again to revoke"',
+    "The secret is off the list.",
+    { at: "view", lacks: ["sample-staging-ssh"] },
+    {
+      first: [
+        at("view", "mp-sec-sample-staging-ssh", { hover: true }),
+        at("view", "mp-sec-rm-sample-staging-ssh"),
+      ],
+      wait: 15,
+      late: 2,
+    },
+  ),
+  choice(
+    "tokens",
+    "mp-sec-rm-*",
+    '"Revoke" of a secret',
+    "It asks for a second click.",
+    {},
+    {
+      first: [at("view", "mp-sec-sample-courier-token", { hover: true })],
+      late: 1,
+    },
+  ),
   dialog(
     "tokens",
     "mp-sec-empty-act",
     '"Add a secret"',
     "The form for a secret.",
+    { skip: "it is there only when the fleet has no secret, and it has" },
+  ),
+  choice(
+    "tokens",
+    "mp-sec-*",
+    "A secret in the list",
+    "The mark goes to its row.",
+    {},
+    // Another one first: the page opens with the mark on the first.
+    { first: [at("view", "mp-sec-sample-staging-ssh")], late: -1 },
   ),
   // ---- the settings
   choice(
@@ -4759,7 +4989,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ),
   choice(
     "map",
-    "Ion Nebula: blocked*",
+    "Ion Nebula: task blocked*",
     "The nebula of the blocked Tasks",
     "The list its own words promise, or that nothing is blocked.",
   ),
@@ -4792,10 +5022,8 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     { each: true },
   ),
-  choice("map", "mp-map-zin", '"Zoom in"', "The number over the map grows.", {
-    at: "view",
-    shows: ["125%"],
-  }),
+  // No number is written here: the map keeps the size an earlier press gave it.
+  choice("map", "mp-map-zin", '"Zoom in"', "The number over the map grows."),
   choice(
     "map",
     "mp-map-zreset",
@@ -5137,7 +5365,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A template in the list",
     "It opens beside the list.",
     {},
-    { label: "Built in" },
+    // Before the others: the last of them leave the page on the form for a new agent, which has no list.
+    // Another one is opened first: the first of the list is open already.
+    {
+      label: "Built in",
+      late: -1,
+      first: [at("view", "mp-tpl-code-search")],
+    },
   ),
 ];
 
@@ -5197,9 +5431,58 @@ const PAGE_RULES: ButtonRule[] = [
   ...MORE_OF_PAGES,
 ];
 
+// The window's own buttons: MIN, MAX and CLOSE at the top right, and the three dots at the top left of a page. Each is
+// drawn on every page and would change the check's own window, so none is pressed; each still has its line, so a new
+// one cannot slip in without it.
+const OWN_WINDOW =
+  "it hides, shrinks or closes the window the check looks at, which is the check's own window: nothing is pressed on it";
+const WINDOW_CONTROLS: ButtonRule[] = (
+  [
+    [
+      "lcars-top",
+      "lcars-win-min",
+      'The button "MIN" at the top right',
+      "The window goes to the taskbar.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-max",
+      'The button "MAX" at the top right',
+      "The window fills the screen.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-close",
+      'The button "CLOSE" at the top right',
+      "The window closes.",
+    ],
+    [
+      "header",
+      "mp-h-min",
+      "The yellow dot at the top left of the page",
+      "The window goes to the taskbar.",
+    ],
+    [
+      "header",
+      "mp-h-max",
+      "The green dot at the top left of the page",
+      "The window fills the screen.",
+    ],
+    [
+      "header",
+      "mp-h-close",
+      "The red dot at the top left of the page",
+      "The window closes.",
+    ],
+  ] as const
+).map(([part, name, what, see]) =>
+  frame(part, name, what, see, {}, { skip: OWN_WINDOW }),
+);
+
 export const RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
+  ...WINDOW_CONTROLS,
 ];

@@ -615,6 +615,10 @@ describe("the written lines themselves", () => {
   it("a line that would excuse any button, stands twice, or holds nothing is refused", () => {
     expect(badRules([rule({ name: "*" })])).toHaveLength(1);
     expect(badRules([rule({}), rule({})])).toHaveLength(1);
+    // One name with two labels is two buttons; the same label twice is one written twice.
+    const [a, b] = [rule({ label: "Spend" }), rule({ label: "Landed" })];
+    expect(badRules([a, b])).toEqual([]);
+    expect(badRules([a, rule({ label: "Spend" })])).toHaveLength(1);
     expect(badRules([rule({ after: {} })])).toHaveLength(1);
     const skipped = rule({ after: undefined, skip: "a system window" });
     expect(badRules([skipped])).toEqual([]);

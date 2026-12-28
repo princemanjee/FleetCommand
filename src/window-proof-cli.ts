@@ -20,6 +20,8 @@ import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
+import { windowGateAnywhere } from "./window-check-fetch.ts";
+import { summary } from "./window-check-result.ts";
 import {
   AGENT_TERMINAL_ROLES,
   type CallerContext,
@@ -28,7 +30,6 @@ import {
   recordOverride,
   recordProof,
   recordRefusal,
-  type WindowProof,
   WindowProofError,
   windowGate,
 } from "./window-proof.ts";
@@ -89,13 +90,18 @@ function takeFlag(
   return { value, rest };
 }
 
-/** One proof that counts; one from before a plain merge of the default branch says so (task P30.SS1.SH1.T88). */
-const seenLine = (p: WindowProof, head: string): string =>
-  `${p.pages.join(", ")} seen on ${p.machine} on ${p.commit.slice(0, 7)}${
-    p.commit === head
-      ? ""
-      : `, which still counts on ${head.slice(0, 7)}: only the default branch was merged since`
-  }`;
+/** The Task whose merge carries this one's work (`task lands-with`), or undefined. */
+function carrierOf(
+  root: string,
+  task: string,
+  o: { platform?: Platform; home?: string },
+): string | undefined {
+  try {
+    return readPlan(root, o)?.items.find((i) => i.id === task)?.lands_with;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Run the gate for `task` before `command`. Returns null when the command may go on, else the
@@ -119,34 +125,50 @@ export async function passGate(
         `${why}; only the owner passes --owner-override, from the owner's own terminal. Nothing was ${command === "accept" ? "accepted" : "merged"}`,
       );
   }
+  // The Task whose branch is looked at: its own, or its carrier's when its work is built in another Task's branch.
+  let subject = task;
   let gate: ReturnType<typeof windowGate>;
-  try {
-    gate = windowGate(root, task);
-  } catch (e) {
-    if (
-      missingBranch === "pass" &&
-      e instanceof WindowProofError &&
-      e.message.startsWith("the branch ")
-    )
-      return { ok: true, lines: [] };
-    throw e;
+  for (;;) {
+    try {
+      // The owner's word needs no result, so no other machine is asked for one.
+      gate =
+        override !== undefined
+          ? windowGate(root, subject, popts)
+          : await windowGateAnywhere(root, subject, { ...popts, env: o.env });
+      break;
+    } catch (e) {
+      if (
+        missingBranch !== "pass" ||
+        !(e instanceof WindowProofError) ||
+        !e.message.startsWith("the branch ")
+      )
+        throw e;
+      const carrier =
+        subject === task ? carrierOf(root, task, popts) : undefined;
+      if (carrier === undefined) return { ok: true, lines: [] };
+      subject = carrier;
+    }
   }
   if (gate.state === "not-gated") return { ok: true, lines: [] };
   if (gate.state === "passed")
     return {
       ok: true,
-      lines: [
-        gate.via === "proof"
-          ? `window proof: ${(gate.proofs ?? []).map((p) => seenLine(p, gate.head)).join("; ")}`
-          : `window proof: passed on the owner's word on ${gate.head.slice(0, 7)}`,
-      ],
+      lines:
+        gate.via === "check"
+          ? [
+              `window check: ${(gate.runs ?? []).map(summary).join("; ")}`,
+              ...(gate.gone === undefined ? [] : [`note: ${gate.gone}`]),
+            ]
+          : [
+              `window check: passed on the owner's word on ${gate.head.slice(0, 7)}`,
+            ],
     };
   if (override !== undefined) {
-    await recordOverride(root, task, override, command, popts);
+    await recordOverride(root, subject, override, command, popts);
     return {
       ok: true,
       lines: [
-        `window proof: passed on the owner's word on ${gate.head.slice(0, 7)} (recorded): "${override.trim()}"`,
+        `window check: passed on the owner's word on ${gate.head.slice(0, 7)} (recorded): "${override.trim()}"`,
       ],
     };
   }
@@ -296,7 +318,7 @@ export async function runTaskProof(
       { platform, home: o.home },
     );
     o.out(
-      `recorded window proof for ${task}: ${proof.pages.join(", ")} seen on ${proof.machine} on commit ${proof.commit.slice(0, 7)} (${proof.pictures.length} picture${proof.pictures.length === 1 ? "" : "s"})`,
+      `recorded pictures by hand for ${task}: ${proof.pages.join(", ")} seen on ${proof.machine} on commit ${proof.commit.slice(0, 7)} (${proof.pictures.length} picture${proof.pictures.length === 1 ? "" : "s"}); they do not pass the landing gate, which reads the whole-app check's own result (bun src/cli.ts window check)`,
     );
     return 0;
   } catch (e) {
