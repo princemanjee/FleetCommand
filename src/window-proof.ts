@@ -100,7 +100,7 @@ export const VIEW_PAGES: Record<string, readonly string[]> = {
     "dashboard",
     "map",
   ],
-  "attachments.js": ["chat"],
+  "attachments.js": ["chat", "shipslog"],
   "boardview.js": ["project-board"],
   "bugsview.js": ["bugs"],
   "buildermodel.js": ["templates"],

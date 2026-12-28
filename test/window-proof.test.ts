@@ -402,7 +402,7 @@ describe("task accept", () => {
       (x) => x.kind === WINDOW_REFUSED_EVENT,
     )?.data;
     expect(said?.not_checked).toEqual(["bugs", "bugs@plain", "bugs@dark"]);
-    expect((said?.not_pressed as string[]).length).toBe(5);
+    expect((said?.not_pressed as string[]).length).toBe(7);
   });
 
   test("pictures made by hand pass nothing, whatever pages are typed beside them", async () => {
