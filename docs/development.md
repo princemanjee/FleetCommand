@@ -1604,7 +1604,7 @@ A new proof script finds a program with `findProgram` from `dev/find-program.ts`
 
 **Several windows side by side (`--split <1 to 16>`).** The outer program shares the pages, the frame's buttons and the faults put into the window over that many runs (`dev/window-check-split.ts`). Each has its own fleet, home, core, store and hidden window, and writes what it saw to `window-<n>/record.json`. The outer program then judges all the records at once with the same code as a run of one window, so the frame's row still sees every page. Only the outer run counts for landing, and a window that gave no record fails it.
 
-- **Time** on the Mac Studio (28 cores): 85 minutes in one window, 45 in two, 26 in four, 19 to 20 in six. In six windows the last one to end is the one with the most of the frame's buttons to press.
+- **Time** on a Mac with 28 cores: 85 minutes in one window, 45 in two, 26 in four, 19 to 20 in six. In six windows the last one to end is the one with the most of the frame's buttons to press.
 - **A page that is late only because of the other windows.** In a split run a page with nothing to show after 3 seconds has a second and a half more; the run's notes name it when it needed them. After that it is a fault as before.
 - **The made-up machines** say the same load in every run (CPU 23%, memory 40 of 100 GB, disk 500 of 1,000 GB): with the computer's real figures a page said "degraded" in one run and not in the next.
 
