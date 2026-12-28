@@ -83,6 +83,35 @@ describe("the second machine on Windows", () => {
   });
 });
 
+// A core that `herdr-core connect` starts on Windows gets no FLEET_HOME, so its programs read the real fleet.
+test.skipIf(!findProgram("hc"))(
+  "the way to the second machine never starts its core: with none running it refuses",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc-via-"));
+    try {
+      const file = join(dir, "env.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          HC_SESSION: `none${process.pid}`,
+          LOCALAPPDATA: dir,
+          XDG_STATE_HOME: dir,
+        }),
+      );
+      const r = spawnSync(
+        process.execPath,
+        [join(dev, "window-check-via.ts"), file, "echo ran"],
+        { encoding: "utf8" },
+      );
+      expect(r.stdout).toBe("");
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("is not running");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 test("the report names the kind of machine it ran on, never the computer's own name", () => {
   expect(
     machineRunOn({

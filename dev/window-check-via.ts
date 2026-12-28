@@ -3,9 +3,9 @@
 // program stands there: it takes the second machine's variables from a file and runs the line under git's sh, with the
 // bytes passed both ways untouched.
 //   bun dev/window-check-via.ts <env.json> <line>
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { gitShell } from "./find-program.ts";
+import { findProgram, gitShell } from "./find-program.ts";
 
 /** The `--via` text. Windows splits it into a program and its arguments, with no shell, so each part is quoted. */
 export function viaCommand(bun: string, envFile: string): string {
@@ -25,6 +25,24 @@ if (import.meta.main) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !names.has(k.toUpperCase())),
   );
+  // Never start the second machine's core. Its line ends in `herdr-core connect`, which starts a core that is not
+  // running, and on Windows a core started that way gets no FLEET_HOME: its programs then read the real fleet.
+  if (theirs.HC_SESSION !== undefined) {
+    const hc = findProgram("hc");
+    const up =
+      hc !== undefined &&
+      spawnSync(hc, ["server", "status", "--json"], {
+        env: { ...env, ...theirs },
+        windowsHide: true,
+        timeout: 30_000,
+      }).status === 0;
+    if (!up) {
+      console.error(
+        "window check: the second machine's core is not running, and it is not started from here",
+      );
+      process.exit(1);
+    }
+  }
   const sh = gitShell();
   if (!sh) {
     console.error("window check: no sh found (it comes with Git for Windows)");
