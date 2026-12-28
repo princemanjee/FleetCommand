@@ -674,33 +674,54 @@ export function repoName(root: string, platform?: Platform): string {
   return parts[parts.length - 1] ?? "spacedock";
 }
 
+/** In the system's temporary folder, or in a checkout's folder for tests (`.fleet/test-scratch`). */
+function isThrowaway(path: string, tempRoots?: string[]): boolean {
+  return (
+    isInTempFolder(path, tempRoots) ||
+    /[\\/]\.fleet[\\/]test-scratch([\\/]|$)/.test(path)
+  );
+}
+
 /**
- * True when `path` is a scratch folder (under the system's temporary folder) and the fleet home
- * is the real one, that is, neither `fleetHome` nor FLEET_HOME names one. A scratch repository
+ * True for a temporary project seen from a fleet home that is not itself temporary (task P30.SS2.SH5.T16): the one rule
+ * of registering and of the watcher's sweep. It asks nothing about HOME: a try-it script that set HOME to an empty
+ * folder kept the real FLEET_HOME, and its made-up project got into the real fleet.
+ */
+export function isTemporaryProject(
+  path: string,
+  fleetHome: string,
+  tempRoots?: string[],
+): boolean {
+  return !isThrowaway(fleetHome, tempRoots) && isThrowaway(path, tempRoots);
+}
+
+/**
+ * True when `path` is a temporary project and the fleet home is a real one. A scratch repository
  * is never registered in the real fleet: its folder is soon gone and the registry would list
- * it as missing for good. A run that names its own fleet home (the tests, the dev gates) is
- * unaffected.
+ * it as missing for good. A run that names a temporary fleet home of its own (the tests, the dev
+ * gates) is unaffected.
  */
 export function isScratchInRealHome(
   path: string,
   opts: FleetHomeOptions & { tempRoots?: string[] } = {},
 ): boolean {
   const env = opts.env ?? process.env;
-  if (opts.fleetHome !== undefined && opts.fleetHome.trim() !== "")
-    return false;
-  const named = env[FLEET_HOME_ENV];
-  // A home named by FLEET_HOME that is the machine's real one (a shell that exported it) is still
-  // the real fleet home: only a throwaway home of the run's own takes a scratch repository.
-  if (named !== undefined && named.trim() !== "") {
+  const given = opts.fleetHome?.trim() ? opts.fleetHome : undefined;
+  const named = given ?? (env[FLEET_HOME_ENV]?.trim() || undefined);
+  if (named === undefined) return isThrowaway(path, opts.tempRoots);
+  // A home named by FLEET_HOME that is where this run's HOME would put it (a shell that exported it) is
+  // the real one wherever it lies.
+  if (given === undefined) {
     const { [FLEET_HOME_ENV]: _unset, ...rest } = env;
-    const realDefault = getFleetHome({
-      ...opts,
-      fleetHome: undefined,
-      env: rest,
-    });
-    if (!sameFolder(named, realDefault, opts)) return false;
+    const realDefault = getFleetHome({ ...opts, env: rest });
+    if (sameFolder(named, realDefault, opts))
+      return isThrowaway(path, opts.tempRoots);
   }
-  return isInTempFolder(path, opts.tempRoots);
+  const home = normalizePath(named, {
+    platform: process.platform as Platform,
+    home: opts.home ?? homedir(),
+  });
+  return isTemporaryProject(path, home, opts.tempRoots);
 }
 
 function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {

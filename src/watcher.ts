@@ -30,6 +30,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, hostname, uptime } from "node:os";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agentState } from "./adapters.ts";
 import {
@@ -62,6 +63,7 @@ import {
 } from "./change-check.ts";
 import { loadCharter } from "./charter.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
+import { dropTemporaryProjects } from "./commission.ts";
 import {
   createDirectorRuntime,
   DIRECTOR_EVERY_MS,
@@ -82,7 +84,12 @@ import {
   bringFirstMateBack,
   FIRST_MATE_EVERY_MS,
 } from "./first-mate-back.ts";
-import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
+import {
+  getFleetHome,
+  isTemporaryProject,
+  listSpacedocks,
+  thisSector,
+} from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { createNewsRuntime, NEWS_EVERY_MS, newsPass } from "./fleet-news.ts";
 import {
@@ -149,6 +156,9 @@ import {
 import { lessonsWakeBlock } from "./lesson-wake.ts";
 import type { FeedOptions } from "./livestore-feed.ts";
 import { GUARD_EVERY_MS, guardLiveStore } from "./livestore-guard.ts";
+import { feedUser, SECRET_FEED, storeNow, tcpUrl } from "./livestore-health.ts";
+import { BUCKETS, nameToken } from "./livestore-keys.ts";
+import { connectNats, kvDelete, streamSubjects } from "./livestore-nats.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type MacSecurityState,
@@ -192,6 +202,7 @@ import {
 } from "./quota-continue.ts";
 import { listRepoSync, syncName } from "./repo-sync.ts";
 import { runRepoSync } from "./repo-sync-cli.ts";
+import { readSecret } from "./secret-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { reportedElsewhere } from "./reported-elsewhere.ts";
 import { type AskRetro, retroPass } from "./retro.ts";
@@ -740,6 +751,129 @@ export interface WatchOptions {
 }
 
 export type WatchResult = { ok: true } | { ok: false; heldBy: number };
+
+/** This machine's part of the live store, as the sweep of temporary projects needs it. */
+export interface SweptStore {
+  machine: string;
+  /** The keys of this machine in a bucket. */
+  keys(bucket: string): Promise<string[]>;
+  delete(bucket: string, key: string): Promise<void>;
+  close(): void;
+}
+
+/** How often the watcher looks for temporary projects that the live store or its own files still hold. */
+const TEMP_SWEEP_EVERY_MS = 60_000;
+
+/** The live store this machine joined, or null when it joined none. */
+async function sweptStore(
+  fleetHome: string,
+  o: Partial<FeedOptions> = {},
+): Promise<SweptStore | null> {
+  const joined = storeNow(fleetHome);
+  if (joined === null) return null;
+  const pass = await (o.password?.() ??
+    readSecret(SECRET_FEED, o.secrets ?? {}));
+  const c = await (o.connect ?? connectNats)(tcpUrl(joined), {
+    user: feedUser(joined.machine),
+    pass,
+  });
+  const machine = nameToken(joined.machine);
+  return {
+    machine,
+    keys: async (bucket) => {
+      const prefix = `$KV.${bucket}.`;
+      const stream = `KV_${bucket}`;
+      const found = await Promise.all(
+        [machine, `${machine}.>`].map((f) =>
+          streamSubjects(c, stream, `${prefix}${f}`),
+        ),
+      );
+      return found.flat().map((s) => s.slice(prefix.length));
+    },
+    delete: async (bucket, key) => {
+      await kvDelete(c, bucket, key);
+    },
+    close: () => c.close(),
+  };
+}
+
+function readObject(file: string): Record<string, unknown> {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Takes every temporary project out of the registry, the live store and the files that name it (task P30.SS2.SH5.T16);
+ * its folder stays. A store that does not answer throws, and the files keep their traces for the next pass.
+ */
+export async function sweepTemporaryProjects(o: {
+  fleetHome: string;
+  tempRoots?: string[];
+  /** The live store, or null when this machine has none. */
+  open: () => Promise<SweptStore | null>;
+  log?: (line: string) => void;
+}): Promise<void> {
+  const temporary = (path: string) =>
+    isTemporaryProject(path, o.fleetHome, o.tempRoots);
+  for (const e of dropTemporaryProjects(o.fleetHome, o.tempRoots))
+    o.log?.(`temporary project taken out of the list: ${e.name} (${e.path})`);
+
+  const live = join(o.fleetHome, "live-store");
+  const files = [
+    join(live, "plan-hashes.json"),
+    join(live, "positions.json"),
+    watcherPaths(o.fleetHome).position,
+    join(o.fleetHome, "strays.json"),
+  ];
+  const traced = files.map((file) => Object.keys(readObject(file)));
+  if (!traced.flat().some(temporary)) return;
+
+  // The names the store knows them by: in the keys the feed kept, else the folder's.
+  const names = new Set<string>();
+  const hashes = readObject(files[0] as string) as Record<
+    string,
+    { keys?: Record<string, string> }
+  >;
+  for (const path of traced.flat().filter(temporary)) {
+    const root = path.replace(/[\\/]\.fleet[\\/]ledger[\\/][^\\/]+$/, "");
+    const keys = Object.keys(hashes[path]?.keys ?? {});
+    if (keys.length === 0) names.add(nameToken(basename(root)));
+    for (const id of keys) {
+      const name = id.split(".")[1];
+      if (name !== undefined) names.add(name);
+    }
+  }
+  // A real project of the same name keeps its values.
+  for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
+    names.delete(nameToken(s.name));
+
+  const store = names.size > 0 ? await o.open() : null;
+  if (store !== null)
+    try {
+      for (const bucket of BUCKETS) {
+        if (bucket === "log") continue; // a log is only ever added to
+        for (const key of await store.keys(bucket)) {
+          const [machine, name] = key.split(".");
+          if (machine === store.machine && names.has(name ?? ""))
+            await store.delete(bucket, key);
+        }
+      }
+    } finally {
+      store.close();
+    }
+
+  for (const file of files) {
+    // Read again: the feed and the ledger pass write these while the store is asked.
+    const had = readObject(file);
+    const kept = Object.entries(had).filter(([path]) => !temporary(path));
+    if (kept.length === Object.keys(had).length) continue;
+    refuseRealWrite(file, "the real fleet home");
+    writeFileSync(file, JSON.stringify(Object.fromEntries(kept), null, 2));
+  }
+}
 
 /** One pass over every registered spacedock's ledger. Returns how many records were handled. */
 export function pollLedgers(
@@ -1645,6 +1779,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const verifySyncPaths = new Set<string>();
   // The live store's and the delta sync's feeds: nothing until this machine joined one. They run in their own thread, woken
   // by each write, so neither this loop nor an unreachable store holds up a change (task P10.SS1.SH1.T225).
+  // A temporary project is out of the list before anything reads it (task P30.SS2.SH5.T16).
+  const sweptHome = o.fleetHome ?? getFleetHome();
+  let lastTempSweep = 0;
+  let sweeping: Promise<void> | undefined;
+  dropTemporaryProjects(sweptHome);
   const feeds = startFeeds({
     fleetHome: o.fleetHome ?? getFleetHome(),
     ...(o.connect !== undefined ? { connect: o.connect } : {}),
@@ -1681,6 +1820,29 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             .finally(() => {
               fleetMainRun = undefined;
             });
+      }
+      dropTemporaryProjects(sweptHome);
+      if (
+        sweeping === undefined &&
+        Date.now() - lastTempSweep >= TEMP_SWEEP_EVERY_MS
+      ) {
+        lastTempSweep = Date.now();
+        sweeping = sweepTemporaryProjects({
+          fleetHome: sweptHome,
+          open: async () =>
+            o.liveFeed === null
+              ? null
+              : sweptStore(sweptHome, o.liveFeed ?? {}),
+          ...(o.log ? { log: o.log } : {}),
+        })
+          .catch((e) =>
+            o.log?.(
+              `temporary projects: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            sweeping = undefined;
+          });
       }
       pollLedgers(paths, {
         ...o,
