@@ -202,14 +202,23 @@ export async function playBadDays(
     return "the window did not answer the press within 8 s";
   };
 
+  /** What the stand-in First Mate reads at its terminal. */
+  const mateGot = join(b.tree, "first-mate-got.txt");
   const lineToFirstMate = async () => {
     const line = "Is the delivery date on the order page?";
     b.run(["do", "fleet-view.go:project:sample-shop@overview"]);
     await look("bad-busy-before-line.png", GOOD_DAY_AT_MOST);
-    let wrong =
-      (await press({ part: "chat", name: "mp-chat-to-first-mate" })) ??
-      (await press({ part: "chat", name: "field:*", text: line })) ??
-      (await press({ part: "chat", name: "mp-chat-send" }));
+    // A hidden window draws only when a picture is asked for: the box must be the First Mate's before it is typed in.
+    const drawn = async () => {
+      await sleep(1000);
+      b.run(["shot", join(b.tree, "first-draw.png")]);
+      await sleep(1000);
+    };
+    let wrong = await press({ part: "chat", name: "mp-chat-to-first-mate" });
+    await drawn();
+    wrong ??= await press({ part: "chat", name: "field:*", text: line });
+    await drawn();
+    wrong ??= await press({ part: "chat", name: "mp-chat-send" });
     const sent = Date.now();
     await sleep(3000);
     const there = (c: Capture) =>
@@ -228,6 +237,11 @@ export async function playBadDays(
       }
       wrong = `the line sent is not in the chat 3 s after it was sent; ${shown ? `it showed after ${Math.round((Date.now() - sent) / 1000)} s` : "nor within 30 s"}`;
     }
+    // Whether it was lost or only not shown: what the stand-in First Mate's terminal was given.
+    const got = existsSync(mateGot) && readFileSync(mateGot, "utf8");
+    note(
+      `${MATE_ROW}: the First Mate's terminal ${got && got.includes(line) ? "was given the line" : "was not given the line"}`,
+    );
     extra(MATE_ROW, "busy", {
       findings: wrong ? [{ rule: "line", part: "chat", text: wrong }] : [],
       ...(shot.picture ? { picture: shot.picture } : {}),
@@ -391,7 +405,9 @@ process.stdin.on("data", (d) => appendFileSync(${JSON.stringify(got)}, d));
         "first-mate",
         { "fleet.role": "first-mate", "fleet.class": "claude-code" },
         b.docs.path,
-        `const s = "\\x1b]7501;state=working\\x07"; let n = 0; setInterval(() => { process.stdout.write(s); console.log("working on step " + ++n); }, 200);`,
+        `import { appendFileSync } from "node:fs";
+const s = "\\x1b]7501;state=working\\x07"; let n = 0; setInterval(() => { process.stdout.write(s); console.log("working on step " + ++n); }, 200);
+process.stdin.on("data", (d) => appendFileSync(${JSON.stringify(mateGot)}, d));`,
       );
       await sleep(5000);
       await walk("busy");
