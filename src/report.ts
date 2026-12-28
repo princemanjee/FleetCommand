@@ -7,10 +7,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { newerThanAccepted } from "./accepted-commit.ts";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
+import { branchHead } from "./branch-head.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
-import { type DecisionOption, optionsProblem } from "./decision-options.ts";
+import {
+  type DecisionOption,
+  optionsProblem,
+  unknownOptions,
+} from "./decision-options.ts";
 import {
   alreadyOnBase,
   branchChanges,
@@ -19,6 +25,7 @@ import {
   emptyDoneReason,
   isBuildTask,
   lastDispatch,
+  quietLoopRun,
   routeKey,
 } from "./empty-done.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -53,7 +60,27 @@ import {
   folderKind,
   markReady,
   readPlan,
+  updatePlan,
 } from "./plan-store.ts";
+import {
+  copyState,
+  PROOF_ENV,
+  ProofError,
+  proofFault,
+  proofFile,
+  proofHelp,
+  proofSummary,
+  readProof,
+  recordedProof,
+  staleProof,
+} from "./proof.ts";
+import {
+  type ProofRecord,
+  proofRecord,
+  proofRecordOf,
+  withProofRecord,
+} from "./proof-record.ts";
+import { withDue } from "./retro-record.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -61,6 +88,7 @@ export const REPORT_KIND = "ship.report";
 export const REPORT_STATES = [
   "working",
   "needs-decision",
+  "unknown",
   "blocked",
   "paused",
   "done",
@@ -71,9 +99,19 @@ export type ReportState = (typeof REPORT_STATES)[number];
 /** Closes the open record that carries the same key. */
 export const RESOLVED = "resolved";
 
+/** The state a report was made in, as a page or a list shows it: `unknown` is stored as a marked question. */
+export function shownState(data: Record<string, unknown> | undefined): string {
+  if (data?.unknown === true) return "unknown";
+  return typeof data?.state === "string" ? data.state : "";
+}
+
+/** The states that ask something: each is held as a decision when it carries options (`unknown` always does). */
+export const ASKING_STATES: readonly string[] = ["needs-decision", "unknown"];
+
 /** A decision, blocker or wait stays open until a `resolved` record with its key lands. */
 export const KEYED_OPEN: readonly string[] = [
   "needs-decision",
+  "unknown",
   "blocked",
   "paused",
 ];
@@ -90,6 +128,10 @@ export interface ReportInput {
   /** A needs-decision report's options (ticket 37a), and whether the answer may take several. */
   options?: DecisionOption[];
   multi?: boolean;
+  /** An `unknown` report's named next step, for its "look further with" option (task P29.SS2.SH1.T1). */
+  step?: string;
+  /** A done report's proof file, from the isolated copy's top folder (task P29.SS2.SH1.T1). */
+  proof?: string;
   /** What a needs-decision report is about (src/hold-levels.ts). */
   category?: string;
 }
@@ -191,6 +233,10 @@ export function validateReport(input: ReportInput): void {
     const problem = optionsProblem(input.options);
     if (problem !== undefined) throw new ReportError(problem);
   }
+  if (input.step !== undefined && state !== "unknown")
+    throw new ReportError("--step goes only with an unknown report");
+  if (input.proof !== undefined && state !== "done")
+    throw new ReportError("--proof goes only with a done report");
 }
 
 function git(cwd: string, args: string[]): string | undefined {
@@ -271,9 +317,11 @@ function requireReaReport(
     findings = item?.findings;
     if (plan && item && isGrillTask(plan, item)) {
       isGrill = true;
-      const m = /write\s+(docs\/assimilations\/[^\s)]+\/spec\.md)/.exec(
-        item.desc,
-      );
+      // An Assimilation's spec, or an ask's (src/ask.ts) in .scratch, never outside it.
+      const m =
+        /write\s+(docs\/assimilations\/[^\s)]+\/spec\.md|\.scratch\/(?!\S*\.\.)[^\s)]+\/spec\.md)/.exec(
+          item.desc,
+        );
       if (m) specPathFile = m[1];
     }
   } catch {
@@ -406,6 +454,99 @@ async function refuseEmptyDone(
 }
 
 /**
+ * Whether a done report comes from a catch-up worker that only merged: its Task is accepted already and the branch is
+ * the accepted commit with merges of the default branch, or its landing waits for it. Newer work needs its own proof.
+ */
+async function landsAlready(
+  root: string,
+  task: string,
+  popts: { platform?: Platform; home?: string },
+): Promise<boolean> {
+  try {
+    const plan = readPlan(root, popts);
+    const accepted = plan?.items.find((i) => i.id === task)?.accepted;
+    if (accepted !== undefined) {
+      const head = branchHead(root, task);
+      return (
+        head === undefined ||
+        newerThanAccepted(root, task, accepted, head) === undefined
+      );
+    }
+    const { readLandQueue } = await import("./land.ts");
+    return readLandQueue(root).some(
+      (e) => e.task === task && e.state === "catching-up",
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A build Task's done report carries the proof `fleetctl proof run` wrote (task P29.SS2.SH1.T1). Resolves with what
+ * the ledger keeps of it. A scout, REA or grilling Task needs none, nor does a catch-up worker, whose Task was
+ * accepted on its proof before and whose landing runs the merged tree's own check.
+ */
+async function requireProof(
+  input: ReportInput,
+  root: string,
+  berth: string | undefined,
+  o: ReportOptions,
+): Promise<Record<string, unknown> | undefined> {
+  if (input.state !== "done") return undefined;
+  const task = berth?.startsWith(BERTH_PREFIX)
+    ? berth.slice(BERTH_PREFIX.length)
+    : "";
+  if (task === "") {
+    if (input.proof !== undefined)
+      throw new ReportError(
+        "--proof goes with a report from a Task's isolated copy",
+      );
+    return undefined;
+  }
+  const popts = {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+  if (input.proof === undefined) {
+    const records = readLedger(ledgerPath(root, o)).records;
+    if (!isBuildTask(root, task, lastDispatch(records, task), popts))
+      return undefined;
+    if (quietLoopRun(root, task, records, input.line)) return undefined;
+    if (await landsAlready(root, task, popts)) return undefined;
+    throw new ReportError(
+      `${task} is a build Task and this done report has no proof: ${proofHelp(task)}. If you cannot establish that it works, run fleetctl report unknown "<what>" --key <slug>`,
+    );
+  }
+  const top = workFolder(o);
+  const file = joinPath(popts, top, proofFile(task));
+  const same = (p: string) => normalizePath(p, popts) === file;
+  if (
+    isAbsolutePath(input.proof, popts)
+      ? !same(input.proof)
+      : !same(joinPath(popts, top, input.proof))
+  )
+    throw new ReportError(
+      `the proof of ${task} is ${proofFile(task)}, not ${input.proof}: ${proofHelp(task)}`,
+    );
+  try {
+    const p = readProof(file, task);
+    const plan = readPlan(root, popts);
+    const fault =
+      proofFault(
+        p,
+        plan?.items.find((i) => i.id === task) ?? "",
+        recordedProof(readLedger(ledgerPath(root, o)).records, task),
+      ) ?? staleProof(p.proof, copyState(top));
+    if (fault !== undefined)
+      throw new ProofError(`${fault}: ${proofHelp(task)}`);
+    return proofSummary(p);
+  } catch (e) {
+    if (e instanceof ProofError) throw new ReportError(e.message);
+    throw e;
+  }
+}
+
+/**
  * `done` and `paused` are refused while the Task has a message its agent was not given (task P30.SS1.SH1.T83). The
  * refusal is how it is given: it holds the messages in full, so the next report goes through.
  */
@@ -454,6 +595,119 @@ async function fighterTarget(
     : undefined;
 }
 
+/**
+ * A finished agent's report owes a retro (task P29.SS3.SH1.T2): said on its Task in the plan, which travels to the
+ * machine that accepts. A Fighter's report is none of its own: its work is in its Task's retro. A loop's run that found
+ * nothing has nothing to look back on. The mark never stops a report.
+ */
+async function markRetroDue(
+  state: string,
+  root: string,
+  berth: string | undefined,
+  at: string,
+  data: Record<string, unknown>,
+  o: ReportOptions,
+): Promise<void> {
+  if (
+    (state !== "done" && state !== "failed") ||
+    berth?.startsWith(BERTH_PREFIX) !== true ||
+    process.env.FLEETCTL_NO_RETRO === "1"
+  )
+    return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  try {
+    if ((await fighterTarget(berth, o)) !== undefined) return;
+    const { records } = readLedger(ledgerPath(root, o));
+    if (quietLoopRun(root, task, records, String(data.line ?? ""))) return;
+    const popts = { platform: o.platform, home: o.home };
+    await updatePlan(root, popts, (current) => {
+      const item = current?.items.find(
+        (i) => i.id === task && i.level === "task",
+      );
+      if (current === undefined || item === undefined)
+        return { plan: undefined, result: undefined };
+      const next = withDue(item, {
+        report: at,
+        commit: typeof data.sha === "string" ? data.sha : "",
+        state,
+      });
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === task ? next : i)),
+        },
+        result: undefined,
+      };
+    });
+  } catch {
+    // the report stands without the mark
+  }
+}
+
+/**
+ * A done report's proof, put on its Task in the plan (task P29.SS2.SH1.T2): the ledger stays on this machine, and the
+ * accept may be made on another. A Task that needs no proof is marked so too, since the record of what kind of run it
+ * was is in this ledger alone; that never takes the place of a proof. The mark never stops a report.
+ */
+async function markProof(
+  root: string,
+  berth: string | undefined,
+  at: string,
+  data: Record<string, unknown>,
+  o: ReportOptions,
+): Promise<void> {
+  if (data.state !== "done" || berth?.startsWith(BERTH_PREFIX) !== true) return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  const popts = { platform: o.platform, home: o.home };
+  try {
+    let record: ProofRecord;
+    if (data.proof !== undefined) {
+      const file = joinPath(
+        { ...popts, platform: o.platform ?? (process.platform as Platform) },
+        workFolder(o),
+        proofFile(task),
+      );
+      const p = readProof(file, task);
+      // Written again since the report took it: then it is not the one that was reported.
+      if (p.sha256 !== (data.proof as { sha256?: unknown }).sha256) return;
+      record = proofRecord(p, at);
+    } else {
+      if ((await fighterTarget(berth, o)) !== undefined) return;
+      const { records } = readLedger(ledgerPath(root, o));
+      const quiet = quietLoopRun(root, task, records, String(data.line ?? ""));
+      // A catch-up worker's: the proof its Task was accepted on stands.
+      if (!quiet && isBuildTask(root, task, lastDispatch(records, task), popts))
+        return;
+      record = {
+        at,
+        commit: typeof data.sha === "string" ? data.sha : "",
+        none: quiet ? "quiet" : "not-build",
+      };
+    }
+    await updatePlan(root, popts, (current) => {
+      const item = current?.items.find(
+        (i) => i.id === task && i.level === "task",
+      );
+      if (
+        current === undefined ||
+        item === undefined ||
+        (record.none !== undefined && proofRecordOf(item)?.sha256 !== undefined)
+      )
+        return { plan: undefined, result: undefined };
+      const next = withProofRecord(item, record);
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === task ? next : i)),
+        },
+        result: undefined,
+      };
+    });
+  } catch {
+    // the report stands without the mark
+  }
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -461,13 +715,22 @@ export async function report(
 ): Promise<ReportResult> {
   validateReport(input);
   const { root, berth } = resolveSpacedock(o.cwd ?? ".", o.platform, o.home);
+  if (
+    berth !== undefined &&
+    process.env[PROOF_ENV]?.replaceAll("\\", "/").split("/").pop() === berth
+  )
+    throw new ReportError("a proof's own command cannot report");
+  // Stored as the question it is, with a mark: a machine on an older version counts it as open too.
   const data: Record<string, unknown> = {
-    state: input.state,
+    state: input.state === "unknown" ? "needs-decision" : input.state,
     line: input.line,
+    ...(input.state === "unknown" ? { unknown: true } : {}),
   };
   if (input.key !== undefined) data.key = input.key;
-  if (input.options !== undefined) {
-    data.options = input.options;
+  const options =
+    input.state === "unknown" ? unknownOptions(input.step) : input.options;
+  if (options !== undefined) {
+    data.options = options;
     data.multi = input.multi === true;
     if (input.category !== undefined) data.category = input.category;
     const target = await fighterTarget(berth, o);
@@ -502,11 +765,15 @@ export async function report(
   requireReaReport(input.state, root, berth, o);
   const onMain =
     input.state === "done" ? await refuseEmptyDone(root, berth, o) : undefined;
+  const proof = await requireProof(input, root, berth, o);
+  if (proof !== undefined) data.proof = proof;
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
+  await markRetroDue(input.state, root, berth, res.record.ts, data, o);
+  await markProof(root, berth, res.record.ts, data, o);
   // Herdr's pane gets the mapped state and the line as its message, when inside Herdr and
   // the installed herdr has the command (task P20.SS3.SH1.T1). Never fails the report.
   const pane = o.pane === undefined ? createPaneReporter(process.env) : o.pane;
@@ -515,7 +782,7 @@ export async function report(
   // `fleetctl hold` holds one; a `resolved` report closes the decision it raised (task P10.SS1.SH1.T121).
   const decision: Pick<ReportResult, "held" | "closed" | "holdWarning"> = {};
   if (
-    (input.state === "needs-decision" && input.options !== undefined) ||
+    (ASKING_STATES.includes(input.state) && options !== undefined) ||
     input.state === RESOLVED
   ) {
     try {

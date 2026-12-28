@@ -256,7 +256,7 @@ export function newestBase(root: string): string {
  * Bring `refs/remotes/origin/<name>` up to date; no local branch moves. Returns why origin could not be read, or
  * undefined when it was, or when the repository has no origin.
  */
-function fetchBase(
+export function fetchBase(
   root: string,
   name: string,
   limitMs: number,

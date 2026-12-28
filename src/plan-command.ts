@@ -66,6 +66,7 @@ import {
   swapShared,
 } from "./plan-share.ts";
 import {
+  ADHOC_TITLE,
   acceptItem,
   addItem,
   article,
@@ -109,7 +110,6 @@ import {
   settleStatuses,
   statusWords,
   syncPlan,
-  TITLE_MAX,
   updatePlan,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
@@ -147,6 +147,10 @@ export interface PlanCommandOptions {
    * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
    */
   land?: LandDeps | false;
+  /** `task accept`: the commit whose proof was looked at just now. */
+  acceptedCommit?: string;
+  /** `task accept`: what its proof shows, when that is not of the usual kind; said in the accept's line. */
+  acceptedKind?: string;
   /**
    * Merges the project's plan with the plan home's before the command reads it (task P10.SS1.SH1.T97). Default:
    * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
@@ -195,6 +199,7 @@ const CHANGES_ITEM = [
   "handoff",
   "prepare",
   "rm",
+  "tickets",
 ];
 
 /** What a command does to the whole plan, or undefined when it does not change it as a whole. */
@@ -388,7 +393,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   note: ["by", "text", "at", "input"],
   comments: [],
   authorize: [],
-  accept: ["despite-clash"],
+  accept: ["despite-clash", "retro-override"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
@@ -411,6 +416,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   settle: [],
   "backfill-agents": [],
   "needs-plan": ["why"],
+  tickets: ["file", "nothing"],
 };
 /** Options that may be given more than once. */
 const LIST_FLAGS: Record<string, string[]> = {
@@ -458,7 +464,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
   "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
-  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
+  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -466,7 +472,8 @@ export const PLAN_USAGE = [
   '       fleetctl task prepare <id> --agent <template> [--model <m>] [--target "<text>"]... [--read <path>]... --try "<step>"...   (what its agent is built from, its work items, what it reads first and the steps that show it works; for its Captain or a level above, never its own agent. The Director starts by itself only prepared Tasks. Preparing it again replaces all but the work items, which are only added to)',
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
-  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
+  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (the same as fleetctl ask with the message: its Intake Task, in a Space Station of its own under the Ad hoc Planet; the title is the message's first line unless given)",
+  '       fleetctl plan tickets <intake task> (--file <json> | --nothing "<why>")   (what the grill of an ask leads to: the tickets as Tasks of build Ships, at most 5 Space Stations for a new goal and one for a small ask, in backlog until the owner\'s go, which is fleetctl task authorize; or why there is nothing to build. The file: {"stations":[{"title","ships":[{"title","tickets":[{"title","desc","files","try":[...],"after":[<number of an earlier ticket>],"priority","items":[...]}]}]}]})',
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/v2/plan.json, committed and pushed with the decisions)",
@@ -1123,6 +1130,7 @@ export async function runPlanCommand(
               "close-items",
               "settle",
               "backfill-agents",
+              "tickets",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -1649,31 +1657,43 @@ export async function runPlanCommand(
         return 0;
       }
       case "add": {
-        // `task add --adhoc`: a Task for an agent started from FleetView without one (D20), in the
-        // standing Ad hoc Ship. The description is the whole message; the title, unless given, is
-        // its first line with words in it.
+        // `task add --adhoc`: what an older FleetView runs for an agent started without a Task (D20). It is an ask
+        // like any other (D32, task P29.SS1.SH1.T1): the whole message gets an Intake Task under the Ad hoc Planet.
         const adhoc = p.flags.get("adhoc") === true;
         if (adhoc) {
           if (group !== "task")
             throw new PlanError("--adhoc is for fleetctl task add");
           if (str(p, "parent") !== undefined)
             throw new PlanError(
-              "--adhoc puts the task in the Ad hoc Ship; leave out --parent",
+              "--adhoc puts the task under the Ad hoc Planet; leave out --parent",
             );
-          if ((str(p, "desc") ?? "").trim() === "")
+          const ask = str(p, "desc") ?? "";
+          if (ask.trim() === "")
             throw new PlanError("--adhoc needs --desc: the message");
+          const title =
+            str(p, "title") ??
+            (p.positional.length > 0 ? p.positional.join(" ") : undefined);
+          const priority = pick(p, "priority", PRIORITIES);
+          const assignee = assigneeOf(p);
+          const { recordAsk } = await import("./ask.ts");
+          const made = await recordAsk(
+            root,
+            {
+              ask,
+              place: { standing: ADHOC_TITLE },
+              ...(title === undefined ? {} : { title }),
+              ...(priority === undefined ? {} : { priority }),
+              ...(assignee === undefined ? {} : { assignee }),
+            },
+            { ...so, project: repoName(root, platform), err: o.err },
+          );
+          o.out(`added ${made.task}`);
+          return 0;
         }
         // The title is --title, or the words after the options.
         const title =
           str(p, "title") ??
-          (p.positional.length > 0 ? p.positional.join(" ") : undefined) ??
-          (adhoc
-            ? (str(p, "desc") ?? "")
-                .split(/\r?\n/)
-                .find((l) => l.trim() !== "")
-                ?.trim()
-                .slice(0, TITLE_MAX)
-            : undefined);
+          (p.positional.length > 0 ? p.positional.join(" ") : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
         checkTitle(title);
@@ -1691,7 +1711,7 @@ export async function runPlanCommand(
         // First Mate confirms or changes it with plan set --agent.
         const named = agentOf(p);
         const suggestion =
-          level === "task" && !adhoc && named === undefined
+          level === "task" && named === undefined
             ? suggestTemplate(suggestableTemplates({ repoRoot: root, ...so }), {
                 title,
                 desc: str(p, "desc"),
@@ -1710,7 +1730,7 @@ export async function runPlanCommand(
               str(p, "files") === undefined
                 ? str(p, "desc")
                 : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
-            status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
+            status: pick(p, "status", STATUSES),
             ref: int(p, "ref"),
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
@@ -1727,7 +1747,6 @@ export async function runPlanCommand(
                 strictId: true,
                 newPlan: emptyPlan(repoName(root, platform)),
                 defaultSprint: true,
-                adhoc,
               }
             : { ...so, strictId: true },
         );
@@ -1735,6 +1754,31 @@ export async function runPlanCommand(
         if (suggestion !== undefined)
           o.out(suggestionLine(suggestion, item.id));
         o.out(`added ${item.id}`);
+        return 0;
+      }
+      case "tickets": {
+        expectPositional(p, verb, 1);
+        const file = str(p, "file");
+        const nothing = str(p, "nothing");
+        if ((file === undefined) === (nothing === undefined))
+          throw new PlanError(
+            'tickets needs one of --file <json> and --nothing "<why>"',
+          );
+        let tickets = "";
+        if (file !== undefined)
+          try {
+            tickets = readFileSync(resolve(file), "utf8");
+          } catch (e) {
+            throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
+          }
+        const { addAskTickets } = await import("./ask.ts");
+        const lines = await addAskTickets(
+          root,
+          p.positional[0] as string,
+          nothing === undefined ? { tickets } : { nothing },
+          { ...so, project: repoName(root, platform), err: o.err },
+        );
+        for (const l of lines) o.out(l);
         return 0;
       }
       case "set": {
@@ -1789,6 +1833,22 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
         requireTask(findItem(requirePlan(root, so), id), "task");
+        // The retro first (task P29.SS3.SH1.T2): every finished agent is looked back on before its work is taken.
+        const { retroRefusal } = await import("./retro-record.ts");
+        const unready = retroRefusal(requirePlan(root, so), id);
+        if (unready !== undefined) {
+          const why = str(p, "retro-override")?.trim();
+          if (why === undefined || why === "")
+            throw new PlanError(
+              [
+                `not accepted: ${unready.join("\n")}`,
+                `or pass it with --retro-override "<why>"`,
+              ].join("\n"),
+            );
+          const { passOverRetro } = await import("./retro.ts");
+          await passOverRetro(root, id, why, unready, so);
+          o.out(`warning: ${unready[0]}; accepted all the same: "${why}"`);
+        }
         // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
         const clash = await mergeLineClash(root, id, {
           ...so,
@@ -1805,7 +1865,10 @@ export async function runPlanCommand(
               so,
             ),
           );
-        const item = await acceptItem(root, id, words, so);
+        const item = await acceptItem(root, id, words, {
+          ...so,
+          acceptedCommit: o.acceptedCommit,
+        });
         const { recordVerdict, TASK_ACCEPTED } = await import(
           "./task-comments.ts"
         );
@@ -1819,7 +1882,9 @@ export async function runPlanCommand(
           },
           so,
         );
-        o.out(`accepted ${id}: "${item.accepted?.words}"`);
+        o.out(
+          `accepted ${id}: "${item.accepted?.words}"${o.acceptedKind === undefined ? "" : ` (${o.acceptedKind})`}`,
+        );
         if (
           o.land !== false &&
           (o.land !== undefined ||

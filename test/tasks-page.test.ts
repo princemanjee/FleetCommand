@@ -54,7 +54,7 @@ describe("task states in plain words (ticket 17)", () => {
     expect(w({ status: "todo", hold: { state: "open" } })).toBe(
       "waiting on you",
     );
-    expect(w({ status: "review" })).toBe("ready for you");
+    expect(w({ status: "review" })).toBe("in review");
     expect(
       w({ status: "review", accepted: { words: "ok", at: "2026-11-24" } }),
     ).toBe("accepted");
@@ -76,7 +76,7 @@ describe("task states in plain words (ticket 17)", () => {
     ]);
     expect(rows.map((r: Mod) => [r.repo, r.id, r.title, r.state])).toEqual([
       ["app", "T1", "one", "started, no agent"],
-      ["app", "T2", "two", "ready for you"],
+      ["app", "T2", "two", "in review"],
     ]);
   });
 });
@@ -732,7 +732,7 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
       "waiting",
       "started, no agent",
       "waiting on you",
-      "ready for you",
+      "in review",
     ]);
     expect(view.tasksPage().error).toBeNull();
     // Drawn while the answer is fresh, the page reads nothing and asks to be drawn again within a few seconds.

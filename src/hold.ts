@@ -36,6 +36,7 @@ import {
   syncDecisions,
 } from "./decision-files.ts";
 import {
+  ASK_ABOVE,
   type DecisionOption,
   needsSuggestion,
   normalizeOptions,
@@ -486,6 +487,11 @@ export async function answerHold(
     try {
       const { settleScanAnswer } = await import("./lesson-scan.ts");
       await settleScanAnswer(root, done.id, o);
+      // Retro lessons that waited for this answer are offered now (task P29.SS3.SH1.T2).
+      if (done.hold.source.startsWith("lesson-scan:retro-")) {
+        const { offerRetroLessons } = await import("./retro.ts");
+        await offerRetroLessons(root, o);
+      }
     } catch {
       // the answer stands; the next `fleetctl lesson scan` saves what it chose
     }
@@ -541,6 +547,11 @@ function answerInPlan(
     if (chosenList.length > 1 && hold.multi !== true)
       throw new PlanError(
         `${input.id} takes one option; only a multi-select decision takes more`,
+      );
+    // Asking the level above is a step, not an answer: taken as one it would close the question with nobody asked.
+    if (chosenList.includes(ASK_ABOVE) && !waitsForOwner(hold))
+      throw new PlanError(
+        `to ask the level above, run fleetctl hold up ${input.id} "<why>"`,
       );
     const chosen =
       chosenList.length === 0 ? CUSTOM_OPTION : chosenList.join("; ");
@@ -645,10 +656,11 @@ export async function passUp(
     const to =
       input.to ??
       (chain[chain.findIndex((h) => h.level === from.level) + 1] as Holder);
-    const next: PlanItem = {
-      ...item,
-      hold: movedUp(hold, to, { why, at: now.toISOString(), by: input.by }),
-    };
+    const up = movedUp(hold, to, { why, at: now.toISOString(), by: input.by });
+    // Nobody is above the owner (`report unknown`, task P29.SS2.SH1.T1).
+    if (to.level === "owner")
+      up.options = up.options.filter((x) => optionTexts([x])[0] !== ASK_ABOVE);
+    const next: PlanItem = { ...item, hold: up };
     return {
       plan: { ...plan, items: plan.items.map((i) => (i.id === id ? next : i)) },
       result: { item: next, from, to },
@@ -2063,12 +2075,17 @@ export async function runBearingsCommand(
               o.err(`${d.name}: ${t} is merged already: marked done`);
             for (const t of r.accepted)
               o.err(`${d.name}: ${t} accepted automatically (standing order)`);
-            for (const u of r.unproven)
+            for (const l of r.said) o.err(`${d.name}: ${l}`);
+            // One that lacks only a proof is in the First Mate's one line instead (src/auto-unblock.ts).
+            const unmerged = r.unproven.filter((u) =>
+              u.lacks.includes("merge"),
+            );
+            for (const u of unmerged)
               o.err(`${d.name}: ${u.task} is not marked done: ${u.why}`);
             // Bearings never asks origin itself: it says how old the watcher's reading is.
             if (
               r.originRead !== undefined &&
-              r.closed.length + r.unproven.length > 0
+              r.closed.length + unmerged.length > 0
             )
               o.err(
                 `${d.name}: origin as the watcher read it ${ago(Date.now() - Date.parse(r.originRead))} ago`,

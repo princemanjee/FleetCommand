@@ -6,15 +6,34 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
+import { heldBelow } from "./counts.js";
+import { holderName } from "./decisionspec.js";
 import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
+
+/**
+ * How a task's proof went, in one plain line (task P29.SS2.SH1.T1), or null when it has none: { good, text }. `good` is
+ * true when it held, false when it was refused or passed over, null when it was made and not run again yet.
+ */
+export function proofWords(proof) {
+  if (!proof?.state) return null;
+  const on = proof.commit ? ` on commit ${String(proof.commit).slice(0, 7)}` : "";
+  const why = proof.why ? `: ${proof.why}` : "";
+  const kind = proof.of === "refactor" ? " It is a refactor's proof: the tests pass before and after the change."
+    : proof.of === "text" ? " It is a proof of text: the words are in the documents." : "";
+  if (proof.state === "held") return { good: true, text: `Proof held${on}: its commands were run again and ended the same.${kind}` };
+  if (proof.state === "made") return { good: null, text: `Proof made${on}. It has not been run again yet.${kind}` };
+  if (proof.state === "refused") return { good: false, text: `Proof refused${on}${why}` };
+  return { good: false, text: `Accepted without a proof that held${on}${why}` };
+}
 
 /** A task's state in the owner's words, from its plan record. One in progress is only started: `taskNow` says whether anyone works on it. */
 export function taskState(item) {
   const status = item?.status;
   if (status === "done") return "done";
   if (item?.accepted) return "accepted";
+  if (item?.hold && item.hold.state !== "answered" && heldBelow(item)) return `waiting on ${holderName(item.hold)}`;
   if (item?.hold?.state === "open") return "waiting on you";
   switch (status) {
     case "backlog":
@@ -25,7 +44,7 @@ export function taskState(item) {
     case "blocked":
       return "waiting on you";
     case "review":
-      return "ready for you";
+      return "in review"; // the First Mate's to look at; only one with a proof reaches the owner (task P29.SS2.SH1.T1)
     default:
       return String(status ?? "unknown");
   }

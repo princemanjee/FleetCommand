@@ -22,6 +22,7 @@ import { openTermShell } from "./termshell.js";
 import { skillsOf, levelNames } from "./planmodel.js";
 import { planCtx } from "./planedit.js";
 import { labelsFor } from "./planeditview.js";
+import { proofWords } from "./tasksmodel.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -331,6 +332,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(div().flex_none().size(T.dot).rounded_full().bg(y ? TASK_COLOR[y.status] ?? t.dim : t.dim))
       .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : "(deleted)"}`));
   };
+  const proof = proofWords(p.proofs?.[x.id]);
   const after = arr(x.after);
   const blocks = p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
   return v_flex().gap(16)
@@ -346,6 +348,12 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
         .child(div().flex_none().mt(6).size(T.dot).rounded_full().bg(x.evidence ? OK : WARN))
         .child(div().flex_1().min_w(0).text_size(T.text.sm).line_height(1.45).whitespace_normal().text_color(x.evidence ? t.foreground : t.muted)
           .child(x.evidence ? String(x.evidence) : "None given yet: ask the agent what it ran.")))))
+    // What fleetctl itself ran (task P29.SS2.SH1.T1): held or refused, for which commit, and why.
+    .when(Boolean(proof), (el) => el.child(v_flex().gap(4)
+      .child(section("Proof"))
+      .child(h_flex().id("mp-tp-proof").gap(8).items_start()
+        .child(div().flex_none().mt(6).size(T.dot).rounded_full().bg(proof?.good === true ? OK : proof?.good === false ? BAD : INFO))
+        .child(div().flex_1().min_w(0).text_size(T.text.sm).line_height(1.45).whitespace_normal().child(proof?.text ?? "")))))
     .child(v_flex()
       .child(section("Details"))
       .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))

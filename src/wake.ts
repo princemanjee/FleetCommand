@@ -71,10 +71,17 @@ export const PAUSE_UNDATED_MAX_SECONDS = 86400;
 const PAUSED_VERB = "paused";
 const RESOLVE_VERB = "resolved";
 const CAPTAIN_HELD_VERB = "captain-held";
-const TERMINAL_VERBS = ["done", "needs-decision", "blocked", "failed"];
+const TERMINAL_VERBS = [
+  "done",
+  "needs-decision",
+  "unknown",
+  "blocked",
+  "failed",
+];
 const RECOGNIZED_VERBS = [
   "working",
   "needs-decision",
+  "unknown",
   "blocked",
   "done",
   "failed",

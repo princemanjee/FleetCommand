@@ -65,6 +65,7 @@ export function isOpenHold(h, now = Date.now()) {
 const REPORT_WORDS = {
   paused: "The Commander paused",
   "needs-decision": "The Commander asks",
+  unknown: "The Commander could not find out",
   blocked: "The Commander is stuck",
 };
 
@@ -90,7 +91,9 @@ export function projectSummary(dock, now = Date.now()) {
   const lastOf = (id) => reports.get(str(id))?.last ?? null;
 
   // What waits on the Fleet Admiral: the open decisions, then the work ready for sign-off with no decision of its own.
+  // A finished Task that no proof shows to work is the First Mate's, not the owner's (task P29.SS2.SH1.T1).
   const admiral = [];
+  const unproved = [];
   const decided = new Set();
   for (const h of arr(dock?.holds)) {
     if (!isOpenHold(h, now)) continue;
@@ -101,6 +104,7 @@ export function projectSummary(dock, now = Date.now()) {
   }
   for (const t of tasks) {
     if (t.status !== "review" || t.accepted || decided.has(str(t.id))) continue;
+    if (!provedForOwner(dock?.proofs?.[str(t.id)])) { unproved.push(t); continue; }
     admiral.push({ kind: "review", id: str(t.id), task: str(t.id), text: `${str(t.title) || str(t.id)} is ready for your sign-off`, title: str(t.title) });
   }
 
@@ -137,6 +141,9 @@ export function projectSummary(dock, now = Date.now()) {
     else if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `Its Commander has ended.${said}` });
     else other.push({ kind: "unstaffed", id, title, text: UNSTAFFED });
   }
+  if (unproved.length) other.push({ kind: "unproved", id: str(unproved[0].id),
+    title: unproved.length === 1 ? str(unproved[0].title) || str(unproved[0].id) : `${unproved.length} finished Tasks`,
+    text: `With the First Mate: no proof on record shows that ${unproved.length === 1 ? "it works" : "they work"}` });
 
   // What is next: the first Task ready to start, in the order the Director picks them (planedit.js pickPlaces).
   const doneIds = new Set(tasks.filter((t) => t.status === "done").map((t) => str(t.id)));
@@ -380,7 +387,7 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
-import { isDecision, isClosedDuplicate } from "./counts.js";
+import { isDecision, isClosedDuplicate, provedForOwner } from "./counts.js";
 import { waitsOnMe } from "./decisionspec.js";
 import { planView, pickPlaces, priorityOf } from "./planedit.js";
 import { agentWord, doesText } from "./crew.js";
