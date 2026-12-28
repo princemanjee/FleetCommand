@@ -110,7 +110,11 @@ describe("what counts as a result", () => {
   });
 
   test("each file of the gate loads as the first one, as the check loads it", () => {
-    for (const file of ["window-check-result", "window-proof"]) {
+    for (const file of [
+      "window-check-result",
+      "window-check-fetch",
+      "window-proof",
+    ]) {
       const at = join(import.meta.dir, "..", "src", `${file}.ts`);
       const r = spawnSync(
         process.execPath,
@@ -204,13 +208,15 @@ describe("what counts as a result", () => {
     expect(refusal(repo)).toContain("is gone");
   });
 
-  test("a run on another machine does not count here, and the refusal names that machine", async () => {
+  test("a result that is still on another machine is not looked past: the refusal names that machine", async () => {
     const repo = await setUp();
     const r = await checkBranch(repo, { ...BUGS, machine: "pc" });
-    // What travels to this machine is the plan, with the note; the result stays where it was made.
+    // What is here is the plan, with the record; the landing brings the rest (test/window-check-two-machines.test.ts).
     rmSync(r.file as string);
     expect(refusal(repo)).toContain("has not run on this commit");
-    expect(refusal(repo)).toContain("a run on this commit on pc: a result");
+    expect(refusal(repo)).toContain(
+      "pc has a result of this commit, which is not here yet",
+    );
   });
 
   test("the bad days are another run: nothing is recorded", async () => {

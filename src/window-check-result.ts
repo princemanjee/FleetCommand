@@ -22,12 +22,12 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { thisSector } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
-import { noteItem } from "./plan-store.ts";
+import { noteItem, type PlanItem, updatePlan } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
 import { copyState } from "./proof.ts";
 import { type KnownFault, LIMITS, LOOKS } from "./window-check.ts";
@@ -87,7 +87,7 @@ export interface CheckResult {
 
 const TASK_BRANCH = "fleet/cmd/";
 const short = (sha: string): string => sha.slice(0, 7);
-const sha256Of = (b: string | Buffer): string =>
+export const sha256Of = (b: string | Buffer): string =>
   createHash("sha256").update(b).digest("hex");
 const messageOf = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
@@ -136,9 +136,19 @@ const isResult = (r: Partial<CheckResult> | null): r is CheckResult =>
       Array.isArray(x.findings),
   );
 
-/** A run on a commit: a result that can be judged, or why it is none. */
+/** A record's text as a result, or undefined when it is none. */
+export function parseResult(text: string): CheckResult | undefined {
+  try {
+    const r = JSON.parse(text) as Partial<CheckResult> | null;
+    return isResult(r) ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A run on a commit: a result that can be judged, with its text as it is on the disk, or why it is none. */
 export type Run =
-  | { file: string; result: CheckResult }
+  | { file: string; name: string; text: string; result: CheckResult }
   | { file: string; no: string };
 
 /** The runs kept for a commit, newest first. Only one the check itself recorded is a result. */
@@ -165,8 +175,8 @@ export function readRuns(
     const file = join(dir, name);
     try {
       const text = readFileSync(file, "utf8");
-      const r = JSON.parse(text) as Partial<CheckResult> | null;
-      if (!isResult(r))
+      const r = parseResult(text);
+      if (r === undefined)
         return { file, no: `${name} is no result of the check` };
       if (r.state === "running")
         return {
@@ -191,7 +201,7 @@ export function readRuns(
         return !existsSync(at) || statSync(at).size !== x.picture.bytes;
       });
       return lost === undefined
-        ? { file, result: r }
+        ? { file, name, text, result: r }
         : { file, no: `the picture of ${lost.title} of ${name} is gone` };
     } catch (e) {
       return { file, no: `${name} cannot be read: ${messageOf(e)}` };
@@ -330,7 +340,8 @@ export async function recordRun(
       ...(branch.startsWith(TASK_BRANCH)
         ? { task: branch.slice(TASK_BRANCH.length) }
         : {}),
-      machine: o.machine ?? hostname(),
+      // The check gives the fleet's name of it (`recordCheck`, src/window-check-fetch.ts).
+      machine: o.machine ?? thisSector(popts),
       asked: input.argv,
       started: now().toISOString(),
       pid: process.pid,
@@ -402,6 +413,18 @@ export async function recordRun(
           "system",
           popts,
         );
+        await putRecord(
+          start.root,
+          task,
+          {
+            at: result.ended,
+            commit: result.commit,
+            machine: result.machine,
+            root: start.root,
+            sha256,
+          },
+          popts,
+        );
       } catch (e) {
         lines.push(`${task} has no note of it: ${messageOf(e)}`);
       }
@@ -432,15 +455,71 @@ export function summary(r: CheckResult): string {
   return `commit ${short(r.commit)} on ${r.machine}: ${count(r.rows.length, "row")}, ${count(r.rows.filter((x) => x.picture).length, "picture")}, ${count(new Set(r.rows.flatMap((x) => x.pressed)).size, "button")} pressed, ${count(all.length - open, "fault")}, ${open} not proven`;
 }
 
-/** The commit and machine of the note a run leaves on its Task ({@link summary}), or undefined for any other note. */
-export function checkNote(
-  text: string,
-): { commit: string; machine: string } | undefined {
-  const m = /^Whole-app check: commit ([0-9a-f]+) on (.+?): /.exec(text);
-  return m === null
-    ? undefined
-    : { commit: m[1] as string, machine: m[2] as string };
+/**
+ * `detail` of a Task: where the check's last result is, as JSON ({@link CheckRecord}). The plan travels and the results
+ * stay, so a machine that has none reads here which one to ask (src/window-check-fetch.ts), as for a proof's record.
+ */
+export const CHECK_KEY = "window_check";
+
+export interface CheckRecord {
+  /** When the run ended. First in the text, where a merge of two plans finds it (src/plan-merge.ts). */
+  at: string;
+  commit: string;
+  /** The fleet's name of the machine that made it, and the repository's place there. */
+  machine: string;
+  root: string;
+  sha256: string;
 }
+
+/** A Task's record of the check, or undefined when it has none that can be read. */
+export function checkRecordOf(
+  item: PlanItem | undefined,
+): CheckRecord | undefined {
+  const v = item?.detail?.[CHECK_KEY];
+  if (typeof v !== "string") return undefined;
+  try {
+    const r = JSON.parse(v) as CheckRecord | null;
+    return [r?.at, r?.commit, r?.machine, r?.root, r?.sha256].every(
+      (x) => typeof x === "string" && x !== "",
+    )
+      ? (r as CheckRecord)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Write the record on the Task, beside its other keys. */
+const putRecord = (
+  root: string,
+  task: string,
+  record: CheckRecord,
+  o: { platform?: Platform; home?: string },
+): Promise<undefined> =>
+  updatePlan(root, o, (current) => {
+    const items = current?.items.map((i) =>
+      i.id === task
+        ? {
+            ...i,
+            detail: {
+              ...(i.detail ?? {}),
+              [CHECK_KEY]: JSON.stringify(record),
+            },
+            detail_sources: {
+              ...(i.detail_sources ?? {}),
+              [CHECK_KEY]: "recorded",
+            },
+          }
+        : i,
+    );
+    return {
+      plan:
+        current === undefined || items === undefined
+          ? undefined
+          : { ...current, items },
+      result: undefined,
+    };
+  });
 
 // ---------------------------------------------------------------------------
 // The known faults

@@ -52,11 +52,8 @@ import {
   whileAccepted,
 } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
-import {
-  landingGate,
-  recordRefusal,
-  WindowProofError,
-} from "./window-proof.ts";
+import { landingGateAnywhere } from "./window-check-fetch.ts";
+import { recordRefusal, WindowProofError } from "./window-proof.ts";
 
 /**
  * The window-proof gate on every merge (task P10.SS1.SH1.T235). `ship merge` and `task accept`
@@ -69,9 +66,9 @@ async function windowGateMerge(
   task: string,
   popts: { platform: Platform; home?: string },
 ): Promise<void> {
-  let refused: ReturnType<typeof landingGate>;
+  let refused: Awaited<ReturnType<typeof landingGateAnywhere>>;
   try {
-    refused = landingGate(root, task, popts);
+    refused = await landingGateAnywhere(root, task, popts);
   } catch (e) {
     if (e instanceof WindowProofError)
       throw new ShipError(

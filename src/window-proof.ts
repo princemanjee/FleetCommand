@@ -34,7 +34,7 @@ import type { Platform } from "./paths.ts";
 import { noteItem, readPlan } from "./plan-store.ts";
 import {
   type CheckResult,
-  checkNote,
+  checkRecordOf,
   FRAME_PAGE,
   goneWords,
   type Judged,
@@ -697,7 +697,7 @@ function taskStates(
   }
 }
 
-/** The machine a run on this commit was made on, as the check's note on the Task says; the plan travels, a result does not. */
+/** The machine that holds a result of this commit, as the check's record on the Task says. */
 function ranOn(
   root: string,
   task: string,
@@ -705,14 +705,9 @@ function ranOn(
   o: ProofOptions,
 ): string | undefined {
   try {
-    const notes = readPlan(root, {
-      platform: o.platform,
-      home: o.home,
-    })?.items.find((i) => i.id === task)?.notes;
-    return notes
-      ?.map((n) => checkNote(n.text))
-      .filter((n) => n?.commit === short(head))
-      .at(-1)?.machine;
+    const plan = readPlan(root, { platform: o.platform, home: o.home });
+    const r = checkRecordOf(plan?.items.find((i) => i.id === task));
+    return r?.commit === head ? r.machine : undefined;
   } catch {
     return undefined;
   }
@@ -758,7 +753,7 @@ function gateAsKnown(root: string, task: string, o: ProofOptions): GateResult {
   const elsewhere =
     there === undefined
       ? ""
-      : ` The Task notes a run on this commit on ${there}: a result counts only on the machine that made it.`;
+      : ` ${there} has a result of this commit, which is not here yet (fleetctl task accept ${task} brings it).`;
   const message = `${task} changes FleetView (${changed}), and the whole-app check has not passed on its commit ${short(head)}: ${openWords(judged).join(". ")}.${elsewhere}${byHand} Run it on that commit, in the Task's isolated copy with everything committed: bun src/cli.ts window check${pages === undefined || pages.includes(FRAME_PAGE) ? "" : ` (or, for these pages only, --page ${pages.join(",")})`}`;
   return {
     state: "refused",

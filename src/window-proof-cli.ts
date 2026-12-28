@@ -20,6 +20,7 @@ import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
+import { windowGateAnywhere } from "./window-check-fetch.ts";
 import { summary } from "./window-check-result.ts";
 import {
   AGENT_TERMINAL_ROLES,
@@ -129,7 +130,11 @@ export async function passGate(
   let gate: ReturnType<typeof windowGate>;
   for (;;) {
     try {
-      gate = windowGate(root, subject, popts);
+      // The owner's word needs no result, so no other machine is asked for one.
+      gate =
+        override !== undefined
+          ? windowGate(root, subject, popts)
+          : await windowGateAnywhere(root, subject, { ...popts, env: o.env });
       break;
     } catch (e) {
       if (
