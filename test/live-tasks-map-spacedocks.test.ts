@@ -101,7 +101,7 @@ describe("pages draw from the live values", () => {
     expect(page.tasks.map((r: Mod) => [r.id, r.state])).toEqual([
       // In progress in the plan with no agent on it: only an agent that works makes it "working" (P30.SS1.SH1.T63).
       ["P1.SS1.SH1.T1", "started, no agent"],
-      ["P1.SS1.SH1.T2", "waiting"],
+      ["P1.SS1.SH1.T2", "waiting to start"],
     ]);
     // The ROG marks a task done: the store pushes it, the next draw shows it.
     lib

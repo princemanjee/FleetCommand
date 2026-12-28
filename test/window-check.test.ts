@@ -136,6 +136,13 @@ describe("a filter's count against the rows under it", () => {
     expect(twoStates(tasks)).toEqual([
       'P1.SS2.SH1.T1 as "working" and as "waiting on you"',
     ]);
+    expect(
+      twoStates(
+        tasks.map((w) =>
+          w === "waiting on you" ? `${w}: the printer waits for your go` : w,
+        ),
+      ),
+    ).toEqual(['P1.SS2.SH1.T1 as "working" and as "waiting on you"']);
     // the same row twice is one name for two agents
     expect(namesTwice(topo(3))).toEqual([]);
     expect(namesTwice([...topo(3), "Commander P1.SS1.SH1.T1"])).toEqual([

@@ -319,7 +319,8 @@ export function twoStates(words: string[]): string[] {
     const id = w.trim();
     if (!TASK_ID.test(id)) return;
     for (const next of words.slice(i + 1, i + 7)) {
-      const s = next.trim();
+      // A blocked Task about outside work says why behind it: "waiting on you: the printer waits for your go".
+      const s = next.trim().replace(/^waiting on you: .*$/s, "waiting on you");
       if (TASK_ID.test(s) && s !== id) break;
       if (!STATES.includes(s)) continue;
       of.set(id, (of.get(id) ?? new Set()).add(s));
@@ -494,7 +495,7 @@ export const READINGS: Reading[] = [
   {
     what: "projects, those waiting on you and those with a Commander working, in the header",
     in: "header",
-    find: /^(\d+) projects: (\d+) waiting on you · (\d+) with a Commander working$/,
+    find: /^(\d+) projects?: (\d+) waiting on you · (\d+) with a Commander working$/,
     truth: ["projects", "projectsWaiting", "projectsWorking"],
   },
   {
