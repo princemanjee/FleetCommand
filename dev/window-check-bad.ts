@@ -12,6 +12,7 @@ import {
   type BadCell,
   type BadRow,
   badVerdict,
+  cutDraws,
   idleScreen,
   judgeBad,
   newNothing,
@@ -34,6 +35,8 @@ export interface BadDays {
   /** Where the window writes its words; the answer to a press lies beside it. */
   wordsFile: string;
   shared: () => Record<string, unknown>;
+  /** How many draws of each part Herdr has stopped so far. */
+  cuts: () => Record<string, number>;
   /** Sets how the stand-in store answers. */
   mood: (mood: "normal" | "slow" | "silent") => Promise<void>;
   closeWindow: () => Promise<void>;
@@ -143,6 +146,7 @@ export async function playBadDays(
   const walk = async (day: PlayId) => {
     const n = PLAYS.findIndex((p) => p.id === day);
     for (const [i, spec] of b.pages.entries()) {
+      const cutsBefore = b.cuts();
       const shot = await open(
         spec,
         `bad-${day}-${spec.id}.png`,
@@ -151,6 +155,7 @@ export async function playBadDays(
       if (day === "normal") base[i] = shot.parts;
       const before = base[i];
       const findings = before ? judgeBad(day, before, shot.parts) : [];
+      findings.push(...cutDraws(cutsBefore, b.cuts(), spec.view));
       // The good day is held against itself above; a "nothing" the first visit did not say is wrong there too.
       if (day === "normal")
         findings.push(...newNothing(first[i] ?? [], shot.parts));

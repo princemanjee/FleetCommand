@@ -1712,6 +1712,7 @@ local_allowed = false
           words,
           wordsFile,
           shared,
+          cuts,
           mood: async (to) => {
             await fetch(`${storeUrl}/mood?to=${to}`);
           },

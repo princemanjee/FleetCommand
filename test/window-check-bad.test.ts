@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { promptHolds } from "../src/prompt-idle.ts";
 import {
   badVerdict,
+  cutDraws,
   idleScreen,
   judgeBad,
   newNothing,
@@ -154,6 +155,20 @@ describe("when the store answers", () => {
       LIVE,
     );
     expect(rules("load", now)).toContain("interrupted");
+  });
+  test("a draw Herdr stopped while the page was open is red, though the words say nothing of it", () => {
+    const before = { header: 1, "view dashboard": 2 };
+    const after = {
+      header: 1,
+      "view dashboard": 3,
+      "view tasks": 1,
+      chat: 1,
+    };
+    expect(cutDraws(before, after, "dashboard").map((f) => f.part)).toEqual([
+      "view dashboard",
+      "chat",
+    ]);
+    expect(cutDraws(after, after, "dashboard")).toEqual([]);
   });
   test("a loading line that stands on the page is red, though not under a slow store", () => {
     const now = shot([...PAGE, "Loading plans…"], CHAT, LIVE);

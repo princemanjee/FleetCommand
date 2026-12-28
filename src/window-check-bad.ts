@@ -116,6 +116,30 @@ export function newNothing(before: Part[], now: Part[]): BadFinding[] {
   });
 }
 
+/**
+ * The draws Herdr stopped while a page was open (mods/fleet-view/views.js counts them). The red "could not be
+ * re-rendered" bar is Herdr's own, so no word of the window says it. A cut of another page's view is that page's.
+ */
+export function cutDraws(
+  before: Record<string, number>,
+  after: Record<string, number>,
+  view: string | undefined,
+): BadFinding[] {
+  return Object.keys(after)
+    .filter((part) => (after[part] ?? 0) > (before[part] ?? 0))
+    .filter(
+      (part) =>
+        !part.startsWith("view ") ||
+        view === undefined ||
+        part === `view ${view}`,
+    )
+    .map((part) => ({
+      rule: "interrupted",
+      part,
+      text: `a draw of the ${part} was cut off while the page was open`,
+    }));
+}
+
 /** What is wrong with the window on one day, held against the same page on a good day. */
 export function judgeBad(day: PlayId, base: Part[], now: Part[]): BadFinding[] {
   const out: BadFinding[] = [];
