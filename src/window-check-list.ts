@@ -43,7 +43,7 @@ const BANNER =
 const STATUS =
   "The status bar says the live store is live, and counts agents, working agents and machines as `fleetctl agent ls` and `fleetctl fleet ls` do, with a figure and no dash for CPU, memory and disk.";
 const BOTTOM =
-  "The bottom line counts working agents, machines and what needs you, the same as the status bar and the page.";
+  "The bottom line counts working agents, machines and what needs you, the same as the status bar and the page; its spend for today, this week, this month and since the first record agrees with `fleetctl usage --json`, and no part is more than the whole.";
 const SIDE =
   "The side list shows its icons and each project or agent once, with no name cut short, and its counts match `fleetctl`.";
 const NARROW =
