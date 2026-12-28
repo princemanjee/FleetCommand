@@ -64,7 +64,84 @@ export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((
 
 let TALLY = new WeakMap();
 /** A Task in one of the lists changed in place, as the task panel does before the plan says so (lib.js dropTaskCache). */
-export const dropTally = () => { TALLY = new WeakMap(); };
+export const dropTally = () => { TALLY = new WeakMap(); BOARD = new WeakMap(); };
+// What a project's Tasks tab draws from its plan, worked out once for each list of Tasks and each filter: sorted and counted anew
+// at every draw, 2,000 Tasks took 16 ms of it (task P30.SS1.SH1.T101). The page's load asks for it ahead of the draw.
+let BOARD = new WeakMap();
+let boardSorts = 0;
+/** How often the columns were sorted so far (test/p30-t101-draws.test.ts). */
+export const boardWork = () => boardSorts;
+const isEpicTask = (x) => x?.kind === "epic";
+const BOARD_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+/** As the Director picks them (`pick`, planedit.js pickPlaces); a list that is no plan goes by priority and number. */
+export const byPick = (a, b) => (a.pick ?? 1e9) - (b.pick ?? 1e9) || (BOARD_RANK[a.priority] ?? 2) - (BOARD_RANK[b.priority] ?? 2) || compareTasks(a, b);
+/** The one finished last first. */
+export const byCompleted = (a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? ""));
+/** What a Task still waits for: the ids in its `after` that are not done (`byId`: id -> Task). */
+export function waitsIn(x, byId) {
+  if (x.status === "done" || !Array.isArray(x.after) || !x.after.length) return [];
+  return x.after.filter((d) => { const y = byId.get(String(d)); return y && y.status !== "done"; });
+}
+/** The Tasks tab's columns, in order. */
+export const TASK_COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
+/** The Tasks tab's quick filters. */
+export const QUICK_TASKS = {
+  blocked: (x) => x.status === "blocked",
+  waiting: (x, byId) => waitsIn(x, byId).length > 0,
+  urgent: (x) => x.status !== "done" && (x.priority === "urgent" || x.priority === "high"),
+};
+/**
+ * { byId, openOf: open Tasks by agent, agents: every agent a Task names, tasks: the Tasks without the epics, quick: how many
+ * each quick filter holds, epicsOpen: the epics not done, by their Tasks }.
+ */
+export function boardFacts(tasks) {
+  let f = BOARD.get(tasks);
+  if (f?.n === tasks.length) return f;
+  f = { n: tasks.length, byId: new Map(), openOf: new Map(), agents: [], tasks: [], quick: {}, epicsOpen: 0, columns: null };
+  const named = new Set(), kids = new Map(), epics = [];
+  for (const x of tasks) {
+    f.byId.set(String(x.id), x);
+    if (x.agent) named.add(x.agent);
+    if (x.epic != null) { const k = String(x.epic), was = kids.get(k); if (was !== false) kids.set(k, x.status === "done"); }
+    if (isEpicTask(x)) { epics.push(x); continue; }
+    f.tasks.push(x);
+    if (x.agent && x.status !== "done") f.openOf.set(x.agent, (f.openOf.get(x.agent) ?? 0) + 1);
+  }
+  f.agents = [...named];
+  for (const [k, is] of Object.entries(QUICK_TASKS)) f.quick[k] = f.tasks.reduce((n, x) => n + (is(x, f.byId) ? 1 : 0), 0);
+  // An epic whose Tasks are all done is done (`kids`: true), whatever its own status says.
+  f.epicsOpen = epics.filter((x) => x.status !== "done" && kids.get(String(x.id)) !== true).length;
+  BOARD.set(tasks, f);
+  return f;
+}
+/**
+ * What the Overview's Today card goes through: { blocked, begun, done }: the Tasks blocked; those under way or in review, the
+ * latest begun first; and those done, the latest first. The last two as { x, at }, `at` its time in ms. Kept as the columns are.
+ */
+export function dayTasks(tasks) {
+  const f = boardFacts(tasks);
+  if (f.day) return f.day;
+  const own = tasksOnly(tasks); // as the tiles above the card count them: no Planet, no decision
+  const timed = (k, is) => own.filter(is).sort((a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? "")))
+    .map((x) => ({ x, at: x[k] ? new Date(x[k]).getTime() : Number.NaN }));
+  f.day = {
+    blocked: own.filter((x) => x.status === "blocked"),
+    begun: timed("started", (x) => x.status === "doing" || x.status === "review"),
+    done: timed("completed", (x) => x.status === "done"),
+  };
+  return f.day;
+}
+/** The board's columns under a filter: { list, cols }, `keep(x)` saying which Tasks it holds and `sign` naming it. The last one is kept. */
+export function boardColumnsOf(tasks, statuses, sign = "", keep = null) {
+  const f = boardFacts(tasks);
+  if (f.columns?.sign === sign) return f.columns;
+  boardSorts++;
+  const list = keep ? f.tasks.filter(keep) : f.tasks, cols = Object.fromEntries(statuses.map((s) => [s, []]));
+  for (const x of list) (cols[x.status] ?? cols.todo).push(x);
+  for (const s of statuses) cols[s].sort(s === "done" ? byCompleted : byPick);
+  f.columns = { sign, list, cols };
+  return f.columns;
+}
 /** A plan's Tasks by status, for a page's tiles: { open, doing, blocked, review, done }, counted once per plan (T98). */
 export function taskTally(tasks) {
   const list = Array.isArray(tasks) ? tasks : NO_LINES;
@@ -482,6 +559,16 @@ export const asksSomething = (e) => {
   return keptBy(ASKS, text, () => asksIn(text));
 };
 const ASKS = new Map();
+/** Finds out which of the newest `n` lines ask something, a few at a time, before the chat draws them (half a ms a line). */
+// `ask`: what is asked of each line (the chat asks whether it wants a yes, onechat.js, which asks this first).
+export async function readyAsks(events, pause, n = 80, ask = asksSomething) {
+  if (!Array.isArray(events)) return;
+  let from = Date.now();
+  for (const e of events.filter((x) => x?.type === "message").slice(-n)) {
+    ask(e);
+    if (Date.now() - from >= 8) { await pause(1); from = Date.now(); }
+  }
+}
 // The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`
 // takes a message id or a thread id).
 export const replyThread = (e) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;

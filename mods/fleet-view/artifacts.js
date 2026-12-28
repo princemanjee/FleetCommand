@@ -10,14 +10,14 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, rolledUp, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem, isCounted, tallied, treeOf } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
-import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
+import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
-import { planHolds, planOld } from "./lib.js";
+import { pause, planHolds, planOld } from "./lib.js";
 
 const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -142,7 +142,10 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
-    A.list = [...(await spacedockPlans()), ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
+    const plans = await spacedockPlans();
+    // Laid out and counted here, a plan at a time, not in the first draw of one (task P30.SS1.SH1.T101).
+    for (const a of plans) if (arr(a.body?.tree).length) { await pause(1); mapFacts(treeOf(a.ctx?.key ?? null, a.body.tree, planSort())); }
+    A.list = [...plans, ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
   } catch {}
   // An early empty read (before spacedocks loaded) retries in 5 s instead of staying empty for a minute.
@@ -250,41 +253,12 @@ export function cardText(r) {
 // open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
 // click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
-// The Tasks an "n of m done" holds, as the Plan page counts them (buildPlanModel): no decision kept in the plan and no
-// Task closed as a duplicate (task P30.SS1.SH1.T103). Both are still listed and drawn.
-const isCounted = (x) => isTaskItem(x) && !isClosedDuplicate(x);
-// Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
-const TALLIED = new WeakMap();
-function tallied(view) {
-  const had = TALLIED.get(view);
-  if (had) return had;
-  const { items, kids } = view, roll = new Map();
-  const count = function count(x) {
-    const c = kids.get(x.id) ?? [];
-    let r;
-    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
-    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
-    if (x.level === "task") r = isCounted(x) ? { n: 1, d: x.status === "done" ? 1 : 0 } : { n: 0, d: 0 };
-    else if (!c.length) r = { n: 0, d: 0 };
-    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
-    roll.set(x.id, r);
-    return r;
-  };
-  (kids.get("") ?? []).forEach(count);
-  if (kids.size) for (const x of items) if (x.level === "item") count(x);
-  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]));
-  const x = { roll, totals };
-  TALLIED.set(view, x);
-  return x;
-}
+// The Tasks an "n of m done" holds are those the Plan page counts (planmodel.js isCounted); the others are still listed and drawn.
 function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
   const sort = planSort();
-  // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
-  const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
-  A.views ??= {};
-  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rolledUp(items), sort) };
   const words = levelNames(labels);
-  return { host, ns, ctx, why, sort, view: A.views[ns].view, sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
+  // Laid out once per plan, change and sort, not on every draw: a plan holds thousands of items.
+  return { host, ns, ctx, why, sort, view: treeOf(ctx?.key ?? null, items, sort), sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
     pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
 }
 // The open item's panel: beside the page where the page has room for it (workspace.js takeSide), else handed back to stand in it.
@@ -381,6 +355,33 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
 const ATTACK = BAD;
 const BLK = "#f062b0"; // blocked, waiting on the owner (its own colour; red is "under attack" here)
 const PIC = (n) => `mods/${MOD}/icons/plan/${n}.png`;
+const DEBRIS = PIC("debris");
+// Where the done Tasks of a plan stand on its map and what they say, for one width and set of names: kept as long as the plan's view.
+const SPOTS = new WeakMap();
+function spotsOf(view, sign) {
+  let s = SPOTS.get(view);
+  if (s?.sign !== sign) SPOTS.set(view, (s = { sign, by: new Map() }));
+  return s.by;
+}
+// What the map counts in a plan, kept with its view too: the Tasks under each Planet and Station, and those of the whole plan.
+const MAP_FACTS = new WeakMap();
+function mapFacts(view) {
+  let f = MAP_FACTS.get(view);
+  if (f) return f;
+  const under = new Map(), sums = new Map(), all = view.items.filter(isCounted);
+  const tasksOf = function tasksOf(x) {
+    if (x.level === "task") return [x];
+    if (!under.has(x.id)) under.set(x.id, (view.kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)));
+    return under.get(x.id);
+  };
+  const sum = (x) => { if (!sums.has(x.id)) sums.set(x.id, mapSum(x, tasksOf(x).filter(isCounted))); return sums.get(x.id); };
+  f = { tasksOf, sum, all, attacked: all.filter((x) => x.status === "doing" || x.status === "review"), done: all.filter((x) => x.status === "done").length };
+  MAP_FACTS.set(view, f);
+  return f;
+}
+// The rows of Planets a short draw (drawpace.js) draws whole; below them it leaves the done Tasks' pictures for the next full one.
+const MAP_ROWS_LIGHT = 3;
+const SKY_TOP = 200;
 const HULL = [[44, 33], [48, 36], [52, 39], [56, 42]];
 // The same item always gets the same ship.
 const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
@@ -401,20 +402,23 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
   // What is drawn and listed under an item; its numbers are those of them that count (isCounted).
-  const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
+  const { tasksOf, sum, all: allTasks, attacked, done } = mapFacts(o.view);
   const hot = (s) => s === "doing" || s === "review";
-  const sum = (x) => mapSum(x, tasksOf(x).filter(isCounted));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
   const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
   const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
   if (sel && o.host) o.host.navEsc = () => o.close({ notify() {} });
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
-  const path = (x) => { const out = []; for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`); return out.join(" \u203a "); };
+  const paths = new Map(); // one for the Tasks of a Ship
+  const path = (x) => {
+    if (paths.has(x.parent)) return paths.get(x.parent);
+    const out = [];
+    for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`);
+    paths.set(x.parent, out.join(" \u203a "));
+    return paths.get(x.parent);
+  };
   const roots = kids.get("") ?? [];
-  const allTasks = items.filter(isCounted);
-  const attacked = allTasks.filter((x) => hot(x.status));
-  const done = allTasks.filter((x) => x.status === "done").length;
   const selX = sel ? byId.get(sel) : null;
   const selShip = !selX ? null : selX.level === "task" ? byId.get(selX.parent) : tasksOf(selX).length ? selX : null;
   const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX).filter(isCounted) : [];
@@ -433,7 +437,27 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
 
   // One target, whatever level its parent is (a station's task, or a planet's own task in a plan
   // with only epics and tasks). A blocked task is its own object: the hull on a pulsing magenta ring with a "!".
-  const target = (x, tx, ty, ti) => {
+  // `where()` gives its middle. A done one that is not picked is a still picture and nearly all of a plan's: its place and words are
+  // kept, and it is two elements. 1,158 of them built anew took 48 ms of each draw, and the Map was cut off (task P30.SS1.SH1.T101).
+  const spots = spotsOf(o.view, `${ns}\0${W}\0${LEVELS.map(name).join("\0")}`);
+  let later = false; // the row being drawn is far from the part on screen, or waits for the full draw: without its done Tasks' pictures
+  // The sky begins about SKY_TOP down the page; an open item's panel over it makes that unknown, and then all is drawn.
+  const band = panel ? null : edit.host?.pageBand?.() ?? null;
+  if (band) edit.host.bandDrawn = band.top;
+  const far = (row) => (band ? SKY_TOP + (row + 1) * ch < band.top - ch || SKY_TOP + row * ch > band.bottom + ch : Boolean(edit.host?.shortDraw) && row >= MAP_ROWS_LIGHT);
+  const target = (x, where, ti) => {
+    if (x.status === "done" && sel !== x.id) {
+      if (later) return;
+      let s = spots.get(x.id);
+      if (!s) {
+        const [tx, ty] = where(), n = (kids.get(x.id) ?? []).length;
+        spots.set(x.id, (s = { id: `mp-pm-${ns}-t-${x.id}`, left: Math.round(tx - 18), top: Math.round(ty - 16),
+          tip: `${x.title}\n${STATE.done[0]} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}` }));
+      }
+      els.push(div().id(s.id).absolute().left(s.left).top(s.top).cursor_pointer().tooltip(s.tip).on_click(show(x.id)).child(image(DEBRIS).w(36).h(32)));
+      return;
+    }
+    const [tx, ty] = where();
     const n = (kids.get(x.id) ?? []).length;
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
@@ -461,6 +485,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
   };
   roots.forEach((p, pi) => {
+    later = far(Math.floor(pi / cols));
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
     const r = sum(p), [label, color] = LOOK[r.state];
     els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));
@@ -474,9 +499,11 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     const direct = (kids.get(p.id) ?? []).filter((x) => x.level === "task");
     const ringA = (kids.get(p.id) ?? []).some((x) => x.level !== "task") ? 0.6 : 1;
     direct.forEach((x, ti) => {
-      const span = ringA < 1 ? 200 : 360, a0d = ringA < 1 ? -190 : -90;
-      const ta = ((a0d + ((ti + (ringA < 1 ? 0.5 : 0)) * span) / Math.max(1, direct.length)) * Math.PI) / 180;
-      target(x, cx0 + rx * ringA * Math.cos(ta), cy0 + ry * ringA * Math.sin(ta), ti);
+      target(x, () => {
+        const span = ringA < 1 ? 200 : 360, a0d = ringA < 1 ? -190 : -90;
+        const ta = ((a0d + ((ti + (ringA < 1 ? 0.5 : 0)) * span) / Math.max(1, direct.length)) * Math.PI) / 180;
+        return [cx0 + rx * ringA * Math.cos(ta), cy0 + ry * ringA * Math.sin(ta)];
+      }, ti);
     });
     const st = (kids.get(p.id) ?? []).filter((x) => x.level !== "task");
     let a0 = -90;
@@ -489,8 +516,10 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       const ts = tasksOf(s);
       const ring = ts.length > 8 ? 66 : 54;
       ts.forEach((x, ti) => {
-        const ta = ((-90 + (ti * 360) / ts.length) * Math.PI) / 180;
-        target(x, sx + ring * Math.cos(ta), sy + ring * 0.82 * Math.sin(ta), ti);
+        target(x, () => {
+          const ta = ((-90 + (ti * 360) / ts.length) * Math.PI) / 180;
+          return [sx + ring * Math.cos(ta), sy + ring * 0.82 * Math.sin(ta)];
+        }, ti);
       });
       const built = sr.state === "done";
       const [fw, fh] = built ? [46, 43] : [64, 48];
@@ -658,7 +687,8 @@ export function artifactsView(ws, t, cx) {
   const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
   const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : PART) : null;
-  if (a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
+  // Its text only for the Plan tab, the one that shows it.
+  if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
   const edit = { host: ws, part, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
