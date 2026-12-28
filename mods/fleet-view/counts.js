@@ -114,6 +114,22 @@ export function boardFacts(tasks) {
   BOARD.set(tasks, f);
   return f;
 }
+/**
+ * What the Overview's Today card goes through: { blocked, begun, done }: the Tasks blocked; those under way or in review, the
+ * latest begun first; and those done, the latest first. The last two as { x, at }, `at` its time in ms. Kept as the columns are.
+ */
+export function dayTasks(tasks) {
+  const f = boardFacts(tasks);
+  if (f.day) return f.day;
+  const timed = (k, is) => f.tasks.filter(is).sort((a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? "")))
+    .map((x) => ({ x, at: x[k] ? new Date(x[k]).getTime() : Number.NaN }));
+  f.day = {
+    blocked: f.tasks.filter((x) => x.status === "blocked"),
+    begun: timed("started", (x) => x.status === "doing" || x.status === "review"),
+    done: timed("completed", (x) => x.status === "done"),
+  };
+  return f.day;
+}
 /** The board's columns under a filter: { list, cols }, `keep(x)` saying which Tasks it holds and `sign` naming it. The last one is kept. */
 export function boardColumnsOf(tasks, statuses, sign = "", keep = null) {
   const f = boardFacts(tasks);

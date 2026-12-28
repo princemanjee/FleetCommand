@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, TASK_COLS } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -1999,7 +1999,7 @@ export async function readyForDraws(list, sleep) {
   const steps = arr(list).flatMap((p) => (Array.isArray(p?.tasks) ? [() => readyPlan(p.tasks), () => taskIndexOf(p.tasks)] : []));
   // The Tasks tab of the project in view draws from the newest list at once (workspace.js liveNewest).
   const at = currentSlug(), seen = arr(list).find((p) => p?.slug === at && Array.isArray(p.tasks));
-  if (seen) steps.push(() => boardFacts(seen.tasks), () => boardColumnsOf(seen.tasks, TASK_COLS));
+  if (seen) steps.push(() => taskTally(seen.tasks), () => boardFacts(seen.tasks), () => dayTasks(seen.tasks), () => boardColumnsOf(seen.tasks, TASK_COLS));
   for (const step of [...steps, () => planCopies(list), () => taskSets(list)]) {
     if (Date.now() - from >= READY_SLICE_MS) { await sleep(1); from = Date.now(); }
     try { step(); } catch {} // the draw that needs it works it out, and says what is wrong

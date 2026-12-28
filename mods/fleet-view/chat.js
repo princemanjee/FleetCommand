@@ -248,7 +248,10 @@ export function stripAgents(project, events, keep = null) {
   // Each one's short name and Task stand as long as the list does; only who runs is asked again with each crew. Worked out
   // before the terminals are known too, or the first draw that knows them does it all.
   let boxes = BOXES.get(all);
-  if (!boxes) BOXES.set(all, (boxes = all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) }))));
+  if (!boxes) {
+    boxes = { list: all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) })), roster: new Set((project?.agents ?? []).map((a) => bare(a?.name))) };
+    BOXES.set(all, boxes);
+  }
   if (!terminalsKnown()) return all;
   // Kept with the crew's own answer for the project, which is another one as soon as a terminal or a row moves (T101).
   const c = crewOfProject(project), was = STRIPS.get(c);
@@ -257,8 +260,7 @@ export function stripAgents(project, events, keep = null) {
   const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
   const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
   const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
-  const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
-  const out = boxes.filter(({ n, name, task }) => n === keep || names.has(name) || (task ? tasks.has(task) : !roster.has(name) && !lost.has(name))
+  const out = boxes.list.filter(({ n, name, task }) => n === keep || names.has(name) || (task ? tasks.has(task) : !boxes.roster.has(name) && !lost.has(name))
     || liveAgent(project, n)).map((x) => x.n);
   STRIPS.set(c, { project, all, keep, out });
   return out;
@@ -951,7 +953,7 @@ export class Chat {
       // Gone through here once, in a step of its own, so that the draw finds it done (task P30.SS1.SH1.T98).
       if (events !== this.events) { await pause(1); readyLines(events); await pause(1); await readyAsks(events, pause, 80, asksForYes); }
       // Which agents have an icon: hundreds are gone through once for each list of lines and each build of the project (T101).
-      if (project) { await pause(1); stripAgents(project, home ? NONE : events, this.filter); await pause(1); }
+      if (project) { await pause(1); stripAgents(project, events, this.filter); await pause(1); }
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
@@ -2297,7 +2299,7 @@ export class Chat {
     const empty = list.length === 0 ? this.emptyText(note) : null;
     // Task P30.SS1.SH1.T96: a note that comes in over the lines after a start takes its room from them, and the newest (the
     // kept ones) stood below the edge. Only in the window's first minute: later the owner may be reading further up.
-    const over = `${note ?? ""}|${this.mateAway()}|${list.length}`;
+    const away = this.mateAway(), over = `${note ?? ""}|${away}|${list.length}`;
     if (over !== this.overLines) {
       this.overLines = over;
       if (this.madeAt && Date.now() - this.madeAt < 60000 && !this.back)
@@ -2336,7 +2338,7 @@ export class Chat {
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
         .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
       // Task P30.SS1.SH1.T96: said plainly, with a button that starts it.
-      .when(this.mateAway() && !to, (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
+      .when(away && !to, (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
         .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
         .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).when(full, (el) => el.items_center())

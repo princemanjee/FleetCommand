@@ -35,8 +35,8 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
-import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, TASK_COLS, waitsIn } from "./counts.js";
-import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
+import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, TASK_COLS, dayTasks, waitsIn } from "./counts.js";
+import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
@@ -702,12 +702,11 @@ export class Workspace {
     const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${oneLine(e.text)}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
-    const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).
-    const tasks = tasksOnly(p.tasks);
-    for (const x of tasks.filter((x) => x.status === "blocked")) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
-    for (const x of tasks.filter((x) => (x.status === "doing" || x.status === "review") && recent(x.started)).sort(byTs("started"))) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
-    for (const x of tasks.filter((x) => x.status === "done" && recent(x.completed)).sort(byTs("completed"))) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
+    const day = dayTasks(p.tasks), from = Date.now() - DAY;
+    for (const x of day.blocked) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
+    for (const { x, at } of day.begun) if (at > from) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
+    for (const { x, at } of day.done) if (at > from) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
     const counts = Object.keys(KIND).map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
     const legend = h_flex().gap(12).items_center().children(counts.map(([k, n]) => h_flex().gap(6).items_center()
       .child(div().size(T.dot).rounded_full().bg(KIND[k][1]))

@@ -187,7 +187,7 @@ function countWhole(p, s, item, reading) {
 const partWord = () => (planStopped() ? "not read" : "reading…");
 function treeView(o, t, p, s, reading) {
   const every = treeRows(s.view, s.open, reading);
-  const small = cramped(o), narrow = tight(o); // of the page, not of a row
+  const small = cramped(o), narrow = tight(o), shade = (x) => x.bg(t.hover); // of the page, not of a row
   let whole = true; // a Planet's rows follow it in the tree
   // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a window. The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? every.findIndex((r) => r.item.id === sel) : -1;
@@ -202,18 +202,18 @@ function treeView(o, t, p, s, reading) {
     } : null;
     const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
-      .bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)), item, { toggle, open })
+      .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
       .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
       .children([
-        !s.sel && !small ? div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level]) : null,
-        div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id),
+        !s.sel && !small ? div().flex_none().font_medium().text_color(t.muted).child(s.model.names[item.level]) : null,
+        div().flex_none().text_color(t.dim).child(item.id),
         div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title),
         mark,
         priorityChip(o, t, item),
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
-        group ? div().flex_none().w(small ? 32 : 72).text_size(T.text.xs).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
+        group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
       ].filter(Boolean));
   }), T.h.rowTall);
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;

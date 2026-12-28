@@ -19,6 +19,7 @@ const counts = await load("counts.js");
 const model = await load("planmodel.js");
 const edit = await load("planedit.js");
 const reads = await load("pagereads.js");
+const drafts = await load("drafts.js");
 afterAll(() => {
   edit.resetEditsForTest();
   undo();
@@ -174,6 +175,71 @@ describe("the Tasks tab", () => {
     (mine.find((x) => x.status === "blocked") as Any).status = "done";
     lib.dropTaskCache();
     expect(counts.boardFacts(mine).quick.blocked).toBe(was - 1);
+  });
+});
+
+describe("the Overview's Today card", () => {
+  it("has the Tasks blocked, begun and done, the latest first, worked out once until a Task changes", () => {
+    const at = (h: number) => new Date(Date.UTC(2026, 11, 28, h)).toISOString();
+    const mine: Any[] = [
+      { id: "E1", kind: "epic", title: "Pier", status: "blocked" },
+      { id: "1", title: "a", status: "doing", started: at(1) },
+      { id: "2", title: "b", status: "review", started: at(3) },
+      { id: "3", title: "c", status: "done", completed: at(2) },
+      { id: "4", title: "d", status: "done", completed: at(4) },
+      { id: "5", title: "e", status: "done" },
+      { id: "6", title: "f", status: "blocked" },
+    ];
+    const ids = (l: Any[]) => l.map((r) => r.x.id);
+    const day = counts.dayTasks(mine);
+    expect(counts.dayTasks(mine)).toBe(day);
+    expect(day.blocked.map((x: Any) => x.id)).toEqual(["6"]);
+    expect(ids(day.begun)).toEqual(["2", "1"]);
+    expect(ids(day.done)).toEqual(["4", "3", "5"]);
+    expect(day.done[0].at).toBe(Date.parse(at(4)));
+    expect(day.done[2].at > 0).toBe(false); // no time: never of today
+    mine[6].status = "done";
+    lib.dropTaskCache();
+    expect(counts.dayTasks(mine).blocked).toEqual([]);
+  });
+});
+
+describe("the chat's questions", () => {
+  it("are looked for in the newest messages, however many other lines stand between them", async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => ({
+      type: i % 3 ? "task" : "message",
+      text: `line ${i}`,
+    }));
+    const asked: string[] = [];
+    await counts.readyAsks(
+      lines,
+      async () => {},
+      15,
+      (e: Any) => asked.push(e.text),
+    );
+    expect(asked).toEqual(
+      lines
+        .filter((e) => e.type === "message")
+        .slice(-15)
+        .map((e) => e.text),
+    );
+  });
+});
+
+describe("the words not saved yet", () => {
+  it("are known to be there by how their key begins, and gone once cleared", () => {
+    const s = drafts.makeDrafts({
+      file: "x",
+      read: async () => "{}",
+      write: async () => {},
+      after: () => true,
+    });
+    expect(s.any("plan-edit|a|")).toBe(false);
+    s.set("plan-edit|a|P1", "new title");
+    expect(s.any("plan-edit|a|")).toBe(true);
+    expect(s.any("plan-edit|b|")).toBe(false);
+    s.clear("plan-edit|a|P1");
+    expect(s.any("plan-edit|a|")).toBe(false);
   });
 });
 
