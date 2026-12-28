@@ -1,9 +1,15 @@
 // Task P29.SS3.SH1.T2: a retro on every finished agent. A done or failed report marks its Task; one short call with no
 // tools writes the retro onto the Task in the plan, with a readable copy in `.fleet/retros/`; its fixes become a
-// lesson choice, a trial template and a follow-up Task. Nothing of it is committed.
+// lesson choice, a trial template and proposals the First Mate makes a Task or turns down (P29.SS3.SH1.T6). Nothing of it is committed.
 // The same command on macOS and Windows: bun test test/retro.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 // @ts-expect-error the Decisions page is plain JavaScript
 import { UNTOLD_MS, waitsOnMe } from "../mods/fleet-view/decisionspec.js";
@@ -24,15 +30,22 @@ import { questionPass } from "../src/question-wakes.ts";
 import { report } from "../src/report.ts";
 import { claudeArgs, retroPass, runRetro } from "../src/retro.ts";
 import { runRetroCommand } from "../src/retro-cli.ts";
+import { PROPOSALS_REASON } from "../src/retro-proposals.ts";
 import {
   dueOf,
   fitRecord,
   MAX_RECORD,
+  openProposals,
   retroOf,
+  retroRefusal,
   withDue,
   withRetro,
 } from "../src/retro-record.ts";
-import { wakeQueuePaths } from "../src/wake-queue.ts";
+import {
+  listPending,
+  wakeQueuePaths,
+  withdrawWakes,
+} from "../src/wake-queue.ts";
 import {
   base,
   done,
@@ -51,6 +64,18 @@ afterAll(() => {
 
 const FILE = ".fleet/retros/T1.md";
 const t1 = (repo: string) => findItem(requirePlan(repo), "T1");
+const FINDING = "Refresh the stale fixture";
+const taskIds = (repo: string) =>
+  requirePlan(repo)
+    .items.filter((i) => i.level === "task")
+    .map((i) => i.id);
+const open = (repo: string) =>
+  openProposals(retroOf(t1(repo))?.proposals).map((p) => [p.n, p.text]);
+/** The messages about proposals that wait for the First Mate. */
+const proposalWakes = (repo: string) =>
+  listPending(wakeQueuePaths(fleetHome)).filter(
+    (e) => e.reason === PROPOSALS_REASON && e.spacedock === basename(repo),
+  );
 const choices = (repo: string) =>
   requirePlan(repo).items.filter((i) => i.hold !== undefined);
 /** Every file any commit of any branch names. */
@@ -64,6 +89,8 @@ async function retro(cwd: string, ...args: string[]) {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
+    env: {},
+    callerRole: async () => undefined,
     ask: standIn(reply()),
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
@@ -150,32 +177,25 @@ describe("the watcher's pass", () => {
 });
 
 describe("the fixes", () => {
-  test("a task fix opens one follow-up under the same Ship, a template a trial", async () => {
+  test("a template fix saves a trial; a task fix adds nothing to the plan", async () => {
     const { repo, berth } = await sample();
+    await addItem(repo, { level: "task", id: "T2", parent: "S1", title: "B" });
     await done(berth);
-    const text = reply({
-      fixes: [
-        { tag: "template", text: "Check the fixture's date first." },
-        { tag: "task", text: "Refresh the stale fixture" },
-      ],
-      defects: [{ text: "The page ignores a bad password.", fix: 2 }],
+    await runRetro(repo, "T1", {
+      ask: standIn(
+        reply({
+          fixes: [
+            { tag: "template", text: "Check the fixture's date first." },
+            { tag: "task", text: FINDING },
+          ],
+        }),
+      ),
     });
-    await runRetro(repo, "T1", { ask: standIn(text) });
-    await runRetro(repo, "T1", { ask: standIn(text) });
-    const plan = requirePlan(repo);
-    const follow = plan.items.filter(
-      (i) => i.title === "Refresh the stale fixture",
-    );
-    expect(follow.length).toBe(1);
-    expect(follow[0]?.parent).toBe("S1");
-    expect(follow[0]?.status).toBe("backlog");
+    expect(taskIds(repo)).toEqual(["T1", "T2"]);
     const saved = loadTemplates({ repoRoot: repo }).find(
       (t) => t.slug === "builder-retro-t1",
     );
-    expect(findItem(plan, saved?.table?.trial as string).parent).toBe("S1");
-    expect(retroOf(t1(repo))?.defects).toEqual([
-      { text: "The page ignores a bad password.", followUp: follow[0]?.id },
-    ]);
+    expect(saved?.table?.trial).toBe("T2");
   });
 
   test("one open choice at a time; later lessons wait and are offered once", async () => {
@@ -280,6 +300,172 @@ describe("the fixes", () => {
   });
 });
 
+describe("follow-up proposals", () => {
+  const find = (...texts: string[]) =>
+    standIn(
+      reply({
+        fixes: texts.map((text) => ({ tag: "task", text })),
+        defects: [{ text: "The page ignores a bad password.", fix: 1 }],
+      }),
+    );
+
+  test("three runs with one finding: no new Task, one message; made once, then refused", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    for (let i = 0; i < 3; i++)
+      await runRetro(repo, "T1", { ask: find(FINDING) });
+    expect(taskIds(repo)).toEqual(["T1"]);
+    const told = proposalWakes(repo);
+    expect(told.length).toBe(1);
+    expect(told[0]?.line).toContain(FINDING);
+    expect(told[0]?.line).toContain("fleetctl retro make T1 <number>");
+    expect(told[0]?.line).toContain("fleetctl retro drop T1 <number>");
+    // The defect blocks, and says which proposal repairs it.
+    expect(retroRefusal(requirePlan(repo), "T1")?.join("\n")).toContain(
+      "fleetctl retro make T1 1",
+    );
+
+    const made = await retro(repo, "make", "T1", "1");
+    expect(made.err).toBe("");
+    expect(made.code).toBe(0);
+    const tasks = requirePlan(repo).items.filter((i) => i.title === FINDING);
+    expect(tasks.length).toBe(1);
+    const id = tasks[0]?.id as string;
+    expect(made.out).toContain(id);
+    expect(tasks[0]).toMatchObject({ parent: "S1", status: "backlog" });
+    expect(retroRefusal(requirePlan(repo), "T1")).toBeUndefined();
+    expect(proposalWakes(repo)).toEqual([]);
+    expect(readFileSync(join(repo, FILE), "utf8")).toContain(`Task ${id}`);
+
+    const again = await retro(repo, "make", "T1", "1");
+    expect(again.code).toBe(1);
+    expect(again.err).toContain(id);
+    expect(taskIds(repo)).toEqual(["T1", id]);
+
+    // A later retro with the finding again repeats nothing, and its defect has the Task under it.
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    // Nor does the message say any more what was decided.
+    expect(proposalWakes(repo)).toEqual([]);
+    expect(taskIds(repo)).toEqual(["T1", id]);
+    expect(retroOf(t1(repo))?.defects[0]?.followUp).toBe(id);
+    expect((await retro(repo, "make", "T1", "1")).err).toContain(id);
+
+    // Once that Task is done the First Mate may make another.
+    const plan = requirePlan(repo);
+    for (const i of plan.items) if (i.id === id) i.status = "done";
+    writeFileSync(planPath(repo), `${JSON.stringify(plan, null, 1)}\n`);
+    expect((await retro(repo, "make", "T1", "1")).code).toBe(0);
+    expect(taskIds(repo).length).toBe(3);
+  });
+
+  test("a new retro replaces what stood; a number never comes to mean another finding", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    await runRetro(repo, "T1", { ask: find("Rename the config loader") });
+    expect(open(repo)).toEqual([[2, "Rename the config loader"]]);
+    // Not delivered yet, so the message is replaced, not doubled.
+    expect(proposalWakes(repo).map((e) => e.line)).toEqual([
+      expect.stringContaining("Rename the config loader"),
+    ]);
+    const old = await retro(repo, "make", "T1", "1");
+    expect(old.code).toBe(1);
+    expect(old.err).toContain("2. Rename the config loader");
+    await runRetro(repo, "T1", { ask: standIn(reply()) });
+    expect(open(repo)).toEqual([]);
+    expect(proposalWakes(repo)).toEqual([]);
+    await runRetro(repo, "T1", { ask: find("Split the page test") });
+    expect(open(repo)).toEqual([[3, "Split the page test"]]);
+  });
+
+  test("while a message was delivered and nothing decided, new words bring no second one", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    const deliver = () =>
+      withdrawWakes(wakeQueuePaths(fleetHome), (e) =>
+        proposalWakes(repo).some((x) => x.id === e.id),
+      );
+    deliver();
+    await runRetro(repo, "T1", { ask: find("Put a newer fixture in place") });
+    expect(proposalWakes(repo)).toEqual([]);
+    expect((await retro(repo, "drop", "T1", "2")).code).toBe(0);
+    await runRetro(repo, "T1", { ask: find("Split the page test") });
+    expect(proposalWakes(repo).length).toBe(1);
+  });
+
+  test("one turned down is not proposed again, also after a failed call, and still blocks", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    const r = await retro(repo, "drop", "T1", "1");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(FINDING);
+    await runRetro(repo, "T1", {
+      ask: async () => {
+        throw new Error("usage limit reached");
+      },
+    }).catch(() => {});
+    await runRetro(repo, "T1", { ask: find(`${FINDING}.`) });
+    expect(open(repo)).toEqual([]);
+    const refusal = retroRefusal(requirePlan(repo), "T1")?.join("\n");
+    expect(refusal).toContain("The page ignores a bad password.");
+    expect(refusal).not.toContain("retro make");
+    expect(taskIds(repo)).toEqual(["T1"]);
+  });
+
+  test("a record from before, with a followUp, reads as it did and its Task is not proposed again", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await addItem(repo, {
+      level: "task",
+      id: "T2",
+      parent: "S1",
+      title: FINDING,
+      desc: `From the retro of T1: ${FINDING}`,
+    });
+    const plan = requirePlan(repo);
+    const due = dueOf(findItem(plan, "T1"));
+    plan.items = plan.items.map((i) =>
+      i.id !== "T1"
+        ? i
+        : withRetro(i, {
+            state: "written",
+            at: "2026-12-27T00:00:00.000Z",
+            report: due?.report,
+            wrong: [],
+            causes: [],
+            fixes: [{ tag: "task", text: FINDING, done: "Task T2" }],
+            defects: [{ text: "A bad password.", followUp: "T2" }],
+          }),
+    );
+    writeFileSync(planPath(repo), `${JSON.stringify(plan, null, 1)}\n`);
+    expect(retroRefusal(requirePlan(repo), "T1")).toBeUndefined();
+    const shown = await retro(repo, "show", "T1");
+    expect(shown.out).toContain("follow-up: T2");
+    expect(shown.out).toContain(`[task] ${FINDING} (Task T2)`);
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    expect(open(repo)).toEqual([]);
+    expect(taskIds(repo)).toEqual(["T1", "T2"]);
+    expect(retroOf(t1(repo))?.defects[0]?.followUp).toBe("T2");
+  });
+
+  test("an agent may not make or turn down one, and a wrong call is refused", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await runRetro(repo, "T1", { ask: find(FINDING) });
+    for (const verb of ["make", "drop"]) {
+      const r = await retro(berth, verb, "T1", "1");
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("only the owner or the supervisor");
+      expect((await retro(repo, verb, "T1")).code).toBe(2);
+    }
+    expect((await retro(repo, "make", "T1", "9")).code).toBe(1);
+    expect(open(repo)).toEqual([[1, FINDING]]);
+    expect(taskIds(repo)).toEqual(["T1"]);
+  });
+});
+
 describe("the record", () => {
   const long = "x".repeat(300);
   const eight = Array.from({ length: 8 }, () => long);
@@ -292,7 +478,16 @@ describe("the record", () => {
       causes: eight,
       fixes: eight.map((text) => ({ tag: "task", text, done: long })),
       defects: eight.map((text) => ({ text })),
+      proposals: {
+        last: 88,
+        list: Array.from({ length: 88 }, (_, i) => ({
+          n: i + 1,
+          text: "y".repeat(100),
+          ...(i < 80 ? { dropped: true as const } : {}),
+        })),
+      },
     });
+    expect(openProposals(r.proposals).length).toBe(8);
     expect(Buffer.byteLength(JSON.stringify(r))).toBeLessThanOrEqual(
       MAX_RECORD,
     );

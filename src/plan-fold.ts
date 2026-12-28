@@ -272,6 +272,8 @@ export function foldPlan(
       y.after = y.after
         .map((a) => map.get(a) ?? a)
         .filter((a) => have.has(a) && a !== y.id);
+    if (y.lands_with !== undefined)
+      y.lands_with = map.get(y.lands_with) ?? y.lands_with;
     if (y.hold !== undefined)
       y.hold = { ...y.hold, origin: map.get(y.hold.origin) ?? y.hold.origin };
   }

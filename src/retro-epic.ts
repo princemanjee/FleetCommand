@@ -3,7 +3,9 @@
 // `fleetctl retro epic <planet>`. That reads the agent retros under the Planet from the plan and groups the fixes that
 // more than one of them names: the same tag and the same words, by the lesson scan's matching. No model is called.
 //
-//   - A repeated `task` or `template` fix is made as a Task's retro makes it, unless one of those retros made it.
+//   - A repeated `template` fix is made as a Task's retro makes it, unless one of those retros made it. A repeated `task`
+//     fix is a proposal, as a Task's retro makes one (src/retro-proposals.ts), unless it was made a Task or turned down
+//     there already.
 //   - A repeated `lesson`, and any repeated fix that names the owner's rules, is a proposed change to those rules: they
 //     go on the Decisions page as one choice. Nothing is ever written to his library or rule pack.
 //   - What a retro says is data: a fix that reads like an order or grants a permission is left out.
@@ -26,14 +28,16 @@ import {
 } from "./plan-store.ts";
 import {
   clean,
-  followUp,
   offerRetroLessons,
+  proposalText,
   RetroError,
   type RetroOptions,
   recordEpic,
   suspect,
+  tellOfProposals,
   trialTemplate,
 } from "./retro.ts";
+import { type Proposed, propose, proposedText } from "./retro-proposals.ts";
 import {
   type EpicMistake,
   type EpicRecord,
@@ -58,6 +62,8 @@ import {
 export const EPIC_EVERY_MS = 30_000;
 export const EPIC_REASON = "epic-retro";
 export const RETRO_EPIC_EVENT = "retro.epic";
+/** An epic retro proposes at most so many follow-ups at once, so its record keeps them all. */
+const MAX_PROPOSED = 12;
 
 const OWNER_RULES =
   /\b(?:rule[- ]?pack|(?:my|his|the owner'?s) (?:own )?(?:rules?|library|charter)|PRMLLMLibrary|CLAUDE\.md|decision charter|voice card)\b/i;
@@ -99,8 +105,15 @@ export function repeatedMistakes(items: readonly PlanItem[]): {
         groups.push(g);
       }
       if (!g.items.includes(item.id)) g.items.push(item.id);
-      // A Task or template one of the retros made already.
-      if (f.done && /^(?:Task |trial template )/.test(f.done))
+      // What was decided about it, or made of it, after one of the retros already.
+      const p =
+        f.tag === "task"
+          ? retro.proposals?.list.find((x) => x.text === proposalText(text))
+          : undefined;
+      if (p?.task !== undefined) g.done = `Task ${p.task}`;
+      else if (p?.dropped)
+        g.done ??= `turned down after the retro of ${item.id}`;
+      else if (f.done && /^(?:Task |trial template )/.test(f.done))
         g.done ??= f.done;
     }
   }
@@ -138,23 +151,40 @@ export async function runEpicRetro(
       m.rule = asked.find((a) => sameLesson(a.text, m.text))?.rule ?? "waiting";
       continue;
     }
-    if (m.done !== undefined) continue;
+    if (m.done !== undefined || m.tag === "task") continue;
     const first = itemIn(read(), m.items[0] as string) as PlanItem;
     try {
-      m.done =
-        m.tag === "task"
-          ? `Task ${await followUp(root, first, clean(m.text, 100), o)}`
-          : await trialTemplate(root, first, [m.text], o);
+      m.done = await trialTemplate(root, first, [m.text], o);
     } catch (e) {
       m.done = `not done: ${clean((e as Error).message)}`;
     }
   }
+  const tasks = found.mistakes.filter(
+    (m) => m.tag === "task" && m.rule === undefined && m.done === undefined,
+  );
+  for (const m of tasks.splice(MAX_PROPOSED))
+    m.done = `not proposed: more than ${MAX_PROPOSED} at once`;
   // Rule changes first: what does not fit the record is cut from the end.
   found.mistakes.sort((a, b) => Number(!a.rule) - Number(!b.rule));
   await recordEpic(
     root,
     planet,
-    () => ({ at: new Date().toISOString(), epic: true, ...found }),
+    (had, now) => {
+      const { proposals, each } = propose(
+        now,
+        planet,
+        had?.proposals,
+        tasks.map((m) => ({ text: proposalText(m.text), from: m.items[0] })),
+      );
+      for (const [i, m] of tasks.entries())
+        m.done = proposedText(each[i] as Proposed);
+      return {
+        at: new Date().toISOString(),
+        epic: true,
+        ...found,
+        ...(proposals === undefined ? {} : { proposals }),
+      };
+    },
     o,
   );
   await appendEvent(
@@ -166,6 +196,7 @@ export async function runEpicRetro(
     },
     o,
   );
+  await tellOfProposals(root, planet, o);
   await offerRetroLessons(root, o);
   const after = read();
   const record = epicRetroOf(itemIn(after, planet) as PlanItem) as EpicRecord;

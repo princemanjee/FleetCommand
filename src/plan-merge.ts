@@ -556,6 +556,7 @@ function renameIn<P extends Plan>(
       const out: PlanItem = { ...i, id: m(i.id) };
       if (i.parent !== null) out.parent = m(i.parent);
       if (i.after !== undefined) out.after = i.after.map(m);
+      if (i.lands_with !== undefined) out.lands_with = m(i.lands_with);
       if (i.hold !== undefined)
         out.hold = {
           ...i.hold,
