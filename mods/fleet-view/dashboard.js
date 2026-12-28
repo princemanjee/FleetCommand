@@ -958,7 +958,7 @@ function limits(t) {
       const lab = r.label, v = r.pct, color = r.key === "claude" ? CLAUDE : CODEX;
       const c = v < 15 ? BAD : v < 35 ? WARN : color;
       return h_flex().gap(T.sp.md).items_center()
-        .child(txt(T.text.xs, t.dim).w(84).flex_none().truncate().child(lab))
+        .child(txt(T.text.xs, t.dim).w(112).flex_none().truncate().child(lab))
         .child(div().flex_1().h(4).rounded_full().bg(t.border).overflow_hidden().child(div().h_full().w(`${v}%`).rounded_full().bg(c)))
         .child(txt(T.text.xs, v < 35 ? c : t.muted).w(36).flex_none().text_right().child(`${Math.round(v)}%`));
     }));
