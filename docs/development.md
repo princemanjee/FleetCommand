@@ -4336,7 +4336,11 @@ Check: `bun test test/services-page.test.ts test/fleet-view-p27-services.test.ts
 - **Fleet scope and FLEET_HOME**: `set --scope fleet` finds FleetCommand's repo from the fleet home (`getFleetHome`), so it also works with `FLEET_HOME` set.
 - **Proof**: `bun dev/p27-templates-window.ts <out> [--wait <s>]` opens the real window on a throwaway fleet (a temporary FleetCommand repo, a fleet home of its own, a private core) and saves a frame of the list, one template open, a save for this project, a refused save and a save for every project, checking `template show` after each. On Windows it runs on a hidden desktop and needs the signed-in session (a scheduled task with `/it`); over plain ssh the window never starts. Use `--wait 40` there. Frames: `.fleet/shots/P27.SS3.SH1.T3/` (Mac) and `.../pc/` (PC).
 
-The check is `bun test test/fleet-view-p27-templates.test.ts test/agent-template-set.test.ts test/agent-templates.test.ts`.
+- **No project picked** (task P30.SS2.SH4.T3): the page shows the first project on this machine, else the first on another (`projectFor` in `templatesmodel.js`), so the list and New agent are there right after a start. The list's header names the project.
+- **Page names** (task P30.SS2.SH4.T3): `herdr-app do fleet-view.go:<page>[@<tab>]` takes names with a hyphen (`tasks-page`, `projects-page`). A page or command name nobody has is answered with a "No such page" or "No such command" notice; the pages `go:` knows are `PAGES` in `palette.js`, and a test keeps them equal to the pages `workspace.js` draws.
+- **Proof of both** (task P30.SS2.SH4.T3): `bun dev/p30-f3-window.ts <out> [fleet-view | fleet-view-lcars]` opens a hidden window on a throwaway fleet and checks page names, unknown names, Ctrl+K "tasks" and New agent, timed from the press.
+
+The check is `bun test test/fleet-view-p27-templates.test.ts test/agent-template-set.test.ts test/agent-templates.test.ts test/fleet-view-p30-f3.test.ts`.
 
 ### Agents > Templates > New agent (task P27.SS4.SH1.T3)
 
