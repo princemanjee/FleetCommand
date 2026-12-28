@@ -31,7 +31,7 @@ import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.j
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
-import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
+import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
@@ -227,12 +227,17 @@ export class Workspace {
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
       if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      if (v.kind === "assimilations") cx.spawn((cx) => primeAssimilations(cx));
       // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
       await livePageRead(cx);
       if (gone()) return;
       // Assimilations needs neither the machines nor the projects: it is drawn before their programs answer, says itself
       // that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
-      if (v.kind === "assimilations") { this.loadedKey = key; cx.notify(); }
+      if (v.kind === "assimilations") {
+        if (liveUsable()) await loadAssimilations(); // memory only
+        this.loadedKey = key;
+        cx.notify();
+      }
       const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachineRows();

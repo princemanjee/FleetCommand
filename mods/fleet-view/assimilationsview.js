@@ -13,7 +13,7 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, fleetctlNow, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
+ fleetLabel, fleetOrder, liveUsable, liveJoined, liveKnown, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
 import { loadFleetChoices } from "./fleetsel.js";
 import { countText, readState, stateText } from "./readstate.js";
 import { relTime, skeleton } from "./ide.js";
@@ -56,6 +56,19 @@ async function readOwn() {
     if (r.ok && Array.isArray(r.json)) { S.own = r.json; S.ownErr = null; }
     else S.ownErr = String(r.err || "fleetctl gave no list").split("\n")[0];
   } catch (e) { S.ownErr = String(e?.message ?? e); } finally { S.ownBusy = false; S.ownAt = Date.now(); }
+}
+/**
+ * This machine's own list, read while a window just opened still waits for its copy of the store: one read after the other
+ * kept the first page on "Reading" for more than 3 seconds. Only where a store is joined; elsewhere the page reads as before.
+ */
+export async function primeOwn(cx) {
+  if (fixtureOn() || demo() || S.ownAt || S.ownBusy) return;
+  await liveKnown(cx);
+  if (!liveJoined() || S.ownAt || S.ownBusy) return;
+  await readOwn();
+  if (!liveUsable()) return; // the page takes it once the copy is in
+  await loadAssimilations({ force: true });
+  cx.notify();
 }
 /** How far the list is read: "none" only when this machine's was read and every other one's is here (readstate.js). */
 export function listState() {

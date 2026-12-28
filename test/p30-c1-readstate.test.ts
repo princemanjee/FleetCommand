@@ -392,6 +392,18 @@ describe("the pages", () => {
       expect(page()).not.toContain("Reading the Assimilations…");
       expect(page()).toContain("Study of Alpha");
     });
+    it("this machine's list is read once ahead of the page, while the window opens", async () => {
+      joined();
+      let asked = 0;
+      setExecHandler(async (_c, args = []) => {
+        if (args.map(String).includes("assimilation")) asked++;
+        return { code: 0, stdout: JSON.stringify([ONE]), stderr: "" };
+      });
+      await assim.primeOwn({ ...cx, notify: () => {} });
+      expect(page()).toContain("Study of Alpha");
+      await assim.primeOwn({ ...cx, notify: () => {} });
+      expect(asked).toBe(1);
+    });
     it("none here is not none everywhere", async () => {
       joined();
       answers("[]");
