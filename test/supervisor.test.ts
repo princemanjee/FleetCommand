@@ -448,6 +448,42 @@ describe("watcher supervisor rules (unit)", () => {
     expect(actions[0]?.kind).toBe("new_task");
   });
 
+  // Task P30.SS2.SH5.T1: on 28 Dec an agent whose question was answered got "New task for you" for its own Task.
+  test("an agent that waited for an answer and went on is not told its own Task is new", async () => {
+    const home = joinPath(PLAT, base, "u-went-on");
+    const repo = await makeSpacedock("wenton", home, [
+      { id: "T1", title: "Asked once", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const said = (state: string) =>
+      appendEvent(repo, {
+        kind: REPORT_KIND,
+        actor: "cmd-T1",
+        data: { state, line: state, key: "q" },
+      });
+    await appendEvent(repo, {
+      kind: DISPATCH_EVENT,
+      data: { task: "T1", class: "claude-code", kind: "build" },
+    });
+    await said("needs-decision");
+    const core = scriptedCore([
+      makeTerminal({
+        address: "t1",
+        labels: {
+          [LABEL_ROLE]: "commander",
+          [LABEL_SPACEDOCK]: dockName,
+          [LABEL_TASK]: "T1",
+        },
+      }),
+    ]);
+    const rt = createSupervisorRuntime(0);
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    await said("resolved");
+    await said("working");
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 31_000 });
+    expect(core.sent).toEqual([]);
+  });
+
   // Task P30.SS2.SH5.T1: on 27 Dec a repair worker that paused was told "New task for you" and started the finished Task again.
   test("a worker sent to repair a finished Task is never told of the Task as new or ready work", async () => {
     const home = joinPath(PLAT, base, "u-repair");

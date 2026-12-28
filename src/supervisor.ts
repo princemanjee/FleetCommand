@@ -1953,6 +1953,9 @@ export async function runSupervisorPass(
         runtime.knownTasks.set(key, new Set(ids));
         continue;
       }
+      // A Task its agent reported on since it was sent is not new to it: one that waited for an answer and went on was
+      // told "New task for you" for its own Task (task P30.SS2.SH5.T1, 28 Dec).
+      if (taskId !== undefined && lastRep !== null) known.add(taskId);
       if (st === "idle") {
         const fresh = ids.filter((id) => !known.has(id));
         if (fresh.length > 0) {
