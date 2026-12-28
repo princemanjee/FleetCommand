@@ -444,7 +444,22 @@ describe("screens count what fleetctl holds (plan task 156)", () => {
         { id: "D1", status: "todo", hold: {} },
       ]),
     ).toMatchObject({ open: 3, doing: 1, blocked: 1, review: 1, done: 1 });
-    expect(ws).toContain("const n = planTasks.filter(fn).length;");
+    // The chips' counts and the board's columns: each Planet below would match a chip or a column if it were counted.
+    const plan = [
+      { id: "P1", kind: "epic", status: "blocked", priority: "urgent" },
+      { id: "P2", kind: "epic", status: "done", completed: "2026-12-01" },
+      { id: "P3", kind: "epic", status: "todo", after: ["T2"] },
+      { id: "T1", status: "blocked", priority: "high" },
+      { id: "T2", status: "doing" },
+      { id: "T3", status: "todo", after: ["T2"] },
+      { id: "T4", status: "done", completed: "2026-12-02" },
+    ];
+    const facts = counts.boardFacts(plan);
+    expect(facts.quick).toEqual({ blocked: 1, waiting: 1, urgent: 1 });
+    expect(facts.tasks.map((x: Mod) => x.id)).toEqual(["T1", "T2", "T3", "T4"]);
+    const { cols } = counts.boardColumnsOf(plan, counts.TASK_COLS);
+    expect(cols.blocked.map((x: Mod) => x.id)).toEqual(["T1"]);
+    expect(cols.done.map((x: Mod) => x.id)).toEqual(["T4"]);
   });
 
   it("the Plan tab keeps one state per spacedock, builds from its snapshot and asks its own fleet", async () => {
