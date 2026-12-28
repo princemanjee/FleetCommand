@@ -1863,6 +1863,13 @@ local_allowed = false
       ["fleet", "ls", "--json"],
       {},
     );
+    // The made-up agents run until the check ends them: fewer here means a core ended under the run, and every count
+    // of agents on the pages would be judged against the wrong fleet.
+    const started = 5;
+    if (agents.length < started)
+      runFaults.push(
+        `the made-up fleet lost agents during the run: ${agents.length} of ${started} are left, so the counts of agents are not to be trusted`,
+      );
     const truth: Truth = {
       agents: agents.length,
       working: agents.filter((a) => a.status === "working").length,
