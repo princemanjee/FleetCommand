@@ -28,6 +28,8 @@ export const RETRY_MS = 10000;
 const S = (globalThis.__fvOwnerInputs ??= { states: new Map(), listeners: new Set(), started: false, version: 0 });
 S.loop ??= null;
 S.start ??= null;
+/** The inputs keepInput is writing now, by id. */
+S.writing ??= new Map();
 /** A loop that took no step for this long waits for an answer that never comes: the longest step is a send of 45 s. */
 const LOOP_LOST_MS = 150000;
 /** `busy` of a line whose send into a terminal nobody waits for any more: whether it arrived is not known (takeOver). */
@@ -62,7 +64,7 @@ function backupStep(m) {
 /** Tests point the backup at their own files. */
 export function setBackupForTest(b, { keepStates = false } = {}) {
   TEST_BACKUP = b;
-  if (!keepStates) { S.states.clear(); S.started = false; S.start = null; S.loop = null; }
+  if (!keepStates) { S.states.clear(); S.writing.clear();S.started = false; S.start = null; S.loop = null; }
 }
 
 /** How long the first write and one backup step may take before the input goes on without them. */
@@ -148,6 +150,7 @@ export async function keepInput(fields) {
   // Task P30.SS1.SH1.T21: a proof or test window's words are nobody's; every reader knows them by this mark.
   if (temporaryFolder(appHome())) rec.proof = true;
   if (rec.act?.type === "fleetctl") rec.act = { ...rec.act, argv: withInput(rec.act.argv, id) };
+  S.writing.set(id, rec);
   // Nothing that can fail or hang runs before this: not the trace, not the backup.
   const firstErr = await writeFirst(rec);
   trace(`keep ${id} (${rec.kind}): ${firstErr ? `the first write failed: ${firstErr}; ` : ""}writing the backup`);
@@ -157,9 +160,13 @@ export async function keepInput(fields) {
     trace(`keep ${id} (${rec.kind}): in the backup`);
   } catch (e) {
     trace(`keep ${id} (${rec.kind}): the backup could not be written: ${String(e?.message ?? e)}`);
-    if (firstErr) throw e;
+    if (firstErr && !S.states.has(id)) { S.writing.delete(id); throw e; }
     backedUp = false;
   }
+  // New views took the line over (takeOver), and the old write answered after all. They type it, so a caller that would
+  // type it too hears nothing. Any other goes on: fleetctl and mateline.js know the line by its id and send it once.
+  if (S.states.has(id)) return rec.act?.type === "terminal" ? new Promise(() => {}) : id;
+  S.writing.delete(id);
   S.states.set(id, { input: rec, delivered: null, kept: null, superseded: null, err: null, copyErr: null, busy: false, backedUp });
   changed();
   copySoon();
@@ -265,6 +272,13 @@ function takeOver() {
       s.err = "the window changed while it was typed; look in its terminal whether it arrived";
     }
   }
+  // Task P30.SS1.SH1.T133: a line whose write had not ended was in no state, so it waited for the next start of the app. It
+  // was not sent yet: it stands among the others now, under its own id, and is written into the backup again. One that is
+  // never sent again by itself (no `act`) says so.
+  for (const [id, input] of S.writing) {
+    S.states.set(id, { input, delivered: null, kept: null, superseded: null, err: input.act ? null : "the window changed before it was sent", copyErr: null, busy: false, restored: true, backedUp: false });
+  }
+  S.writing.clear();
 }
 
 /** As the window's views start: reads the backup once, and sends again whatever has not landed. */

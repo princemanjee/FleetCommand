@@ -5,8 +5,8 @@
 // in the owner-input backup (ownerkeep.js), so a restart of the window loses none, and the chat gives the kept lines one
 // after the other, oldest first, when the First Mate is back. A line is never sent beside another one: two programs
 // that type at the same time come out in any order.
-import { keepInput, waitingInputs, inputState } from "./ownerkeep.js";
-import { later } from "./lib.js";
+import { keepInput, waitingInputs, inputState, sentSuperseded } from "./ownerkeep.js";
+import { later, localLine, FIRST_MATE } from "./lib.js";
 
 /** How a line kept for a First Mate is sent again: by the chat, into its terminal (ownerkeep.js leaves these alone). */
 export const MATE_ACT = "first-mate";
@@ -14,6 +14,13 @@ export const MATE_ACT = "first-mate";
 export const HOLD_MS = 90000;
 
 const Q = (globalThis.__fvMateLines ??= { keeping: new Set(), running: new Map() });
+/**
+ * The window's views on show: each set of them lends a timer of its own (lib.js lendTimer). Task P30.SS1.SH1.T133: a layout
+ * switch or a mod reload drops the views, and nothing they waited for ever answers. The run, the write and the send of a
+ * line carry the views they are of; once other views are there, those take over (takeOver, giveMateLines).
+ */
+const views = () => globalThis.__fvTimer ?? null;
+const LOST = "it is not known whether it arrived, because the window changed while it was typed: look in its terminal. It is not typed again";
 /**
  * Whose queue a line is in: the machine of the First Mate it is for (null: this one), or the Orchestrator's own (task
  * P30.SS2.SH4.T7): a line for the one never waits behind a line for the other.
@@ -24,7 +31,7 @@ const machineOf = (input) => laneOf(input?.to, input?.machine);
 
 /** Keeps a line for the First Mate on `machine` (null: this one): keepInput, with its place in the order held meanwhile. */
 export function keepMateLine({ machine = null, context = null, ...fields }) {
-  const k = { at: Date.now(), machine: laneOf(fields.to, machine) };
+  const k = { at: Date.now(), machine: laneOf(fields.to, machine), views: views() };
   k.done = keepInput({ kind: "first-mate", machine, ...fields, act: { type: MATE_ACT, context } });
   Q.keeping.add(k);
   const over = () => Q.keeping.delete(k);
@@ -32,30 +39,53 @@ export function keepMateLine({ machine = null, context = null, ...fields }) {
   return k.done;
 }
 
-/** The kept lines no First Mate has yet, oldest first; with `machine`, those for that one. */
+const waiting = (machine) => waitingInputs((x) => x.act?.type === MATE_ACT && (machine === undefined || machineOf(x) === machine)).filter((s) => !s.delivered);
+
+// What dropped views left (task P30.SS1.SH1.T133). A write of theirs holds back no line: ownerkeep.js takes over the line
+// itself. A line they were sending may be in its terminal already, and a terminal knows no ids: it is marked, also for the
+// next start of the app, and never typed twice. Only one that the chat still shows as "away" was not typed yet: chat.js
+// says "sending" as soon as an agent is found there, before it types.
+function takeOver() {
+  const now = views();
+  for (const k of Q.keeping) if (k.views !== now) Q.keeping.delete(k);
+  for (const s of waiting()) {
+    if (!s.busy || s.busy.views === now) continue;
+    s.busy = false;
+    const line = localLine(`fm:${s.input.to ?? FIRST_MATE}`, s.input.id);
+    if (line?.wait === "away") continue;
+    if (line) Object.assign(line, { wait: null, failed: LOST, once: true });
+    sentSuperseded(s.input.id, LOST);
+  }
+}
+
+/** The kept lines no First Mate has yet, oldest first; with `machine`, those for that one. The chat asks every 3 s. */
 export function mateLines(machine = undefined) {
-  return waitingInputs((x) => x.act?.type === MATE_ACT && (machine === undefined || machineOf(x) === machine)).filter((s) => !s.delivered);
+  takeOver();
+  return waiting(machine);
 }
 
 /**
  * Gives the First Mate on `machine` its kept lines, oldest first, with `send(state)` -> { ok }: the first one that does
- * not reach it stops the rest, which wait behind it. One run at a time per machine; a call meanwhile joins it.
+ * not reach it stops the rest, which wait behind it. One run at a time per machine; a call meanwhile joins it. A run of
+ * dropped views is not joined: the new one takes its place, and the old one, should it still answer, sends nothing more.
  */
 export function giveMateLines(machine, send, hold = HOLD_MS) {
   const going = Q.running.get(machine);
-  if (going) return going;
-  const run = (async () => {
+  if (going?.run && going.views === views()) return going.run;
+  const mine = { views: views() };
+  Q.running.set(machine, mine);
+  mine.run = (async () => {
     await null; // the run is known before it does anything
     try {
-      for (;;) {
+      while (Q.running.get(machine) === mine) {
         const next = mateLines(machine).find((s) => !s.busy);
         // One pressed before it is still being written to the backup: that one goes first.
         const before = [...Q.keeping].filter((k) => k.machine === machine && (!next || k.at <= Date.parse(next.input.at)));
         if (before.length) { await Promise.allSettled(before.map((k) => k.done)); continue; }
         if (!next) return;
         const known = new Set(mateLines(machine).map((s) => s.input.id));
-        next.busy = true;
-        const sent = Promise.resolve().then(() => send(next)).catch(() => ({ ok: false })).finally(() => { next.busy = false; });
+        const sending = (next.busy = { views: mine.views });
+        const sent = Promise.resolve().then(() => send(next)).catch(() => ({ ok: false })).finally(() => { if (next.busy === sending) next.busy = false; });
         const r = await Promise.race([sent, new Promise((r) => { later(hold, () => r({ ok: true, held: true })); })]);
         // A line kept while this send was failing joined this run, and nobody has said yet why it waits: one more look, the
         // oldest line first as ever. Only a new line asks for it, so the run ends while the First Mate stays away.
@@ -63,11 +93,10 @@ export function giveMateLines(machine, send, hold = HOLD_MS) {
         if (!r?.ok || (!r.held && !inputState(next.input.id)?.delivered)) return;
       }
     } finally {
-      Q.running.delete(machine);
+      if (Q.running.get(machine) === mine) Q.running.delete(machine);
     }
   })();
-  Q.running.set(machine, run);
-  return run;
+  return mine.run;
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
