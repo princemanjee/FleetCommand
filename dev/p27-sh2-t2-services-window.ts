@@ -24,6 +24,7 @@ import {
   startKeepers,
   startStore,
 } from "../test/two-stores.ts";
+import { findProgram } from "./find-program.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
 const out = resolve(process.argv[2] ?? "p27-sh2-t2-shots");
@@ -31,10 +32,7 @@ mkdirSync(out, { recursive: true });
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 const top = resolve(import.meta.dir, "..");
-const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
-    .stdout.split("\n")[0]
-    ?.trim() as string;
+const which = (p: string) => findProgram(p) as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 
 const root = mkdtempSync(join(tmpdir(), "p27bk-window-"));

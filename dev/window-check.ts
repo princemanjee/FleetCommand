@@ -29,7 +29,17 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, homedir, hostname, loadavg, tmpdir, userInfo } from "node:os";
+import {
+  cpus,
+  homedir,
+  hostname,
+  loadavg,
+  version as osVersion,
+  release,
+  tmpdir,
+  totalmem,
+  userInfo,
+} from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
@@ -57,6 +67,7 @@ import {
   type KnownFault,
   LIMITS,
   LOOKS,
+  machineRunOn,
   type Part,
   partName,
   renderReport,
@@ -101,6 +112,7 @@ import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
 import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
+import { viaCommand } from "./window-check-via.ts";
 
 /** The sample machine the window runs on, and the second machine. */
 export const HERE = "sample-mac";
@@ -729,7 +741,7 @@ async function storeProgram(): Promise<number> {
   };
   const feeds = [
     feedOf(HERE, env1, true),
-    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), true)]),
+    feedOf(AWAY, awayEnv(env1, tree), true),
   ];
   let passing = false;
   const pass = async () => {
@@ -853,7 +865,6 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
 
   let failed = 0;
   try {
-    const twoCores = !win; // the second machine is reached with an sh line; on Windows that is ticket G6
     // A slow page on a busy machine is still slow, but the reader should know how busy it was.
     note(
       `this computer when the run began: load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
@@ -1249,20 +1260,18 @@ local_allowed = false
     );
 
     // ---- the second machine: one project, one open decision, one working agent
-    if (twoCores) {
-      nameMachine(env2, AWAY);
-      repoAt(site, env2);
-      for (const title of [
-        "Move the home page to the new layout",
-        "Add the contact form",
-      ])
-        must(["task", "add", "--adhoc", "--desc", title], site, env2);
-      const t = firstTask(site, env2);
-      if (t) hold(t, "Keep the old home page for a week?", site, env2);
-      core(env2, AWAY);
-      if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
-      note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
-    }
+    nameMachine(env2, AWAY);
+    repoAt(site, env2);
+    for (const title of [
+      "Move the home page to the new layout",
+      "Add the contact form",
+    ])
+      must(["task", "add", "--adhoc", "--desc", title], site, env2);
+    const t = firstTask(site, env2);
+    if (t) hold(t, "Keep the old home page for a week?", site, env2);
+    core(env2, AWAY);
+    if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
+    note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
 
     // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
     // sleeps and two have finished (the plan and its records say so)
@@ -1297,34 +1306,42 @@ local_allowed = false
     const docTask = firstTask(docs, env1);
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
-    if (twoCores) {
-      const keep = [
+    const theirs = Object.fromEntries(
+      [
         "HOME",
         "USERPROFILE",
         "FLEET_HOME",
-        "XDG_STATE_HOME",
+        win ? "LOCALAPPDATA" : "XDG_STATE_HOME",
         "HC_SESSION",
         "FLEET_WINDOW_CHECK_SECRETS",
         "FLEET_WINDOW_CHECK_HOST",
         "BUN_OPTIONS",
         "PATH",
-      ]
-        .map((k) => `${k}='${env2[k]}'`)
-        .join(" ");
-      const r = sh(hc, [
-        "machine",
-        "add",
-        "--via",
-        `env ${keep} sh -c`,
-        "--name",
-        AWAY,
-        "--session",
-        env2.HC_SESSION as string,
-        "--json",
-      ]);
-      if (r.status !== 0)
-        throw new Error(`the second machine was not added: ${r.stderr}`);
+      ].map((k) => [k, env2[k] as string]),
+    );
+    // How the first core starts the second machine's end: an `env ... sh -c` line, and on Windows, which has neither,
+    // dev/window-check-via.ts with the same variables in a file.
+    let via = `env ${Object.entries(theirs)
+      .map(([k, v]) => `${k}='${v}'`)
+      .join(" ")} sh -c`;
+    if (win) {
+      const file = join(tree, "second-machine.json");
+      writeFileSync(file, JSON.stringify(theirs));
+      via = viaCommand(process.execPath, file);
     }
+    const r = sh(hc, [
+      "machine",
+      "add",
+      "--via",
+      via,
+      "--name",
+      AWAY,
+      "--session",
+      env2.HC_SESSION as string,
+      "--json",
+    ]);
+    if (r.status !== 0)
+      throw new Error(`the second machine was not added: ${r.stderr}`);
 
     // ---- the store and the feeds, in a program of their own
     const [storeCmd, ...storePre] = selfCommand() as [string, ...string[]];
@@ -1347,7 +1364,7 @@ local_allowed = false
       setTimeout(() => fail(new Error("the store did not start")), 120_000);
     });
     const storeUrl = `http://127.0.0.1:${port}`;
-    for (const env of twoCores ? [env1, env2] : [env1])
+    for (const env of [env1, env2])
       writeJoin(env.FLEET_HOME as string, {
         machine: env === env1 ? HERE : AWAY,
         hub: HERE,
@@ -1357,7 +1374,7 @@ local_allowed = false
         joinedAt: new Date().toISOString(),
       });
     nameMachine(env1, HERE, { starfleet_command: storeUrl });
-    if (twoCores) nameMachine(env2, AWAY, { starfleet_command: storeUrl });
+    nameMachine(env2, AWAY, { starfleet_command: storeUrl });
     // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
     writeFileSync(
       join(fleetHome, "services.json"),
@@ -1371,44 +1388,38 @@ local_allowed = false
             keeper: "the window check itself",
             host: HERE,
           },
-          ...(twoCores
-            ? [
-                {
-                  name: "sample-pc-link",
-                  what: "the link to the second machine",
-                  probe: { machine: AWAY },
-                  keeper: "herdr-core reconnects",
-                  host: HERE,
-                },
-              ]
-            : []),
+          {
+            name: "sample-pc-link",
+            what: "the link to the second machine",
+            probe: { machine: AWAY },
+            keeper: "herdr-core reconnects",
+            host: HERE,
+          },
         ],
       }),
     );
     // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
     // (fleetctl starts a worker for a Scan on this machine). It is made now, when this machine's core knows the second.
-    if (twoCores) {
-      const old = join(tree, "old-shop");
-      mkdirSync(old, { recursive: true });
-      const made = fc(
-        [
-          "assimilation",
-          "new",
-          "--species",
-          `${old}@${AWAY}`,
-          "--understand",
-          "How the old shop takes payments",
-          "--project",
-          DOCS,
-        ],
-        docs,
+    const old = join(tree, "old-shop");
+    mkdirSync(old, { recursive: true });
+    const made = fc(
+      [
+        "assimilation",
+        "new",
+        "--species",
+        `${old}@${AWAY}`,
+        "--understand",
+        "How the old shop takes payments",
+        "--project",
+        DOCS,
+      ],
+      docs,
+    );
+    if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
+    else
+      runFaults.push(
+        `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
       );
-      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
-      else
-        runFaults.push(
-          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
-        );
-    }
     await sleep(6000); // two more passes of the feeds: the agents' states have settled
     const stats = async (): Promise<Record<string, number>> => {
       try {
@@ -1569,7 +1580,6 @@ local_allowed = false
     const allPages = pagesFor({
       shop: SHOP,
       here: HERE,
-      alone: !twoCores,
       ...(win ? { kind: "PC" } : {}),
     });
     const pages = allPages.filter((p) => !only || only.includes(p.id));
@@ -1858,7 +1868,7 @@ local_allowed = false
           : 0;
     const both = <T>(read: (cwd: string, env: Env) => T[]): T[] => [
       ...read(shop, env1),
-      ...(twoCores ? read(site, env2) : []),
+      ...read(site, env2),
     ];
     // The first machine's list holds the second machine's agents too (as "<machine>/<terminal>"), so one agent read
     // on both machines is counted once: an agent is its name and the folder it works in.
@@ -1897,8 +1907,7 @@ local_allowed = false
       ),
       projects: docks.length,
       machines:
-        Math.max(count(machines, "machines"), count(machines, "fleets")) ||
-        (twoCores ? 2 : 1),
+        Math.max(count(machines, "machines"), count(machines, "fleets")) || 2,
       services: count(
         json<unknown>(["services", "list", "--json"], []),
         "services",
@@ -1915,7 +1924,7 @@ local_allowed = false
     const allTasks = [
       ...shopTasks,
       ...tasksOf(docs, env1),
-      ...(twoCores ? tasksOf(site, env2) : []),
+      ...tasksOf(site, env2),
     ];
     const state = (s: string, list = agents) =>
       list.filter((a) => a.status === s).length;
@@ -1949,7 +1958,7 @@ local_allowed = false
     );
     if (holdsIn(shop, env1) > 0) waitingIn.add(SHOP);
     if (holdsIn(docs, env1) > 0) waitingIn.add(DOCS);
-    if (twoCores && holdsIn(site, env2) > 0) waitingIn.add(SITE);
+    if (holdsIn(site, env2) > 0) waitingIn.add(SITE);
     Object.assign(truth, {
       projectsWaiting: waitingIn.size,
       projectsWorking: new Set(
@@ -1965,17 +1974,20 @@ local_allowed = false
           (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
         ).length,
       decisionsHere: holdsIn(shop, env1) + holdsIn(docs, env1),
-      decisionsSite: twoCores ? holdsIn(site, env2) : 0,
-      decisionsAway: twoCores ? holdsIn(site, env2) : 0,
+      decisionsSite: holdsIn(site, env2),
+      decisionsAway: holdsIn(site, env2),
       // No decision of the made-up fleet is answered.
       decided: 0,
       // This computer's own.
       cores: cpus().length,
       projectsHere: json<unknown[]>(["spacedock", "ls", "--json"], [], shop)
         .length,
-      projectsAway: twoCores
-        ? json<unknown[]>(["spacedock", "ls", "--json"], [], site, env2).length
-        : 0,
+      projectsAway: json<unknown[]>(
+        ["spacedock", "ls", "--json"],
+        [],
+        site,
+        env2,
+      ).length,
       agentsDocs: agents.filter((a) => last(a.cwd ?? "") === DOCS).length,
       agentsSite: agents.filter((a) => last(a.cwd ?? "") === SITE).length,
       idle: state("idle"),
@@ -1985,7 +1997,7 @@ local_allowed = false
         "working",
         agents.filter((a) => last(a.cwd ?? "") !== SITE),
       ),
-      degraded: `range:0..${twoCores ? 2 : 1}`,
+      degraded: "range:0..2",
       templates: count(
         json<unknown>(["agent", "template", "list", "--json"], [], shop),
         "templates",
@@ -2020,7 +2032,7 @@ local_allowed = false
         agents.filter((a) => last(a.cwd ?? "") === SITE),
       ),
       workingShop: state("working", inShop),
-      online: twoCores ? 2 : 1,
+      online: 2,
       needYou: holds.length + state("blocked"),
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
@@ -2040,7 +2052,7 @@ local_allowed = false
           [
             [SHOP, shop, env1],
             [DOCS, docs, env1],
-            ...(twoCores ? [[SITE, site, env2] as const] : []),
+            [SITE, site, env2] as const,
           ] as [string, string, Env][]
         ).flatMap(([name, cwd, env]) =>
           Object.entries(
@@ -2052,7 +2064,7 @@ local_allowed = false
       ),
       // The stand-in router's own figures (above): each machine asks it, so the fleet's are once for each machine.
       ...(() => {
-        const m = twoCores ? 2 : 1;
+        const m = 2;
         return {
           routerIn: `${12 * (1 + 2 + 3) * m}K`,
           routerOut: `${(8 * (1 + 2 + 3) * m) / 10}K`,
@@ -2125,9 +2137,7 @@ local_allowed = false
         };
         const panels = [
           json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
-          ...(twoCores
-            ? [json<Panel>(["spend", "panel", "--json"], {}, site, env2)]
-            : []),
+          json<Panel>(["spend", "panel", "--json"], {}, site, env2),
         ];
         const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
           panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
@@ -2818,7 +2828,17 @@ local_allowed = false
       clean(
         renderReport({
           at: new Date().toISOString(),
-          machine: `${HERE} (throwaway), ${process.platform}`,
+          // The kind of computer and its parts, never its name: the report's pictures go into a public repository.
+          machine: `${machineRunOn({
+            system:
+              process.platform === "darwin"
+                ? `macOS (Darwin ${release()})`
+                : osVersion(),
+            arch: process.arch,
+            cpu: cpus()[0]?.model ?? "unknown processor",
+            cores: cpus().length,
+            bytes: totalmem(),
+          })}; throwaway machines ${HERE} and ${AWAY}`,
           commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
           truth,
           pages: report.rows,

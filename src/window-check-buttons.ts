@@ -5197,9 +5197,58 @@ const PAGE_RULES: ButtonRule[] = [
   ...MORE_OF_PAGES,
 ];
 
+// The window's own buttons: MIN, MAX and CLOSE at the top right, and the three dots at the top left of a page. Each is
+// drawn on every page and would change the check's own window, so none is pressed; each still has its line, so a new
+// one cannot slip in without it.
+const OWN_WINDOW =
+  "it hides, shrinks or closes the window the check looks at, which is the check's own window: nothing is pressed on it";
+const WINDOW_CONTROLS: ButtonRule[] = (
+  [
+    [
+      "lcars-top",
+      "lcars-win-min",
+      'The button "MIN" at the top right',
+      "The window goes to the taskbar.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-max",
+      'The button "MAX" at the top right',
+      "The window fills the screen.",
+    ],
+    [
+      "lcars-top",
+      "lcars-win-close",
+      'The button "CLOSE" at the top right',
+      "The window closes.",
+    ],
+    [
+      "header",
+      "mp-h-min",
+      "The yellow dot at the top left of the page",
+      "The window goes to the taskbar.",
+    ],
+    [
+      "header",
+      "mp-h-max",
+      "The green dot at the top left of the page",
+      "The window fills the screen.",
+    ],
+    [
+      "header",
+      "mp-h-close",
+      "The red dot at the top left of the page",
+      "The window closes.",
+    ],
+  ] as const
+).map(([part, name, what, see]) =>
+  frame(part, name, what, see, {}, { skip: OWN_WINDOW }),
+);
+
 export const RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
+  ...WINDOW_CONTROLS,
 ];

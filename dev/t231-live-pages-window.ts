@@ -21,6 +21,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -40,9 +41,7 @@ const { readSaved } = await import("../mods/fleet-view/livestore.js");
 
 if (process.platform !== "darwin")
   throw new Error("run this on the Mac (Docker is there)");
-const hc = spawnSync("sh", ["-c", "command -v hc"], { encoding: "utf8" })
-  .stdout.split(/\r?\n/)[0]
-  ?.trim() as string;
+const hc = findProgram("hc") as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const cli = resolve(import.meta.dir, "..", "src", "cli.ts");
 const conf = resolve(

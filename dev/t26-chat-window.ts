@@ -23,6 +23,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -50,9 +51,7 @@ const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 const { renderUsersConf } = await import("../src/livestore-users.ts");
 const { getFleetHome } = await import("../src/fleet-home.ts");
-const hc = spawnSync("sh", ["-c", "command -v hc"], {
-  encoding: "utf8",
-}).stdout.trim();
+const hc = findProgram("hc") as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const root = resolve(import.meta.dir, "..");
 const real = getFleetHome({});
