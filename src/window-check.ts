@@ -18,6 +18,7 @@
 // what could not be proven is NOT PROVEN (src/window-check-proof.ts holds those proofs).
 // Standard library only.
 import type { ButtonsRow, Control } from "./window-check-buttons.ts";
+import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
   isCutOff,
   isLoading,
@@ -1812,7 +1813,11 @@ export function renderReport(r: Report): string {
               )}${(c.hidden ?? []).map((h) => `<tr><th>${esc(partName(h))}</th><td><i>hidden on this page by its layout</i></td></tr>`).join("")}</table></details>`,
         )
         .join("");
-      return `<section id="page-${attr(p.spec.id)}" class="row ${cls(v)}"><h2><span class="mark">${MARK[v]}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}<div class="pictures">${pictures}</div>${p.buttons ? buttonsSection(p.buttons) : ""}${words}</section>`;
+      const line = pageLine(p.spec.id);
+      const should = line
+        ? `<p class="should"><b>You should see</b> (content within ${line.within.content} s, complete within ${line.within.complete} s): ${esc(sentenceOf(line))} <span class="kind">True values: ${esc(line.truth)}</span></p>`
+        : "";
+      return `<section id="page-${attr(p.spec.id)}" class="row ${cls(v)}"><h2><span class="mark">${MARK[v]}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}${should}<div class="pictures">${pictures}</div>${p.buttons ? buttonsSection(p.buttons) : ""}${words}</section>`;
     })
     .join("\n");
   const index = r.pages
