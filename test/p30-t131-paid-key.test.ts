@@ -31,6 +31,11 @@ import {
 } from "../src/adapters.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
+import {
+  type FleetSettings,
+  readFleetSettings,
+  writeFleetSettings,
+} from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { importPlan } from "../src/plan-store.ts";
 import {
@@ -207,6 +212,11 @@ describe.skipIf(process.platform === "win32")(
     test("the fleet setting allows a paid key", async () => {
       signedInWith("key");
       settings({ paid_keys: "allow" });
+      // A save of the settings keeps the allowance.
+      writeFleetSettings(
+        fleetHome,
+        readFleetSettings(fleetHome) as FleetSettings,
+      );
       const core = fakeCore();
       await dispatch(core, await sampleRepo());
       expect(core.runs()).toBe(1);

@@ -38,7 +38,7 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
-import { getFleetHome, thisSector } from "./fleet-home.ts";
+import { getFleetHome, readFleetSettings, thisSector } from "./fleet-home.ts";
 import {
   agyLimits,
   claudeLimits,
@@ -1547,12 +1547,7 @@ const SIGN_IN_TIMEOUT_MS = 10_000;
 
 /** The owner allows paid keys with `"paid_keys": "allow"` in the fleet home's settings.json. */
 function paidKeysAllowed(): boolean {
-  try {
-    const file = join(getFleetHome(), "settings.json");
-    return JSON.parse(readFileSync(file, "utf8")).paid_keys === "allow";
-  } catch {
-    return false;
-  }
+  return readFleetSettings(getFleetHome())?.paid_keys === "allow";
 }
 
 /**
