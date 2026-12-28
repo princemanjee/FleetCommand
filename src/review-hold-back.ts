@@ -166,7 +166,18 @@ export function stackedOn(
   bases: string[],
 ): string | undefined {
   if (bases.length === 0) return undefined;
-  const tips = branchTips(root, t.id);
+  // Every branch in one listing (task P30.SS1.SH1.T90): two questions for each open Task took seconds on Windows.
+  // A listing that fails is never read as "no branch": git is then asked for each one, as before.
+  const listed = listBranches(root, []);
+  const tipsOf = (id: string): string[] => {
+    if (listed === undefined) return branchTips(root, id);
+    const branch = `${BERTH_BRANCH_PREFIX}${id}`;
+    return [
+      listed.get(`refs/heads/${branch}`),
+      listed.get(`refs/remotes/origin/${branch}`),
+    ].filter((x): x is string => x !== undefined);
+  };
+  const tips = tipsOf(t.id);
   if (tips.length === 0) return undefined;
   const open = new Map(
     plan.items
@@ -183,12 +194,54 @@ export function stackedOn(
   const log = git(root, ["log", "--format=%B", ...tips, ...notBase]);
   if (log.ok)
     for (const m of log.out.matchAll(TASK_ID)) if (open.has(m[0])) return m[0];
-  for (const id of open.keys())
-    for (const other of branchTips(root, id)) {
+  // The branches whose tip is in `t`'s branch and in no default branch.
+  const carried =
+    listed === undefined
+      ? undefined
+      : listBranches(root, [
+          ...tips.map((tip) => `--merged=${tip}`),
+          ...bases.map((b) => `--no-merged=${b}`),
+        ]);
+  for (const id of open.keys()) {
+    const branch = `${BERTH_BRANCH_PREFIX}${id}`;
+    if (carried !== undefined) {
+      if (
+        carried.has(`refs/heads/${branch}`) ||
+        carried.has(`refs/remotes/origin/${branch}`)
+      )
+        return id;
+      continue;
+    }
+    for (const other of tipsOf(id)) {
       if (bases.some((b) => isAncestor(root, other, b))) continue;
       if (tips.some((tip) => isAncestor(root, other, tip))) return id;
     }
+  }
   return undefined;
+}
+
+/** The Task branches, local and origin's, that pass `filters`, with their tips; undefined when git cannot say. */
+function listBranches(
+  root: string,
+  filters: string[],
+): Map<string, string> | undefined {
+  const r = git(root, [
+    "for-each-ref",
+    "--format=%(objectname) %(refname)",
+    ...filters,
+    `refs/heads/${BERTH_BRANCH_PREFIX}`,
+    `refs/remotes/origin/${BERTH_BRANCH_PREFIX}`,
+  ]);
+  if (!r.ok) return undefined;
+  return new Map(
+    r.out
+      .split(/\r?\n/)
+      .filter((line) => line !== "")
+      .map((line) => {
+        const [sha = "", ref = ""] = line.split(" ");
+        return [ref, sha];
+      }),
+  );
 }
 
 function isAncestor(root: string, a: string, b: string): boolean {

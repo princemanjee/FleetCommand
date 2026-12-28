@@ -507,19 +507,31 @@ export function ensureMergeDriver(root: string): void {
   }
   if (driverDone.has(root)) return;
   driverDone.add(root);
-  for (const { name } of MERGE_DRIVERS) registerDriver(root, name);
-}
-
-function registerDriver(root: string, name: string): void {
-  const want = mergeDriverCommand();
-  const have = runGitHidden(root, [
+  // Read once for every driver: a git start is slow on Windows, and bearings does this in each project.
+  const read = runGitHidden(root, [
     "config",
     "--local",
-    "--get",
-    `merge.${name}.driver`,
+    "--get-regexp",
+    "^merge\\..*\\.driver$",
   ]);
+  const have = new Map(
+    read.out.split(/\r?\n/).map((line) => {
+      const [key = "", ...value] = line.split(" ");
+      return [key, value.join(" ")];
+    }),
+  );
+  for (const { name } of MERGE_DRIVERS)
+    registerDriver(root, name, have.get(`merge.${name}.driver`));
+}
+
+function registerDriver(
+  root: string,
+  name: string,
+  have: string | undefined,
+): void {
+  const want = mergeDriverCommand();
   // A driver set by the installed fleetctl stays when this run is from source.
-  if (have.code === 0 && (have.out === want || want.startsWith("fleetctl ")))
+  if (have !== undefined && (have === want || want.startsWith("fleetctl ")))
     return;
   // The command first: a driver with a name and no command stops every merge of the file.
   const set = runGitHidden(root, [
@@ -731,6 +743,15 @@ export async function finishUnmergedPlan(
   root: string,
   o: { machine?: string; now?: string } = {},
 ): Promise<string | undefined> {
+  // Asked once for both files first: nearly every time neither is unmerged, and a git start is slow on Windows.
+  const unmerged = runGitHidden(root, [
+    "ls-files",
+    "-u",
+    "--",
+    OLD_PLAN_REL,
+    SHARED_PLAN_REL,
+  ]);
+  if (unmerged.code !== 0 || unmerged.out === "") return undefined;
   // The file older builds know first: what one of them changed is then taken in with the shared plan.
   let line: string | undefined;
   for (const rel of [OLD_PLAN_REL, SHARED_PLAN_REL]) {
