@@ -22,6 +22,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+// @ts-expect-error a page module without types
+import { waitsOnMe } from "../mods/fleet-view/decisionspec.js";
 import { launchAgent, type ShipClass } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
@@ -38,11 +40,18 @@ import {
 } from "../src/fleet-home.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { answerHold } from "../src/hold.ts";
+import { answerHold, openHolds, passUp } from "../src/hold.ts";
 import { LAND_QUEUE_FILE, landDir } from "../src/land.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
-import { addItem, type PlanItem, readPlan } from "../src/plan-store.ts";
+import {
+  addItem,
+  type Plan,
+  type PlanItem,
+  readPlan,
+  updatePlan,
+} from "../src/plan-store.ts";
 import { processAlive, processTreeEnd } from "../src/proc.ts";
+import { questionPass } from "../src/question-wakes.ts";
 import { REPORT_KIND } from "../src/report.ts";
 import { readShipsLog } from "../src/ships-log.ts";
 import {
@@ -478,6 +487,11 @@ setInterval(() => {}, 1000);`,
   });
 });
 
+/** Nothing on the owner's Decisions page: every open question is held by the First Mate. */
+const withMate = (repo: string): boolean =>
+  holds(repo).length > 0 &&
+  holds(repo).every((i) => i.hold?.with === "orchestrator");
+
 describe("what is written down", () => {
   test("a command line loses the secrets given on it, and only those", () => {
     const said = (command: string) => commandText({ ...HUNG, command });
@@ -677,6 +691,7 @@ describe("the rule", () => {
     expect(holds(r.repo)).toHaveLength(1);
     expect(item?.hold?.origin).toBe(T);
     expect(item?.hold?.state).toBe("open");
+    expect(withMate(r.repo)).toBe(true);
     expect(item?.hold?.options.length).toBeGreaterThanOrEqual(2);
     const opts = item?.hold?.options as Array<{ recommended: boolean }>;
     expect(opts.filter((x) => x.recommended)).toHaveLength(1);
@@ -856,7 +871,8 @@ describe("the rule", () => {
       const r = await rig();
       writeFileSync(join(r.berth, "README.md"), "changed\n");
       writeFileSync(join(r.berth, "pic.bin"), Buffer.from([0, 1, 2, 255]));
-      git(r.berth, "add", "pic.bin");
+      writeFileSync(join(r.berth, "added.txt"), "added\n");
+      git(r.berth, "add", "pic.bin", "added.txt");
       writeFileSync(join(r.berth, ".env"), "KEY=x\n");
       writeFileSync(join(r.berth, "new file.ts"), "new\n");
       const head = git(r.berth, "rev-parse", "HEAD");
@@ -873,24 +889,25 @@ describe("the rule", () => {
       expect(saves(r.home)).toContain("untracked/new file.ts");
       expect(saves(r.home)).not.toContain("untracked/.env");
       expect(r.started[0]?.message).toContain(
-        "Not in that copy: .env (it may hold a secret)",
+        "Not in that copy: pic.bin (it cannot be read as text), .env (it may hold a secret)",
       );
       expect(existsSync(join(r.berth, ".env"))).toBe(true);
       const folder = /a copy of it is in (.*?)\. Not in/.exec(
         r.started[0]?.message ?? "",
       )?.[1] as string;
-      // The patch gives the changes back, the binary file included.
+      // The patch gives the changes back, but for what is no text (task P30.SS1.SH1.T82).
       const fresh = join(base, `fresh-${visibility}`);
       git(r.repo, "worktree", "add", "-q", "--detach", fresh, head);
       git(fresh, "apply", join(folder, "changes.patch"));
       const back = readFileSync(join(fresh, "README.md"), "utf8");
       expect(back.replaceAll("\r\n", "\n")).toBe("changed\n");
-      expect([...readFileSync(join(fresh, "pic.bin"))]).toEqual([0, 1, 2, 255]);
+      expect(existsSync(join(fresh, "added.txt"))).toBe(true);
+      expect(existsSync(join(fresh, "pic.bin"))).toBe(false);
       if (posix) expect(statSync(folder).mode & 0o077).toBe(0);
       expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
     });
 
-  test("a public repository whose copy cannot be written: the agent is not ended, the owner is asked", async () => {
+  test("a public repository whose copy cannot be written: the agent is not ended, the First Mate is asked", async () => {
     const r = await rig();
     writeFileSync(join(r.berth, ".env"), "KEY=x\n");
     writeFileSync(join(r.home, "stuck-work"), "a file in the way");
@@ -976,7 +993,7 @@ describe("the rule", () => {
 
   test("the copy holds 100 MB in all: what comes after that is left out and named", async () => {
     const s = await setup();
-    const ten = Buffer.alloc(10 * 1024 * 1024);
+    const ten = Buffer.alloc(10 * 1024 * 1024, "a line of text\n");
     for (let i = 0; i < 10; i++) writeFileSync(join(s.berth, `f${i}.bin`), ten);
     writeFileSync(join(s.berth, "z.txt"), "one more\n");
     const dir = join(s.home, "stuck-work", "full");
@@ -993,7 +1010,7 @@ describe("the rule", () => {
 
   test("a big tracked file that was deleted stays out of the patch and is named; a small one is in it", async () => {
     const s = await setup();
-    const big = Buffer.alloc(11 * 1024 * 1024);
+    const big = Buffer.alloc(11 * 1024 * 1024, "a line of text\n");
     for (const f of ["gone.bin", "now-a-folder"])
       writeFileSync(join(s.berth, f), big);
     writeFileSync(join(s.berth, "small.txt"), "small\n");
@@ -1317,6 +1334,134 @@ describe("the rule", () => {
     expect(JSON.stringify(r.started)).not.toContain("hunter2");
   });
 
+  // Task P30.SS1.SH1.T82, the Task's two "try it" steps.
+  test("every form on the screen at once: none in the saved files, the wake or the item, which the First Mate has and the owner has not", async () => {
+    const pw = `${"hunt"}${"er2"}`;
+    const jwt = [
+      '{"alg":"HS256"}',
+      '{"sub":"made-up","n":12345}',
+      "made up signature 42",
+    ]
+      .map((x) => Buffer.from(x).toString("base64url"))
+      .join(".");
+    const blob = Buffer.from("made up bytes 0123456789 of no key").toString(
+      "base64",
+    );
+    const forms = [
+      `curl -H 'Cookie: sid=${pw}' https://x.example`,
+      `echo ${jwt}`,
+      `curl -d '{"password": "${pw}"}' https://x.example`,
+      `deploy --pass ${pw}`,
+      `gpg --passphrase ${pw} -d a.gpg`,
+      `curl --user a:${pw} https://x.example`,
+      `redis-cli -a ${pw} ping`,
+      `mongosh -u root -p ${pw}`,
+      `7z x -p${pw} a.7z`,
+      `curl https://x.example/?access_token=${pw}`,
+      `DB_PW=${pw} bun test`,
+      `client_secret: ${pw}`,
+      `echo ${blob}`,
+    ];
+    // As a terminal of 80 columns shows it: broken wherever the line is full.
+    const long = `deploy --to production --in some-region --at once --password Zk${pw}${pw}${pw}${pw}`;
+    const screen = [...forms, long, "Running the tests"]
+      .flatMap((l) => l.match(/.{1,80}/g) ?? [])
+      .join("\n");
+    expect(screen).toMatch(/Zkhunter.*\n.*ter2/);
+    const gone = [pw, "Zkhun", "ter2", blob.slice(0, 16), ...jwt.split(".")];
+    const r = await rig({
+      screen: () => screen,
+      look: () => ({
+        commands: forms.map((command) => ({ ...HUNG, command })),
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: null,
+      }),
+    });
+    for (const [i, f] of forms.entries())
+      writeFileSync(join(r.berth, `note${i}.txt`), `${f}\n`);
+    writeFileSync(join(r.berth, "half.txt"), "half done\n");
+    const was = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    let now: number;
+    try {
+      now = await r.stuckFrom(await r.stuckFrom(0));
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = was;
+    }
+    const pass = (at: number) =>
+      questionPass({
+        fleetHome: r.home,
+        spacedocks: [{ name: r.dock, path: r.repo }],
+        terminals: [],
+        machines: [],
+        now: () => at,
+      });
+    const { woken } = await pass(now);
+    const [item] = holds(r.repo);
+    const id = item?.id as string;
+
+    // 1. No secret anywhere.
+    expect(woken).toEqual([`${id}: the Orchestrator (First Mate)`]);
+    const files = [r.home, join(r.repo, ".fleet", "ledger")].flatMap((d) =>
+      (readdirSync(d, { recursive: true }) as string[])
+        .map((f) => join(d, f))
+        .filter((f) => statSync(f).isFile()),
+    );
+    expect(files.some((f) => f.endsWith("half.txt"))).toBe(true);
+    const all = [
+      ...files.map((f) => [f, readFileSync(f, "utf8")]),
+      ["the wake", JSON.stringify(listPending(r.wakes))],
+      ["the item", JSON.stringify(item)],
+      ["the note", JSON.stringify(r.started)],
+    ] as Array<[string, string]>;
+    for (const g of gone)
+      expect([
+        g,
+        all.filter(([, t]) => t.includes(g)).map((x) => x[0]),
+      ]).toEqual([g, []]);
+    expect(r.started[0]?.handoff).toContain("Running the tests");
+
+    // 2. The First Mate has it; the owner's page shows nothing until it is passed up.
+    const mine = () =>
+      openHolds(r.repo).filter((h) =>
+        waitsOnMe({ ...h, heldSince: h.since }, now),
+      );
+    expect(listPending(r.wakes).at(-1)?.line).toContain(
+      `a question waits for you: ${id}`,
+    );
+    expect(openHolds(r.repo)).toHaveLength(1);
+    expect(mine()).toEqual([]);
+    await passUp(r.repo, id, { why: "the owner's call", by: "orchestrator" });
+    expect(mine().map((h) => h.id)).toEqual([id]);
+    // Still the one item, and the Task still waits for it.
+    await r.stuckFrom(now + 1000);
+    expect(holds(r.repo)).toHaveLength(1);
+  });
+
+  test("a title that speaks of money or deleting does not take the question from the First Mate", async () => {
+    const r = await rig({ dispatch: { route: "local" } });
+    await updatePlan(r.repo, {}, (plan) => ({
+      plan: {
+        ...(plan as Plan),
+        items: (plan as Plan).items.map((i) =>
+          i.id === T ? { ...i, title: "Delete the old records for $5" } : i,
+        ),
+      },
+      result: undefined,
+    }));
+    await r.stuckFrom(0);
+    const hold = holds(r.repo)[0]?.hold;
+    expect([hold?.with, hold?.category]).toEqual(["orchestrator", "routine"]);
+    await answerHold(r.repo, {
+      id: holds(r.repo)[0]?.id as string,
+      option: "1",
+      words: "again",
+      by: "first-mate",
+    });
+    expect(holds(r.repo)[0]?.hold?.state).toBe("answered");
+  });
+
   test("during an unfinished merge nothing is saved or ended", async () => {
     const r = await rig();
     writeFileSync(join(r.repo, "README.md"), "theirs\n");
@@ -1335,7 +1480,7 @@ describe("the rule", () => {
     expect(holds(r.repo)[0]?.hold?.reasons).toContain("merge is not finished");
   });
 
-  test("an agent that would not be restarted is never ended: straight to the Decisions page", async () => {
+  test("an agent that would not be restarted is never ended: the First Mate is asked at once", async () => {
     const local = await rig({ dispatch: { route: "local" } });
     await local.stuckFrom(0);
     expect(local.log).toEqual(["asked"]);
@@ -1372,7 +1517,7 @@ describe("the rule", () => {
     );
   });
 
-  test("what cannot be seen is left alone, its files too, and the owner is asked", async () => {
+  test("what cannot be seen is left alone, its files too, and the First Mate is asked", async () => {
     const none = { commands: [HUNG], all: [HUNG], outputAt: null };
     for (const o of [
       { dispatch: { class: "codex" } },
@@ -1414,7 +1559,7 @@ describe("the rule", () => {
     expect(r.log).toContain("restarted");
   });
 
-  test("an agent that only uses the processor is not ended: the owner is asked, and advised to leave it", async () => {
+  test("an agent that only uses the processor is not ended: the First Mate is asked, and advised to leave it", async () => {
     const r = await rig({
       look: () => ({
         commands: [HUNG],
@@ -1463,7 +1608,8 @@ describe("the rule", () => {
       .map((x) => x.why ?? "");
     expect(lines.filter((l) => l.startsWith("asked if stuck"))).toHaveLength(2);
     expect(lines.join("\n")).toContain("ended");
-    expect(lines.join("\n")).toContain("Decisions page");
+    expect(lines.join("\n")).toContain("asked the First Mate what to do");
+    expect(lines.join("\n")).not.toContain("Decisions page");
   });
 });
 
