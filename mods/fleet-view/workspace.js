@@ -296,7 +296,13 @@ export class Workspace {
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
       if (v.kind === "shipslog") await loadShipsLog();
-      if (v.kind === "assimilations") { await loadAssimilations(); if (v.id) await loadAssimilation(v.id); }
+      if (v.kind === "assimilations") {
+        // Drawn at once, as the secrets: the page says itself that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
+        this.loadedKey = key;
+        cx.notify();
+        await loadAssimilations();
+        if (v.id) await loadAssimilation(v.id);
+      }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
       if (v.kind === "bugs") await loadBugs();
       if (gone()) return;
