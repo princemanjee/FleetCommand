@@ -130,6 +130,9 @@ export function named(pattern: string, name: string): boolean {
 
 /** One page with three tabs: a press on one leads to the others, whose controls have their lines there. */
 const ARTIFACTS = new Set(["artifacts", "plan-tree", "plan-map"]);
+const OVERVIEWS = new Set(["project-overview", "chat"]);
+const sisters = (a: string, b: string) =>
+  [ARTIFACTS, OVERVIEWS].some((f) => f.has(a) && f.has(b));
 /** The line for a control on a page: the page's own first, then the frame's. */
 export function ruleFor(
   page: string,
@@ -143,9 +146,7 @@ export function ruleFor(
     (r.label === undefined || Boolean(control.label?.includes(r.label)));
   return (
     rules.find((r) => r.page === page && fits(r)) ??
-    rules.find(
-      (r) => ARTIFACTS.has(page) && ARTIFACTS.has(r.page) && fits(r),
-    ) ??
+    rules.find((r) => sisters(page, r.page) && fits(r)) ??
     rules.find((r) => r.page === "frame" && fits(r))
   );
 }
@@ -689,7 +690,7 @@ const github = [
 ];
 const database = [...newSecret, at("form", "mp-sw-p-db")];
 const ownEditor = [
-  at("sidebar", "mp-act-dash"),
+  at("sidebar", "mp-act-settings"),
   at("view", "mp-set-ed-*-custom"),
 ];
 const FORMS: ButtonRule[] = [
@@ -699,7 +700,7 @@ const FORMS: ButtonRule[] = [
       "mp-team-software",
       '"Software" among the teams',
       "Its agents are listed.",
-      newTeam,
+      [...newTeam, at("form", "mp-team-data")],
     ],
     [
       "mp-team-on-*",
@@ -1207,7 +1208,10 @@ const taskPanel = [
   at("sidebar", "mp-tr-p:*/tasks"),
   at("view", "mp-card-P1.SS2.SH1.T3"),
 ];
-const asksInChat = [at("chat", "mp-cs-cmd-p1.ss2.sh1.t1")];
+const asksInChat = [
+  at("sidebar", "mp-tr-p:local:sample-shop"),
+  at("chat", "mp-cs-cmd-p1.ss2.sh1.t1"),
+];
 const waste = [at("sidebar", "mp-act-dash"), at("view", "mp-dk-t7")];
 const FRAME: ButtonRule[] = [
   // ---- the icons at the left
@@ -2151,6 +2155,52 @@ const FRAME: ButtonRule[] = [
       [...taskPanel, at("chat", "mp-tp-tab-chat")],
     ],
     [
+      "mp-tp-status-*",
+      "A state in the Task's list",
+      "The list closes and it stands on the Task.",
+      [...taskPanel, at("chat", "mp-tp-dd-status")],
+    ],
+    [
+      "mp-tp-prio-*",
+      "A priority in the Task's list",
+      "The list closes and it stands on the Task.",
+      [...taskPanel, at("chat", "mp-tp-dd-prio")],
+    ],
+    [
+      "mp-tp-more-rm",
+      '"Delete task"',
+      "It asks for a second click.",
+      [...taskPanel, at("chat", "mp-tp-dd-more")],
+      { at: "chat", shows: ["Click again to delete"] },
+    ],
+    [
+      "mp-tp-more-assign",
+      '"Reassign…"',
+      "The form for another agent.",
+      [...taskPanel, at("chat", "mp-tp-dd-more")],
+      { opens: "form" },
+    ],
+    [
+      "mp-tp-epic-add",
+      '"Add task" under a Planet',
+      "The form for a Task.",
+      [...taskPanel, at("chat", "mp-tp-dep-*")],
+      { opens: "form" },
+    ],
+    [
+      "mp-tp-ek-*",
+      "A Task under a Planet",
+      "That Task opens.",
+      [...taskPanel, at("chat", "mp-tp-dep-*")],
+    ],
+    [
+      "mp-tp-send",
+      "The button that sends, with no text",
+      "Nothing is sent and the panel stays.",
+      [...taskPanel, at("chat", "mp-tp-tab-chat")],
+      { at: "chat", shows: ["Overview"] },
+    ],
+    [
       "mp-tp-dd-*",
       "A list of the Task: its state, its priority, more",
       "The list opens.",
@@ -2403,6 +2453,43 @@ const FRAME: ButtonRule[] = [
     "mp-tour-skip",
     '"Skip tour"',
     "The tour is over and the made-up fleet's own page is back.",
+    { closes: "tour" },
+    { first: [at("lights", "mp-tutorial")] },
+  ),
+  ...(
+    [
+      ["mp-tour", "A press on the dark part of the tour", undefined, "1 of"],
+      ["keys:HvTour", "The keys of the tour", "f9", "1 of"],
+      [
+        "key:hv_tour_next",
+        "The arrow to the right in the tour",
+        undefined,
+        "2 of",
+      ],
+    ] as const
+  ).map(([name, what, key, shows]) =>
+    frame(
+      "tour",
+      name,
+      what,
+      `The tour shows step ${shows[0]}.`,
+      { at: "tour", shows: [shows] },
+      { first: [at("lights", "mp-tutorial")], ...(key ? { key } : {}) },
+    ),
+  ),
+  frame(
+    "tour",
+    "key:hv_tour_prev",
+    "The arrow to the left in the tour",
+    "The first step again.",
+    { at: "tour", shows: ["1 of"] },
+    { first: [at("lights", "mp-tutorial"), at("tour", "mp-tour-next")] },
+  ),
+  frame(
+    "tour",
+    "key:hv_tour_close",
+    "Escape in the tour",
+    "The tour is over.",
     { closes: "tour" },
     { first: [at("lights", "mp-tutorial")] },
   ),
@@ -3107,13 +3194,21 @@ const BUGS: ButtonRule[] = [
 ];
 
 const SPEND: ButtonRule[] = [
-  ...(["ship", "rank", "task", "workflow"] as const).map((by) =>
+  ...(["rank", "task", "workflow"] as const).map((by) =>
     choice(
       "spend",
       `mp-sp-f-${by}`,
       `The view by ${by}`,
       "The list is by that, and the button is lit.",
     ),
+  ),
+  choice(
+    "spend",
+    "mp-sp-f-ship",
+    "The view by ship",
+    "The list is by ship.",
+    {},
+    { first: [at("view", "mp-sp-f-rank")] },
   ),
   choice(
     "spend",
@@ -3284,6 +3379,13 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
       [open, at("view", `mp-pe-${ns}-edit`)],
     ],
     [
+      `keys:mp-pe-${ns}-form`,
+      "The keys of the form",
+      "The form stays open.",
+      [open, at("view", `mp-pe-${ns}-edit`)],
+      { at: "view", shows: ["Save"] },
+    ],
+    [
       `mp-pe-${ns}-cancel`,
       '"Cancel" under the words',
       "The words stand as they were.",
@@ -3321,6 +3423,25 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
       [open],
     ],
   ]),
+  ...(
+    [
+      ["field:Title", "The title of a line of the plan", "Another title"],
+      [
+        "field:What it is, and how to know it is done",
+        "The details of a line of the plan",
+        "Other details",
+      ],
+    ] as const
+  ).map(([name, what, text]) =>
+    on(page)(
+      "view",
+      name,
+      what,
+      "The words stand in the field.",
+      { at: "view", shows: ["Save"] },
+      { first: [open, at("view", `mp-pe-${ns}-edit`)], text },
+    ),
+  ),
   on(page)(
     "view",
     `mp-pe-${ns}-start`,
@@ -3330,11 +3451,28 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
     { skip: AGENT },
   ),
 ];
+const CARD = at("view", "mp-plan-card-P1.SS2.SH1.T3");
 const MORE_OF_PAGES: ButtonRule[] = [
   ...planPanel(
     "project-plan",
     "plan",
     at("view", "mp-plan-card-P1.SS2.SH1.T3"),
+  ),
+  on("project-plan")(
+    "view",
+    "field:Comment on this card…",
+    "A comment on a Task",
+    "The words stand in the field.",
+    { page: "project/plan" },
+    { first: [CARD, at("view", "mp-plan-tab-comments")], text: "Is it done?" },
+  ),
+  on("project-plan")(
+    "view",
+    "field:Message the Commander on this task…",
+    "A message to the Task's agent",
+    "The words stand in the field.",
+    { page: "project/plan" },
+    { first: [CARD, at("view", "mp-plan-tab-chat")], text: "How far is it?" },
   ),
   ...many("project-plan", "view", [
     ["mp-plan-more-*", '"more" under a column', "The rest of the column."],
@@ -3357,7 +3495,54 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-plan-tab-*",
       "Another tab beside the plan",
       "Its own words, or that there is nothing.",
-      [at("view", "mp-plan-card-P1.SS2.SH1.T3")],
+      [CARD],
+    ],
+    [
+      "mp-plan-comment-box",
+      "A press beside the comment",
+      "The keys go to the field.",
+      [CARD, at("view", "mp-plan-tab-comments")],
+      { page: "project/plan" },
+    ],
+    [
+      "mp-plan-comment-send",
+      '"Comment", with a text',
+      "The comment is in the list.",
+      [
+        CARD,
+        at("view", "mp-plan-tab-comments"),
+        at("view", "field:Comment on this card…", {
+          text: "Is it for every order?",
+        }),
+      ],
+      { at: "view", shows: ["Is it for every order?"] },
+    ],
+    [
+      "mp-plan-comment-raw-*",
+      '"Details" of a comment',
+      "What the plan keeps of it.",
+      [CARD, at("view", "mp-plan-tab-comments")],
+    ],
+    [
+      "mp-plan-msg",
+      "A press beside the message",
+      "The keys go to the field.",
+      [CARD, at("view", "mp-plan-tab-chat")],
+      { page: "project/plan" },
+    ],
+    [
+      "mp-plan-msgs",
+      '"Show message states"',
+      "What became of each message, or that there is none.",
+      [CARD, at("view", "mp-plan-tab-chat")],
+      { page: "project/plan" },
+    ],
+    [
+      "mp-plan-send",
+      '"Send", with no text',
+      "Nothing is sent.",
+      [CARD, at("view", "mp-plan-tab-chat")],
+      { page: "project/plan" },
     ],
     [
       "mp-plan-dc-*",
@@ -3396,7 +3581,14 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],
   ]),
+  ...planPanel("plan-map", "m:*", at("view", "mp-pm-m:*-t-*")),
   ...many("plan-map", "view", [
+    [
+      "mp-pm-m:*-up",
+      "The Ship over the Task beside the map",
+      "That Ship is beside the map.",
+      [at("view", "mp-pm-m:*-t-*")],
+    ],
     ["mp-pm-m:*-p-*", "A Planet on the map", "It opens beside the map."],
     ["mp-pm-m:*-s-*", "A Space Station on the map", "It opens beside the map."],
     ["mp-pm-m:*-t-*", "A Task on the map", "It opens beside the map."],
@@ -3404,16 +3596,36 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-pm-m:*-i-*",
       "A Target on the map",
       "It opens beside the map.",
-      [at("view", "mp-art-i-sd-local-sample-shop")],
+      [
+        at("view", "mp-art-i-sd-local-sample-shop"),
+        at("view", "mp-art-tab-map"),
+      ],
     ],
     [
       "mp-pm-m:*-r-*",
       "A line of the list beside the map",
       "It opens beside the map.",
-      [at("view", "mp-art-i-sd-local-sample-shop")],
+      [
+        at("view", "mp-art-i-sd-local-sample-shop"),
+        at("view", "mp-art-tab-map"),
+      ],
     ],
   ]),
   ...many("project-tasks", "view", [
+    [
+      "mp-tfd-*",
+      "An agent in the list",
+      "Only that agent's Tasks.",
+      [at("view", "mp-tfd")],
+    ],
+    ["mp-tfd", '"Agent: All"', "The list of agents."],
+    [
+      "mp-tl-*",
+      "A Task in the list",
+      "The Task opens beside the chat.",
+      undefined,
+      { changes: "chat" },
+    ],
     [
       "mp-card-P*",
       "A Task's card",
@@ -3432,13 +3644,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-agb-dd-risk",
       '"Set risk" for the marked agents',
       "The list of risks.",
-      [at("view", "key:hv_sel_all")],
+      [at("view", "mp-agt-all")],
     ],
     [
       "mp-agb-dd-auto",
       '"Auto-restart" for the marked agents',
       "On or off to choose.",
-      [at("view", "key:hv_sel_all")],
+      [at("view", "mp-agt-all")],
     ],
   ]),
   on("project-agents")(
@@ -3590,10 +3802,17 @@ const MORE_OF_PAGES: ButtonRule[] = [
     ],
     [
       "mp-map-card-t-*",
-      "The Task on a ship's card",
-      "The Task opens.",
+      "A Task on a ship's card",
+      "The Task opens beside the chat.",
       [at("view", "mp-map-g-*")],
-      { page: "project" },
+      { changes: "chat" },
+    ],
+    [
+      "mp-map-card-cur",
+      "The Task the ship works on",
+      "The Task opens beside the chat.",
+      [at("view", "mp-map-g-local:sample-shop/*")],
+      { changes: "chat" },
     ],
     [
       "mp-map-past-x",
@@ -3602,10 +3821,17 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [at("view", "mp-map-past")],
     ],
     [
+      "mp-map-past-d-1",
+      "Ships never leave the map",
+      "The choice is lit.",
+      [at("view", "mp-map-past")],
+    ],
+    [
       "mp-map-past-d*",
       "How long a ship stays on the map",
       "The choice is lit.",
       [at("view", "mp-map-past")],
+      { page: "map" },
     ],
     [
       "mp-map-legend-x",
@@ -3626,9 +3852,9 @@ const MORE_OF_PAGES: ButtonRule[] = [
     [
       "mp-topo-a:*",
       "An agent",
-      "Its own page.",
+      "Its terminal opens over the page.",
       undefined,
-      { page: "project" },
+      { opens: "termpeek" },
     ],
   ]),
   ...many("services", "view", [
@@ -3640,9 +3866,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     ],
     [
       "mp-sv-e-*",
-      "A machine for the service",
-      "It is chosen, or it says why not.",
+      "A machine for the service: the one it runs on now",
+      "Nothing: it is that one already.",
       [at("view", "mp-sv-a-*")],
+      { page: "services" },
     ],
   ]),
   ...many("mailbox", "view", [
@@ -3733,12 +3960,33 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ]),
   ...many("limits", "view", [
     [
-      "mp-lim-ov-l-*",
+      "mp-lim-ov-l-min_local",
       "The limit of a machine an override is for",
       "The choice is lit.",
       [at("view", "mp-lim-ov-m-sample-mac")],
     ],
+    [
+      "mp-lim-ov-l-*",
+      "Another limit of a machine",
+      "The choice is lit.",
+      [at("view", "mp-lim-ov-m-sample-mac")],
+      { page: "limits" },
+    ],
   ]),
+  on("dashboard")(
+    "view",
+    "mp-dk-t7",
+    'The tile "Dollars wasted"',
+    "The failures that cost money.",
+    { opens: "waste" },
+  ),
+  on("dashboard")(
+    "view",
+    "mp-dk-t8",
+    'The tile "Not landed"',
+    "A notice says that all of it has landed.",
+    { shows: ["Everything accepted has landed."] },
+  ),
   choice(
     "dashboard",
     "mp-dk-t*",
@@ -3746,6 +3994,58 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The page the number is counted on, or its list.",
     {},
     { each: true },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-ask-p-*",
+    "A project for the ask",
+    "It stands on the button.",
+    {},
+    { first: [at("view", "mp-dk-ask-project")] },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-ask-project",
+    "The project an ask is for",
+    "The projects to choose from.",
+  ),
+  choice("dashboard", "mp-dk-ask-goal", '"New goal"', "The choice is lit."),
+  on("dashboard")(
+    "view",
+    "field:Ask for a fix, a change or a goal",
+    "The box for an ask",
+    "The words stand in the field.",
+    { page: "dashboard" },
+    { text: "Show the price in euros" },
+  ),
+  on("dashboard")(
+    "view",
+    "mp-dk-ask-send",
+    '"Ask", with words in the box',
+    "The ask is in the plan.",
+    {
+      fleetctl: {
+        args: ["plan", "list", "--json"],
+        at: "docs",
+        has: "Show the price in euros",
+      },
+    },
+    {
+      first: [
+        at("view", "field:Ask for a fix, a change or a goal", {
+          text: "Show the price in euros",
+        }),
+      ],
+      wait: 20,
+    },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-more-ready",
+    '"Show all" under "Ready"',
+    "All the Tasks that are ready.",
+    {},
+    { first: [at("view", "mp-dk-c-ready")] },
   ),
   opensPage(
     "dashboard",
@@ -3973,6 +4273,24 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-pa-m-steps",
     '"Steps"',
     "Each step is listed.",
+    {},
+    { first: [at("view", "mp-pa-m-runs")] },
+  ),
+  choice(
+    "project-activity",
+    "mp-pa-empty-act",
+    '"Show all" under an empty list',
+    "Every step again.",
+    {},
+    { first: [at("view", "mp-pa-m-steps"), at("view", "mp-pa-f-errors")] },
+  ),
+  choice(
+    "limits",
+    "mp-lim-ov-end-*",
+    '"End now" on an override',
+    "The override is off the list.",
+    {},
+    { wait: 20 },
   ),
   choice(
     "project-activity",
@@ -4207,12 +4525,11 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The page of the Assimilations.",
     { page: "assimilations" },
   ),
-  on("map")(
-    "view",
+  choice(
+    "map",
     "Ion Nebula: blocked*",
     "The nebula of the blocked Tasks",
-    "The list of what is blocked.",
-    { page: "dashboard" },
+    "The list its own words promise, or that nothing is blocked.",
   ),
   choice(
     "map",
@@ -4523,9 +4840,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ...many("templates", "view", [
     [
       "mp-bld-next-step",
-      '"Next"',
+      '"Next", with a template chosen',
       "The next step.",
-      [at("view", "mp-tpl-new"), at("view", "mp-bld-way-steps")],
+      [
+        at("view", "mp-tpl-new"),
+        at("view", "mp-bld-way-steps"),
+        at("view", "mp-bld-from-builder", { wait: 3 }),
+      ],
     ],
     [
       "mp-bld-back-step",
@@ -4534,6 +4855,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
+        at("view", "mp-bld-from-builder"),
         at("view", "mp-bld-next-step"),
       ],
     ],
@@ -4544,6 +4866,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
+        at("view", "mp-bld-from-builder"),
         at("view", "mp-bld-next-step"),
       ],
     ],
@@ -4604,7 +4927,7 @@ const PAGE_RULES: ButtonRule[] = [
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),
-  ...treeOf("plan-tree", "a:sd|local:sample-docs"),
+  ...treeOf("plan-tree", "a:*"),
   ...fleets("topology", "mp-topo-fleet", "cmd-p1.ss1.sh1.t3", "sample-site"),
   ...MAILBOX,
   ...SHIPSLOG,

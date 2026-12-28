@@ -2347,7 +2347,24 @@ local_allowed = false
         };
         buttons.set(id, row);
         const shots: Capture[] = [...captures];
-        const once = async (rule: ButtonRule, name: string): Promise<void> => {
+        /**
+         * The window's code loaded again, as an update of it does: a page then stands as it does when it is opened for
+         * the first time. The run has its own copy of the mod, so nothing of this computer's changes.
+         */
+        const cleanStart = async () => {
+          const file = join(appHome, "mods", "fleet-view", "press.js");
+          writeFileSync(
+            file,
+            `${readFileSync(file, "utf8").replace(/\n\/\/ start \d+\n$/, "\n")}\n// start ${Date.now()}\n`,
+          );
+          await sleep(2500);
+        };
+        const once = async (
+          rule: ButtonRule,
+          name: string,
+          clean = false,
+        ): Promise<void> => {
+          if (clean) await cleanStart();
           await reset(spec);
           const steps: Step[] = [
             ...(rule.first ?? []),
@@ -2368,6 +2385,12 @@ local_allowed = false
                 ruleFor(id, step.part, c)?.name === rule.name,
             );
             const control = found[0];
+            if (control === undefined && !clean) {
+              // An earlier press may have left the page folded, filtered or in a form. Looked for once more from a
+              // clean start; a press that goes wrong gets no second try.
+              await once(rule, name, true);
+              return;
+            }
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
               else
