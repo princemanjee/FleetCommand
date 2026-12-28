@@ -388,7 +388,6 @@ export function renderRuleCard(
 ): string {
   const out = [`# Rule card: ${RANKS[rank].title}`];
   let shown: string[] | null = null;
-  let afterPlain = false;
   for (const rule of rules.filter((r) => ruleIsFor(r, rank))) {
     const prev: string[] = shown ?? [];
     let at = rule.headings.findIndex((h, i) => prev[i] !== h);
@@ -400,9 +399,6 @@ export function renderRuleCard(
       out.push("");
       shown = rule.headings;
     }
-    // A table or paragraph stands apart from what is before and after it.
-    if ((rule.plain === true || afterPlain) && out.at(-1) !== "") out.push("");
-    afterPlain = rule.plain === true;
     out.push(...rule.text);
   }
   const body = `${out.join("\n")}\n`;

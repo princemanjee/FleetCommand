@@ -291,7 +291,7 @@ describe("the cards of a pack", () => {
     ].join("\n");
     const captain = cardOf("captain", pack);
     expect(captain).toContain(
-      "## 4. Who does what\n\n### Ranks\n\n| Rank | Does |\n|---|---|\n| Mate | steers |\n\nA plain paragraph\nover two lines.\n\n### Next\n\n- Only a bullet here.\n",
+      "## 4. Who does what\n\n### Ranks\n\n| Rank | Does |\n|---|---|\n| Mate | steers |\nA plain paragraph\nover two lines.\n\n### Next\n\n- Only a bullet here.\n",
     );
     expect(captain).not.toContain("own tag");
     expect(cardOf("commander", pack)).toContain("| Mate | steers |");
