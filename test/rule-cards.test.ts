@@ -25,9 +25,12 @@ import { findLibraryRoot } from "../src/library-lessons.ts";
 import type { Plan, PlanItem } from "../src/plan-store.ts";
 import {
   cardHolds,
+  fullPackLines,
+  launchFullPack,
   launchRuleCard,
   MUST_NOT_FOR,
   MUST_RULES,
+  OWN_SENTENCES_HEADING,
   packHash,
   RULE_CARD_LINE_BUDGET,
   RULE_CARD_NOTE,
@@ -39,6 +42,9 @@ import {
   ruleCount,
   ruleIsFor,
   taggedRules,
+  unmarkedMustKeys,
+  untaggedTextHeadings,
+  WORKER_NOTE,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -121,6 +127,8 @@ describe("the cards of a pack", () => {
       [
         "# Rule card: Fighter",
         "",
+        WORKER_NOTE,
+        "",
         "## 1. Decisions and approvals",
         "",
         "- Report to the level above you and never write to the owner.",
@@ -199,16 +207,27 @@ describe("the cards of a pack", () => {
     });
   });
 
-  test("a pack without a line for one of those rules is refused with its name", () => {
+  test("a pack that marks no line for one of those rules: the cards carry the program's own sentence, but for the levels it would contradict", () => {
     for (const key of Object.keys(MUST_RULES)) {
       const without = sample
         .split("\n")
         .filter((l) => !l.includes(`<!-- must: ${key} -->`))
         .join("\n");
-      expect(() => ruleCards(without)).toThrow(`"must: ${key}"`);
+      expect(unmarkedMustKeys(taggedRules(without))).toEqual([key]);
+      const own = `## ${OWN_SENTENCES_HEADING}\n\n- ${MUST_RULES[key]}\n`;
+      for (const [rank, card] of ruleCards(without))
+        expect([key, rank, card.endsWith(own)]).toEqual([
+          key,
+          rank,
+          !(MUST_NOT_FOR[key] ?? []).includes(rank),
+        ]);
     }
-    // A pack with no tag at all (the owner's, until it is tagged) is refused the same way.
-    expect(() => ruleCards("## Rules\n\n- a rule\n")).toThrow('"must: ');
+    expect(unmarkedMustKeys(taggedRules(sample))).toEqual([]);
+    expect(cardOf("commander")).not.toContain(OWN_SENTENCES_HEADING);
+  });
+
+  test("a pack with no mark at all is refused: its agents keep the full rules", () => {
+    expect(() => ruleCards("## Rules\n\n- a rule\n")).toThrow("no marked rule");
   });
 
   test("the same pack gives the same cards, with CRLF line ends too", () => {
@@ -232,13 +251,13 @@ describe("the cards of a pack", () => {
     );
   });
 
-  test("an unknown must key, an empty tag, and a tag on a heading or outside a bullet fail with their line", () => {
+  test("an unknown must key, an empty tag, a must tag on a heading and a tag on plain text fail with their line", () => {
     expect(() => taggedRules("- x <!-- must: tidy-desk -->\n")).toThrow(
       'line 1: unknown key "tidy-desk"',
     );
     expect(() => taggedRules("- x <!-- ranks: -->\n")).toThrow("line 1:");
-    expect(() => taggedRules("\n## H <!-- ranks: fighter -->\n")).toThrow(
-      "line 2: a tag on a heading",
+    expect(() => taggedRules("\n## H <!-- must: secrets -->\n")).toThrow(
+      "line 2: a must tag on a heading",
     );
     expect(() => taggedRules("- x\n\nwords <!-- must: secrets -->\n")).toThrow(
       "line 3: a tag outside a bullet",
@@ -249,14 +268,108 @@ describe("the cards of a pack", () => {
     expect(taggedRules("```\n- x <!-- ranks: ensign -->\n```\n")).toEqual([]);
   });
 
-  test("a card longer than its line budget fails, naming the rank", () => {
-    const many = Array.from(
-      { length: RULE_CARD_LINE_BUDGET.fighter },
-      (_, i) => `- rule ${i} <!-- ranks: fighter -->`,
-    ).join("\n");
-    expect(() => ruleCards(`${sample}\n## More\n\n${many}\n`)).toThrow(
-      /the fighter card is \d+ lines, over its budget of \d+/,
+  test("a tag on a heading covers the tables and plain text under it up to the next heading, never its bullets", () => {
+    const pack = [
+      sample,
+      "## 4. Who does what",
+      "",
+      "Untagged words.",
+      "",
+      "### Ranks <!-- ranks: captain, commander -->",
+      "",
+      "| Rank | Does |",
+      "|---|---|",
+      "| Mate | steers |",
+      "",
+      "- A bullet with its own tag. <!-- ranks: fighter -->",
+      "- A bullet with no tag.",
+      "",
+      "A plain paragraph",
+      "over two lines.",
+      "",
+      "### Next",
+      "",
+      "- Only a bullet here. <!-- ranks: captain -->",
+      "",
+    ].join("\n");
+    const captain = cardOf("captain", pack);
+    expect(captain).toContain(
+      "## 4. Who does what\n\n### Ranks\n\n| Rank | Does |\n|---|---|\n| Mate | steers |\nA plain paragraph\nover two lines.\n\n### Next\n\n- Only a bullet here.\n",
     );
+    expect(captain).not.toContain("own tag");
+    expect(cardOf("commander", pack)).toContain("| Mate | steers |");
+    const fighter = cardOf("fighter", pack);
+    expect(fighter).toContain("### Ranks\n\n- A bullet with its own tag.");
+    expect(fighter).not.toContain("| Mate |");
+    expect(fighter).not.toContain("A plain paragraph");
+    // Text under a heading with no tag is on no card, and its heading is named by its line.
+    for (const [, card] of ruleCards(pack))
+      expect(card).not.toContain("Untagged words.");
+    const lineOf = (l: string) => pack.split("\n").indexOf(l) + 1;
+    expect(untaggedTextHeadings(pack)).toEqual([
+      lineOf("# Sample rule pack"),
+      lineOf("## 4. Who does what"),
+    ]);
+    expect(untaggedTextHeadings("words\n")).toEqual([0]);
+    expect(untaggedTextHeadings("# H\n\n- x\n\n---\n<!-- note -->\n")).toEqual(
+      [],
+    );
+  });
+
+  test("the whole pack as brief lines: every word, the tags taken out", () => {
+    const lines = fullPackLines("captain", sample);
+    expect(lines.join("\n")).not.toContain(WORKER_NOTE);
+    for (const rank of ["commander", "fighter"] as const)
+      expect(fullPackLines(rank, sample)).toEqual([
+        lines[0] as string,
+        `  ${WORKER_NOTE}`,
+        ...lines.slice(1),
+      ]);
+    expect(lines[0]).toStartWith("Rule pack (");
+    expect(lines.join("\n")).not.toContain("<!--");
+    expect(lines).toContain(
+      "  - A rule with no tag stays in the pack and reaches no card.",
+    );
+    expect(lines).toContain("  - Keep one line of status for each fleet.");
+    expect(fullPackLines("captain", sample.replace(/\n/g, "\r\n"))).toEqual(
+      lines,
+    );
+  });
+
+  test("cards longer than their line budget fail: every such level is named with how many lines it is over, by the command too", () => {
+    expect(RULE_CARD_LINE_BUDGET).toEqual({
+      orchestrator: 200,
+      director: 200,
+      machine: 200,
+      admiral: 200,
+      commodore: 200,
+      captain: 200,
+      commander: 170,
+      fighter: 140,
+    });
+    const linesOf = (rank: string) => cardOf(rank).split("\n").length - 1;
+    // Three lines go to the new heading; the rest are rules, up to 2 over for a Fighter.
+    const more = RULE_CARD_LINE_BUDGET.fighter - linesOf("fighter") - 3 + 2;
+    const over = linesOf("commander") + 3 + more - 170;
+    const pack = (n: number, ranks: string) =>
+      `${sample}\n## More\n\n${Array.from(
+        { length: n },
+        (_, i) => `- rule ${i} <!-- ranks: ${ranks} -->`,
+      ).join("\n")}\n`;
+    const one =
+      "the fighter card is 142 lines, over its budget of 140 by 2; no card is made";
+    expect(() => ruleCards(pack(more, "fighter"))).toThrow(one);
+    expect(() => ruleCards(pack(more - 2, "fighter"))).not.toThrow();
+    // Two levels over: both are named.
+    const extra = Math.max(0, 1 - over);
+    expect(() => ruleCards(pack(more + extra, "commander, fighter"))).toThrow(
+      /the commander card is \d+ lines, over its budget of 170 by \d+; the fighter card is \d+ lines, over its budget of 140 by \d+; no card/,
+    );
+    const out = join(fresh("over"), "cards");
+    const r = script([packCopy(pack(more, "fighter")), "--out", out]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(one);
+    expect(existsSync(out)).toBe(false);
   });
 
   test("a card as brief lines: a heading and its rules, indented, with no top line or blank line", () => {
@@ -338,6 +451,61 @@ describe("a card never says the opposite of its level's brief", () => {
     expect(commander).toContain(ruleOf("push-at-once"));
     expect(commander).not.toContain("Do not run git");
   });
+
+  test("the Commander's and the Fighter's card open with the sentence that leaves a step of a level above to that level; no other card has it", () => {
+    expect(WORKER_NOTE).toStartWith('"He" is the owner.');
+    for (const step of [
+      "merging",
+      "the full check",
+      "asking or answering him",
+      "starting agents",
+      "the Decisions page",
+      "writing the failure log",
+      "a repair outside your copy",
+    ])
+      expect(WORKER_NOTE).toContain(step);
+    expect(WORKER_NOTE).toContain("report it to the level above you");
+    const above = "- Merge the finished branch and tell him so yourself.";
+    const pack = `${sample}\n## 4. Landing\n\n${above} <!-- ranks: captain, commander -->\n`;
+    for (const [rank, card] of ruleCards(pack))
+      expect([rank, card.includes(WORKER_NOTE)]).toEqual([
+        rank,
+        rank === "commander" || rank === "fighter",
+      ]);
+    const lines = ruleCardLines("commander", cardOf("commander", pack));
+    expect(lines[1]).toBe(`  ${WORKER_NOTE}`);
+    expect(lines.indexOf(`  ${above}`)).toBeGreaterThan(1);
+  });
+
+  test("the card, AGENTS.md and the Commander's brief say the same about checks: the agent runs the tests that cover its change, the landing runs the full check once", () => {
+    const unmarked = sample
+      .split("\n")
+      .filter((l) => !l.includes("<!-- must: no-full-check -->"))
+      .join("\n");
+    const own = MUST_RULES["no-full-check"] as string;
+    expect(own).toContain("only the tests that cover your change");
+    expect(own).toContain("the landing runs the full check once");
+    for (const rank of CHAIN_RANKS)
+      expect(cardOf(rank, unmarked)).toContain(own);
+    const agents = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
+    const brief = renderBrief({
+      kind: "build",
+      plan: PLAN,
+      item: TASK,
+      charter: parseCharter("schema_version = 1\n"),
+      card: ruleCardLines("commander", cardOf("commander", unmarked)),
+    });
+    for (const text of [agents, brief]) {
+      expect(text).toMatch(
+        /run only the test files that cover the lines you changed/,
+      );
+      expect(text).toMatch(/[Dd]o not run the (project's )?whole check/);
+      expect(text).toMatch(/landing runs it once/);
+      // Nobody tells the agent that the full check must pass before it reports.
+      expect(text).not.toMatch(/(full|whole) check (must )?pass/i);
+      expect(text).not.toMatch(/`bun run check` (must )?pass/i);
+    }
+  });
 });
 
 describe("bun scripts/rule-cards.ts", () => {
@@ -361,6 +529,30 @@ describe("bun scripts/rule-cards.ts", () => {
     expect(read()).toEqual(one);
     expect(snapshot(out)).toEqual(before);
     expect(script([SAMPLE, "--out", out, "--check"]).code).toBe(0);
+  });
+
+  test("names the rules the pack marks no line for, and still makes the cards", () => {
+    const pack = packCopy(
+      sample
+        .split("\n")
+        .filter((l) => !/must: (own-copy|no-full-check) /.test(l))
+        .join("\n"),
+    );
+    const out = join(fresh("out"), "cards");
+    const r = script([pack, "--out", out]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "the pack marks no rule for own-copy, no-full-check: the cards carry the program's own sentence",
+    );
+    expect(script([pack, "--out", out, "--check"]).out).toContain(
+      "own-copy, no-full-check",
+    );
+    // The sample's one line of plain text stands under its title.
+    expect(r.out).toContain(
+      "under the unmarked headings at lines 1 of the pack",
+    );
+    expect(script([SAMPLE, "--out", out]).out).not.toContain("marks no rule");
   });
 
   test("with nothing named, the pack is the fleet setting rule_pack and the cards go into the fleet home", () => {
@@ -437,6 +629,24 @@ describe("the card a launch gets", () => {
     expect(lines).toContain("  - A rule added later.");
     expect(readFileSync(file, "utf8")).toContain("- A rule added later.");
     expect(launch("commander", home)).toEqual(lines);
+  });
+
+  test("the whole pack for a launch with no card: a pack with no tags or a bad one is still read; no pack, an empty one and no setting give nothing", () => {
+    const text = "## Rules\n\n- a rule <!-- ranks: ensign -->\n";
+    const home = homeWith(packCopy(text));
+    expect(launch("commander", home)).toBeNull();
+    expect(launchFullPack("commander", { fleetHome: home })).toEqual([
+      expect.stringContaining("Rule pack ("),
+      `  ${WORKER_NOTE}`,
+      "  Rules",
+      "  - a rule",
+    ]);
+    for (const none of [
+      homeWith(null),
+      homeWith(join(base, "no-such-pack.md")),
+      homeWith(packCopy("\n")),
+    ])
+      expect(launchFullPack("commander", { fleetHome: none })).toBeNull();
   });
 
   test("an old card whose pack can no longer be made into cards: no card, the whole pack is used", () => {
