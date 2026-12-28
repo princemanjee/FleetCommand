@@ -1551,8 +1551,8 @@ const ANY_LOOK = ["draws", "reader", "slides"];
 /** Puts those findings of the other looks' frame rows into the first look's, each once with every place it was met. */
 export function gatherLooks(rows: PageResult[]): void {
   const first = rows.find((r) => r.spec.id === "frame");
-  if (first === undefined) return;
   for (const row of rows) {
+    if (first === undefined) break;
     if (row === first || row.spec.id.split("@")[0] !== "frame") continue;
     for (const f of row.findings.filter((x) => ANY_LOOK.includes(x.part))) {
       const have = first.findings.find(
@@ -1563,7 +1563,24 @@ export function gatherLooks(rows: PageResult[]): void {
     }
     row.findings = row.findings.filter((x) => !ANY_LOOK.includes(x.part));
   }
+  // A page late at 3 seconds is late by its own reading, not by the look: said once, in the page's first row.
+  for (const row of rows) {
+    const [page, look] = row.spec.id.split("@");
+    if (look === undefined) continue;
+    const own = rows.find((r) => r.spec.id === page);
+    if (own === undefined) continue;
+    for (const f of row.findings.filter(isLate)) {
+      const where = `${row.spec.look?.name ?? look}: ${f.detail ?? "late as well"}`;
+      const have = own.findings.find(isLate);
+      if (have) have.detail = [have.detail, where].filter(Boolean).join("; ");
+      else own.findings.push({ ...f, detail: where });
+    }
+    row.findings = row.findings.filter((f) => !isLate(f));
+  }
 }
+/** The finding of a page that has no words yet at 3 seconds. */
+const LATE = `the page shows no words after ${LIMITS.content} seconds (grey bars)`;
+const isLate = (f: Finding) => f.rule === "loading" && f.text === LATE;
 /** The parts that change with the page but are drawn by the frame's code. */
 const SHARED = ["header", "sidebar"];
 const roleOf = (f: Finding) => f.part.split(" ")[0] as string;
@@ -1702,6 +1719,8 @@ export function sameTwice(first: PageResult[], again: PageResult[]): void {
           (f) =>
             f.rule !== "picture" &&
             f.rule !== "unstable" &&
+            // Late in one visit and not in the next: one finding for all looks says it (gatherLooks).
+            !isLate(f) &&
             f.level !== "unproven",
         )
         .map(

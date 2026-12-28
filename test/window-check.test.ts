@@ -679,6 +679,44 @@ describe("window check: green only when everything was proven", () => {
     ]);
   });
 
+  test("a page late in one look only is one finding of the page, and no change of its answer", () => {
+    const late = {
+      rule: "loading" as const,
+      second: 3,
+      part: "view bugs",
+      text: "the page shows no words after 3 seconds (grey bars)",
+      detail: "second 11.4",
+    };
+    const other = { ...late, rule: "count" as const, text: "a count is wrong" };
+    const of = (id: string, findings: PageResult["findings"]): PageResult => ({
+      spec: {
+        id,
+        title: id,
+        go: "",
+        ...(id.includes("@")
+          ? { look: { id: "plain", name: "plain look" } }
+          : {}),
+      },
+      captures: [proven(good)],
+      findings,
+      proven: [],
+    });
+    const first = [of("bugs", [])];
+    const again = [of("bugs@plain", [late])];
+    sameTwice(first, again);
+    expect(first[0]?.findings).toEqual([]);
+    const rows = [...first, ...again];
+    gatherLooks(rows);
+    expect(rows.map((r) => r.findings.map((f) => [f.text, f.detail]))).toEqual([
+      [[late.text, "plain look: second 11.4"]],
+      [],
+    ]);
+    // Any other difference between two visits is still a finding.
+    const wrong = [of("bugs", [])];
+    sameTwice(wrong, [of("bugs@plain", [other])]);
+    expect(wrong[0]?.findings.map((f) => f.rule)).toEqual(["unstable"]);
+  });
+
   test("a draw that was stopped and drawn again is one fault of the frame; a page that stays broken keeps its own", () => {
     const texts = (c: Capture) =>
       row(c).map((r) => [

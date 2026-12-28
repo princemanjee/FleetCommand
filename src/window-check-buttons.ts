@@ -4463,6 +4463,23 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The bugs of every project: it is chosen already.",
     { changes: undefined, at: "view", shows: ["All projects"] },
   ),
+  choice(
+    "bugs",
+    "mp-bug-p-*",
+    "A project over the bugs",
+    "Only that project's bugs, and the choice is lit.",
+    {},
+    { each: true },
+  ),
+  on("bugs")(
+    "view",
+    "mp-bug-local_*",
+    "A bug in the list",
+    "The project's Tasks open, with the bug's Task beside the chat.",
+    { page: "project" },
+    // The page keeps the state chosen last, and no bug is in every state.
+    { each: true, first: [at("view", "mp-bug-s-all")] },
+  ),
   // ---- the Plan of a project
   choice(
     "project-plan",

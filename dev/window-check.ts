@@ -1905,7 +1905,7 @@ local_allowed = false
       for (const until = Date.now() + 60_000; Date.now() < until; ) {
         sh(app, ["shot", join(tree, "first-draw.png")]);
         const bar = (await words()).find((p) => p.part === "status");
-        if (bar && !bar.words.some((w) => /^(CPU|RAM|Disk) [–—-]$/.test(w)))
+        if (bar && !bar.words.some((w) => /^(CPU|RAM|Disk) [–—…-]$/.test(w)))
           return;
         await sleep(1000);
       }
@@ -2691,13 +2691,14 @@ local_allowed = false
             )
               continue;
             // A name with `*` also fits controls that have a line of their own: those are not this line's.
-            const found = (await waitFor(step)).filter(
-              (c) =>
-                !last ||
-                name !== rule.name ||
-                ruleFor(id, step.part, c) === rule,
+            const there = await waitFor(step);
+            const found = there.filter(
+              (c) => !last || ruleFor(id, step.part, c) === rule,
             );
             const control = found[0];
+            // One of a kind that is numbered by its place: another one stands there now, and has its own line.
+            if (last && name !== rule.name && !control && there.length > 0)
+              return;
             if (control === undefined && !last && step.maybe) continue;
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
