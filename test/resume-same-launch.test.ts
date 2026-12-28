@@ -100,6 +100,7 @@ async function makeRepo(): Promise<string> {
 function fakeCore(screen: string) {
   let t: Terminal | undefined;
   const runs: string[][] = [];
+  const sent: string[] = [];
   const client = {
     // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
     call: (async (method: string, params: any) => {
@@ -134,6 +135,7 @@ function fakeCore(screen: string) {
         case "terminal.read":
           return { text: screen };
         case "terminal.send":
+          sent.push(params.text);
           return { started: true, turn: 0 };
         case "terminal.rm":
           t = undefined;
@@ -146,6 +148,7 @@ function fakeCore(screen: string) {
   return {
     client,
     runs,
+    sent,
     lose: () => {
       if (t !== undefined) t = { ...t, state: "finished" } as Terminal;
     },
@@ -180,6 +183,7 @@ async function dispatched(o: {
   ready?: boolean;
   first?: string;
   ruleCard?: () => string[] | null;
+  fullPack?: () => string[] | null;
 }) {
   const repo = await makeRepo();
   const core = fakeCore(o.screen ?? AUTO);
@@ -198,6 +202,8 @@ async function dispatched(o: {
       ledger: LEDGER,
       sleep: async () => {},
       ...(o.ruleCard === undefined ? {} : { ruleCard: o.ruleCard }),
+      // Never this machine's own pack.
+      fullPack: o.fullPack ?? (() => null),
     },
   );
   core.lose();
@@ -207,7 +213,8 @@ async function dispatched(o: {
   const record = readLedger(ledgerPath(repo)).records.find(
     (r) => r.kind === DISPATCH_EVENT,
   );
-  return { repo, core, argv, session, record, berth: d.berth.path };
+  const sent = core.sent[0] ?? "";
+  return { repo, core, argv, sent, session, record, berth: d.berth.path };
 }
 
 /** Resumes with a fake program; returns the arguments it was given. */
@@ -215,6 +222,7 @@ async function resumed(
   repo: string,
   core: ReturnType<typeof fakeCore>,
   ruleCard?: () => string[] | null,
+  o: { fullPack?: () => string[] | null; quiet?: boolean } = {},
 ) {
   let argv: string[] = [];
   let opts: LaunchOptions = {};
@@ -230,12 +238,17 @@ async function resumed(
   };
   const r = await resumeTask(
     core.client,
-    { task: TASK, repo },
+    {
+      task: TASK,
+      repo,
+      ...(o.quiet === undefined ? {} : { quiet: o.quiet }),
+    },
     {
       home: base,
       ledger: LEDGER,
       launch,
       ...(ruleCard === undefined ? {} : { ruleCard }),
+      fullPack: o.fullPack ?? (() => null),
     },
   );
   return { r, argv, opts };
@@ -363,7 +376,62 @@ describe("a resumed agent", () => {
     expect(without.argv).not.toContain("--setting-sources");
   });
 
-  test("a templated dispatch with no card keeps the owner's full rules, at the first launch and at a resume (task P29.SS5.SH1.T2)", async () => {
+  test("a templated dispatch with no card gets the whole pack in its place and stays strict, at the first launch and at a resume (task P29.SS5.SH1.T2)", async () => {
+    const PACK = ["Rule pack (in full)", "  - Every made-up rule."];
+    const none = () => null;
+    const fullPack = () => PACK;
+    const strict = (argv: string[]) => {
+      expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("project,local");
+      expect(argv[argv.indexOf("--settings") + 1]).toContain(
+        "claudeMdExcludes",
+      );
+    };
+    for (const ready of [true, false]) {
+      const d = await dispatched({
+        limits: LIMITS,
+        ruleCard: none,
+        fullPack,
+        ready,
+      });
+      strict(d.argv);
+      expect(d.sent).toContain(`\n\n${PACK.join("\n")}\n\nRules\n`);
+      expect(d.record?.data?.rule_card).toBe(true);
+      expect(JSON.stringify(d.record)).not.toContain("made-up rule");
+      const again = await resumed(d.repo, d.core, none, { fullPack });
+      expect(again.r.how).toBe(ready ? "resume" : "fresh");
+      strict(again.argv);
+      // The resumed conversation has the pack from its brief; a fresh one is sent it.
+      expect(again.opts.message?.includes(PACK.join("\n"))).toBe(!ready);
+    }
+
+    // A conversation that never had the rules is sent them once, and the record says so.
+    const old = await dispatched({ limits: LIMITS, ruleCard: none });
+    const first = await resumed(old.repo, old.core, none, { fullPack });
+    strict(first.argv);
+    expect(first.opts.message).toContain(PACK.join("\n"));
+    const ledger = readLedger(ledgerPath(old.repo)).records;
+    expect(ledger.at(-1)?.data?.rule_card).toBe(true);
+    expect(JSON.stringify(ledger)).not.toContain("made-up rule");
+    const second = await resumed(old.repo, old.core, none, { fullPack });
+    strict(second.argv);
+    expect(second.opts.message).not.toContain(PACK.join("\n"));
+
+    // A quiet resume types nothing, so rules it never had cannot be sent: the user scope stays.
+    const quiet = await dispatched({ limits: LIMITS, ruleCard: none });
+    const q = await resumed(quiet.repo, quiet.core, none, {
+      fullPack,
+      quiet: true,
+    });
+    expect(q.opts.message).toBeUndefined();
+    expect(q.argv).not.toContain("--setting-sources");
+
+    // With no template nothing changes: no pack is sent.
+    const plain = await dispatched({ ruleCard: none, fullPack });
+    expect(plain.sent).not.toContain("Rule pack");
+    expect(plain.argv).not.toContain("--setting-sources");
+  });
+
+  test("a templated dispatch with no card and no pack that can be read keeps the owner's user scope, at the first launch and at a resume (task P29.SS5.SH1.T2)", async () => {
     for (const ready of [true, false]) {
       const d = await dispatched({
         limits: LIMITS,

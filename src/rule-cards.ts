@@ -10,13 +10,18 @@
 //
 //   - A secret never goes in a report, a commit or a file. <!-- must: secrets -->
 //
+// Tables and plain paragraphs cannot take a tag of their own. A `ranks` tag on a heading covers
+// those that stand under it, up to the next heading; the bullets there keep their own tags. A heading
+// with such text and no tag is named by the command that makes the cards.
+//
 // The pack is the owner's private text. The cards are made on each machine from that machine's own
 // copy of the pack (the fleet setting `rule_pack`) into the fleet home (`<fleet home>/rule-cards/`),
 // never into a repo, a ledger record or a log. A launch takes its level's card from there
 // (`launchRuleCard`). The principle: any doubt means a launch with the owner's full global
 // instructions. A card is used only when it names this level, this machine and the pack as it is
 // now, and is itself unchanged; otherwise it is made again, and when that cannot be done the launch
-// gets no card.
+// gets no card. A launch from a template then gets the whole pack in the card's place
+// (`launchFullPack`).
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -82,14 +87,14 @@ export const MUST_NOT_FOR: Readonly<Record<string, readonly ChainRank[]>> = {
  * every brief of its level, so it stays short: a longer one fails, and the fix is fewer tags.
  */
 export const RULE_CARD_LINE_BUDGET: Readonly<Record<ChainRank, number>> = {
-  orchestrator: 140,
-  director: 60,
-  machine: 120,
-  admiral: 100,
-  commodore: 100,
-  captain: 100,
-  commander: 80,
-  fighter: 60,
+  orchestrator: 170,
+  director: 170,
+  machine: 170,
+  admiral: 170,
+  commodore: 170,
+  captain: 170,
+  commander: 140,
+  fighter: 120,
 };
 
 /** A problem in the pack, with the line it is on (1-based; 0 when it is about the whole pack or a card). */
@@ -102,13 +107,15 @@ export class RuleCardError extends Error {
   }
 }
 
-/** One tagged rule of the pack. */
+/** One tagged rule of the pack: a bullet, or a table or plain paragraph under a tagged heading. */
 export interface TaggedRule {
-  /** The line its bullet starts on (1-based). */
+  /** The line it starts on (1-based). */
   line: number;
+  /** True for a table or plain paragraph, which has its heading's tag. */
+  plain?: true;
   /** The `##` and `###` headings it sits under, outermost first. */
   headings: string[];
-  /** The bullet's lines with the tags taken out. */
+  /** Its lines with the tags taken out. */
   text: string[];
   /** The ranks its `ranks:` tag names; empty for a rule every card carries. */
   ranks: ChainRank[];
@@ -120,6 +127,8 @@ const TAG = /<!--\s*(ranks|must)\s*:([^>]*?)-->/gi;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(```|~~~)/;
+/** A line that says nothing: a comment alone, or a rule across the page. */
+const SILENT = /^\s*(?:<!--.*-->|-{3,}|\*{3,}|_{3,})\s*$/;
 
 function isRank(s: string): s is ChainRank {
   return (CHAIN_RANKS as readonly string[]).includes(s);
@@ -134,9 +143,22 @@ interface OpenBullet {
 
 /**
  * The tagged rules of a pack, in the pack's order. Throws a `RuleCardError` naming the line for a
- * tag with an unknown rank or key, an empty tag, or a tag that is not on a bullet.
+ * tag with an unknown rank or key, an empty tag, a `must` tag on a heading, or a tag that is on
+ * neither a bullet nor a heading.
  */
 export function taggedRules(pack: string): TaggedRule[] {
+  return readPack(pack).rules;
+}
+
+/**
+ * The lines of the headings that have a table or plain text under them and no tag, so that text is
+ * on no card; 0 for text above the first heading.
+ */
+export function untaggedTextHeadings(pack: string): number[] {
+  return readPack(pack).untagged;
+}
+
+function readPack(pack: string): { rules: TaggedRule[]; untagged: number[] } {
   const lines = pack.replace(/\r\n?/g, "\n").split("\n");
   const rules: TaggedRule[] = [];
   let h2: string | null = null;
@@ -144,6 +166,28 @@ export function taggedRules(pack: string): TaggedRule[] {
   // The bullet being read: its lines so far, and what its tags named.
   let open: OpenBullet | null = null;
   let fenced = false;
+  // The heading above: its line, its tag, and the table or paragraph being read under it.
+  let under: { line: number; ranks: ChainRank[] } = { line: 0, ranks: [] };
+  let block: TaggedRule | null = null;
+  const untagged = new Set<number>();
+  const plain = (n: number, text: string) => {
+    if (under.ranks.length === 0) {
+      untagged.add(under.line);
+      return;
+    }
+    if (block === null) {
+      block = {
+        line: n,
+        plain: true,
+        headings: [h2, h3].filter((h): h is string => h !== null),
+        text: [],
+        ranks: CHAIN_RANKS.filter((r) => under.ranks.includes(r)),
+        must: [],
+      };
+      rules.push(block);
+    }
+    block.text.push(text.trimEnd());
+  };
   const close = (b: OpenBullet | null) => {
     if (b === null || (b.ranks.length === 0 && b.must.length === 0)) return;
     const text = b.text.map((l) => l.trimEnd());
@@ -162,14 +206,19 @@ export function taggedRules(pack: string): TaggedRule[] {
       close(open);
       open = null;
       fenced = !fenced;
+      plain(n, raw);
       return;
     }
-    if (fenced) return;
-    const heading = HEADING.exec(raw);
+    if (fenced) {
+      plain(n, raw);
+      return;
+    }
+    const heading = HEADING.exec(raw.replace(TAG, ""));
     const bullet = BULLET.test(raw);
     if (heading !== null || bullet || raw.trim() === "") {
       close(open);
       open = null;
+      block = null;
     }
     const ranks: ChainRank[] = [];
     const must: string[] = [];
@@ -203,11 +252,12 @@ export function taggedRules(pack: string): TaggedRule[] {
       return "";
     });
     if (heading !== null) {
-      if (tagged)
+      if (must.length > 0)
         throw new RuleCardError(
           n,
-          "a tag on a heading; a tag goes on a rule's own bullet",
+          "a must tag on a heading; it goes on the rule's own bullet",
         );
+      under = { line: n, ranks };
       const level = (heading[1] as string).length;
       if (level <= 2) {
         h2 = level === 2 ? (heading[2] as string) : null;
@@ -220,8 +270,9 @@ export function taggedRules(pack: string): TaggedRule[] {
       if (tagged)
         throw new RuleCardError(
           n,
-          "a tag outside a bullet; a tag goes on a rule's own bullet",
+          "a tag outside a bullet; a tag goes on a rule's own bullet, or on the heading for a table or plain text",
         );
+      if (raw.trim() !== "" && !SILENT.test(raw)) plain(n, text);
       return;
     }
     open.text.push(text);
@@ -229,7 +280,7 @@ export function taggedRules(pack: string): TaggedRule[] {
     open.must.push(...must);
   });
   close(open);
-  return rules;
+  return { rules, untagged: [...untagged] };
 }
 
 /** True when the rule goes on this rank's card: tagged for it, or a must-keep rule that applies to it. */
@@ -337,6 +388,7 @@ export function renderRuleCard(
 ): string {
   const out = [`# Rule card: ${RANKS[rank].title}`];
   let shown: string[] | null = null;
+  let afterPlain = false;
   for (const rule of rules.filter((r) => ruleIsFor(r, rank))) {
     const prev: string[] = shown ?? [];
     let at = rule.headings.findIndex((h, i) => prev[i] !== h);
@@ -348,6 +400,9 @@ export function renderRuleCard(
       out.push("");
       shown = rule.headings;
     }
+    // A table or paragraph stands apart from what is before and after it.
+    if ((rule.plain === true || afterPlain) && out.at(-1) !== "") out.push("");
+    afterPlain = rule.plain === true;
     out.push(...rule.text);
   }
   const body = `${out.join("\n")}\n`;
@@ -401,16 +456,30 @@ export function ruleCount(card: string): number {
 export function ruleCardLines(rank: ChainRank, card: string): string[] {
   const body = card
     .split("\n")
-    .filter(
-      (l) =>
-        l.trim() !== "" &&
-        !l.startsWith("<!--") &&
-        !l.startsWith("# Rule card"),
-    )
-    .map((l) => `  ${l.replace(/^#+\s+/, "")}`);
+    .filter((l) => !l.startsWith("<!--") && !l.startsWith("# Rule card"));
   return [
     `Rule card (${RANKS[rank].title}: the owner's standing rules for your level)`,
-    ...body,
+    ...briefLines(body),
+  ];
+}
+
+/** Text as a brief's block has it: indented, with no blank line and no heading mark. */
+function briefLines(lines: string[]): string[] {
+  return lines
+    .filter((l) => l.trim() !== "")
+    .map((l) => `  ${l.replace(/^#+\s+/, "")}`);
+}
+
+/** The whole pack as a brief's block, with the tags taken out and every other word kept. */
+export function fullPackLines(pack: string): string[] {
+  return [
+    "Rule pack (the owner's standing rules in full: there is no rule card for this launch)",
+    ...briefLines(
+      pack
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map((l) => l.replace(TAG, "").trimEnd()),
+    ),
   ];
 }
 
@@ -504,5 +573,27 @@ export function launchRuleCard(
   }
 }
 
+/**
+ * The whole pack as brief lines, for a launch from a template that gets no card (task
+ * P29.SS5.SH1.T2): it takes the card's place, so the agent has every rule and the owner's user scope,
+ * with his allow rules, stays out. Null when the pack cannot be read or is empty: only then does the
+ * launch keep the user scope. Nothing of the pack is logged.
+ */
+export function launchFullPack(o: LaunchCardOptions = {}): string[] | null {
+  try {
+    const packFile = readFleetSettings(
+      o.fleetHome ?? getFleetHome(),
+    )?.rule_pack;
+    if (packFile === undefined) return null;
+    const lines = fullPackLines(readFileSync(packFile, "utf8"));
+    return lines.length > 1 ? lines : null;
+  } catch {
+    return null;
+  }
+}
+
 /** How a launch finds its card; a test names its own. */
 export type RuleCardSource = (rank: ChainRank) => string[] | null;
+
+/** How a launch with no card finds the whole pack; a test names its own. */
+export type FullPackSource = () => string[] | null;

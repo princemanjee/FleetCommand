@@ -223,7 +223,8 @@ describe("a launch with global instructions off", () => {
       "/stand-in/home/.claude/CLAUDE.md",
       "/stand-in/home/.claude/rules/**",
     ]);
-    // No card: his user scope stays, and his global rules with it, whatever folder it starts in.
+    // Neither a card nor the pack: his user scope stays, and his global rules with it, whatever
+    // folder it starts in.
     const without = harnessLimits(
       cls,
       { effort: "low" },

@@ -25,6 +25,8 @@ import { findLibraryRoot } from "../src/library-lessons.ts";
 import type { Plan, PlanItem } from "../src/plan-store.ts";
 import {
   cardHolds,
+  fullPackLines,
+  launchFullPack,
   launchRuleCard,
   MUST_NOT_FOR,
   MUST_RULES,
@@ -41,6 +43,7 @@ import {
   ruleIsFor,
   taggedRules,
   unmarkedMustKeys,
+  untaggedTextHeadings,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -245,13 +248,13 @@ describe("the cards of a pack", () => {
     );
   });
 
-  test("an unknown must key, an empty tag, and a tag on a heading or outside a bullet fail with their line", () => {
+  test("an unknown must key, an empty tag, a must tag on a heading and a tag on plain text fail with their line", () => {
     expect(() => taggedRules("- x <!-- must: tidy-desk -->\n")).toThrow(
       'line 1: unknown key "tidy-desk"',
     );
     expect(() => taggedRules("- x <!-- ranks: -->\n")).toThrow("line 1:");
-    expect(() => taggedRules("\n## H <!-- ranks: fighter -->\n")).toThrow(
-      "line 2: a tag on a heading",
+    expect(() => taggedRules("\n## H <!-- must: secrets -->\n")).toThrow(
+      "line 2: a must tag on a heading",
     );
     expect(() => taggedRules("- x\n\nwords <!-- must: secrets -->\n")).toThrow(
       "line 3: a tag outside a bullet",
@@ -260,6 +263,65 @@ describe("the cards of a pack", () => {
 
   test("a tag inside a code fence is an example, not a tag", () => {
     expect(taggedRules("```\n- x <!-- ranks: ensign -->\n```\n")).toEqual([]);
+  });
+
+  test("a tag on a heading covers the tables and plain text under it up to the next heading, never its bullets", () => {
+    const pack = [
+      sample,
+      "## 4. Who does what",
+      "",
+      "Untagged words.",
+      "",
+      "### Ranks <!-- ranks: captain, commander -->",
+      "",
+      "| Rank | Does |",
+      "|---|---|",
+      "| Mate | steers |",
+      "",
+      "- A bullet with its own tag. <!-- ranks: fighter -->",
+      "- A bullet with no tag.",
+      "",
+      "A plain paragraph",
+      "over two lines.",
+      "",
+      "### Next",
+      "",
+      "- Only a bullet here. <!-- ranks: captain -->",
+      "",
+    ].join("\n");
+    const captain = cardOf("captain", pack);
+    expect(captain).toContain(
+      "## 4. Who does what\n\n### Ranks\n\n| Rank | Does |\n|---|---|\n| Mate | steers |\n\nA plain paragraph\nover two lines.\n\n### Next\n\n- Only a bullet here.\n",
+    );
+    expect(captain).not.toContain("own tag");
+    expect(cardOf("commander", pack)).toContain("| Mate | steers |");
+    const fighter = cardOf("fighter", pack);
+    expect(fighter).toContain("### Ranks\n\n- A bullet with its own tag.");
+    expect(fighter).not.toContain("| Mate |");
+    expect(fighter).not.toContain("A plain paragraph");
+    // Text under a heading with no tag is on no card, and its heading is named by its line.
+    for (const [, card] of ruleCards(pack))
+      expect(card).not.toContain("Untagged words.");
+    const lineOf = (l: string) => pack.split("\n").indexOf(l) + 1;
+    expect(untaggedTextHeadings(pack)).toEqual([
+      lineOf("# Sample rule pack"),
+      lineOf("## 4. Who does what"),
+    ]);
+    expect(untaggedTextHeadings("words\n")).toEqual([0]);
+    expect(untaggedTextHeadings("# H\n\n- x\n\n---\n<!-- note -->\n")).toEqual(
+      [],
+    );
+  });
+
+  test("the whole pack as brief lines: every word, the tags taken out", () => {
+    const lines = fullPackLines(sample);
+    expect(lines[0]).toStartWith("Rule pack (");
+    expect(lines.join("\n")).not.toContain("<!--");
+    expect(lines).toContain(
+      "  - A rule with no tag stays in the pack and reaches no card.",
+    );
+    expect(lines).toContain("  - Keep one line of status for each fleet.");
+    expect(fullPackLines(sample.replace(/\n/g, "\r\n"))).toEqual(lines);
   });
 
   test("a card longer than its line budget fails, naming the rank", () => {
@@ -423,6 +485,10 @@ describe("bun scripts/rule-cards.ts", () => {
     expect(script([pack, "--out", out, "--check"]).out).toContain(
       "own-copy, no-full-check",
     );
+    // The sample's one line of plain text stands under its title.
+    expect(r.out).toContain(
+      "under the unmarked headings at lines 1 of the pack",
+    );
     expect(script([SAMPLE, "--out", out]).out).not.toContain("marks no rule");
   });
 
@@ -500,6 +566,23 @@ describe("the card a launch gets", () => {
     expect(lines).toContain("  - A rule added later.");
     expect(readFileSync(file, "utf8")).toContain("- A rule added later.");
     expect(launch("commander", home)).toEqual(lines);
+  });
+
+  test("the whole pack for a launch with no card: a pack with no tags or a bad one is still read; no pack, an empty one and no setting give nothing", () => {
+    const text = "## Rules\n\n- a rule <!-- ranks: ensign -->\n";
+    const home = homeWith(packCopy(text));
+    expect(launch("commander", home)).toBeNull();
+    expect(launchFullPack({ fleetHome: home })).toEqual([
+      expect.stringContaining("Rule pack ("),
+      "  Rules",
+      "  - a rule",
+    ]);
+    for (const none of [
+      homeWith(null),
+      homeWith(join(base, "no-such-pack.md")),
+      homeWith(packCopy("\n")),
+    ])
+      expect(launchFullPack({ fleetHome: none })).toBeNull();
   });
 
   test("an old card whose pack can no longer be made into cards: no card, the whole pack is used", () => {

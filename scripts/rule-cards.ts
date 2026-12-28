@@ -21,6 +21,7 @@ import {
   ruleCardsDir,
   taggedRules,
   unmarkedMustKeys,
+  untaggedTextHeadings,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -107,7 +108,13 @@ try {
   } else
     for (const { file, wrote } of writeRuleCards(pack, dir, { machine }))
       console.log(wrote ? `wrote ${file}` : `${file} is up to date`);
-  const own = unmarkedMustKeys(taggedRules(readFileSync(pack, "utf8")));
+  const text = readFileSync(pack, "utf8");
+  const headings = untaggedTextHeadings(text);
+  if (headings.length > 0)
+    console.log(
+      `on no card: the tables and plain text under the unmarked headings at lines ${headings.join(", ")} of the pack`,
+    );
+  const own = unmarkedMustKeys(taggedRules(text));
   if (own.length > 0)
     console.log(
       `the pack marks no rule for ${own.join(", ")}: the cards carry the program's own sentence for each`,

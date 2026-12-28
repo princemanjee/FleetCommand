@@ -51,9 +51,9 @@ export interface LimitsContext {
    */
   skills?: readonly string[];
   /**
-   * The launch's brief carries its level's rule card (src/rule-cards.ts): the owner's global
-   * instructions are left out where the program can. False: the brief carries none, so the owner's
-   * full rules stay, his user scope with them (task P29.SS5.SH1.T2). Absent: the launch has no
+   * The launch's first message carries its level's rule card, or the whole rule pack in its place
+   * (src/rule-cards.ts): the owner's global instructions are left out where the program can. False: it
+   * carries neither, so his user scope stays, and his full rules with it (task P29.SS5.SH1.T2). Absent: the launch has no
    * brief of its own to say so, and a strict one leaves the user scope out as before.
    */
   ruleCard?: boolean;
@@ -219,7 +219,7 @@ export function claudeGlobalFiles(ctx: LimitsContext): string[] {
  * `all` (a launch with no template, task P29.SS5.SH1.T1): every setting but those of
  * `CLAUDE_LEFT_OUT`. His `env` goes into the launch's environment (`claudeUserEnv`).
  *
- * `userScope` (a templated launch with no card): the user scope is on, so his hooks and what he
+ * `userScope` (a templated launch with neither a card nor the pack): the user scope is on, so his hooks and what he
  * refused are read from his own file and are not passed twice; his plugins are turned off here.
  *
  * `noGlobal`: his global instruction files are named in `claudeMdExcludes`. Leaving the user
@@ -429,8 +429,8 @@ export function claudeLimits(
   // keeps on every session comes back through `--settings`.
   // When his settings file cannot be read, nothing of it can be passed back, so the user scope
   // stays on: his hooks, deny rules and denied servers are never lost (task P29.SS5.SH1.T1).
-  // A brief with no rule card: the user scope stays on, because the owner's global rules are read
-  // with it and any doubt means the full rules (task P29.SS5.SH1.T2).
+  // Neither a rule card nor the pack: the user scope stays on, because the owner's global rules are
+  // read with it and any doubt means the full rules (task P29.SS5.SH1.T2).
   const settingsRead = claudeSettingsRead(ctx);
   const noCard = ctx.ruleCard === false;
   if (settingsRead && !noCard)
@@ -446,7 +446,7 @@ export function claudeLimits(
   );
   r.applied.push(
     settingsRead && noCard
-      ? "settings: the user scope stays on with the owner's full rules and his allow rules, because the brief carries no rule card; his plugins are off and the no-co-author lines passed (--settings)"
+      ? "settings: the user scope stays on with the owner's full rules and his allow rules, because there is no rule card and the rule pack could not be read; his plugins are off and the no-co-author lines passed (--settings)"
       : settingsRead
         ? "settings: project and local only; the owner's hooks, what he refused and the no-co-author lines passed back (--setting-sources, --settings)"
         : "settings: the user scope stays on, because the owner's settings file could not be read; the no-co-author lines passed (--settings)",
