@@ -316,8 +316,9 @@ export const crewOffRows = (crew, repos) => agentRows(crewAgents({ running: [
 /**
  * Task P30.SS1.SH1.T63: `crew` (lib.js crewNow()) names the agents that run, as every other place does: its running ones are the
  * page's, an agent no project lists yet among them, and none of a machine not heard from, whose last word may still be "working".
+ * `holds` (lib.js planHolds): how much of a plan its rows are, kept on the repo when that is not all (task P30.SS1.SH1.T60).
  */
-export function livePage(projects, { isLocal = (f) => f === "local", inView, crew = null } = {}) {
+export function livePage(projects, { isLocal = (f) => f === "local", inView, crew = null, holds = () => "all", old = () => "" } = {}) {
   const here = inView === undefined ? null : token(inView);
   const repos = [];
   const agents = crewAgents(crew);
@@ -330,7 +331,10 @@ export function livePage(projects, { isLocal = (f) => f === "local", inView, cre
       ...(local ? {} : { machine: String(p.fleet), missing: Boolean(p.missing) }),
     };
     if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
-    else repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
+    else {
+      const has = holds(p);
+      repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, ...(has === "all" ? {} : { holds: has }), ...(old(p) ? { old: old(p) } : {}), tasks: items });
+    }
     if (crew) continue;
     for (const a of arr(p.agents)) {
       if (!a || !a.liveStatus || a.gone) continue;

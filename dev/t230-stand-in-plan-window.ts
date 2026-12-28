@@ -6,14 +6,15 @@
 // The values are the real ones: each project's plan is `fleetctl plan export` read in its own repository, and the key
 // changes come from src/livestore-keys.ts (planChanges, dockPassChanges), the functions the watcher uses. Nothing is
 // invented: a plan's items are put as the watcher puts them.
-//   bun dev/t230-stand-in-plan-window.ts <out folder> --plans <file@name@path,...> [--picks <name>|<id>,...]
+//   bun dev/t230-stand-in-plan-window.ts <out folder> --plans <file@name@path,...> [--pictures] [--tab epics|projects-page]
 // e.g. --plans "plan-FleetCommand.json@FleetCommand@W:/Code/Github/FleetCommand,plan-DeskCam.json@DeskCam@W:/Code/Github/DeskCam"
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +32,7 @@ import {
   nameToken,
   planChanges,
 } from "../src/livestore-keys.ts";
+import { Summaries } from "../src/livestore-summary.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
@@ -226,9 +228,17 @@ try {
         path: p.path,
         portable: `~/${p.name}`,
         remote: "",
+        // As the watcher: a listing without it says the project has no plan file.
+        planAt: statSync(resolve(out, "..", p.file)).mtimeMs,
       }),
     );
-    const items = apply(planChanges(w, null, plan));
+    const changes = planChanges(w, null, plan);
+    const items = apply(changes);
+    // The summary the watcher puts after the plan.
+    const summaries = new Summaries();
+    for (const c of changes)
+      if (c.op === "put") summaries.note(c.bucket, c.key, c.value);
+    apply(summaries.changes());
     console.log(
       `  ${p.name}: ${dock} listing, ${items} plan keys (${plan.items?.length ?? 0} items)`,
     );
@@ -281,13 +291,23 @@ try {
     const t0 = Date.now();
     let first: number | null = null;
     let full: number | null = null;
+    let part: [number, number] | null = null;
+    const early = JSON.parse(readFileSync(resolve(out, "..", p.file), "utf8"));
+    const planetsAll = early.items.filter(
+      (x: { level?: string }) => x.level === "epic",
+    ).length;
     // Each distinct error the window's live connection reports, with when (why a read breaks off, if it does).
     const errors: { sec: number; error: string }[] = [];
     const states: { sec: number; state: string }[] = [];
     // The Planet opened at 3 s (set below) and its tasks as drawn over time.
     let openedId: string | null = null;
     let openedClickSec: number | null = null;
-    const openHist: { sec: number; done: number; total: number }[] = [];
+    const openHist: {
+      sec: number;
+      done: number;
+      total: number;
+      whole: boolean;
+    }[] = [];
     const poll = () => {
       const live = shared()["mp.live"];
       if (live?.error) {
@@ -307,20 +327,28 @@ try {
       // The opened Planet's tasks as drawn (done of total), each time they change.
       const po = shared()["mp.planOpen"];
       if (openedId && po?.plan === p.name && po.open?.[openedId]) {
-        const { done, total } = po.open[openedId];
+        const { done, total, whole } = po.open[openedId];
         const last = openHist.at(-1);
-        if (!last || last.done !== done || last.total !== total)
+        if (
+          !last ||
+          last.done !== done ||
+          last.total !== total ||
+          last.whole !== whole
+        )
           openHist.push({
             sec: Math.round((Date.now() - t0) / 100) / 10,
             done,
             total,
+            whole,
           });
       }
       const d = shared()["mp.planDraw"];
       if (!d || d.plan !== p.name) return;
       if (first === null && d.planets > 0) first = (Date.now() - t0) / 1000;
-      if (full === null && !d.reading && d.planets > 0)
-        full = (Date.now() - t0) / 1000;
+      if (d.reading || !(d.planets > 0)) return;
+      const sec = (Date.now() - t0) / 1000;
+      if (d.planets >= planetsAll) full ??= sec;
+      else part = [part?.[0] ?? sec, sec];
     };
     const until = async (ms: number) => {
       while (Date.now() - t0 < ms) {
@@ -328,11 +356,53 @@ try {
         await sleep(100);
       }
     };
-    go(`go:project:${p.name}@plan`);
+    // Task P30.SS1.SH1.T60: --pictures takes a picture every 0.2 s until the plan is whole (a hidden window draws only when a picture is asked for), and keeps every change of what the
+    // Plan tab says it drew (plan-draws.json), so a partial count shown as a total is seen even for a moment.
+    const shots: Promise<void>[] = [];
+    const draws: unknown[] = [];
+    let burst: ReturnType<typeof setInterval> | undefined;
+    let watch: ReturnType<typeof setInterval> | undefined;
+    if (args.includes("--pictures")) {
+      const dir = join(out, `${p.name}-every-200ms`);
+      mkdirSync(dir, { recursive: true });
+      burst = setInterval(() => {
+        const ms = Date.now() - t0;
+        const file = join(dir, `${String(ms).padStart(5, "0")}.png`);
+        shots.push(
+          new Promise((done) => {
+            const c = spawn(app, ["shot", file], {
+              env: env as NodeJS.ProcessEnv,
+              windowsHide: true,
+              stdio: "ignore",
+            });
+            c.on("exit", () => done());
+            c.on("error", () => done());
+          }),
+        );
+      }, 200);
+      let last = "";
+      watch = setInterval(() => {
+        const d = shared()["mp.planDraw"];
+        const text = JSON.stringify(d ?? null);
+        if (text === last) return;
+        last = text;
+        draws.push({ sec: (Date.now() - t0) / 1000, ...d });
+      }, 20);
+    }
+    // --tab: another page that counts a plan ("epics", or "projects-page"), pictures only.
+    const tab = flag("tab") ?? "plan";
+    go(tab === "projects-page" ? tab : `go:project:${p.name}@${tab}`);
+    if (tab !== "plan") {
+      await until(12_000);
+      shot(`${p.name}-${tab}-end`);
+      clearInterval(burst);
+      clearInterval(watch);
+      await Promise.all(shots);
+      continue;
+    }
     await until(3500);
     shot(`${p.name}-1-plan-3s`);
     // A Planet (an epic) opened at 3 s: its selection draws at once, from the Planets already read.
-    const early = JSON.parse(readFileSync(resolve(out, "..", p.file), "utf8"));
     // The Planet with the most tasks under it (the read order fills the first Planets soonest, so the first is no test).
     const epics = (Array.isArray(early.items) ? early.items : []).filter(
       (x: { level?: string }) => x?.level === "epic",
@@ -365,26 +435,40 @@ try {
       await until(Math.round(openedClickSec * 1000) + 1500); // polls the Planet's counts while it draws
       shot(`${p.name}-1b-planet-opened-3s`);
     }
-    // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
-    await until(30_000);
-    shot(`${p.name}-2-plan-30s`);
-    while (full === null && Date.now() - t0 < 240_000) {
+    // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds. With --pictures the
+    // run ends once the plan is whole (a minute at most).
+    if (!args.includes("--pictures")) {
+      await until(30_000);
+      shot(`${p.name}-2-plan-30s`);
+    }
+    const most = args.includes("--pictures") ? 45_000 : 240_000;
+    while (full === null && Date.now() - t0 < most) {
       poll();
       await sleep(100);
     }
     await sleep(1000);
     shot(`${p.name}-3-plan-end`);
-    // The opened Planet is whole when its count reaches the last value it drew (its tasks, all in).
+    clearInterval(burst);
+    clearInterval(watch);
+    await Promise.all(shots);
+    writeFileSync(
+      join(out, `${p.name}-plan-draws.json`),
+      JSON.stringify(draws, null, 1),
+    );
+    // The opened Planet is whole when the window says so: it drew the count in place of "reading".
     const finalOpen = openHist.at(-1);
-    const openedWhole = finalOpen
-      ? openHist.find(
-          (h) => h.done === finalOpen.done && h.total === finalOpen.total,
-        )
-      : undefined;
+    // The opened Planet is whole when the window says so; a window older than that word: at the last count it drew.
+    const openedWhole = openHist.some((h) => h.whole !== undefined)
+      ? openHist.find((h) => h.whole)
+      : openHist.find(
+          (h) => h.done === finalOpen?.done && h.total === finalOpen?.total,
+        );
     writeFileSync(
       join(out, `${p.name}-plan-timing.json`),
       JSON.stringify(
         {
+          // Task P30.SS1.SH1.T60: a part of the plan drawn as all of it, first and last seen; must be null.
+          partAsTotalSec: part,
           firstPlanetsSec: first,
           fullPlanSec: full,
           openedPlanet: {
@@ -408,7 +492,7 @@ try {
     const task = (Array.isArray(planItems.items) ? planItems.items : []).find(
       (x: { level?: string }) => x?.level === "task",
     );
-    if (task) {
+    if (task && !args.includes("--pictures")) {
       run(["do", `fleet-view.plan-select:${task.id}`]);
       await sleep(3000);
       shot(`${p.name}-4-task-click`);

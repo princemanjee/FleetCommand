@@ -152,6 +152,11 @@ export interface PlanItem {
   /** Tasks only: ids of the tasks that must be done first. */
   after?: string[];
   /**
+   * Tasks only: the Task whose merge carries this one's work (`task lands-with`, task P30.SS1.SH1.T126). When that Task
+   * is merged and done, this one closes by itself (src/review-close.ts).
+   */
+  lands_with?: string;
+  /**
    * How urgent it is, at any level (task P30.SS1.SH1.T61); with none of its own, an item shows its parent's
    * (src/plan-order.ts).
    */
@@ -391,6 +396,7 @@ function assertAgentSlug(slug: string): void {
 const TASK_KEYS = [
   "ref",
   "after",
+  "lands_with",
   "assignee",
   "skills",
   "agent",
@@ -728,6 +734,13 @@ export function validatePlan(value: unknown): string[] {
         for (const k of ["program", "feature", "findings"])
           if (it[k] !== undefined)
             out.push(`${at}.${k}: only a REA task (kind "rea") has this key`);
+      // Only its shape: a carrier that is missing or in a circle after a merge of two copies closes nothing, and must
+      // not make a whole plan unreadable. `setLandsWith` refuses both.
+      if (
+        it.lands_with !== undefined &&
+        (typeof it.lands_with !== "string" || it.lands_with === "")
+      )
+        out.push(`${at}.lands_with: expected a task id`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
       if (!Array.isArray(it.after)) out.push(`${at}.after: expected an array`);
       else
@@ -2211,6 +2224,8 @@ export function stampStatus(
   // A done task that is reopened needs the owner's acceptance again.
   if (before.status === "done" && status !== "done") {
     delete next.accepted;
+    // What carried it is merged already, so the tie would close it again at once (task P30.SS1.SH1.T126).
+    delete next.lands_with;
     // It starts again now (task P30.SS1.SH1.T67): what was merged before this is not this round's work.
     next.started = at;
     // And the owner's word to start it again.
@@ -2630,6 +2645,127 @@ export async function acceptItem(
   });
 }
 
+/** Why `id` cannot land with `carrier`: the carrier itself waits for `id`, by its own tie or by `after`. */
+function waitsFor(plan: Plan, carrier: string, id: string): boolean {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const seen = new Set<string>();
+  const next = [carrier];
+  for (let at = next.pop(); at !== undefined; at = next.pop()) {
+    if (at === id) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const i = byId.get(at);
+    next.push(
+      ...(i?.after ?? []),
+      ...(i?.lands_with === undefined ? [] : [i.lands_with]),
+    );
+  }
+  return false;
+}
+
+/**
+ * Tie task `id` to `carrier`, whose merge carries its work, or take the tie off with `carrier: null` (task
+ * P30.SS1.SH1.T126). A missing Task, a decision, a Task that is done and a circle are refused.
+ */
+export async function setLandsWith(
+  root: string,
+  id: string,
+  carrier: string | null,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; changed: boolean }> {
+  return updatePlan<{ item: PlanItem; changed: boolean }>(
+    root,
+    o,
+    (current) => {
+      if (current === undefined) throw new PlanError(NO_PLAN);
+      const before = requireTaskItem(current, id);
+      if ((before.lands_with ?? null) === carrier)
+        return { plan: undefined, result: { item: before, changed: false } };
+      const item: PlanItem = { ...before };
+      if (carrier === null) delete item.lands_with;
+      else {
+        const to = requireTaskItem(current, carrier);
+        if (carrier === id)
+          throw new PlanError(`${id} cannot land with itself`);
+        for (const i of [before, to])
+          if (i.hold !== undefined)
+            throw new PlanError(`${i.id} is a decision, which lands nothing`);
+        if (before.status === "done")
+          throw new PlanError(`${id} is already done`);
+        if (waitsFor(current, carrier, id))
+          throw new PlanError(
+            `${id} cannot land with ${carrier}: that is a circle, since ${carrier} waits for ${id}`,
+          );
+        item.lands_with = carrier;
+      }
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === id ? item : i)),
+        },
+        result: { item, changed: true },
+      };
+    },
+  );
+}
+
+/**
+ * Accept task `id` in `words`, tie it to `carrier` and set it done, in one write: its work was merged inside
+ * `carrier`'s (src/review-close.ts, which proves it). Read again under the lock, and left as it is (undefined) when it
+ * is not as it was judged any more: moved, tied to another Task, a question put on it, or the carrier opened again.
+ */
+export async function closeCarried(
+  root: string,
+  was: Pick<PlanItem, "id" | "status" | "started" | "lands_with">,
+  carrier: string,
+  words: string,
+  o: PlanOptions & { replaces?: (words: string) => boolean } = {},
+): Promise<PlanItem | undefined> {
+  return updatePlan<PlanItem | undefined>(
+    root,
+    { ...o, [WRITES_ACCEPTANCE]: true },
+    (current) => {
+      const before = current?.items.find((i) => i.id === was.id);
+      if (
+        current === undefined ||
+        before === undefined ||
+        before.status !== was.status ||
+        before.started !== was.started ||
+        before.lands_with !== was.lands_with ||
+        openHoldsFor(current, was.id).length > 0 ||
+        current.items.find((i) => i.id === carrier)?.status !== "done"
+      )
+        return { plan: undefined, result: undefined };
+      const at = (o.planNow?.() ?? new Date()).toISOString();
+      const item: PlanItem = {
+        ...stampStatus(before, "done", at),
+        lands_with: carrier,
+      };
+      // The owner's words stand; the standing order's own give way to those that name the carrier.
+      if (
+        before.accepted === undefined ||
+        o.replaces?.(before.accepted.words) === true
+      ) {
+        item.accepted = {
+          words,
+          at,
+          ...(o.acceptedCommit === undefined
+            ? {}
+            : { commit: o.acceptedCommit }),
+        };
+        Object.assign(item, verdictMark(root, before, "accept", at, o));
+      }
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === was.id ? item : i)),
+        },
+        result: item,
+      };
+    },
+  );
+}
+
 /**
  * Reject task `id`: returns the task to working ("doing") and clears any previous acceptance.
  * Only the owner or the supervisor runs this; `task reject` refuses from inside an agent's
@@ -2649,6 +2785,8 @@ export async function rejectItem(
       (o.planNow?.() ?? new Date()).toISOString(),
     );
     delete item.accepted;
+    // What it was to land with does not finish it.
+    delete item.lands_with;
     Object.assign(
       item,
       verdictMark(
@@ -2767,6 +2905,13 @@ export async function removeItem(
     if (followers.length > 0)
       throw new PlanError(
         `${id} must be done before ${ids(followers)}; change --after there first`,
+      );
+    const tied = current.items.filter(
+      (i) => i.lands_with === id && i.status !== "done",
+    );
+    if (tied.length > 0)
+      throw new PlanError(
+        `${ids(tied)} ${tied.length === 1 ? "lands" : "land"} with ${id}; take that off first with fleetctl task lands-with <id> --clear`,
       );
     const holds = current.items.filter((i) => i.hold?.origin === id);
     if (holds.length > 0)

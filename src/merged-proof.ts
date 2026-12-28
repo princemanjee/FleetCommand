@@ -97,6 +97,8 @@ export interface RepoSnapshot {
   refs: Map<string, string>;
   /** The commits among those that are in the default branch (origin's where there is an origin). */
   inDefault: Set<string>;
+  /** Filled as the sweep goes: where the Task branches in `refs` stand. */
+  tips?: Set<string>;
   /** Filled as the sweep goes: the commits made straight on a default branch commit, read once. */
   direct?: Map<string, DirectCommit[]>;
   /** Filled as the sweep goes: the subjects of the merge commits on a default branch commit, read once. */
@@ -248,6 +250,163 @@ export function repoSnapshot(root: string): RepoSnapshot | undefined {
 
 function ancestor(root: string, a: string, b: string): boolean {
   return git(root, ["merge-base", "--is-ancestor", a, b]).ok;
+}
+
+// ---------------------------------------------------------------------------
+// Which merge brought a commit in (task P30.SS1.SH1.T126): work built in another Task's branch lands with that Task.
+
+/** One commit on the default branch's own line (its first parents). */
+interface LineCommit {
+  commit: string;
+  /** When it was committed, ms. */
+  at: number;
+  /** The Task whose branch it merged into the default branch, by its message. */
+  task?: string;
+}
+
+/** The default branch's own line, newest first: origin's where there is an origin. Read once for a sweep. */
+export interface MainLine {
+  name: string;
+  tip: string;
+  commits: LineCommit[];
+  on: Set<string>;
+}
+
+/** A merge of a Task's branch in git's words or the landing's. Made when asked: berth.ts and this file import each other. */
+const taskMerge = () =>
+  new RegExp(
+    `^Merge (?:remote-tracking )?(?:branch )?'?(?:origin/)?${BERTH_BRANCH_PREFIX}([^'\\s]+)'?(?: into '?([^'\\s]+)'?)?$`,
+  );
+
+/** The commit the default branch stands at in `snap`: origin's where there is an origin. */
+function defaultTip(snap: RepoSnapshot): string | undefined {
+  return snap.refs.get(
+    snap.hasOrigin
+      ? `refs/remotes/origin/${snap.name}`
+      : `refs/heads/${snap.name}`,
+  );
+}
+
+export function mainLine(
+  root: string,
+  snap: RepoSnapshot,
+): MainLine | undefined {
+  const tip = defaultTip(snap);
+  if (tip === undefined) return undefined;
+  const log = git(
+    root,
+    ["log", "--first-parent", "--format=%H%x09%ct%x09%P%x09%s", tip],
+    60_000,
+  );
+  if (!log.ok) return undefined;
+  const merged = taskMerge();
+  const commits = log.out.split("\n").map((l): LineCommit => {
+    const [commit = "", at, parents = "", ...subject] = l.split("\t");
+    const m = parents.includes(" ") ? merged.exec(subject.join("\t")) : null;
+    const task =
+      m !== null && (m[2] === undefined || m[2] === snap.name)
+        ? m[1]
+        : undefined;
+    return {
+      commit,
+      at: (Number(at) || 0) * 1000,
+      ...(task === undefined ? {} : { task }),
+    };
+  });
+  return {
+    name: snap.name,
+    tip,
+    commits,
+    on: new Set(commits.map((c) => c.commit)),
+  };
+}
+
+/** The newest merge of `task`'s branch on `line` made since `from` (ms; git keeps whole seconds). */
+export function mergeOfTask(
+  line: MainLine,
+  task: string,
+  from: number,
+): string | undefined {
+  return line.commits.find((c) => c.task === task && c.at + 999 >= from)
+    ?.commit;
+}
+
+/** When `commit` was made, ms; undefined when it is not here. */
+export function madeAt(root: string, commit: string): number | undefined {
+  const r = git(root, ["show", "-s", "--format=%ct", `${commit}^{commit}`]);
+  return r.ok && r.out !== "" ? Number(r.out) * 1000 : undefined;
+}
+
+/** Whether `commit` is in the default branch as `snap` has it. */
+export function inDefaultBranch(
+  root: string,
+  snap: RepoSnapshot,
+  commit: string,
+): boolean {
+  if (snap.inDefault.has(commit)) return true;
+  // A branch the snapshot has and does not list as in it is not: git need not be asked.
+  snap.tips ??= new Set(
+    [...snap.refs]
+      .filter(([ref]) => ref.includes(`/${BERTH_BRANCH_PREFIX}`))
+      .map(([, at]) => at),
+  );
+  if (snap.tips.has(commit)) return false;
+  const tip = defaultTip(snap);
+  return (
+    tip !== undefined &&
+    commitOf(root, commit) !== undefined &&
+    ancestor(root, commit, tip)
+  );
+}
+
+/**
+ * The merge on the default branch that brought `commit` (which is in it) in. Undefined for a commit made on the
+ * default branch's own line: that is where a branch starts, and no sign of work on it.
+ */
+export function broughtInBy(
+  root: string,
+  line: MainLine,
+  commit: string,
+): { merge: string; at: number; task?: string } | undefined {
+  if (line.on.has(commit)) return undefined;
+  const after = git(
+    root,
+    ["rev-list", "--ancestry-path", `${commit}..${line.tip}`],
+    60_000,
+  );
+  if (!after.ok) return undefined;
+  const holds = new Set(after.out.split("\n"));
+  let first: LineCommit | undefined;
+  for (const c of line.commits) {
+    if (!holds.has(c.commit)) break;
+    first = c;
+  }
+  if (first === undefined) return undefined;
+  const { commit: merge, ...rest } = first;
+  return { merge, ...rest };
+}
+
+/**
+ * The merge that took in an earlier part of the branch at `tip`, which is itself not in the default branch: the newest
+ * commit the two share is one the branch made itself since `from` (ms), not one it started at or took in.
+ */
+export function partBroughtInBy(
+  root: string,
+  line: MainLine,
+  tip: string,
+  from: number,
+): { merge: string; at: number; task?: string } | undefined {
+  const shared = git(root, ["merge-base", tip, line.tip]);
+  if (!shared.ok || shared.out === "" || line.on.has(shared.out))
+    return undefined;
+  if ((madeAt(root, shared.out) ?? 0) + 999 < from) return undefined;
+  const own = git(
+    root,
+    ["rev-list", "--first-parent", `${shared.out}^..${tip}`],
+    60_000,
+  );
+  if (!own.ok || !own.out.split("\n").includes(shared.out)) return undefined;
+  return broughtInBy(root, line, shared.out);
 }
 
 /** Whether merging `tip` into `base` would change nothing: its changes are there already (a squash merge). */
