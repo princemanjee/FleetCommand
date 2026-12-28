@@ -85,6 +85,8 @@ export interface ButtonRule {
   each?: boolean;
   /** Why it is not pressed. */
   skip?: string;
+  /** Pressed after the others of its page, the higher the later: it uses itself up, or leaves something open. */
+  late?: number;
 }
 
 /** Seconds after a press at which the window is recorded. */
@@ -638,11 +640,17 @@ const wide = at("sidebar", "mp-act-decisions");
 /** Texts of the made-up fleet that say which list or page is there. */
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
+const asksInChat = [
+  at("sidebar", "mp-tr-p:local:sample-shop"),
+  at("chat", "mp-cs-cmd-p1.ss2.sh1.t1"),
+];
 const palette = at("sidebar", "mp-search-k");
 const EDITOR =
   "it starts the editor of the person using this computer in a terminal, with their own files: no picture of it may be taken";
 const BROWSER =
   "it opens the browser or the Finder of the person using this computer: the window finds the system's own program, not the run's stand-in";
+const ONE_ASK =
+  "the made-up fleet asks one question, and Approve takes it away";
 const OUTSIDE = "it writes to the pull request on its own site";
 const AGENT =
   "it starts a real agent on the account of the person using this computer";
@@ -1208,10 +1216,6 @@ const taskPanel = [
   at("sidebar", "mp-tr-p:*/tasks"),
   at("view", "mp-card-P1.SS2.SH1.T3"),
 ];
-const asksInChat = [
-  at("sidebar", "mp-tr-p:local:sample-shop"),
-  at("chat", "mp-cs-cmd-p1.ss2.sh1.t1"),
-];
 const waste = [at("sidebar", "mp-act-dash"), at("view", "mp-dk-t7")];
 const FRAME: ButtonRule[] = [
   // ---- the icons at the left
@@ -1339,6 +1343,7 @@ const FRAME: ButtonRule[] = [
     "A project in the side list",
     "Its page opens.",
     { page: "project", at: "header", shows: ["sample-docs"] },
+    { wait: 10 },
   ),
   frame(
     "sidebar",
@@ -1609,7 +1614,12 @@ const FRAME: ButtonRule[] = [
     "The last word but one of the path of an agent's page",
     "The project's agents open.",
     { page: "project/agents" },
-    { first: [agents, at("sidebar", "mp-tr-ag:local:sample-shop:*")] },
+    {
+      first: [
+        at("sidebar", "mp-tr-p:local:sample-shop"),
+        at("view", "mp-ag-chip-*"),
+      ],
+    },
   ),
   // ---- the menu of the project
   frame(
@@ -1700,7 +1710,7 @@ const FRAME: ButtonRule[] = [
     "The keys of the lines: the arrow up",
     "A line is marked.",
     { changes: "chat" },
-    { key: "up" },
+    { first: asksInChat, key: "up" },
   ),
   frame(
     "chat",
@@ -1744,6 +1754,14 @@ const FRAME: ButtonRule[] = [
     "The chat is the team's again.",
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-to-orchestrator")] },
+  ),
+  frame(
+    "chat",
+    "mp-cs-orchestrator",
+    "The Orchestrator's place on the strip beside the chat",
+    "Its own messages, or that there are none.",
+    { changes: "chat" },
+    { first: [at("sidebar", "mp-act-dash")] },
   ),
   frame(
     "chat",
@@ -2101,7 +2119,7 @@ const FRAME: ButtonRule[] = [
     '"Actions" on the marked line of the command list',
     "What can be done with it is listed.",
     { opens: "palette", changes: "palette" },
-    { first: [palette, at("palette", "field:*", { text: "sample-docs" })] },
+    { first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })] },
   ),
   frame(
     "palette",
@@ -2392,7 +2410,12 @@ const FRAME: ButtonRule[] = [
     "An agent under a project in the side list",
     "Its own page opens.",
     { page: "project/agent" },
-    { first: [at("sidebar", "field:Filter", { text: "docs" })] },
+    {
+      first: [
+        at("sidebar", "mp-tr-p:local:sample-docs"),
+        at("sidebar", "mp-tr-chev-p:local:sample-docs/agents"),
+      ],
+    },
   ),
   frame(
     "sidebar",
@@ -2679,6 +2702,7 @@ const DASHBOARD: ButtonRule[] = [
     '"more" under a column of the board',
     "The Tasks of that project.",
     "project/tasks",
+    { first: [at("view", "mp-dk-half")] },
   ),
   opensPage(
     "dashboard",
@@ -2686,8 +2710,11 @@ const DASHBOARD: ButtonRule[] = [
     '"View all" over the machines',
     "The page of all machines.",
     "machines",
+    { first: [at("view", "mp-dk-half")] },
   ),
-  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm"),
+  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm", {
+    first: [at("view", "mp-dk-half")],
+  }),
 ];
 
 const TASKS: ButtonRule[] = [
@@ -2697,6 +2724,7 @@ const TASKS: ButtonRule[] = [
     '"finished · show" under a project',
     "The finished Tasks are listed too.",
     { at: "view", shows: ["hide"] },
+    { first: [at("view", "mp-tasks-open-sample-shop")] },
   ),
   choice(
     "tasks",
@@ -2838,19 +2866,13 @@ const PROJECT_TASKS: ButtonRule[] = [
     "Each card is its title only.",
   ),
   dialog("project-tasks", "mp-t-add", '"New Task"', "The form for a new Task."),
-  choice(
-    "project-tasks",
-    "mp-tf-cmd-*",
-    "An agent over the columns",
-    "Only that agent's Tasks.",
-  ),
-  choice(
-    "project-tasks",
-    "mp-tf-all",
-    '"All" over the columns',
-    "Every agent's Tasks.",
-    { at: "view", shows: ["Fix bug B1"] },
-    { first: [at("view", "mp-tf-cmd-*")] },
+  on("project-tasks")(
+    "view",
+    "field:Filter agents",
+    "The filter in the list of agents",
+    "The words stand in the field.",
+    { page: "project/tasks" },
+    { first: [at("view", "mp-tfd")], text: "cmd", late: 1 },
   ),
 ];
 
@@ -3108,6 +3130,7 @@ const MAILBOX: ButtonRule[] = [
     "The line about the decisions that wait",
     "The page Decisions.",
     "decisions",
+    { first: [at("view", "mp-mb-f-needs")] },
   ),
   mailboxLine(
     "view",
@@ -3134,6 +3157,7 @@ const SHIPSLOG: ButtonRule[] = [
     'The choice "Spacedock"',
     "A list of the projects opens.",
     { at: "view", shows: ["All spacedocks"] },
+    { late: 2 },
   ),
   choice(
     "shipslog",
@@ -3149,7 +3173,7 @@ const SHIPSLOG: ButtonRule[] = [
     "A project in that list",
     "Only that project's lines.",
     { at: "view", lacks: ["All spacedocks (3)"] },
-    { first: [at("view", "mp-sl-sd-pop")] },
+    { first: [at("view", "mp-sl-sd-pop")], late: 1 },
   ),
   choice(
     "shipslog",
@@ -3346,25 +3370,25 @@ const MACHINE: ButtonRule[] = [
 
 // ---- what the list of the drawn controls asked for beside the lines above
 /** What a line of a plan opens beside it. */
-const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
+const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
   ...many(page, "view", [
     [
       `mp-pe-${ns}-panel-prio-*-*`,
       "A priority in the list",
       "The list closes and it stands on the Task.",
-      [open, at("view", `mp-pe-${ns}-panel-prio-*`)],
+      [...open, at("view", `mp-pe-${ns}-panel-prio-*`)],
     ],
     [
       `mp-pe-${ns}-panel-prio-*`,
       "The priority beside the plan",
       "The list of priorities.",
-      [open],
+      [...open],
     ],
     [
       `mp-pe-${ns}-panel-status-*`,
       "The state beside the plan",
       "The list of states.",
-      [open],
+      [...open],
     ],
     [
       `mp-pe-${ns}-row-prio-*-*`,
@@ -3376,51 +3400,51 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
       `mp-pe-${ns}-form-prio-*`,
       "A priority in the form",
       "The choice is lit.",
-      [open, at("view", `mp-pe-${ns}-edit`)],
+      [...open, at("view", `mp-pe-${ns}-edit`)],
     ],
     [
       `keys:mp-pe-${ns}-form`,
       "The keys of the form",
       "The form stays open.",
-      [open, at("view", `mp-pe-${ns}-edit`)],
+      [...open, at("view", `mp-pe-${ns}-edit`)],
       { at: "view", shows: ["Save"] },
     ],
     [
       `mp-pe-${ns}-cancel`,
       '"Cancel" under the words',
       "The words stand as they were.",
-      [open, at("view", `mp-pe-${ns}-edit`)],
+      [...open, at("view", `mp-pe-${ns}-edit`)],
     ],
     [
       `mp-pe-${ns}-save`,
       '"Save" under the words, with nothing changed',
       "The form closes.",
-      [open, at("view", `mp-pe-${ns}-edit`)],
+      [...open, at("view", `mp-pe-${ns}-edit`)],
     ],
     [
       `mp-pe-${ns}-edit`,
       '"Edit"',
       "The title and the details can be written.",
-      [open],
+      [...open],
     ],
     [
       `mp-pe-${ns}-down`,
       '"Move down"',
       "The line moves one place down.",
-      [open],
+      [...open],
     ],
-    [`mp-pe-${ns}-up`, '"Move up"', "The line moves one place up.", [open]],
+    [`mp-pe-${ns}-up`, '"Move up"', "The line moves one place up.", [...open]],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
-      [open],
+      [...open],
     ],
     [
       `mp-pe-${ns}-close`,
       "The × beside the plan",
       "Only the plan is there.",
-      [open],
+      [...open],
     ],
   ]),
   ...(
@@ -3439,7 +3463,7 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
       what,
       "The words stand in the field.",
       { at: "view", shows: ["Save"] },
-      { first: [open, at("view", `mp-pe-${ns}-edit`)], text },
+      { first: [...open, at("view", `mp-pe-${ns}-edit`)], text },
     ),
   ),
   on(page)(
@@ -3450,14 +3474,27 @@ const planPanel = (page: string, ns: string, open: Step): ButtonRule[] => [
     {},
     { skip: AGENT },
   ),
+  on(page)(
+    "view",
+    `mp-pe-${ns}-undrop`,
+    '"Put them back" after "Cancel"',
+    "The form is open again with the words that were dropped.",
+    { at: "view", shows: ["Save"] },
+    {
+      first: [
+        ...open,
+        at("view", `mp-pe-${ns}-edit`),
+        at("view", "field:Title", { text: "Dropped title" }),
+        at("view", `mp-pe-${ns}-cancel`),
+      ],
+    },
+  ),
 ];
 const CARD = at("view", "mp-plan-card-P1.SS2.SH1.T3");
 const MORE_OF_PAGES: ButtonRule[] = [
-  ...planPanel(
-    "project-plan",
-    "plan",
+  ...planPanel("project-plan", "plan", [
     at("view", "mp-plan-card-P1.SS2.SH1.T3"),
-  ),
+  ]),
   on("project-plan")(
     "view",
     "field:Comment on this card…",
@@ -3551,6 +3588,12 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [at("view", "mp-plan-delegate-P1.SS2.SH1.T3")],
     ],
     [
+      "mp-plan-dm-*",
+      "The model to delegate to",
+      "The choice is lit.",
+      [at("view", "mp-plan-delegate-P1.SS2.SH1.T3")],
+    ],
+    [
       "mp-plan-dno-*",
       '"Cancel" of the delegation',
       "The choice of programs is gone.",
@@ -3565,11 +3608,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     { skip: AGENT },
   ),
-  ...planPanel(
-    "project-epics",
-    "p:local:sample-shop",
-    at("view", "mp-pt-p:local:sample-shop-P1.SS1.SH1.T1"),
-  ),
+  ...planPanel("project-epics", "p:local:sample-shop", [
+    at("view", "mp-pt-p:local:sample-shop-exp"),
+    at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T3"),
+  ]),
   ...many("project-epics", "view", [
     [
       "mp-pt-p:local:sample-shop-P*",
@@ -3577,11 +3619,16 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "It opens beside the plan.",
     ],
   ]),
-  ...planPanel("plan-tree", "a:*", at("view", "mp-pt-a:*-P1")),
+  ...planPanel("plan-tree", "a:*", [
+    at("view", "mp-pt-a:*-exp"),
+    at("view", "mp-pt-a:*-P1.SS1.SH1.T1"),
+  ]),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],
   ]),
-  ...planPanel("plan-map", "m:*", at("view", "mp-pm-m:*-t-*")),
+  ...planPanel("plan-map", "m:*", [at("view", "mp-pm-m:*-t-*")]).filter(
+    (r) => !r.name.includes("-row-prio-"),
+  ),
   ...many("plan-map", "view", [
     [
       "mp-pm-m:*-up",
@@ -3623,7 +3670,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-tl-*",
       "A Task in the list",
       "The Task opens beside the chat.",
-      undefined,
+      [at("view", "mp-tm-agents")],
       { changes: "chat" },
     ],
     [
@@ -3637,6 +3684,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "mp-tlane-h-*",
       "An agent over its Tasks",
       "Its Tasks are shown or hidden.",
+      [at("view", "mp-tm-agents")],
     ],
   ]),
   ...many("project-agents", "view", [
@@ -3645,6 +3693,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
       '"Set risk" for the marked agents',
       "The list of risks.",
       [at("view", "mp-agt-all")],
+    ],
+    [
+      "mp-agb-risk-*",
+      "A risk for the marked agents",
+      "The list closes; a notice or the list says what was set.",
+      [at("view", "mp-agt-all"), at("view", "mp-agb-dd-risk")],
+    ],
+    [
+      "mp-agb-auto-*",
+      "Auto-restart on or off for the marked agents",
+      "The list closes; a notice or the list says what was set.",
+      [at("view", "mp-agt-all"), at("view", "mp-agb-dd-auto")],
     ],
     [
       "mp-agb-dd-auto",
@@ -3872,13 +3932,39 @@ const MORE_OF_PAGES: ButtonRule[] = [
       { page: "services" },
     ],
   ]),
+  on("mailbox")(
+    "view",
+    "mp-mb-msg-*-chk",
+    '"Mark done" on a message',
+    "The message is under Done.",
+    { changes: "view" },
+    { first: [at("view", "mp-mb-f-open")], late: 1 },
+  ),
+  on("mailbox")(
+    "view",
+    "mp-mb-ask-*-ok",
+    '"Approve" on a question',
+    "The answer is given and the question is gone.",
+    { at: "view", lacks: ["May I renew it?"] },
+    { first: [at("view", "mp-mb-f-needs")], late: 2 },
+  ),
+  on("mailbox")(
+    "view",
+    "mp-mb-ask-*-no",
+    '"Reject" on a question',
+    "The answer is given and the question is gone.",
+    {},
+    { skip: ONE_ASK },
+  ),
+  on("mailbox")(
+    "view",
+    "mp-mb-ask-*-chk",
+    '"Mark done" on a question',
+    "The question is under Done.",
+    {},
+    { skip: ONE_ASK },
+  ),
   ...many("mailbox", "view", [
-    [
-      "mp-mb-msg-*-chk",
-      '"Mark done" on a message',
-      "The message is under Done.",
-      [at("view", "mp-mb-f-open")],
-    ],
     [
       "mp-mb-msg-*-w",
       "The line of a message",
@@ -3898,27 +3984,11 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [at("view", "mp-mb-f-snoozed")],
     ],
     [
-      "mp-mb-ask-*-ok",
-      '"Approve" on a question',
-      "The answer is given and the question is gone.",
+      "mp-mb-ask-*",
+      "A question",
+      "It opens under its line.",
       [at("view", "mp-mb-f-needs")],
-      { at: "view", lacks: ["May I renew it?"] },
     ],
-    [
-      "mp-mb-ask-*-no",
-      '"Reject" on a question',
-      "The answer is given and the question is gone.",
-      undefined,
-      { at: "view", lacks: ["May I renew it?"] },
-    ],
-    [
-      "mp-mb-ask-*-chk",
-      '"Mark done" on a question',
-      "The question is under Done.",
-      undefined,
-      { at: "view", lacks: ["May I renew it?"] },
-    ],
-    ["mp-mb-ask-*", "A question", "It opens under its line."],
   ]),
   ...many("shipslog", "view", [
     [
@@ -4053,6 +4123,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "An agent in the list",
     "Its own page.",
     "project/agent",
+    { first: [at("view", "mp-dk-c-working")] },
   ),
   on("dashboard")(
     "view",
@@ -4068,6 +4139,17 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A message in the list",
     "The conversation it stands in.",
     { page: "project" },
+    { first: [at("view", "mp-dk-c-needs")] },
+  ),
+  on("dashboard")(
+    "view",
+    "field:Answer…",
+    "The answer to a message in the list",
+    "The words stand in the field.",
+    {},
+    {
+      skip: "it is there only while a message is answered in the list: the same words go through the Mailbox, which has lines of its own",
+    },
   ),
   on("dashboard")(
     "view",
@@ -4855,7 +4937,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
-        at("view", "mp-bld-from-builder"),
+        at("view", "mp-bld-from-builder", { wait: 3 }),
         at("view", "mp-bld-next-step"),
       ],
     ],
@@ -4866,7 +4948,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       [
         at("view", "mp-tpl-new"),
         at("view", "mp-bld-way-steps"),
-        at("view", "mp-bld-from-builder"),
+        at("view", "mp-bld-from-builder", { wait: 3 }),
         at("view", "mp-bld-next-step"),
       ],
     ],
