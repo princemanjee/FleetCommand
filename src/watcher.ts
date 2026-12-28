@@ -238,6 +238,11 @@ import {
 import { REPEAT_EVERY_MS, repeatTick } from "./template-repeats.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
+import {
+  createUnhandledRuntime,
+  UNHANDLED_EVERY_MS,
+  unhandledPass,
+} from "./unhandled-work.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import { noteWakes, wakesWaiting, whyWaiting } from "./wake-late.ts";
@@ -700,6 +705,12 @@ export interface WatchOptions {
    * `null` never, and then every needs-decision report wakes the First Mate. Default 5 s.
    */
   questionMs?: number | null;
+  /**
+   * How often finished work that nobody handled is looked for, told and raised (task P30.SS2.SH5.T1,
+   * src/unhandled-work.ts); `null` never. Default 5 s. Its times are the fleet settings `unhandled_tell_minutes` and
+   * `unhandled_raise_minutes`.
+   */
+  unhandledMs?: number | null;
   /**
    * How often accepted Tasks are counted by kind and a template is proposed for work that repeats (task P29.SS3.SH1.T1,
    * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
@@ -1553,6 +1564,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   // The first pass is one interval after the start, when the other machines have had time to connect.
   let lastStanding = Date.now();
   let lastQuestions = 0;
+  let lastUnhandled = 0;
+  const unhandledRuntime = createUnhandledRuntime();
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
   let lastRepeats = Date.now();
@@ -1862,6 +1875,19 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           log: o.log,
         }).catch((e) =>
           o.log?.(`questions: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
+      if (
+        o.unhandledMs !== null &&
+        Date.now() - lastUnhandled >= (o.unhandledMs ?? UNHANDLED_EVERY_MS)
+      ) {
+        lastUnhandled = Date.now();
+        await unhandledPass(unhandledRuntime, {
+          fleetHome: sweepHome,
+          wakes,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`unhandled: ${e instanceof Error ? e.message : String(e)}`),
         );
       }
       if (

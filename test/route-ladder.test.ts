@@ -1,6 +1,6 @@
 // Task P29.SS4.SH1.T1: a template steps down to a cheaper route after proven passes. The ledger events written here
 // are the ones dispatch, the accept, the reject and a report write; no program or model runs.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -347,6 +347,19 @@ describe("fleetctl agent template route", () => {
     expect(inForce(root)).toBe(HAIKU);
     await command(root, "route", "runner", "--mode", "step-down");
     expect(inForce(root)).toBe(LOCAL);
+  });
+
+  // Task P30.SS2.SH5.T1: with one time on both, the switch was sorted before the verdict, about 1 run in 10.
+  test("a verdict given in the same millisecond as a switch counts before it", async () => {
+    const root = await project();
+    try {
+      setSystemTime(new Date("2026-12-28T10:00:00.000Z"));
+      for (let i = 0; i < 3; i++) await judged(root, "pass");
+      await command(root, "route", "runner", "--mode", "fixed");
+    } finally {
+      setSystemTime();
+    }
+    expect(state(root)).toMatchObject({ mode: "fixed", step: 1 });
   });
 
   test("a bad route or mode is refused and nothing is written", async () => {
