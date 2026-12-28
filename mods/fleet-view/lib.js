@@ -4369,6 +4369,7 @@ export function lendTimer(cx, alive) {
         const c = tcx && typeof tcx.spawn === "function" ? tcx : cx;
         while (queue.length) {
           const job = queue.shift();
+          if (job.started) continue; // freeTask's own time limit ran it while it moved here from a dropped view's queue
           job.started = true;
           c.spawn(async () => { try { job.resolve(await job.fn()); } catch (e) { job.reject(e); } }, { owner: null });
         }
@@ -4376,7 +4377,7 @@ export function lendTimer(cx, alive) {
       pumping = true;
     } catch {}
   }
-  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null };
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null, lentAt: Date.now() };
 }
 /**
  * Task P30.SS1.SH1.T13: runs `fn` as work of the long-lived view that lent its timer (lendTimer), and resolves with its
@@ -4386,9 +4387,11 @@ export function lendTimer(cx, alive) {
  */
 export function freeTask(fn) {
   const t = globalThis.__fvTimer;
-  // Queued only while the pump ticks (it ticks every 100 ms): before its first tick, or when its ticks stopped (a test's
-  // stand-in timer that never fires), the work runs as it is rather than wait for ever.
-  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
+  // Queued only while the pump ticks (it ticks every 100 ms): when its ticks stopped (a test's stand-in timer that never
+  // fires), the work runs as it is rather than wait for ever. Queued from the moment the timer is lent, before its first
+  // tick (task P30.SS1.SH1.T133): at a layout switch, work begun one step after the new views was still the dropped views'
+  // in the window, and no program or read it started was ever answered.
+  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? t.lentAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
   return new Promise((resolve, reject) => {
     const job = { fn, resolve, reject, started: false };
     t.queue.push(job);
