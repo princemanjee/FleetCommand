@@ -9,8 +9,14 @@
 //   * Finished work nobody looked at is told by src/unhandled-work.ts, not here.
 //
 // A line holds a Task's title and words of this file, never a reason, a report line or other program output.
+//
+// Task P30.SS2.SH5.T12: the line of a fix that starts, lands or fails its check names the page its files are on, and a
+// landed one carries the check's own picture of that page as an attached file (src/chat-files.ts), when there is one.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { attachFiles, fmtSize, keepThumbs } from "./chat-files.ts";
+import { taskFiles } from "./clashes.ts";
 import { DISPATCH_EVENT } from "./dispatch.ts";
 import {
   getFleetHome,
@@ -19,14 +25,16 @@ import {
   spacedockMirrorDir,
   thisSector,
 } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import { waitsForOwner } from "./hold-fields.ts";
+import { herdrHomeDir } from "./install.ts";
 import {
   LAND_CATCHUP_EVENT,
   LAND_LANDED_EVENT,
   LAND_STUCK_EVENT,
   readLandQueue,
 } from "./land.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
+import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { say } from "./mailbox.ts";
 import {
   type Plan,
@@ -34,6 +42,15 @@ import {
   readPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { SHIP_MERGE_EVENT } from "./ship-merge.ts";
+import {
+  checkRecordOf,
+  FRAME_PAGE,
+  listedPages,
+  readRuns,
+  resultsDir,
+} from "./window-check-result.ts";
+import { branchChange, gatedFiles, requiredPages } from "./window-proof.ts";
 
 declare module "./plan-store.ts" {
   interface PlanItem {
@@ -61,6 +78,8 @@ export interface NewsOptions {
   fleetHome?: string;
   now?: number;
   log?: (line: string) => void;
+  /** herdr-app's home, where the chat finds a picture's thumbnail; the usual one when left out. */
+  appHome?: string;
 }
 
 /** A title as a line may carry it: no ticket number, quote, code, path, commit id or title of the owner. */
@@ -113,9 +132,16 @@ const faultsLeft = (root: string): number | undefined => {
 const faultsText = (n: number): string =>
   `${n} known fault${n === 1 ? " is" : "s are"} left`;
 
+interface Said {
+  text: string;
+  /** A picture the line carries. */
+  picture?: { file: string; id: string };
+}
+
 interface Line {
   input: string;
-  text: string;
+  /** Made only for a line that is told: it may ask git and read the check's results. */
+  say: () => Said;
   task?: string;
   /** The plan item that is marked once it is told. */
   mark?: string;
@@ -123,6 +149,108 @@ interface Line {
 
 const tasks = (plan: Plan): PlanItem[] =>
   plan.items.filter((i) => i.level === "task" && i.hold === undefined);
+
+const git = (root: string, args: string[]): string | undefined => {
+  const r = runGitHidden(root, args);
+  return r.code === 0 ? r.out : undefined;
+};
+
+/** The merges of a Task into the default branch, as the ledger has them. */
+const mergesOf = (records: LedgerRecord[], task: string) =>
+  records.flatMap((r) => {
+    const { from, to } = r.data ?? {};
+    return r.kind === SHIP_MERGE_EVENT &&
+      r.data?.task === task &&
+      typeof from === "string" &&
+      typeof to === "string"
+      ? [{ from, to }]
+      : [];
+  });
+
+/** The files a Task changes: what was merged, else its branch, else the `Files:` line of its description. */
+function filesOf(
+  root: string,
+  records: LedgerRecord[],
+  item: PlanItem,
+  landed: boolean,
+): string[] {
+  const merged = landed
+    ? mergesOf(records, item.id).flatMap(
+        (m) =>
+          git(root, ["diff", "--name-only", "--no-renames", m.from, m.to])
+            ?.split(/\r?\n/)
+            .filter(Boolean) ?? [],
+      )
+    : [];
+  if (merged.length > 0) return merged;
+  try {
+    const { files } = branchChange(root, item.id);
+    if (files.length > 0) return files;
+  } catch {
+    // no branch yet, or it is gone
+  }
+  return taskFiles(item.desc) ?? [];
+}
+
+/** The pages of these files by their ids; "every" for a file many pages share; none when no page shows them. */
+function pagesOf(files: string[]): string[] | "every" {
+  const gated = gatedFiles(files);
+  return gated.length === 0 ? [] : (requiredPages(gated) ?? "every");
+}
+
+function onPages(pages: string[] | "every"): string {
+  if (pages === "every") return "on every page";
+  if (pages.length === 0) return "";
+  const titles = listedPages();
+  const names = pages.map((p) =>
+    p === FRAME_PAGE
+      ? "banner and status bar"
+      : // "Team chat, full width" is the Team chat page to a reader.
+        (titles
+          .find((t) => t.id === p)
+          ?.title.split(/[,(:]/)[0]
+          ?.trim() ?? p),
+  );
+  const shown = names.slice(0, 3);
+  const more = names.length - shown.length;
+  const last = more > 0 ? `${more} more` : shown.pop();
+  return shown.length === 0
+    ? `on the ${last} page`
+    : `on the ${shown.join(", ")} and ${last} pages`;
+}
+
+/** The check's own picture of the first of these pages that has one, from the commit that was merged. */
+function pictureOf(
+  root: string,
+  records: LedgerRecord[],
+  item: PlanItem,
+  pages: string[],
+): string | undefined {
+  const to = mergesOf(records, item.id).at(-1)?.to;
+  const commits = [
+    to && git(root, ["rev-parse", "--verify", "--quiet", `${to}^2`]),
+    to,
+    checkRecordOf(item)?.commit,
+  ].filter((c): c is string => typeof c === "string" && c !== "");
+  for (const commit of new Set(commits)) {
+    const runs = readRuns(root, commit);
+    for (const page of pages)
+      for (const run of runs) {
+        if (!("result" in run)) continue;
+        const shot = run.result.rows.find((x) => x.id === page)?.picture;
+        if (shot !== undefined)
+          return join(resultsDir(root, commit), shot.file);
+      }
+  }
+  return undefined;
+}
+
+/** An attachment id of its own for a record, the same each time, so a line told again writes no second copy. */
+function pictureId(r: { id: string; ts: string }): string {
+  const t = r.ts.replace(/\D/g, "");
+  const hash = createHash("sha256").update(r.id).digest("hex").slice(0, 8);
+  return `${t.slice(0, 8)}-${t.slice(8, 14)}-${hash}`;
+}
 
 /** The lines this machine's own records give. */
 function ownLines(
@@ -133,26 +261,49 @@ function ownLines(
 ): Line[] {
   const byId = new Map(plan.items.map((i) => [i.id.toLowerCase(), i]));
   const out: Line[] = [];
-  for (const r of readLedger(ledgerPath(root)).records) {
+  const records = readLedger(ledgerPath(root)).records;
+  for (const r of records) {
     if (Date.parse(r.ts) <= since) continue;
     const id = typeof r.data?.task === "string" ? r.data.task : "";
     const item = byId.get(id.toLowerCase());
     if (item === undefined) continue;
-    let text: string;
+    const pages = () =>
+      pagesOf(filesOf(root, records, item, r.kind === LAND_LANDED_EVENT));
+    const where = (lead = " ") => {
+      const on = onPages(pages());
+      return on === "" ? "" : `${lead}${on}`;
+    };
+    let say: () => Said;
     if (r.kind === DISPATCH_EVENT)
-      text = `Started: ${nameOf(item)}. ${machineName(r.data?.machine)} is working on it.`;
-    else if (r.kind === LAND_LANDED_EVENT) {
-      const how = tryIt(item.desc);
-      text = `Landed: ${nameOf(item)}.${how === undefined ? "" : ` To try it: ${how}`}`;
-    } else if (r.kind === LAND_CATCHUP_EVENT)
-      text = `${nameOf(item)} ${/check|test/i.test(String(r.data?.why)) ? "failed its check" : "could not be joined with the newest work"}. An agent is fixing it, then it is checked again.`;
+      say = () => ({
+        text: `Started: ${nameOf(item)}${where(", ")}. ${machineName(r.data?.machine)} is working on it.`,
+      });
+    else if (r.kind === LAND_LANDED_EVENT)
+      say = () => {
+        const how = tryIt(item.desc);
+        const on = pages();
+        const file =
+          on === "every" ? undefined : pictureOf(root, records, item, on);
+        return {
+          text: `Landed: ${nameOf(item)}${where(", ")}.${how === undefined ? "" : ` To try it: ${how}`}`,
+          ...(file === undefined
+            ? {}
+            : { picture: { file, id: pictureId(r) } }),
+        };
+      };
+    else if (r.kind === LAND_CATCHUP_EVENT)
+      say = () => ({
+        text: `${nameOf(item)} ${/check|test/i.test(String(r.data?.why)) ? `failed its check${where()}` : "could not be joined with the newest work"}. An agent is fixing it, then it is checked again.`,
+      });
     else if (r.kind === LAND_STUCK_EVENT)
-      text = `${nameOf(item)} could not be landed. The First Mate has to clear it.`;
+      say = () => ({
+        text: `${nameOf(item)} could not be landed. The First Mate has to clear it.`,
+      });
     else continue;
     // Started again (a restart, a new agent) is not told again.
     const input =
       r.kind === DISPATCH_EVENT ? `news-start-${item.id}` : `news-${r.id}`;
-    out.push({ input, text, task: item.id });
+    out.push({ input, say, task: item.id });
   }
   for (const e of readLandQueue(root)) {
     const at = Date.parse(e.updated_at);
@@ -161,7 +312,9 @@ function ownLines(
     if (at <= since || now - at < NEWS_STUCK_MS) continue;
     out.push({
       input: `news-stuck-${item.id}-${e.updated_at}`,
-      text: `Stuck for 2 hours: ${nameOf(item)}. It could not be landed; the First Mate has to clear it.`,
+      say: () => ({
+        text: `Stuck for 2 hours: ${nameOf(item)}. It could not be landed; the First Mate has to clear it.`,
+      }),
       task: item.id,
     });
   }
@@ -193,7 +346,9 @@ function planLines(
     if (item === undefined || item.status === "done") continue;
     out.push({
       input: `news-waits-${q.id}`,
-      text: `Stuck for 2 hours: ${nameOf(item)}. It needs you: it is on the Decisions page.`,
+      say: () => ({
+        text: `Stuck for 2 hours: ${nameOf(item)}. It needs you: it is on the Decisions page.`,
+      }),
       task: item.id,
       mark: q.id,
     });
@@ -209,11 +364,13 @@ function planLines(
     const next = stages.find((s) => workOf(s).some((i) => i.status !== "done"));
     out.push({
       input: `news-stage-${stage.id}`,
-      text: [
-        `A stage is finished: ${nameOf(stage)}.`,
-        ...(left === undefined ? [] : [`${faultsText(left)}.`]),
-        ...(next === undefined ? [] : [`Next: ${nameOf(next)}.`]),
-      ].join(" "),
+      say: () => ({
+        text: [
+          `A stage is finished: ${nameOf(stage)}.`,
+          ...(left === undefined ? [] : [`${faultsText(left)}.`]),
+          ...(next === undefined ? [] : [`Next: ${nameOf(next)}.`]),
+        ].join(" "),
+      }),
       mark: stage.id,
     });
   }
@@ -254,7 +411,9 @@ function planLines(
     if (landed + doing + stuck > 0)
       out.push({
         input: `news-evening-${day}`,
-        text: `Today: ${landed} landed, ${doing} being worked on, ${stuck} stuck${left === undefined ? "" : `, ${faultsText(left).replace(/ (is|are) left$/, " left")}`}.`,
+        say: () => ({
+          text: `Today: ${landed} landed, ${doing} being worked on, ${stuck} stuck${left === undefined ? "" : `, ${faultsText(left).replace(/ (is|are) left$/, " left")}`}.`,
+        }),
         mark: holder.id,
       });
   }
@@ -277,6 +436,24 @@ const readKept = (file: string): Kept | undefined => {
     ? { since: v.since as string, waiting: v.waiting ?? {} }
     : undefined;
 };
+
+/** The `[attached]` part of a line for its picture; "" when it cannot be attached, so the line is told without. */
+function attached(
+  picture: NonNullable<Said["picture"]>,
+  fleetHome: string,
+  appHome: string,
+): string {
+  try {
+    const files = attachFiles([picture.file], { fleetHome, id: picture.id });
+    // The chat draws a picture only from the app's own folder; with no app here there is nothing to draw in.
+    if (existsSync(appHome)) keepThumbs(files, join(appHome, "chat-thumbs"));
+    return files
+      .map((f) => ` [attached] ${f.name} (${fmtSize(f.size)}): ${f.path}`)
+      .join("");
+  } catch {
+    return "";
+  }
+}
 
 /** One look at every project: say in its team chat what its records hold that was not said. */
 export async function newsPass(
@@ -321,7 +498,13 @@ export async function newsPass(
       for (const l of lines) {
         const key = `${s.path} ${l.input}`;
         if (rt.told.has(key)) continue;
-        await say(s.path, SPEAKER, "all", l.text.slice(0, NEWS_MAX_LINE), {
+        const said = l.say();
+        const file =
+          said.picture === undefined
+            ? ""
+            : attached(said.picture, fleetHome, o.appHome ?? herdrHomeDir({}));
+        const text = `${said.text.slice(0, NEWS_MAX_LINE)}${file}`;
+        await say(s.path, SPEAKER, "all", text, {
           mirrorDir,
           input: l.input,
           ...(l.task === undefined ? {} : { task: l.task }),
