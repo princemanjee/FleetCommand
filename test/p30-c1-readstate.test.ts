@@ -385,7 +385,9 @@ describe("the pages", () => {
       await assim.loadAssimilations({ force: true }); // as the Map and Decisions do
       expect(assim.listState().is).toBe("reading");
       expect(page()).not.toMatch(/No Assimilation|\b0 Assimilation/);
+      expect(page()).toContain("Reading the Assimilations…");
       await assim.loadAssimilations({ ask: true });
+      expect(page()).not.toContain("Reading the Assimilations…");
       expect(page()).toContain("Study of Alpha");
     });
     it("none here is not none everywhere", async () => {

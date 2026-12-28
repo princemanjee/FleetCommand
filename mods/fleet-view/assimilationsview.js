@@ -15,7 +15,7 @@ import {
   OK, WARN, BAD, INFO, MOD, liveHandle,
  fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
 import { loadFleetChoices } from "./fleetsel.js";
-import { countText, readState } from "./readstate.js";
+import { countText, readState, stateText } from "./readstate.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { answerBy } from "./decisions.js";
@@ -369,7 +369,7 @@ function listView(t) {
     .when(S.unreachable.length > 0 && list.length > 0, (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal()
       .child(`Not read: ${S.unreachable.map((u) => `${u.fleet} (${u.err})`).join(" · ")}`)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${countText(st)} Assimilation${list.length === 1 ? "" : "s"} on ${unsent ? "the machines read" : "every machine"}`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(st.is === "reading" ? stateText(st, { what: "the Assimilations" }) : `${countText(st)} Assimilation${list.length === 1 ? "" : "s"} on ${unsent ? "the machines read" : "every machine"}`))
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
       .child(button(t, "mp-as-new", "New Assimilation", () => modOf("form", () => import("./form.js")).then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
