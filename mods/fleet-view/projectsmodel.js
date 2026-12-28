@@ -90,10 +90,10 @@ export function projectSummary(dock, now = Date.now()) {
   const openOf = (id) => arr(reports.get(str(id))?.open);
   const lastOf = (id) => reports.get(str(id))?.last ?? null;
 
-  // What waits on the Fleet Admiral: the open decisions, then the work ready for sign-off with no decision of its own.
-  // A finished Task that no proof shows to work is the First Mate's, not the owner's (task P29.SS2.SH1.T1).
+  // What waits on the Fleet Admiral: the open decisions put to him, and nothing else. Finished work is the First Mate's to
+  // check and accept, proved (task P30.SS2.SH4.T6) or not (task P29.SS2.SH1.T1).
   const admiral = [];
-  const unproved = [];
+  const unproved = [], proved = [];
   const decided = new Set();
   for (const h of arr(dock?.holds)) {
     if (!isOpenHold(h, now)) continue;
@@ -104,8 +104,7 @@ export function projectSummary(dock, now = Date.now()) {
   }
   for (const t of tasks) {
     if (t.status !== "review" || t.accepted || decided.has(str(t.id))) continue;
-    if (!provedForOwner(dock?.proofs?.[str(t.id)])) { unproved.push(t); continue; }
-    admiral.push({ kind: "review", id: str(t.id), task: str(t.id), text: `${str(t.title) || str(t.id)} is ready for your sign-off`, title: str(t.title) });
+    (provedForOwner(dock?.proofs?.[str(t.id)]) ? proved : unproved).push(t);
   }
 
   // Who is working: a live Commander on a Task that is not finished, waiting for sign-off or held up.
@@ -137,10 +136,19 @@ export function projectSummary(dock, now = Date.now()) {
     const said = last?.line ? ` Last it said: ${str(last.line)}` : "";
     // Its machine is not heard from: nothing says whether the Commander works (task P30.SS1.SH1.T63).
     const lost = arr(dock?.unheard).find((x) => str(x?.task) === id);
+    // Its agent said done and has ended, and the proof did not hold: that, and not only that nobody is on it.
+    const proof = dock?.proofs?.[id];
+    if (!lost && proof?.state === "refused") {
+      other.push({ kind: "refused", id, title, text: `${last?.state === "done" ? "Reported done, but its" : "Its"} proof was refused${proof.why ? `: ${str(proof.why)}` : ", with no reason given"}` });
+      continue;
+    }
     if (lost) other.push({ kind: "unheard", id, title, text: `${unheardText(lost)}${said}` });
     else if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `Its Commander has ended.${said}` });
     else other.push({ kind: "unstaffed", id, title, text: UNSTAFFED });
   }
+  if (proved.length) other.push({ kind: "check", id: str(proved[0].id),
+    title: proved.length === 1 ? str(proved[0].title) || str(proved[0].id) : `${proved.length} finished Tasks`,
+    text: `Finished: ${proved.length === 1 ? "waits" : "they wait"} for the First Mate's check` });
   if (unproved.length) other.push({ kind: "unproved", id: str(unproved[0].id),
     title: unproved.length === 1 ? str(unproved[0].title) || str(unproved[0].id) : `${unproved.length} finished Tasks`,
     text: `With the First Mate: no proof on record shows that ${unproved.length === 1 ? "it works" : "they work"}` });
@@ -195,7 +203,9 @@ export function projectSummary(dock, now = Date.now()) {
     copies: arr(dock?.copies).map(machineRow),
     // Each machine holding a copy, this card's first, with whether its reports are in or it is offline (task
     // P10.SS1.SH1.T183): a machine that cannot be reached says so on its row and never holds the card up.
-    machines: [machineRow({ machine: machine ?? "", hosted: dock?.hosted, reach: dock?.reach, why: dock?.why }), ...arr(dock?.copies).map(machineRow)],
+    // Two copies on one machine are one row: the page names the machine, not the folder.
+    machines: [machineRow({ machine: machine ?? "", hosted: dock?.hosted, reach: dock?.reach, why: dock?.why }), ...arr(dock?.copies).map(machineRow)]
+      .filter((m, i, all) => all.findIndex((x) => x.machine === m.machine) === i),
     // Where its plan was read from (the plan home's plan file, else another copy's).
     planFrom: dock?.planFrom ? str(dock.planFrom) : null,
     // What it lacks of an approved spec and a real breakdown, and whether its build Tasks wait (task P30.SS1.SH1.T40).
@@ -255,14 +265,12 @@ export function planGateText(gate) {
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const projectsWord = (n) => plural(n, "project");
 
 /** The one line under a project's name, in plain words. */
 export function headline(state, { admiral = [], working = [], other = [], next = null } = {}) {
   if (state === "admiral") {
-    const d = admiral.filter((x) => x.kind === "decision").length;
-    const r = admiral.length - d;
-    const parts = [d ? plural(d, "decision") : "", r ? `${plural(r, "Task")} to sign off` : ""].filter(Boolean);
-    return `Waiting on you: ${parts.join(" and ")}`;
+    return `Waiting on you: ${plural(admiral.length, "decision")}`;
   }
   if (state === "working") return `Working on ${working[0].title}${working.length > 1 ? ` and ${plural(working.length - 1, "more Task")}` : ""}`;
   if (state === "waiting") return `Waiting: ${other[0].title}`;

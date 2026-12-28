@@ -532,7 +532,7 @@ describe("the other screens", () => {
       expect(words).toContain("Reading…");
       expect(words).not.toMatch(/Idle|No Ship|changed never|Nothing ready/);
       expect(P.counts).toMatchObject({ idle: 0, total: 1, unread: 1 });
-      expect(pv.projectsHeader()).toBe("1 projects: 1 still being read");
+      expect(pv.projectsHeader()).toBe("1 project: 1 still being read");
       expect(draw([row, whole])).toContain("1+"); // what is read already is "at least"
       expect(draw([whole])).not.toContain("1+");
     }

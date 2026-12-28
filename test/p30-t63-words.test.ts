@@ -673,7 +673,7 @@ describe("the third review", () => {
     await show(P);
     const f = map.mapShipFacts(P).all.find((x: Any) => x.a.name === "cmd-t2");
     expect(f.state).toBe("blocked");
-    expect(map.says(f)).toBe("Waiting for orders · Task blocked, waits on you");
+    expect(map.says(f)).toBe("Waiting for orders · Task blocked");
     const other = map
       .mapShipFacts(P)
       .all.find((x: Any) => x.a.name === "cmd-t1");
@@ -743,10 +743,10 @@ describe("the third review", () => {
     expect(toolbar.mapSub()).toBe("2 working · 1 waiting for orders");
     sharedStore.set(
       "mp.mapSub",
-      "9 working · 9 waiting for orders · 1 Task blocked, waits on you",
+      "9 working · 9 waiting for orders · 1 Task blocked",
     );
     expect(toolbar.mapSub()).toBe(
-      "2 working · 1 waiting for orders · 1 Task blocked, waits on you",
+      "2 working · 1 waiting for orders · 1 Task blocked",
     );
     sharedStore.delete("mp.mapSub");
   });

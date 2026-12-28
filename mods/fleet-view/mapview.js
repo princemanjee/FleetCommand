@@ -53,15 +53,15 @@ export const ZONES = {
   working: sector(2, 0, { place: "Neutral Zone", meaning: "Working (battle)", color: OK }),
   waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for orders, at a question or stopped on an error", color: WARN }),
   rea: sector(1, 1, { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", later: true }),
-  blocked: sector(2, 1, { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD }),
+  blocked: sector(2, 1, { place: "Ion Nebula", meaning: "Task blocked", color: BAD }),
 };
 const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
 // What a ship does, in the one table of words (crew.js, task P30.SS1.SH1.T63): its place on the map (`state`) may differ, as a
 // ship that starts stands where it will work.
-// A ship whose Task is blocked says that too: the owner has to act, whatever its terminal does.
-export const says = (f) => (f.say ? wordText(f.say) : `${wordText(f.word)}${f.state === "blocked" ? " · Task blocked, waits on you" : ""}`);
-/** "2 Tasks blocked, wait on you", for the header and the counts bar. */
-const blockedLabel = (n) => (n === 1 ? "Task blocked, waits on you" : "Tasks blocked, wait on you");
+// A ship whose Task is blocked says that too, whatever its terminal does.
+export const says = (f) => (f.say ? wordText(f.say) : `${wordText(f.word)}${f.state === "blocked" ? " · Task blocked" : ""}`);
+/** "2 Tasks blocked", for the header and the counts bar. Only an open question waits on the owner (task P30.SS2.SH4.T6). */
+const blockedLabel = (n) => (n === 1 ? "Task blocked" : "Tasks blocked");
 const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", asks: WARN, error: BAD, starting: IDLE_C, silent: BAD, unheard: BAD };
 const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 5 };
 const inFilter = (f) => !S.filter || (S.filter === "__loose" ? Boolean(f.p.loose) : f.p.slug === S.filter);
@@ -460,7 +460,7 @@ function ghostEl(t, G, f, dropOn) {
         .child(machineChip(t, f.mach, T.text.micro)))
       .when(!req, (e) => e.child(div().absolute().top(16).left(0).w(labelW).text_center().truncate().text_size(T.text.micro).text_color("#c9d4cc")
         // What it does comes first: the end of the line is cut off.
-        .child([f.state === "blocked" ? "Task blocked, waits on you" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, agentTags(f.a, f.live)?.model].filter(Boolean).join(" · ")))));
+        .child([f.state === "blocked" ? "Task blocked" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, agentTags(f.a, f.live)?.model].filter(Boolean).join(" · ")))));
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
@@ -747,7 +747,7 @@ export function blockedObjects(t, G, list) {
     const held = it.x.hold != null, proj = holdersText(it);
     return v_flex().id(`mp-map-bo-${i}`).absolute().left(Math.round(mid - lw / 2)).top(Math.round(top)).w(lw).items_center().cursor_pointer()
       .on_mouse_down("left", stopDown)
-      .tooltip(`Blocked · waiting on you\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
+      .tooltip(`Blocked\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
@@ -808,7 +808,7 @@ function blockedPanel(t, G, list) {
     .child(h_flex().h(HEAD - T.sp.xs).px(T.sp.xs).gap(T.sp.sm).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(BAD))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(t.foreground)
-        .child(`${list.length} blocked task${list.length === 1 ? "" : "s"} · waiting on you${fp ? ` · ${rows.filter((r) => mine(r.p)).length} in ${fp.name}` : ""}`))
+        .child(`${list.length} blocked task${list.length === 1 ? "" : "s"}${fp ? ` · ${rows.filter((r) => mine(r.p)).length} in ${fp.name}` : ""}`))
       .child(div().id("mp-map-blocked-dec").flex_none().text_size(T.text.xs).text_color(t.accent).cursor_pointer().tooltip("Decisions: what firstmate asks you")
         .on_click(() => { setShared("mp.view", { kind: "decisions", at: Date.now() }); showCenter("mp-view"); }).child("Decisions"))
       .child(iconButton(t, "mp-map-blocked-x", "x", (_e, cx) => { S.blList = false; cx.notify(); }, "Hide the list (the objects stay)", { size: 18 })))
@@ -1069,7 +1069,7 @@ export function mapView(ws, t, cx) {
       .child(panel(t).px(T.pad.card).h(T.h.row).items_center().text_size(T.text.sm).text_color(t.muted).child("Hailing the fleet…"))))
     .when(S.at > 0 && all.length === 0, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
       .child(panel(t).p(T.pad.cardRoomy).gap(T.sp.lg).items_center().on_mouse_down("left", stopDown)
-        .child(div().text_size(T.text.sm).text_color(t.muted).child("No agents yet: the village is empty."))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(past.length ? `No agent is running · ${past.length} ended` : "No agents yet."))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all)))
     .child(countsBar(t, by, all.length - shown.length, nBlocked, least))

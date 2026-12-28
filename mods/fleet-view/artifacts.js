@@ -404,7 +404,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
   const hot = (s) => s === "doing" || s === "review";
   const sum = (x) => mapSum(x, tasksOf(x).filter(isCounted));
-  const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
+  const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
   const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
   const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
@@ -438,7 +438,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
-    const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : (STATE[x.status] ?? STATE.backlog)[0];
+    const stl = isHot ? "Under attack" : isBlk ? "Blocked" : (STATE[x.status] ?? STATE.backlog)[0];
     if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
@@ -464,13 +464,13 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
     const r = sum(p), [label, color] = LOOK[r.state];
     els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));
-    els.push(at(lit(p.id, div().id(`mp-pm-${ns}-p-${p.id}`)).cursor_pointer().on_click(show(p.id)).tooltip(`${p.title}\n${label}: ${r.d} of ${r.n} tasks done${r.a ? `, ${r.a} being worked on` : ""}${r.b ? `, ${r.b} blocked (waiting on you)` : ""}`)
+    els.push(at(lit(p.id, div().id(`mp-pm-${ns}-p-${p.id}`)).cursor_pointer().on_click(show(p.id)).tooltip(`${p.title}\n${label}: ${r.d} of ${r.n} tasks done${r.a ? `, ${r.a} being worked on` : ""}${r.b ? `, ${r.b} blocked` : ""}`)
       .child(image(PIC("planet")).w(138).h(96)), cx0, cy0, 138, 96));
     els.push(at(v_flex().items_center()
       .child(div().max_w(cw - 40).truncate().text_size(T.text.sm).font_semibold().text_color("#e8eef7").child(p.title))
       .child(div().text_size(T.text.xs).text_color(color).child(`${label} \u00b7 ${r.d}/${r.n}`))
       .when(r.b > 0, (e) => e.child(div().px(T.sp.sm).rounded(T.r.chip).bg(`${BLK}33`).border_1().border_color(BLK).text_size(T.text.xs).font_medium().text_color("#ffd6ec")
-        .child(`! ${r.b} blocked \u00b7 waiting on you`))), cx0, cy0 + (r.b > 0 ? 80 : 70), cw - 40, r.b > 0 ? 56 : 36));
+        .child(`! ${r.b} blocked`))), cx0, cy0 + (r.b > 0 ? 80 : 70), cw - 40, r.b > 0 ? 56 : 36));
     const direct = (kids.get(p.id) ?? []).filter((x) => x.level === "task");
     const ringA = (kids.get(p.id) ?? []).some((x) => x.level !== "task") ? 0.6 : 1;
     direct.forEach((x, ti) => {
@@ -522,7 +522,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       els.push(at(h_flex().justify_center().child(div().max_w(step - 12).truncate().px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").text_size(T.text.xs).text_color("#ffd6ec").child(x.title)), tx, ty + 36, step - 8, 18));
     });
   }
-  const nBlk = allTasks.filter((x) => x.status === "blocked").length + held.length;
+  const nBlk = allTasks.filter((x) => x.status === "blocked").length, stuck = [nBlk ? `${nBlk} blocked` : "", held.length ? `${held.length} held for your call` : ""].filter(Boolean).join(" · ");
   const legendItem = (pic, w, h, label) => h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(image(PIC(pic)).w(w).h(h)).child(label);
   const legend = h_flex().gap(T.sp.lg).items_center().flex_wrap()
     .child(legendItem("planet", 30, 21, name("epic")))
@@ -534,7 +534,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted)
       .child(div().relative().w(30).h(24).child(div().absolute().left(0).top(0).w(30).h(24).rounded_full().border_2().border_color(BLK).bg(`${BLK}40`))
         .child(div().absolute().left(2).top(2).child(image(PIC("task-1")).w(26).h(20))))
-      .child("Blocked: waiting on you"))
+      .child("Blocked"))
     .child(legendItem("debris", 24, 21, "Destroyed (done)"));
 
   const taskRow = (x, withPath) => {
@@ -552,7 +552,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     .when(Boolean(panel), (el) => el.child(card(t, `mp-pm-${ns}-detail`).p(T.pad.card).child(panel)))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
-      .child(div().text_size(T.text.sm).font_medium().text_color(nBlk ? BLK : t.dim).child(nBlk ? `${nBlk} blocked, waiting on you${held.length ? ` (${nBlk - held.length} in this plan, ${held.length} held by firstmate)` : ""}` : "Nothing blocked"))
+      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || "Nothing blocked"))
       .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
       .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
       .child(div().flex_1())

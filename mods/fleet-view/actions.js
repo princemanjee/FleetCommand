@@ -160,7 +160,7 @@ function otherTaskActions(p, x) {
     items: [
       { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(slug, x.id)); } },
       ...(pr ? [{ id: "pr", title: "Open pull request", icon: "git-merge", sub: pr.url.replace(/^https?:\/\//, ""), go: () => openPath(pr.url).catch(() => toast("Could not open the link", pr.url, "error")) }] : []),
-      ...((x.hold && !heldBelow(x)) || (!x.hold && x.status === "blocked") ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
+      ...(x.hold && !heldBelow(x) ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
       whyItem(p),
     ],
   };

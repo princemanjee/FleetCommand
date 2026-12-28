@@ -1239,7 +1239,7 @@ describe("fleet-view layout and mod", () => {
     };
 
     expect(mapMod.ZONES.blocked?.place).toBe("Ion Nebula");
-    expect(mapMod.ZONES.blocked?.meaning).toBe("Blocked · waits on you");
+    expect(mapMod.ZONES.blocked?.meaning).toBe("Task blocked");
     expect(mapMod.ZONES.waiting?.place).toBe("Federation Space");
     expect(mapMod.ZONES.working?.place).toBe("Neutral Zone");
     expect(mapMod.ZONES.review?.place).toBe("Spacedock");

@@ -16,6 +16,32 @@ export const heldBelow = (x, now = Date.now()) => {
   return Boolean(h?.with) && !waitsOnMe({ ...h, since: h.since ?? path[path.length - 1]?.at ?? h.asked }, now);
 };
 /**
+ * What a Task that has not started waits for, from its own plan's items (task P30.SS2.SH4.T6: it said only "waiting"):
+ * { question, holder } an open question about it, `holder` null when the owner is to answer; { after: [ids] } the Tasks it comes
+ * after that are not done; null when nothing holds it. A Task blocked by hand is not here: only a question waits on the owner.
+ */
+const WAITS = new WeakMap();
+export function taskWaits(item, items, now = Date.now()) {
+  if (!item || !Array.isArray(items)) return null;
+  let x = WAITS.get(items);
+  if (!x || x.n !== items.length) {
+    x = { n: items.length, status: new Map(), asks: new Map() };
+    for (const i of items) {
+      if (!i) continue;
+      x.status.set(String(i.id), i);
+      if (i.hold?.state !== "open") continue;
+      const of = i.hold.origin ?? i.hold.gates?.id ?? /^(.+)\.D\d+$/.exec(String(i.id))?.[1];
+      if (of != null && !x.asks.has(String(of))) x.asks.set(String(of), i);
+    }
+    WAITS.set(items, x);
+  }
+  const q = x.asks.get(String(item.id));
+  if (q?.hold?.state === "open") return { question: String(q.id), holder: heldBelow(q, now) ? q.hold : null };
+  // One that is not in the list is not known, so it is not said to be waited for.
+  const after = (Array.isArray(item.after) ? item.after : []).map(String).filter((id) => x.status.has(id) && x.status.get(id).status !== "done");
+  return after.length ? { after } : null;
+}
+/**
  * Whether a finished Task may be put before the owner: its proof (`task.proof_*`, see livestore-keys) was made or held.
  * One with no proof, or one refused, waits for the First Mate, and so does one whose proof is not read yet.
  */
