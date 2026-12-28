@@ -640,6 +640,11 @@ const agents = at("sidebar", "mp-act-agents");
 /** On a page of the whole width the chat is a strip at the right, and the side list a narrow bar. */
 const wide = at("sidebar", "mp-act-decisions");
 /** Texts of the made-up fleet that say which list or page is there. */
+/** The box for a program's path, by the name the window gives it (form.js: the placeholder of this kind of computer). */
+const PROGRAM_BOX =
+  process.platform === "win32"
+    ? "C:\\Program Files\\App\\app.exe"
+    : "/Applications/App.app";
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
 const asksInChat = [
@@ -787,7 +792,7 @@ const FORMS: ButtonRule[] = [
   fill(newTeam, "Team name", "The name of the team", "sample-team"),
   fill(
     [...newAssimilation, at("form", "mp-f-sp-add")],
-    "/Applications/App.app#2",
+    `${PROGRAM_BOX}#2`,
     "The second program to look at",
     "/tmp/Other.app",
   ),
@@ -982,7 +987,7 @@ const FORMS: ButtonRule[] = [
   // ---- an Assimilation
   fill(
     newAssimilation,
-    "/Applications/App.app",
+    PROGRAM_BOX,
     "The program to look at",
     "/tmp/Sample.app",
   ),
