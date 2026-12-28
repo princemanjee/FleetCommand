@@ -2060,19 +2060,21 @@ export async function launchAgent(
       if (!behind) behind = goBehind(terminal.pid);
       state = agentState(terminal);
       if (state === "idle") {
-        // A class given its brief in `argv` (`messageFlag`) may report startup `idle` at turn 0 for
-        // a moment before its first turn begins (Codex 0.172 TUI mount). Wait until that turn starts
-        // (or already ended as `done` / `turn > 0`), and refuse if it never begins.
+        // Codex given its brief in `argv` (`messageFlag`) may report startup `idle` at turn 0
+        // before its first turn begins (up to 30 s on a busy PC). Wait until that turn starts (or
+        // already ended as `done` / `turn > 0`), and refuse if it never begins.
         if (
-          !cls.runsToEnd &&
+          cls.name === "codex" &&
           cls.messageFlag !== undefined &&
           opts.message !== undefined &&
           terminal.status?.app !== undefined &&
           terminal.status.state !== "done" &&
           (terminal.turn ?? 0) === 0
         ) {
+          const turnDeadline = now() + PROMPT_START_WAIT_MS;
+          const checks = Math.ceil(PROMPT_START_WAIT_MS / SUBMIT_CHECK_MS);
           let began = false;
-          for (let i = 0; i < SUBMIT_CHECKS; i++) {
+          for (let i = 0; i < checks; i++) {
             await sleep(SUBMIT_CHECK_MS);
             terminal = await client.call("terminal.get", { terminal: address });
             state = agentState(terminal);
@@ -2086,6 +2088,7 @@ export async function launchAgent(
               began = true;
               break;
             }
+            if (now() >= turnDeadline) break;
           }
           if (began) break;
           if (state !== "exited" && state !== "error")
@@ -2209,24 +2212,15 @@ export async function launchAgent(
     let started = delivered.started;
     // Codex 0.172 on Windows shows a long brief as "[Pasted Content N chars]" and the Enter
     // after the paste did not submit it: the Commander sat idle with its brief unsent (plan
-    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would; if
-    // still no turn begins, close the agent and say plainly that the brief was not sent (task
-    // P30.SS1.SH1.T130).
+    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would. For
+    // Codex, or whenever `[Pasted Content N chars]` still stands on screen, close and refuse
+    // plainly; every other class keeps its healthy slow-starting agent open (task P30.SS1.SH1.T130).
     if (started !== true) {
       const working = async (): Promise<boolean> => {
         for (let i = 0; i < SUBMIT_CHECKS; i++) {
           await sleep(SUBMIT_CHECK_MS);
           const t = await client.call("terminal.get", { terminal: address });
-          const s = agentState(t);
-          if (s === "exited" || s === "error") {
-            await closeAgent(client, address).catch(() => undefined);
-            throw new AdapterError(
-              s,
-              `${cls.name} ${s === "exited" ? "ended" : "reported an error"} before starting on its brief`,
-            );
-          }
-          if (s === "working" || s === "blocked" || (t.turn ?? 0) > beforeTurn)
-            return true;
+          if (agentState(t) !== "idle") return true;
         }
         return false;
       };
@@ -2250,7 +2244,7 @@ export async function launchAgent(
         .then((r) => r.text)
         .catch(() => "");
       const pasted = /\[Pasted Content \d+ chars\]/i.exec(unsent)?.[0];
-      if (started === false || pasted !== undefined) {
+      if ((cls.name === "codex" && started === false) || pasted !== undefined) {
         await closeAgent(client, address).catch(() => undefined);
         throw new AdapterError(
           "not_ready",
@@ -2308,6 +2302,9 @@ export async function sendFirstMessage(
 /** After a first message that started no turn: how often and how many times to look for one. */
 const SUBMIT_CHECK_MS = 1000;
 const SUBMIT_CHECKS = 5;
+
+/** After a Codex `[PROMPT]` start that first reports `idle` at turn 0: how long to wait for Turn 1. */
+export const PROMPT_START_WAIT_MS = 30_000;
 
 /**
  * End the agent's program and remove its terminal, and the tunnel it was given

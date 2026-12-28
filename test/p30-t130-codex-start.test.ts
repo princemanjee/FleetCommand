@@ -263,6 +263,79 @@ describe("Codex on Windows gets its brief as [PROMPT] and waits for the turn to 
     expect(live?.status?.state).toBe("working");
   });
 
+  test("on a busy PC, a Codex [PROMPT] turn that begins after 20 seconds of simulated time is not refused", async () => {
+    const shimDir = join(base, "shim-20s");
+    mkdirSync(shimDir, { recursive: true });
+    const shimPath = join(shimDir, "codex.cmd");
+    writeFileSync(shimPath, CODEX_SHIM);
+
+    const repo = await sampleRepo();
+    let clock = 0;
+    let live: Terminal | undefined;
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        if (method === "terminal.list")
+          return {
+            terminals:
+              live === undefined ||
+              Object.entries(params?.labels ?? {}).some(
+                ([k, v]) => live?.labels[k] !== v,
+              )
+                ? []
+                : [live],
+            hidden_finished: 0,
+            machines: [],
+          };
+        if (method === "terminal.run") {
+          live = term({
+            argv: params.argv,
+            cwd: params.cwd,
+            name: params.name,
+            labels: params.labels,
+            status: { app: "codex", state: "idle" },
+            turn: 0,
+          });
+          return { address: live.address };
+        }
+        if (method === "terminal.get") {
+          if (live !== undefined && clock >= 20_000)
+            live = { ...live, status: { app: "codex", state: "working" } };
+          return live as Terminal;
+        }
+        if (method === "terminal.read") return { text: "OpenAI Codex" };
+        return {};
+      }) as never,
+    };
+
+    const r = await dispatchTask(
+      client,
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: findShipClass("codex"),
+        model: "gpt-6-luna",
+      },
+      {
+        platform: "win32",
+        home: base,
+        ledger: LEDGER,
+        local: { which: (p) => (p === "codex" ? shimPath : null) },
+        findSession: async () => "sess-win-20s",
+        sleep: async (ms) => {
+          clock += ms;
+        },
+        now: () => clock,
+      },
+    );
+
+    expect(r.class).toBe("codex");
+    expect(clock).toBeGreaterThanOrEqual(20_000);
+    expect(clock).toBeLessThan(30_000);
+    expect(live?.status?.state).toBe("working");
+  });
+
   test("on Windows, if Codex with [PROMPT] stays at startup idle (turn 0) and never begins working, dispatch refuses and undoes the Berth", async () => {
     const shimDir = join(base, "shim-stuck");
     mkdirSync(shimDir, { recursive: true });
@@ -381,6 +454,90 @@ describe("a pasted brief that does not start a turn (28 Dec 06:38 '[Pasted Conte
       "[Pasted Content 19920 chars]",
     );
     expect((err as AdapterError).message).toMatch(/pasted.*not sent/i);
+    expect(killed).toBe(true);
+  });
+
+  test("a class that is not codex with started false stays open and reports started: false (unless [Pasted Content ... chars] shows on screen)", async () => {
+    let killed = false;
+    let screenText = "❯ \n";
+    const repo = await sampleRepo();
+    let live: Terminal | undefined;
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        if (method === "terminal.list")
+          return {
+            terminals:
+              live === undefined ||
+              Object.entries(params?.labels ?? {}).some(
+                ([k, v]) => live?.labels[k] !== v,
+              )
+                ? []
+                : [live],
+            hidden_finished: 0,
+            machines: [],
+          };
+        if (method === "terminal.run") {
+          live = term({
+            address: "t9",
+            argv: params.argv,
+            cwd: params.cwd ?? "/work",
+            name: params.name,
+            labels: params.labels ?? { [CLASS_LABEL]: "claude-code" },
+            status: { app: "claude", state: "idle" },
+            turn: 0,
+          });
+          return { address: "t9" };
+        }
+        if (method === "terminal.get") return live as Terminal;
+        if (method === "terminal.send") return { started: false, turn: 0 };
+        if (method === "terminal.keys") return {};
+        if (method === "terminal.read") return { text: screenText };
+        if (method === "terminal.kill") {
+          killed = true;
+          return term({ address: "t9", state: "finished" });
+        }
+        return {};
+      }) as never,
+    };
+
+    const launched = await launchAgent(
+      client,
+      findShipClass("claude-code"),
+      { message: "the brief" },
+      noSleep,
+    );
+    expect(killed).toBe(false);
+    expect(launched.message).toEqual({ started: false });
+
+    // And through dispatchTask: a Claude Code agent slow to show its first turn is left open.
+    live = undefined;
+    const dispatched = await dispatchTask(
+      client,
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: findShipClass("claude-code"),
+      },
+      { home: base, ledger: LEDGER, ...noSleep },
+    );
+    expect(killed).toBe(false);
+    expect(dispatched.address).toBe("t9");
+    expect((live as Terminal | undefined)?.state).toBe("live");
+
+    // When the screen itself shows `[Pasted Content ... chars]`, any class closes and refuses.
+    screenText = "❯ [Pasted Content 19920 chars]\n";
+    const pastedErr = await launchAgent(
+      client,
+      findShipClass("claude-code"),
+      { message: "the brief" },
+      noSleep,
+    ).catch((e: unknown) => e);
+    expect(pastedErr).toBeInstanceOf(AdapterError);
+    expect((pastedErr as AdapterError).message).toContain(
+      "[Pasted Content 19920 chars]",
+    );
     expect(killed).toBe(true);
   });
 

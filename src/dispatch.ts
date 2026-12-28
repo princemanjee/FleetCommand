@@ -1379,7 +1379,11 @@ export async function dispatchTask(
           : { sandboxLaunch: deps.sandbox.launch }),
       },
     );
-    if (message !== undefined && launched.message?.started === false)
+    if (
+      input.shipClass.name === "codex" &&
+      message !== undefined &&
+      launched.message?.started === false
+    )
       throw new DispatchError(
         "launch",
         `${input.shipClass.name} did not start working: its brief was not sent`,
