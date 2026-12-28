@@ -1,1 +1,800 @@
-[]
+[
+  {
+    "page": "frame",
+    "part": "status",
+    "text": "the status bar shows a dash for a value after 10 seconds: \"CPU –\", \"RAM –\", \"Disk –\"",
+    "task": "P30.SS2.SH1.T9"
+  },
+  {
+    "page": "dashboard",
+    "part": "view dashboard",
+    "text": "Needs you, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "dashboard",
+    "part": "view dashboard",
+    "text": "21 numbers in the page (dashboard) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Blocked\" \"0\", \"Not landed\" \"0\", \"Tokens today\" \"1.1M\", \"+0% vs yesterday\", \"Show all 7\", \"30 events · 30 days\", \"30 events · 30 days\" \"30\", \"30\" \"15\", \"15\" \"0\", \"7.5M · 30 days\" and 9 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "projects",
+    "part": "view projects-page",
+    "text": "4 numbers in the page (projects-page) with no expected value: the row \"sample-docs · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-docs} of {tasks:P1.SS1.SH1@sample-docs}\" is not on the page as written, the row \"sample-site · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}\" is not on the page as written, \"0 of 1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-overview",
+    "part": "view project/overview",
+    "text": "3 numbers in the page (project/overview) with no expected value: \"2 needs you\", \"8 runs today\", \"23m 21s\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-plan",
+    "part": "view project/plan",
+    "text": "18 numbers in the page (project/plan) with no expected value: the row \"P2.SS1 · Bugs · * · {done:P2.SS1}/{tasks:P2.SS1} done\" is not on the page as written, the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"#9\", \"#10\", \"Comments (1)\", \"Comments (2)\", \"Comments (6)\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"0/1 done\", \"P2.SS2\" and 2 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-board",
+    "part": "view project/board",
+    "text": "16 numbers in the page (project/board) with no expected value: \"0/2 Planets ready\", \"0/2 Planets ready\" \"0/4\", \"Space Stations ready\" \"7/11\", \"Targets done\" \"0\", \"Targets locked\" \"0/4\", \"0.29/day · 2/4 Tasks\", \"0/day · 0/4 Tasks\", \"P2\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"P2.SS1.SH1\", \"0/day · 0/1 Tasks\" and 3 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-tasks",
+    "part": "view project/tasks",
+    "text": "20 numbers in the page (project/tasks) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Waiting\" \"0\", \"All agents\" \"2\", \"builder\" \"2\", \"cmd-p1.ss1.sh1.t1\" \"0\", \"cmd-p1.ss1.sh1.t2\" \"0\", \"cmd-p1.ss1.sh1.t3\" \"0\", \"cmd-p1.ss2.sh1.t1\" \"0\", \"cmd-p1.ss2.sh1.t2\" \"0\", \"cmd-p1.ss2.sh1.t3\" \"0\", \"↳ #P2 Bugs\" and 7 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-epics",
+    "part": "view project/epics",
+    "text": "5 numbers in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written, \"Fix bug B1: The cart total ignores the delivery cost\", \"Fix bug B1: The cart total ignores the delivery cost\" \"0/1\", \"Fix bug B2: The order page shows no date on a phone\", \"Fix bug B2: The order page shows no date on a phone\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "agent",
+    "part": "view project/agent",
+    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
+    "task": "P30.SS2.SH3.T2"
+  },
+  {
+    "page": "agent",
+    "part": "view project/agent",
+    "text": "1 number in the page (project/agent) with no expected value: \"2 runs\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-activity",
+    "part": "view project/activity",
+    "text": "18 numbers in the page (project/activity) with no expected value: \"8 runs · 14 steps\", \"All agents\" \"8\", \"cmd-p1.ss1.sh1.t3 · Mac\" \"1\", \"first-mate\" \"1\", \"team\" \"1\", \"cmd-P1.SS2.SH1.T2\" \"1\", \"cmd-P1.SS2.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T3\" \"1\", \"cmd-P1.SS1.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T2\" \"1\", \"cmd-p1.ss1.sh1.t1 · Mac\" \"0\", \"cmd-p1.ss1.sh1.t2 · Mac\" \"0\" and 6 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-machines",
+    "part": "view project/machines",
+    "text": "2 numbers in the page (project/machines) with no expected value: \"6 agents\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "artifacts",
+    "part": "view artifacts",
+    "text": "3 numbers in the page (artifacts) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks\" is not on the page as written, \"2 Planets · 3 Space Stations · 3 Ships · 3 Tasks\", \"Tasks and work items by machine: 1 on sample.\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree",
+    "part": "view artifacts/tree",
+    "text": "Ad hoc: the window says 2, and the made-up fleet has 1",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree",
+    "part": "view artifacts/tree",
+    "text": "6 numbers in the page (artifacts/tree) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks · {status:done@sample-docs} of {plan:task@sample-docs} tasks done\" is not on the page as written, \"2 Planets · 3 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done\", \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Assimilation: How the old shop takes payments\" \"0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-map",
+    "part": "view artifacts/map",
+    "text": "5 numbers in the page (artifacts/map) with no expected value: the row \"Ad hoc · {done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}\" is not on the page as written, \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Not reached · 0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "templates",
+    "part": "view templates",
+    "text": "1 number in the page (templates) with no expected value: \"Sent each turn: 3 skills, 32 tools, 0 MCP servers\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "templates",
+    "part": "view",
+    "text": "the page did not give the same answer when visited again (plain look, dark mode). Only the second time: red: a draw of the page (templates) was cut off; no bar's text was read in the page's pictures",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "limits",
+    "part": "view limits",
+    "text": "5 numbers in the page (limits) with no expected value: \"3 running of 10\", \"0 running of 5\", \"0 running of 7\", \"1 running of 3\", \"1 running of 2\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "limits",
+    "part": "view",
+    "text": "the page did not give the same answer when visited again (plain look, dark mode). Only the second time: red: a draw of the page (templates) began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws); red: a draw of the page (limits) was cut off; the bar in the picture says: \"This view could not be re-rendered: showina the last version that worked\" \"this inout state has been released and can no longer be rendered\"; red: the page asked for is limits, and the window shows templates",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "map",
+    "part": "header",
+    "text": "1 number in the header with no expected value: \"3 working · 1 waiting for orders · 4 waiting on you\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map",
+    "part": "view map",
+    "text": "All: the window says 8, and the made-up fleet has 5",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map",
+    "part": "view map",
+    "text": "15 numbers in the page (map) with no expected value: the row \"{working} · working · {idle} · waiting for orders · {blocked} · asks a question · {stoodDown} · asleep\" is not on the page as written, \"cmd-p1…t3\", \"cmd-p1…t2\", \"cmd-p1…t1\", \"sample-shop · Mac\" \"6\", \"1\" \"3\", \"working\" \"1\", \"waiting for orders\" \"1\", \"asks a question\" \"4\", \"waiting on you\" \"1\", \"asleep\" \"100%\", \"Past ships 0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "mailbox",
+    "part": "view mailbox",
+    "text": "All open: the window says 2, and the made-up fleet has 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog",
+    "part": "header",
+    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog",
+    "part": "view shipslog",
+    "text": "5 numbers in the page (shipslog) with no expected value: \"sample-shop · This fleet\" \"14\", \"sample-docs · This fleet\" \"0\", \"sample-site · sample-pc\" \"0\", \"Fleet Admiral\" \"14\", \"This fleet\" \"14\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "decisions",
+    "part": "view decisions",
+    "text": "2 numbers in the page (decisions) with no expected value: \"Waiting on me\" \"3\", \"Held by other levels\" \"0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "bugs",
+    "part": "view bugs",
+    "text": "the page (bugs) says \"No bugs reported yet.\", and the throwaway fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs",
+    "part": "header",
+    "text": "bugs reported, in the header: the window says 0, and fleetctl says 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs",
+    "part": "header",
+    "text": "open and reported bugs, in the header: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs",
+    "part": "view bugs",
+    "text": "All projects: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs",
+    "part": "view bugs",
+    "text": "All: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs",
+    "part": "view bugs",
+    "text": "Open: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "assimilations",
+    "part": "view assimilations",
+    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "assimilations",
+    "part": "view assimilations",
+    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machines",
+    "part": "view machines",
+    "text": "5 numbers in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written, \"1 working · sample-pc · core: connected\", \"Online\" \"36%\", \"36%\" \"69%\", \"69%\" \"91%\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine",
+    "part": "view vm/overview",
+    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
+    "task": "P30.SS2.SH6.T1"
+  },
+  {
+    "page": "machine",
+    "part": "view vm/overview",
+    "text": "4 numbers in the page (vm/overview) with no expected value: \"66 GB / 96 GB\", \"81 GB free\", \"10d 19h\", \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-services",
+    "part": "view vm/services",
+    "text": "Hosted on sample-mac: the window says 2, and the made-up fleet has 3",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-services",
+    "part": "view",
+    "text": "the page did not give the same answer when visited again (plain look). Only the first time: red: Hosted on sample-mac: the window says 2, and the made-up fleet has 3. Only the second time: red: Hosted on sample-mac: the window says 0, and the made-up fleet has 3; red: the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-services",
+    "part": "view",
+    "text": "the page did not give the same answer when visited again (plain look, dark mode). Only the first time: red: Hosted on sample-mac: the window says 2, and the made-up fleet has 3. Only the second time: red: Hosted on sample-mac: the window says 0, and the made-up fleet has 3; red: the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-access",
+    "part": "view vm/access",
+    "text": "1 number in the page (vm/access) with no expected value: \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-settings",
+    "part": "view vm/settings",
+    "text": "4 numbers in the page (vm/settings) with no expected value: \"0 running now of 5\", \"0 running now of 1\", \"0 cloud agents\", \"0 local agents\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-settings",
+    "part": "view",
+    "text": "the page did not give the same answer when visited again (plain look, dark mode). Only the second time: red: a draw of the page (vm/access) began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws); red: a draw of the page (vm/settings) was cut off; the bar in the picture says: \"This view could not be re-rendered; showing the last version that worked\" \"this input state has been released and can no longer be rendered\"; red: the page asked for is vm/settings, and the window shows vm/access and 1 more",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "frame@plain",
+    "part": "status",
+    "text": "the status bar shows a dash for a value after 10 seconds: \"CPU –\", \"RAM –\", \"Disk –\"",
+    "task": "P30.SS2.SH1.T9"
+  },
+  {
+    "page": "dashboard@plain",
+    "part": "view dashboard",
+    "text": "Needs you, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "dashboard@plain",
+    "part": "view dashboard",
+    "text": "21 numbers in the page (dashboard) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Blocked\" \"0\", \"Not landed\" \"0\", \"Tokens today\" \"1.1M\", \"+0% vs yesterday\", \"Show all 7\", \"30 events · 30 days\", \"30 events · 30 days\" \"30\", \"30\" \"15\", \"15\" \"0\", \"7.5M · 30 days\" and 9 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "projects@plain",
+    "part": "view projects-page",
+    "text": "4 numbers in the page (projects-page) with no expected value: the row \"sample-docs · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-docs} of {tasks:P1.SS1.SH1@sample-docs}\" is not on the page as written, the row \"sample-site · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}\" is not on the page as written, \"0 of 1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-overview@plain",
+    "part": "view project/overview",
+    "text": "4 numbers in the page (project/overview) with no expected value: \"2 needs you\", \"8 runs today\", \"10m 3s\", \"23m 21s\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-plan@plain",
+    "part": "view project/plan",
+    "text": "18 numbers in the page (project/plan) with no expected value: the row \"P2.SS1 · Bugs · * · {done:P2.SS1}/{tasks:P2.SS1} done\" is not on the page as written, the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"#9\", \"#10\", \"Comments (1)\", \"Comments (2)\", \"Comments (6)\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"0/1 done\", \"P2.SS2\" and 2 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-board@plain",
+    "part": "view project/board",
+    "text": "16 numbers in the page (project/board) with no expected value: \"0/2 Planets ready\", \"0/2 Planets ready\" \"0/4\", \"Space Stations ready\" \"7/11\", \"Targets done\" \"0\", \"Targets locked\" \"0/4\", \"0.29/day · 2/4 Tasks\", \"0/day · 0/4 Tasks\", \"P2\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"P2.SS1.SH1\", \"0/day · 0/1 Tasks\" and 3 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-tasks@plain",
+    "part": "view project/tasks",
+    "text": "20 numbers in the page (project/tasks) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Waiting\" \"0\", \"All agents\" \"2\", \"builder\" \"2\", \"cmd-p1.ss1.sh1.t1\" \"0\", \"cmd-p1.ss1.sh1.t2\" \"0\", \"cmd-p1.ss1.sh1.t3\" \"0\", \"cmd-p1.ss2.sh1.t1\" \"0\", \"cmd-p1.ss2.sh1.t2\" \"0\", \"cmd-p1.ss2.sh1.t3\" \"0\", \"↳ #P2 Bugs\" and 7 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-agents@plain",
+    "part": "view project/agents",
+    "text": "3 numbers in the page (project/agents) with no expected value: \"–\" \"1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-epics@plain",
+    "part": "view project/epics",
+    "text": "5 numbers in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written, \"Fix bug B1: The cart total ignores the delivery cost\", \"Fix bug B1: The cart total ignores the delivery cost\" \"0/1\", \"Fix bug B2: The order page shows no date on a phone\", \"Fix bug B2: The order page shows no date on a phone\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "agent@plain",
+    "part": "view project/agent",
+    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
+    "task": "P30.SS2.SH3.T2"
+  },
+  {
+    "page": "agent@plain",
+    "part": "view project/agent",
+    "text": "1 number in the page (project/agent) with no expected value: \"2 runs\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-activity@plain",
+    "part": "view project/activity",
+    "text": "19 numbers in the page (project/activity) with no expected value: \"8 runs · 14 steps\", \"All agents\" \"8\", \"cmd-p1.ss1.sh1.t3 · Mac\" \"1\", \"first-mate\" \"1\", \"team\" \"1\", \"cmd-P1.SS2.SH1.T2\" \"1\", \"cmd-P1.SS2.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T3\" \"1\", \"cmd-P1.SS1.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T2\" \"1\", \"cmd-p1.ss1.sh1.t1 · Mac\" \"0\", \"cmd-p1.ss1.sh1.t2 · Mac\" \"0\" and 7 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-machines@plain",
+    "part": "view project/machines",
+    "text": "2 numbers in the page (project/machines) with no expected value: \"6 agents\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "artifacts@plain",
+    "part": "view artifacts",
+    "text": "3 numbers in the page (artifacts) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks\" is not on the page as written, \"2 Planets · 3 Space Stations · 3 Ships · 3 Tasks\", \"Tasks and work items by machine: 1 on sample.\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree@plain",
+    "part": "view artifacts/tree",
+    "text": "Ad hoc: the window says 2, and the made-up fleet has 1",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree@plain",
+    "part": "view artifacts/tree",
+    "text": "6 numbers in the page (artifacts/tree) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks · {status:done@sample-docs} of {plan:task@sample-docs} tasks done\" is not on the page as written, \"2 Planets · 3 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done\", \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Assimilation: How the old shop takes payments\" \"0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-map@plain",
+    "part": "view artifacts/map",
+    "text": "5 numbers in the page (artifacts/map) with no expected value: the row \"Ad hoc · {done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}\" is not on the page as written, \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Not reached · 0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "templates@plain",
+    "part": "view templates",
+    "text": "1 number in the page (templates) with no expected value: \"Sent each turn: 3 skills, 32 tools, 0 MCP servers\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "limits@plain",
+    "part": "view limits",
+    "text": "5 numbers in the page (limits) with no expected value: \"3 running of 10\", \"0 running of 5\", \"0 running of 7\", \"1 running of 3\", \"1 running of 2\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@plain",
+    "part": "header",
+    "text": "1 number in the header with no expected value: \"3 working · 1 waiting for orders · 4 waiting on you\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@plain",
+    "part": "view map",
+    "text": "All: the window says 8, and the made-up fleet has 5",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@plain",
+    "part": "view map",
+    "text": "15 numbers in the page (map) with no expected value: the row \"{working} · working · {idle} · waiting for orders · {blocked} · asks a question · {stoodDown} · asleep\" is not on the page as written, \"cmd-p1…t3\", \"cmd-p1…t2\", \"cmd-p1…t1\", \"sample-shop · Mac\" \"6\", \"1\" \"3\", \"working\" \"1\", \"waiting for orders\" \"1\", \"asks a question\" \"4\", \"waiting on you\" \"1\", \"asleep\" \"100%\", \"Past ships 0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "mailbox@plain",
+    "part": "view mailbox",
+    "text": "All open: the window says 2, and the made-up fleet has 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog@plain",
+    "part": "header",
+    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog@plain",
+    "part": "view shipslog",
+    "text": "5 numbers in the page (shipslog) with no expected value: \"sample-shop · This fleet\" \"14\", \"sample-docs · This fleet\" \"0\", \"sample-site · sample-pc\" \"0\", \"Fleet Admiral\" \"14\", \"This fleet\" \"14\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "decisions@plain",
+    "part": "view decisions",
+    "text": "2 numbers in the page (decisions) with no expected value: \"Waiting on me\" \"3\", \"Held by other levels\" \"0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "view bugs",
+    "text": "the page (bugs) says \"No bugs reported yet.\", and the throwaway fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "header",
+    "text": "bugs reported, in the header: the window says 0, and fleetctl says 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "header",
+    "text": "open and reported bugs, in the header: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "view bugs",
+    "text": "All projects: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "view bugs",
+    "text": "All: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@plain",
+    "part": "view bugs",
+    "text": "Open: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "assimilations@plain",
+    "part": "view assimilations",
+    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "assimilations@plain",
+    "part": "view assimilations",
+    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machines@plain",
+    "part": "view machines",
+    "text": "4 numbers in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written, \"1 working · sample-pc · core: connected\", \"Online\" \"20%\", \"70%\" \"91%\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine@plain",
+    "part": "view vm/overview",
+    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
+    "task": "P30.SS2.SH6.T1"
+  },
+  {
+    "page": "machine@plain",
+    "part": "view vm/overview",
+    "text": "4 numbers in the page (vm/overview) with no expected value: \"67 GB / 96 GB\", \"81 GB free\", \"10d 20h\", \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-services@plain",
+    "part": "view vm/services",
+    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-services@plain",
+    "part": "view",
+    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-access@plain",
+    "part": "view vm/access",
+    "text": "1 number in the page (vm/access) with no expected value: \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-settings@plain",
+    "part": "view vm/settings",
+    "text": "4 numbers in the page (vm/settings) with no expected value: \"0 running now of 5\", \"0 running now of 1\", \"0 cloud agents\", \"0 local agents\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "dashboard@dark",
+    "part": "view dashboard",
+    "text": "Needs you, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "dashboard@dark",
+    "part": "view dashboard",
+    "text": "23 numbers in the page (dashboard) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Blocked\" \"0\", \"Dollars wasted\" \"$1.50\", \"1 failure · newest 2026-12-24 $1.50 · log on Mac\", \"Not landed\" \"0\", \"Tokens today\" \"1.1M\", \"+0% vs yesterday\", \"Show all 7\", \"30 events · 30 days\", \"30 events · 30 days\" \"30\", \"30\" \"15\" and 11 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "projects@dark",
+    "part": "view projects-page",
+    "text": "4 numbers in the page (projects-page) with no expected value: the row \"sample-docs · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-docs} of {tasks:P1.SS1.SH1@sample-docs}\" is not on the page as written, the row \"sample-site · * · * · * · All Tasks · * · Ship · Ad hoc · {done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}\" is not on the page as written, \"0 of 1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-overview@dark",
+    "part": "view project/overview",
+    "text": "4 numbers in the page (project/overview) with no expected value: \"2 needs you\", \"8 runs today\", \"10m 3s\", \"23m 21s\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-plan@dark",
+    "part": "view project/plan",
+    "text": "18 numbers in the page (project/plan) with no expected value: the row \"P2.SS1 · Bugs · * · {done:P2.SS1}/{tasks:P2.SS1} done\" is not on the page as written, the row \"Fix bug B1: The cart total ignores the delivery cost · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"#9\", \"#10\", \"Comments (1)\", \"Comments (2)\", \"Comments (6)\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"0/1 done\", \"P2.SS2\" and 2 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-board@dark",
+    "part": "view project/board",
+    "text": "16 numbers in the page (project/board) with no expected value: \"0/2 Planets ready\", \"0/2 Planets ready\" \"0/4\", \"Space Stations ready\" \"7/11\", \"Targets done\" \"0\", \"Targets locked\" \"0/4\", \"0.29/day · 2/4 Tasks\", \"0/day · 0/4 Tasks\", \"P2\", \"P2.SS1\", \"Fix bug B1: The cart total ignores the delivery cost\", \"P2.SS1.SH1\", \"0/day · 0/1 Tasks\" and 3 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-tasks@dark",
+    "part": "view project/tasks",
+    "text": "20 numbers in the page (project/tasks) with no expected value: the row \"Fix bug B1: The cart total ignores the delivery cost · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T1}\" is not on the page as written, the row \"Fix bug B2: The order page shows no date on a phone · ↳ #P2 Bugs · #{ref:P2.SS1.SH1.T2}\" is not on the page as written, \"Waiting\" \"0\", \"All agents\" \"2\", \"builder\" \"2\", \"cmd-p1.ss1.sh1.t1\" \"0\", \"cmd-p1.ss1.sh1.t2\" \"0\", \"cmd-p1.ss1.sh1.t3\" \"0\", \"cmd-p1.ss2.sh1.t1\" \"0\", \"cmd-p1.ss2.sh1.t2\" \"0\", \"cmd-p1.ss2.sh1.t3\" \"0\", \"↳ #P2 Bugs\" and 7 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-agents@dark",
+    "part": "view project/agents",
+    "text": "3 numbers in the page (project/agents) with no expected value: \"–\" \"1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-epics@dark",
+    "part": "view project/epics",
+    "text": "5 numbers in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written, \"Fix bug B1: The cart total ignores the delivery cost\", \"Fix bug B1: The cart total ignores the delivery cost\" \"0/1\", \"Fix bug B2: The order page shows no date on a phone\", \"Fix bug B2: The order page shows no date on a phone\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "agent@dark",
+    "part": "view project/agent",
+    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
+    "task": "P30.SS2.SH3.T2"
+  },
+  {
+    "page": "agent@dark",
+    "part": "view project/agent",
+    "text": "1 number in the page (project/agent) with no expected value: \"2 runs\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-activity@dark",
+    "part": "view project/activity",
+    "text": "19 numbers in the page (project/activity) with no expected value: \"8 runs · 14 steps\", \"All agents\" \"8\", \"cmd-p1.ss1.sh1.t3 · Mac\" \"1\", \"first-mate\" \"1\", \"team\" \"1\", \"cmd-P1.SS2.SH1.T2\" \"1\", \"cmd-P1.SS2.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T3\" \"1\", \"cmd-P1.SS1.SH1.T1\" \"1\", \"cmd-P1.SS1.SH1.T2\" \"1\", \"cmd-p1.ss1.sh1.t1 · Mac\" \"0\", \"cmd-p1.ss1.sh1.t2 · Mac\" \"0\" and 7 more",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-machines@dark",
+    "part": "view project/machines",
+    "text": "2 numbers in the page (project/machines) with no expected value: \"6 agents\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "artifacts@dark",
+    "part": "view artifacts",
+    "text": "8 numbers in the page (artifacts) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks\" is not on the page as written, the row \"{status:done@sample-docs} of {plan:task@sample-docs} Tasks done.\" is not on the page as written, \"Not reached · 0/2\", \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Not reached · 0/1\", \"Assimilation\" \"0/1\", \"0 of 3 tasks done\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree@dark",
+    "part": "view artifacts/tree",
+    "text": "Ad hoc: the window says 2, and the made-up fleet has 1",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-tree@dark",
+    "part": "view artifacts/tree",
+    "text": "6 numbers in the page (artifacts/tree) with no expected value: the row \"{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks · {status:done@sample-docs} of {plan:task@sample-docs} tasks done\" is not on the page as written, \"2 Planets · 3 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done\", \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Assimilation: How the old shop takes payments\" \"0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "plan-map@dark",
+    "part": "view artifacts/map",
+    "text": "5 numbers in the page (artifacts/map) with no expected value: the row \"Ad hoc · {done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}\" is not on the page as written, \"Write the getting-started page\" \"0/1\", \"Check every link in the manual\" \"0/1\", \"Not reached · 0/1\", \"Assimilation\" \"0/1\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "templates@dark",
+    "part": "view templates",
+    "text": "a draw of the page (templates) was cut off; no bar's text was read in the page's pictures",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "templates@dark",
+    "part": "view templates",
+    "text": "1 number in the page (templates) with no expected value: \"Sent each turn: 3 skills, 32 tools, 0 MCP servers\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "limits@dark",
+    "part": "view templates",
+    "text": "a draw of the page (templates) began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws)",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "limits@dark",
+    "part": "view limits",
+    "text": "a draw of the page (limits) was cut off; the bar in the picture says: \"This view could not be re-rendered: showina the last version that worked\" \"this inout state has been released and can no longer be rendered\"",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "limits@dark",
+    "part": "view templates",
+    "text": "2 numbers in the page (templates) with no expected value: \"20 templates for sample-shop\", \"Sent each turn: 3 skills, 32 tools, 0 MCP servers\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@dark",
+    "part": "header",
+    "text": "1 number in the header with no expected value: \"3 working · 1 waiting for orders · 4 waiting on you\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@dark",
+    "part": "view map",
+    "text": "All: the window says 8, and the made-up fleet has 5",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "map@dark",
+    "part": "view map",
+    "text": "15 numbers in the page (map) with no expected value: the row \"{working} · working · {idle} · waiting for orders · {blocked} · asks a question · {stoodDown} · asleep\" is not on the page as written, \"cmd-p1…t3\", \"cmd-p1…t2\", \"cmd-p1…t1\", \"sample-shop · Mac\" \"6\", \"1\" \"3\", \"working\" \"1\", \"waiting for orders\" \"1\", \"asks a question\" \"4\", \"waiting on you\" \"1\", \"asleep\" \"100%\", \"Past ships 0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "mailbox@dark",
+    "part": "view mailbox",
+    "text": "All open: the window says 2, and the made-up fleet has 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog@dark",
+    "part": "header",
+    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
+    "task": "P30.SS2.SH3.T1"
+  },
+  {
+    "page": "shipslog@dark",
+    "part": "view shipslog",
+    "text": "5 numbers in the page (shipslog) with no expected value: \"sample-shop · This fleet\" \"14\", \"sample-docs · This fleet\" \"0\", \"sample-site · sample-pc\" \"0\", \"Fleet Admiral\" \"14\", \"This fleet\" \"14\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "decisions@dark",
+    "part": "view decisions",
+    "text": "2 numbers in the page (decisions) with no expected value: \"Waiting on me\" \"3\", \"Held by other levels\" \"0\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "view bugs",
+    "text": "the page (bugs) says \"No bugs reported yet.\", and the throwaway fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "header",
+    "text": "bugs reported, in the header: the window says 0, and fleetctl says 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "header",
+    "text": "open and reported bugs, in the header: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "view bugs",
+    "text": "All projects: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "view bugs",
+    "text": "All: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "bugs@dark",
+    "part": "view bugs",
+    "text": "Open: the window says 0, and the made-up fleet has 2",
+    "task": "P30.SS2.SH2.T2"
+  },
+  {
+    "page": "assimilations@dark",
+    "part": "view assimilations",
+    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "assimilations@dark",
+    "part": "view assimilations",
+    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machines@dark",
+    "part": "view machines",
+    "text": "5 numbers in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written, \"1 working · sample-pc · core: connected\", \"Online\" \"16%\", \"16%\" \"69%\", \"69%\" \"91%\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine@dark",
+    "part": "view vm/overview",
+    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
+    "task": "P30.SS2.SH6.T1"
+  },
+  {
+    "page": "machine@dark",
+    "part": "view vm/overview",
+    "text": "4 numbers in the page (vm/overview) with no expected value: \"67 GB / 96 GB\", \"81 GB free\", \"10d 20h\", \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-services@dark",
+    "part": "view vm/services",
+    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-services@dark",
+    "part": "view",
+    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
+    "task": "P30.SS2.SH2.T1"
+  },
+  {
+    "page": "machine-access@dark",
+    "part": "view vm/access",
+    "text": "1 number in the page (vm/access) with no expected value: \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-settings@dark",
+    "part": "view vm/access",
+    "text": "a draw of the page (vm/access) began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws)",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "machine-settings@dark",
+    "part": "view vm/settings",
+    "text": "a draw of the page (vm/settings) was cut off; the bar in the picture says: \"This view could not be re-rendered; showing the last version that worked\" \"this input state has been released and can no longer be rendered\"",
+    "task": "P30.SS2.SH2.T3"
+  },
+  {
+    "page": "machine-settings@dark",
+    "part": "view vm/access",
+    "text": "1 number in the page (vm/access) with no expected value: \"Agents with access\" \"7\"",
+    "task": "P30.SS2.SH1.T11"
+  }
+]
