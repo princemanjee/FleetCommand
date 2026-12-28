@@ -310,6 +310,10 @@ try {
   shot("1-straight-after-start");
   const first = await until(/Save for/, 60_000);
   check(/Save for/.test(first), "straight after a start: a template is open");
+  // Not the first template for the picture: its check names this computer (the preload does not reach that line),
+  // and this repo is public.
+  await press("mp-tpl-code-search");
+  await until(/code-search: /);
   await frames(2000);
   shot("2-template-open");
   await changeAndSave("3-after-start", "high");
