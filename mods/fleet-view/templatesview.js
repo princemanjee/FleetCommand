@@ -22,6 +22,7 @@ const S = (globalThis.__fvTemplates ??= {
 });
 
 const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
+const PROJECTS_WAIT_MS = 3000; // how long the page waits, once, for the projects after a start
 const SAMPLE = [
   { slug: "builder", title: "Builder agent", rank: "commander", class: "claude-code", model: "sonnet", effort: "medium", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 1, tools: 6, mcp_servers: 0 } },
   { slug: "test-runner", title: "Test runner agent", rank: "lieutenant", class: "claude-code", model: "haiku", effort: "low", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 0, tools: 3, mcp_servers: 0 } },
@@ -69,7 +70,13 @@ export async function loadTemplates({ force = false } = {}) {
   S.busy = true;
   try {
     await ensureInputs();
-    if (!pickedProject()) S.first = M.projectFor(null, await listProjects().catch(() => []));
+    if (!pickedProject()) {
+      const first = async () => M.projectFor(null, await listProjects().catch(() => []));
+      S.first = await first();
+      // Straight after a start the live values hold no project yet: wait for them once before saying there is none
+      // (task P30.SS2.SH4.T1).
+      for (const end = Date.now() + PROJECTS_WAIT_MS; !S.first && !S.listAt && !demo() && Date.now() < end; S.first = await first()) await pause(250);
+    }
     const slug = templatesProject();
     if (S.slug !== slug) { S.slug = slug; S.sel = null; S.show = null; S.draft = null; S.orig = null; S.result = null; S.refusal = null; }
     const at = slug && !demo() ? await projectFolder(slug) : { root: "", fleet: "local", err: "" };

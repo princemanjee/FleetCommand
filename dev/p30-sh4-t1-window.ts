@@ -215,11 +215,14 @@ async function press(name: string) {
   check(false, `${name} was pressed (${said})`);
 }
 
-const file = join(repo, ".fleet", "agents", "builder.toml");
+// code-search needs no skill, so its check passes on a throwaway machine; its effort starts at low.
+const file = join(repo, ".fleet", "agents", "code-search.toml");
 const saved = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
 /** Changes the effort of the open template, chooses "This project", presses Save and checks what the page and file say. */
 async function changeAndSave(n: string, effort: string) {
+  await press("mp-tpl-code-search");
+  await until(/code-search: /);
   await press(`mp-tpl-effort-${effort}`);
   await press("mp-tpl-scope-project");
   await frames(1500);
@@ -239,11 +242,9 @@ async function changeAndSave(n: string, effort: string) {
   doIt("fleet-view.dashboard");
   await frames(2000);
   doIt("fleet-view.templates");
-  const again = await until(new RegExp(`builder \\|.*· ${effort}`));
-  check(
-    new RegExp(`· ${effort}`).test(again),
-    `${n}: opened again, the list shows effort ${effort}`,
-  );
+  const row = new RegExp(`claude-code · haiku · ${effort}`);
+  const again = await until(row);
+  check(row.test(again), `${n}: opened again, code-search shows ${effort}`);
   await frames(2000);
   shot(`${n}-opened-again`);
 }
@@ -313,7 +314,7 @@ try {
   await frames(8000);
   doIt("fleet-view.templates:FleetCommand|open");
   await until(/Save for/);
-  await changeAndSave("4-project-known", "low");
+  await changeAndSave("4-project-known", "medium");
 
   check(
     !existsSync(join(appHome, ".fleet", "agents")) &&

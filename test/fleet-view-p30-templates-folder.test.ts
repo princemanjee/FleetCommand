@@ -152,6 +152,18 @@ describe("This project saves in that project", () => {
     expect(sent("set").map(rootOf)).toEqual([FOLDER]);
   });
 
+  it("waits for the projects before saying there is none", async () => {
+    listed = [];
+    setTimeout(() => {
+      listed = [{ name: "Proj", path: FOLDER }];
+      lib.resetReads();
+      state("__fvStoreReset")?.(); // the kept fleet answer too, as a new one arriving
+    }, 100);
+    await V.loadTemplates({ force: true });
+    expect(state("__fvTemplates").slug).toBe("local:Proj");
+    expect(state("__fvTemplates").root).toBe(FOLDER);
+  });
+
   it("the New agent builder does not save for a project with no folder", async () => {
     listed = [];
     const S = state("__fvBuilder");
