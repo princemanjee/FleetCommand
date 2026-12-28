@@ -21,6 +21,8 @@ export interface RetroFix {
   text: string;
   /** What was done about it. */
   done?: string;
+  /** The retro's call said this is a finding decided before: what was decided, and where. */
+  decided?: string;
   /** A lesson that needs no offer any more: it was offered, or never will be. */
   offered?: true;
 }
@@ -33,6 +35,13 @@ export interface Proposal {
   from?: string;
   task?: string;
   dropped?: true;
+  /** The commit that had repaired it already, when the retro's call said it repeats a settled defect. */
+  fixed?: string;
+  /**
+   * The retro's call said this is a finding decided elsewhere. Beside `task`, `dropped` or `fixed` it names where;
+   * on one that waits it is only a hint, with what was decided there.
+   */
+  like?: string;
 }
 
 export interface Proposals {
@@ -43,9 +52,12 @@ export interface Proposals {
   told?: true;
 }
 
-/** Those neither made a Task nor turned down. */
+export const isDecided = (x: Proposal): boolean =>
+  x.task !== undefined || x.dropped === true || x.fixed !== undefined;
+
+/** Those that wait for the First Mate. */
 export const openProposals = (p: Proposals | undefined): Proposal[] =>
-  (p?.list ?? []).filter((x) => x.task === undefined && !x.dropped);
+  (p?.list ?? []).filter((x) => !isDecided(x));
 
 export interface RetroDefect {
   text: string;
@@ -117,7 +129,7 @@ const bytes = (r: RetroRecord) => Buffer.byteLength(JSON.stringify(r));
 /** Proposals that wait are never dropped; of the decided ones the oldest go first. */
 function cutDecided(p: Proposals | undefined, tooBig: () => boolean): void {
   while (p !== undefined && tooBig()) {
-    const i = p.list.findIndex((x) => x.task !== undefined || x.dropped);
+    const i = p.list.findIndex(isDecided);
     if (i < 0) return;
     p.list.splice(i, 1);
   }
@@ -166,6 +178,27 @@ function unsettled(plan: Plan, task: string, d: RetroDefect): boolean {
   );
 }
 
+/** What the refusal says about the proposal that repairs a defect. */
+function repairOf(
+  task: string,
+  all: Proposals | undefined,
+  d: RetroDefect,
+): string[] {
+  const p = all?.list.find((x) => x.n === d.proposal);
+  if (p === undefined) return [];
+  const make = `fleetctl retro make ${task} ${p.n}`;
+  if (!isDecided(p)) return [`make its proposed fix a Task with: ${make}`];
+  if (p.task !== undefined)
+    return [
+      `its fix looks like Task ${p.task}: if that repairs it, fleetctl retro settle ${task} <number> --follow-up ${p.task}`,
+    ];
+  if (p.fixed !== undefined)
+    return [
+      `its fix looks like one made by commit ${p.fixed} already; the defect is named again, so check it`,
+    ];
+  return [];
+}
+
 /** Why `task` may not be accepted yet, in lines, or undefined. A Task that never owed a retro is never held. */
 export function retroRefusal(
   plan: Plan | undefined,
@@ -189,11 +222,7 @@ export function retroRefusal(
     unsettled(plan, task, d)
       ? [
           `the retro of ${task} names a defect, ${i + 1}: ${d.text}`,
-          ...(openProposals(retro.proposals).some((p) => p.n === d.proposal)
-            ? [
-                `make its proposed fix a Task with: fleetctl retro make ${task} ${d.proposal}`,
-              ]
-            : []),
+          ...repairOf(task, retro.proposals, d),
         ]
       : [],
   );
@@ -210,11 +239,9 @@ function renderProposals(id: string, p: Proposals | undefined): string[] {
     "## Proposed follow-up work",
     ...p.list.flatMap((x) => [
       `${x.n}. ${x.text}`,
-      x.task !== undefined
-        ? `   Task ${x.task}`
-        : x.dropped
-          ? "   turned down"
-          : `   waits for the First Mate: fleetctl retro make ${id} ${x.n}, or fleetctl retro drop ${id} ${x.n}`,
+      isDecided(x)
+        ? `   ${x.task !== undefined ? `Task ${x.task}` : x.dropped ? "turned down" : `fixed by commit ${x.fixed}`}${x.like ? `, the same as ${x.like}` : ""}`
+        : `   waits for the First Mate: fleetctl retro make ${id} ${x.n}, or fleetctl retro drop ${id} ${x.n}${x.like ? ` (looks like ${x.like})` : ""}`,
     ]),
     "",
   ];

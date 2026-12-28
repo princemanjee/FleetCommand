@@ -25,14 +25,16 @@ export function agoText(at, now = Date.now()) {
 
 /**
  * One provider's windows as last read: { at (ms the reading was taken, or null), wins: [{ label, pct (left, 0 to 100),
- * reset (ms or null) }] (the windows still running, the main one first), ended: [label] (windows that ended since) }.
+ * reset (ms or null) }] (the windows still running, the main one first), ended: [label] (windows that ended since),
+ * undated (the program did not say when its figures were taken: `at` is null then, never the time we asked) }.
  * `entry` is `mp.limits.claude` or `.codex`; `checked` the time the window saved the reading.
  */
 export function limitWindows(key, entry, checked = null, now = Date.now()) {
-  const out = { at: ms(entry?.at) ?? ms(checked), wins: [], ended: [] };
+  const undated = Boolean(entry?.undated);
+  const out = { at: undated ? null : ms(entry?.at) ?? ms(checked), undated, wins: [], ended: [] };
   if (!entry?.ok) return out;
   const raw = key === "claude"
-    ? [["5 h", entry.five_hour], ["week", entry.seven_day]]
+    ? [["5 h", entry.five_hour], ["week", entry.seven_day], ...(Array.isArray(entry.models) ? entry.models : []).map((m) => [`${m.name} week`, m])]
     : [[winLabel(entry.primary?.window_minutes) || "limit", entry.primary], [winLabel(entry.secondary?.window_minutes) || "week", entry.secondary]];
   for (const [label, w] of raw) {
     if (!w) continue;
@@ -45,22 +47,23 @@ export function limitWindows(key, entry, checked = null, now = Date.now()) {
 
 /**
  * The status bar's words for one provider: { text, tip, pct (the main window's percent left, or null), stale }.
- * `r`: { name, err, at, wins, ended } (sidebar.js limitRows); `canRead`: whether this version can read the limits again.
+ * `r`: { name, err, signedOut, at, undated, wins, ended } (sidebar.js limitRows); `canRead`: whether this version can read
+ * the limits again. Only `signedOut` asks for a login: any other `err` is why the limit was not read.
  */
 export function limitFigure(r, { now = Date.now(), canRead = true } = {}) {
-  const signedOut = Boolean(r.err) && r.err !== "Checking…";
-  if (signedOut) return { text: `${r.name} log in`, tip: `${r.name}: ${r.err}`, pct: null, stale: false, signedOut: true };
+  if (r.signedOut) return { text: `${r.name} log in`, tip: `${r.name}: ${r.err}`, pct: null, stale: false, signedOut: true };
   const main = r.wins?.[0];
   const read = r.at != null ? agoText(r.at, now) : null;
-  const stale = r.at != null && now - r.at > STALE_MS;
+  const stale = Boolean(r.undated) || (r.at != null && now - r.at > STALE_MS);
   const why = canRead ? "" : "\nThis version has no command that reads the limits, so the figure is not renewed.";
   if (!main) {
     const ended = r.ended?.length ? `The last reading${read ? ` (${read})` : ""} was of a ${r.ended.join(" and ")} window that has ended since.` : r.err ?? "Not read yet.";
     return { text: `${r.name} limit: not read`, tip: `${r.name} usage limit\n${ended}${why}`, pct: null, stale: true, signedOut: false };
   }
   const lines = r.wins.map((w) => `${w.label}: ${Math.round(w.pct)}% left${w.reset ? `, resets ${agoUntil(w.reset, now)}` : ""}`);
+  const age = r.undated ? ", age not known" : stale ? `, read ${read}` : "";
   return {
-    text: `${r.name} ${main.label} ${Math.round(main.pct)}% left${stale ? `, read ${read}` : ""}`,
+    text: `${r.name} ${main.label} ${Math.round(main.pct)}% left${age}`,
     tip: `${r.name} usage limit: how much of each window is left\n${lines.join("\n")}${read ? `\nRead ${read}.` : ""}${stale ? " It may have changed since." : ""}${why}`,
     pct: main.pct, stale, signedOut: false,
   };
@@ -82,7 +85,7 @@ export function limitPanel(L, { now = Date.now(), canRead = true } = {}) {
       for (const x of w.wins) rows.push({ key, label: `${name} ${x.label}`, pct: x.pct });
       continue;
     }
-    const f = limitFigure({ name, err: e && !e.ok ? e.err : !L ? "Checking…" : null, at: w.at, wins: [], ended: w.ended }, { now, canRead });
+    const f = limitFigure({ name, err: e && !e.ok ? e.err : !L ? "Checking…" : null, signedOut: Boolean(e && !e.ok && e.signed_out), at: w.at, wins: [], ended: w.ended }, { now, canRead });
     rows.push({ key, text: f.text, tip: f.tip });
   }
   const oldest = ages.length ? Math.min(...ages) : null;

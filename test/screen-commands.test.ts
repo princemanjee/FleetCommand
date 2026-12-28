@@ -242,10 +242,8 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
       expect(`${a} ${b}: ${lib.engineHas(a, b)}`).toBe(`${a} ${b}: false`);
       expect(verbs.find((r) => r.hp === `${a} ${b}`)?.status).toBe("planned");
     }
-    for (const c of ["limits", "maintain"]) {
-      expect(lib.engineHas(c)).toBe(false);
-      expect(verbs.find((r) => r.hp === c)?.status).toBe("planned");
-    }
+    expect(lib.engineHas("maintain")).toBe(false);
+    expect(verbs.find((r) => r.hp === "maintain")?.status).toBe("planned");
     for (const kind of [
       "vm-add",
       "vm-import",

@@ -209,7 +209,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       );
       await loadMailbox();
       for (const s of await slugs()) await lib.loadProject(s);
-      await lib.hp(["limits"], {}, 30000);
+      // The usage limits are not part of this refresh: they have a timer of their own (test/limits-pages.test.ts).
     },
     header: async () => {
       for (const s of await slugs()) await lib.loadProject(s);

@@ -91,6 +91,7 @@ import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
+import { runLimitsCommand } from "./limits.ts";
 import { runLiveStoreCommand } from "./live-store-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
 import { runMailboxCommand } from "./mailbox.ts";
@@ -204,7 +205,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  commodore, consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
+  "  hp, hq, icon, import, install, land, lesson, limits, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, retro, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
@@ -903,6 +904,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "limits")
+    return runLimitsCommand(args.slice(1), { out, err });
   if (args[0] === "waste")
     return runWasteCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "spend")

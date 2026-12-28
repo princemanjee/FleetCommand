@@ -214,6 +214,7 @@ describe("the tab", () => {
     });
   });
   afterAll(() => {
+    keep.setBackupForTest(null);
     base.InputState.new = made;
     mock.setRecordElements(false);
     mock.sharedStore.delete("mp.planCmd");

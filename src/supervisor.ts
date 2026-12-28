@@ -14,7 +14,7 @@
 //         an idle live owner to renew or release.
 //       * Quiet working agent check: after 20 min with no normalized screen/task change, ask
 //         the agent if it is stuck; after 15 min more without change, escalate; after 5 min more save
-//         its work, end what is stuck and restart it once, and the next time ask the owner
+//         its work, end what is stuck and restart it once, and the next time ask the First Mate
 //         (task P10.SS1.SH1.T239, src/stuck.ts). The three times are fleet settings.
 //       * New task assignment nudge: an idle agent with a newly active assigned task is nudged.
 //       * Idle ready/assigned work nudge: an agent idle for >= 2 min with ready or assigned
@@ -1371,7 +1371,7 @@ export async function runSupervisorPass(
 
     /**
      * The last steps on an agent still stuck after the First Mate was woken: save its work, then end it
-     * for its one restart, or ask the owner. True when it was ended.
+     * for its one restart, or ask the First Mate. True when it was ended.
      */
     const wakeRemote = (agent: string, remote: string, sk: StuckState) => {
       sk.remoteTold = true;
@@ -1454,7 +1454,7 @@ export async function runSupervisorPass(
       }
       const last = lastDispatch(records, task, PLAT.platform);
       const { ended: again, endFailed } = stuckSoFar(records, task);
-      // It may be working, or nobody can say: it is left alone, its files too, and the owner is asked.
+      // It may be working, or nobody can say: it is left alone, its files too, and the First Mate is asked.
       const unseen =
         a.look === undefined
           ? "its processes could not be read"
@@ -1598,12 +1598,18 @@ export async function runSupervisorPass(
             busy: unseen === undefined && busy,
           }),
           noAuto: true,
+          // The First Mate decides, or passes it up to the owner (task P30.SS1.SH1.T82): `questionPass` wakes it.
+          levels: {
+            with: "orchestrator",
+            category: "routine",
+            asked: isoNow,
+          },
           source,
           reuse: (p) => openStuckHold(p, task),
         });
         await step(
           "decision",
-          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): put ${item.id} on the Decisions page`,
+          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): asked the First Mate what to do (${item.id})`,
           "stuck_decision",
           { decision: item.id },
         );
@@ -1699,7 +1705,7 @@ export async function runSupervisorPass(
       }
 
       // --- Rule D: Quiet/stuck working agent nudge (20 min), escalation (+15 min), then its work is
-      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the owner is asked.
+      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the First Mate is asked.
       const doing = mine.filter((x) => x.status === "doing");
       const screen = runtime.tails.get(key) ?? "";
       const actText = `${screenProgress(screen)}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
@@ -2064,7 +2070,7 @@ export async function runSupervisorPass(
       if (asleepOf(records, taskId) !== null) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
-      // Stuck twice: nothing starts it again until the owner answered (task P10.SS1.SH1.T239).
+      // Stuck twice: nothing starts it again until its question is answered (task P10.SS1.SH1.T239).
       if (waitsOnStuckHold(plan, records, taskId)) continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
       if (waitsOnOpenReport(history.reports)) continue;

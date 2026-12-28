@@ -3,6 +3,8 @@
 //
 //   - A new retro replaces the proposals that wait. One that was made a Task or turned down stays, so the same words
 //     are not proposed again. A number is never used twice, so an old message cannot name another finding.
+//   - In other words it is recognised by the retro's own call, which is given the decided findings with numbers
+//     ({@link decidedFindings}) and says which one a fix repeats. A defect is never settled that way.
 //   - The First Mate has one message for each Task. While its proposals wait undecided a new retro sends no second one;
 //     a message not delivered yet is replaced.
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
@@ -11,7 +13,9 @@ import { spacedockNameOf } from "./memory-filing.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 import {
   epicRetroOf,
+  isDecided,
   openProposals,
+  type Proposal,
   type Proposals,
   retroOf,
 } from "./retro-record.ts";
@@ -58,7 +62,10 @@ export function tasksFrom(plan: Plan, id: string, text: string): PlanItem[] {
   const recorded = new Set(
     plan.items.flatMap((i) =>
       (proposalsOf(i)?.list ?? []).flatMap((p) =>
-        p.task !== undefined && sameFinding(p.text, text) && near(i.id)
+        p.task !== undefined &&
+        p.like === undefined &&
+        sameFinding(p.text, text) &&
+        near(i.id)
           ? [p.task]
           : [],
       ),
@@ -76,34 +83,133 @@ export function tasksFrom(plan: Plan, id: string, text: string): PlanItem[] {
     .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
 }
 
-/** What became of one finding: its number, and the Task it is or that it was turned down. */
-export interface Proposed {
-  n: number;
-  task?: string;
-  dropped?: true;
+const MAX_DECIDED = 40;
+
+/** A finding that was decided before, as the retro's call is told of it. */
+export interface Decided {
+  finding: string;
+  /** "Task <id>", "turned down" or "fixed by commit <commit>". */
+  decision: string;
+  by: Pick<Proposal, "task" | "dropped" | "fixed">;
+  /** Where it was decided, in words. */
+  where: string;
+  /** The proposal's number, when the retro's own item holds it. */
+  own?: number;
+  /** Of the item or one above it. Another Task's decision is only a hint: the finding is proposed all the same. */
+  line: boolean;
 }
+
+/**
+ * What was decided already for the retro of `id`: by itself, above it, and then elsewhere in its Planet, so the epic
+ * retro knows of a decision in other words. Proposals made a Task or turned down, settled defects, and the Tasks the
+ * plan holds from a retro. Pure.
+ */
+export function decidedFindings(plan: Plan, id: string): Decided[] {
+  const line = lineOf(plan, id);
+  const planet = plan.items.find(
+    (i) => i.level === "epic" && line.has(i.id),
+  )?.id;
+  const inPlanet = (other: string) =>
+    planet !== undefined && lineOf(plan, other).has(planet);
+  const found: Decided[] = [];
+  const add = (
+    at: string,
+    finding: string,
+    by: Decided["by"],
+    where: string,
+    own?: number,
+  ) => {
+    if (!line.has(at) && !inPlanet(at)) return;
+    const decision =
+      by.task !== undefined
+        ? `Task ${by.task}`
+        : by.fixed !== undefined
+          ? `fixed by commit ${by.fixed}`
+          : "turned down";
+    if (found.some((d) => d.finding === finding && d.decision === decision))
+      return;
+    found.push({
+      finding,
+      decision,
+      by,
+      where,
+      ...(own === undefined ? {} : { own }),
+      line: line.has(at),
+    });
+  };
+  for (const i of plan.items) {
+    for (const p of proposalsOf(i)?.list ?? []) {
+      // One closed by likeness only repeats another's words, unless it was a defect's, which a later run forgets.
+      if (!isDecided(p) || (p.like && !p.like.startsWith("defect "))) continue;
+      const by = p.dropped
+        ? { dropped: true as const }
+        : p.task !== undefined
+          ? { task: p.task }
+          : { fixed: p.fixed };
+      add(
+        i.id,
+        p.text,
+        by,
+        p.like ?? `proposal ${p.n} of ${i.id}`,
+        i.id === id ? p.n : undefined,
+      );
+    }
+    for (const [at, d] of (retroOf(i)?.defects ?? []).entries()) {
+      const by =
+        d.fix !== undefined
+          ? { fixed: d.fix }
+          : d.followUp !== undefined
+            ? { task: d.followUp }
+            : undefined;
+      if (by) add(i.id, d.text, by, `defect ${at + 1} of ${i.id}`);
+    }
+    const m = /^From the retro of (\S+): (.+)/.exec(i.desc);
+    if (i.level === "task" && m !== null)
+      add(m[1] as string, m[2] as string, { task: i.id }, `Task ${i.id}`);
+  }
+  return found
+    .sort(
+      (a, b) =>
+        Number(b.own !== undefined) - Number(a.own !== undefined) ||
+        Number(b.line) - Number(a.line),
+    )
+    .slice(0, MAX_DECIDED);
+}
+
+/** What became of one finding: its number, and the Task it is or that it was turned down. */
+export type Proposed = Pick<
+  Proposal,
+  "n" | "text" | "task" | "dropped" | "fixed" | "like"
+>;
 
 /** The proposals of `id` after a new retro found `found`, and what each of those is now. Pure. */
 export function propose(
   plan: Plan,
   id: string,
   had: Proposals | undefined,
-  found: readonly { text: string; from?: string }[],
+  found: readonly { text: string; from?: string; repeats?: Decided }[],
 ): { proposals?: Proposals; each: Proposed[] } {
   const before = had?.list ?? [];
-  const list = before.filter((p) => p.task !== undefined || p.dropped);
+  const list = before.filter(isDecided);
   let last = had?.last ?? 0;
-  const each = found.map((f) => {
+  const each = found.map(({ repeats, ...f }) => {
     let p = list.find((x) => sameFinding(x.text, f.text));
-    if (p === undefined) {
-      const task = tasksFrom(plan, id, f.text)[0]?.id;
+    if (p !== undefined) return p;
+    const task = tasksFrom(plan, id, f.text)[0]?.id;
+    const like = task === undefined ? repeats : undefined;
+    if (like?.line) {
+      const own = list.find((x) => x.n === like.own);
+      if (own !== undefined) return own;
+      p = { n: ++last, ...f, ...like.by, like: like.where };
+    } else {
       p = before.find((x) => sameFinding(x.text, f.text)) ?? {
         n: ++last,
         ...f,
       };
       if (task !== undefined) p = { ...p, task };
-      list.push(p);
+      if (like) p = { ...p, like: `${like.where}, ${like.decision}` };
     }
+    list.push(p);
     return p;
   });
   if (last === 0) return { each };
@@ -115,12 +221,14 @@ export function propose(
   return { proposals: { last, list, ...(told ? { told } : {}) }, each };
 }
 
-export const proposedText = (p: Proposed): string =>
-  p.task !== undefined
-    ? `Task ${p.task}`
-    : p.dropped
-      ? `proposal ${p.n}, turned down`
-      : `proposal ${p.n}`;
+export function proposedText(p: Proposed): string {
+  const same = p.like ? `, the same as ${p.like}` : "";
+  if (p.task !== undefined) return `Task ${p.task}${same}`;
+  if (p.dropped) return `proposal ${p.n}, turned down${same}`;
+  if (p.fixed !== undefined)
+    return `proposal ${p.n}, fixed by commit ${p.fixed}${same}`;
+  return `proposal ${p.n}${p.like ? `, looks like ${p.like}` : ""}`;
+}
 
 /**
  * Tell the First Mate what the retro of `item` proposes, the way it is told a retro's lessons: a wake. True when one
@@ -159,7 +267,10 @@ export function tellProposals(
     state: "proposals",
     line: [
       `the retro of ${item.id} in ${name} proposes follow-up work; none of it is in the plan.`,
-      ...open.map((p) => `${p.n}. ${p.text.replace(/[.\s]+$/, "")}.`),
+      ...open.map(
+        (p) =>
+          `${p.n}. ${p.text.replace(/[.\s]+$/, "")}${p.like ? ` (looks like ${p.like})` : ""}.`,
+      ),
       ...(made.length === 0
         ? []
         : [`Made Tasks from it before: ${made.join(", ")}.`]),

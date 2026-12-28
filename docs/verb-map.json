@@ -140,9 +140,9 @@
       "args": "",
       "hpOutput": "json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }",
       "fleetctl": "fleetctl limits --json",
-      "output": "json: the same shape",
-      "status": "planned",
-      "note": "the provider usage limits of the sidebar; read from the provider's local login and session logs, the token never leaves the machine"
+      "output": "json: the same shape, each window with left beside used; claude also has models: [{ name, used, left, resets_at }] and undated: true when the time of the figures is not known; one that was not read is { ok: false, err, signed_out? }",
+      "status": "implemented",
+      "note": "the usage limits in the status bar and on the Dashboard; Claude Code and Codex are asked for them with their own sign-in (no model request, no token or key read), at most once a minute on a machine"
     },
     {
       "hp": "lock",

@@ -499,7 +499,6 @@ describe("fleet-view layout and mod", () => {
       ["lock", "vm1", "r"],
       ["unlock", "vm1"],
       ["mr", "show", "u"],
-      ["limits"],
       ["maintain"],
       ["nudges", "flush"],
       ["install"],
