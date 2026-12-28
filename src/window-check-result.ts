@@ -38,7 +38,7 @@ import {
   LIMITS,
   LOOKS,
 } from "./window-check.ts";
-import { type ButtonRule, RULES } from "./window-check-buttons.ts";
+import { type ButtonRule, notSeenText, RULES } from "./window-check-buttons.ts";
 import { PAGE_LINES } from "./window-check-list.ts";
 
 export const WINDOW_CHECK_EVENT = "task.window_check";
@@ -579,8 +579,11 @@ export interface Judged {
   list?: string;
 }
 
-const whatOf = (key: string): string =>
-  String((JSON.parse(key) as string[])[4]);
+const nameOf = (key: string): { name: string; what: string } => {
+  const k = JSON.parse(key) as string[];
+  return { name: String(k[2]), what: String(k[4]) };
+};
+const whatOf = (key: string): string => nameOf(key).what;
 
 /**
  * What the runs on one commit leave open. `pages` are the pages a change touches; undefined: every page, and the frame's
@@ -636,8 +639,13 @@ export function judgeRuns(
                 : `${l.title} (${LOOKS.find((x) => `@${x.id}` === look)?.name})`,
           });
     const pressed = new Set(rows.flatMap((x) => x.row.pressed));
+    // A run that looked for a button and did not find it says so in a finding, and that finding is judged below: it
+    // needs a line with an open Task. Asked for here as well, no line could ever cover it.
+    const lookedFor = new Set(
+      of(l.id).flatMap((x) => x.row.findings.map((f) => f.text)),
+    );
     for (const b of l.buttons)
-      if (!pressed.has(b))
+      if (!pressed.has(b) && !lookedFor.has(notSeenText(nameOf(b))))
         noButton.push({ page: l.id, title: l.title, what: whatOf(b) });
   }
 

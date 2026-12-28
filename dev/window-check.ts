@@ -25,7 +25,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -68,6 +70,7 @@ import {
   LIMITS,
   LOOKS,
   machineRunOn,
+  type PageSpec,
   type Part,
   partName,
   renderReport,
@@ -112,6 +115,18 @@ import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
 import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
+import {
+  frameRules,
+  joinRecords,
+  RECORD,
+  type RunRecord,
+  readRecord,
+  SHARE,
+  type Share,
+  shareOut,
+  thisShare,
+  writeRecord,
+} from "./window-check-split.ts";
 import { feedStoreOver } from "./window-check-store.ts";
 import { viaCommand } from "./window-check-via.ts";
 
@@ -145,7 +160,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--split <windows>] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --split shares the pages out over that many hidden windows side by side, each on a fleet of its own, and judges them together. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -163,6 +178,17 @@ export function badDaysAsked(argv: string[]): string[] | undefined {
     ? []
     : next.split(",").filter(Boolean);
 }
+
+/** What must be in no picture and no report: this computer's name, and the person's name and home folder. */
+const neverShown = (): string[] =>
+  [
+    ...new Set([
+      hostname(),
+      hostname().split(".")[0] ?? "",
+      userInfo().username,
+      homedir(),
+    ]),
+  ].filter((s) => s.trim().length >= 4);
 
 /** Nothing of this computer goes into a report: the run's folder is named as such. */
 function cleaned(text: string, tree: string, never: string[]): string {
@@ -263,6 +289,7 @@ export async function runWindowCheck(
     "--button",
     "--keep",
     "--bad-days",
+    "--split",
   ];
   const unknown = argv.find(
     (a, i) =>
@@ -344,6 +371,21 @@ export async function runWindowCheck(
     }
     return process.env[STORE] ? storeProgram() : inner(argv, io);
   }
+  if (argv.includes("--split")) {
+    const n = Number(option(argv, "--split"));
+    if (
+      !Number.isInteger(n) ||
+      n < 1 ||
+      n > 16 ||
+      argv.includes("--bad-days")
+    ) {
+      io.err(
+        "window check: --split takes a number of windows from 1 to 16, and does not go with --bad-days",
+      );
+      return 2;
+    }
+    return runSplit(argv, n, io);
+  }
   const platform = process.platform as Platform;
   const hc = resolveProgram("hc", {
     platform,
@@ -417,16 +459,7 @@ export async function runWindowCheck(
     FLEET_WINDOW_CHECK_HOST: HERE,
     // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
     // them in every page's words.
-    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(
-      [
-        ...new Set([
-          hostname(),
-          hostname().split(".")[0] ?? "",
-          userInfo().username,
-          homedir(),
-        ]),
-      ].filter((s) => s.trim().length >= 4),
-    ),
+    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(neverShown()),
     PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
     HOME: home,
     USERPROFILE: home,
@@ -752,6 +785,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const app = process.env.HERDR_APP_PATH as string;
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
+  // One window of several (--split): it does its share, and does not judge.
+  const share = thisShare();
   const looks = (option(argv, "--look") ?? "plain,dark").split(",");
   const onlyButtons = option(argv, "--button")?.split(",").filter(Boolean);
   const pressing = option(argv, "--press") ?? (only ? "page" : "all");
@@ -1547,12 +1582,12 @@ local_allowed = false
     await sleep(10_000); // the window's first read of the store, as after a start
 
     // ---- every page
-    const allPages = pagesFor({
-      shop: SHOP,
-      here: HERE,
-      ...(win ? { kind: "PC" } : {}),
-    });
-    const pages = allPages.filter((p) => !only || only.includes(p.id));
+    const allPages = allRows();
+    const pages = allPages.filter(
+      (p) =>
+        (!only || only.includes(p.id)) &&
+        (share === undefined || share.pages.includes(p.id)),
+    );
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
     /** What Herdr has open over the window (dialogs, menus, notices), by the name of the mod that draws it. */
@@ -1739,6 +1774,21 @@ local_allowed = false
       return code;
     }
 
+    /**
+     * CPU, RAM and Disk in the status bar come some seconds after a window or a look is new, whatever page is open.
+     * They are waited for before the first page, for a minute at most; a dash that is still there is a finding.
+     */
+    const readingsThere = async () => {
+      for (const until = Date.now() + 60_000; Date.now() < until; ) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const bar = (await words()).find((p) => p.part === "status");
+        if (bar && !bar.words.some((w) => /^(CPU|RAM|Disk) [–—-]$/.test(w)))
+          return;
+        await sleep(1000);
+      }
+      note("CPU, RAM and Disk were not in the status bar after a minute");
+    };
+    await readingsThere();
     for (const spec of pages) {
       results.push({ spec, captures: await visit(spec) });
       io.out(`  ${spec.title}`);
@@ -1753,9 +1803,13 @@ local_allowed = false
       no?: string;
     }[] = [];
     const modDir = join(appHome, "mods", "fleet-view");
-    const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
+    const faults = WINDOW_FAULTS.filter((f) =>
+      share === undefined
+        ? !only || only.includes(f.page)
+        : share.faults.includes(f.id),
+    );
     for (const fault of faults) {
-      const spec = pages.find((p) => p.id === fault.page);
+      const spec = allPages.find((p) => p.id === fault.page);
       const file = join(modDir, fault.file);
       const was = readFileSync(file, "utf8");
       const now = putFault(was, fault);
@@ -1811,6 +1865,7 @@ local_allowed = false
       // A layout switch builds every part again and each reads again. Nothing more is waited for than these ten
       // seconds: a part that still says "reading…" after them is seen by the rules, on the page where it is.
       await sleep(10_000);
+      await readingsThere();
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({
@@ -2287,9 +2342,13 @@ local_allowed = false
     // closed), and everything above was read before that.
     const buttons = new Map<string, ButtonsRow>();
     if (pressing !== "none") {
+      // In a window just opened, not in one whose look was switched back: after a switch the pages that keep a text
+      // box (Limits, a machine's Settings) could not be drawn, and none of their buttons could be pressed.
       if (looks.some((l) => LOOKS.some((x) => x.id === l))) {
         sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
         await sleep(5000);
+        await closeWindow();
+        await openWindow();
       }
       const pressFile = join(dirname(wordsFile), "window-press.json");
       const openedFile = join(tree, "opened.log");
@@ -2374,6 +2433,7 @@ local_allowed = false
         { page: "machines", part: "view", name: "mp-mo-none-act" },
         { page: "project-agents", part: "view", name: "mp-agb-clear" },
         { page: "project-plan", part: "view", name: "mp-plan-dno-*" },
+        { page: "project-tasks", part: "view", name: "mp-tm-kanban" },
         { page: "map", part: "view", name: "mp-map-card-x" },
         { page: "map", part: "view", name: "mp-map-past-x" },
         { page: "map", part: "view", name: "mp-map-legend-x" },
@@ -2395,8 +2455,15 @@ local_allowed = false
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
         for (let i = 0; i < 4; i++) {
+          const parts = await look();
+          // The tour is ended by its own ×: closed any other way, its made-up projects stay in the window.
+          if (parts.some((p) => p.part === "tour")) {
+            await press({ part: "tour", name: "mp-tour-x" });
+            await sleep(1000);
+            continue;
+          }
           const over =
-            (await look()).some((p) => OVER.includes(p.part)) ||
+            parts.some((p) => OVER.includes(p.part)) ||
             overlaysNow().some((o) => o !== "fleet-view");
           if (!over) break;
           sh(app, ["do", "overlay.close"]);
@@ -2442,7 +2509,8 @@ local_allowed = false
           return [];
         }
       };
-      let shotN = 0;
+      // Each window's pictures have numbers of their own: the pictures of all of them end in one folder.
+      let shotN = (share === undefined ? 0 : share.n) * 1000;
       const pressAll = async (
         id: string,
         spec: PageOf,
@@ -2479,6 +2547,12 @@ local_allowed = false
             );
             const control = found[0];
             if (control === undefined && !last && step.maybe) continue;
+            if (
+              step.unless !== undefined &&
+              findAll(await look(), { part: step.part, name: step.unless })
+                .length > 0
+            )
+              continue;
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
               else
@@ -2550,11 +2624,14 @@ local_allowed = false
             shots.push(before, after);
           }
         };
-        const mine = RULES.filter(
+        const lines =
+          id === "frame"
+            ? frameRules().slice(...(share?.frame ?? [0]))
+            : RULES.filter((r) => r.page === id);
+        const mine = lines.filter(
           (r) =>
-            r.page === id &&
-            (onlyButtons === undefined ||
-              onlyButtons.some((n) => n === r.name || named(n, r.name))),
+            onlyButtons === undefined ||
+            onlyButtons.some((n) => n === r.name || named(n, r.name)),
         );
         // What uses itself up or stays open is pressed after the others.
         mine.sort((a, b) => (a.late ?? 0) - (b.late ?? 0));
@@ -2600,8 +2677,15 @@ local_allowed = false
         await pressAll(r.spec.id, r.spec as PageOf, r.captures);
       // What stands around every page is pressed on a project's page: there the side list and the chat are open.
       const project = allPages.find((p) => p.id === "project-overview");
-      if (pressing !== "page" && project !== undefined)
+      const [from, to] = share?.frame ?? [0, 1];
+      if (pressing !== "page" && project !== undefined && to > from) {
+        // In a window just opened: what the pages' own presses left (a filter, a folded list) is not in its way.
+        if (pressing !== "frame") {
+          await closeWindow();
+          await openWindow();
+        }
         await pressAll("frame", project, []);
+      }
     }
 
     await end();
@@ -2622,9 +2706,79 @@ local_allowed = false
       }
       note(`the text reader read ${read.size} of ${last.length} pictures`);
     }
-    // ---- the app's own list of pages: one it has and the check has no row for is a red row
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");
+    const record: RunRecord = {
+      tree,
+      notes,
+      runFaults,
+      ...(appPages === undefined ? {} : { appPages }),
+      truth,
+      known,
+      agents,
+      results,
+      inLooks,
+      broken,
+      buttons,
+    };
+    // One window of several says what it saw, and the first program judges them all together.
+    if (share !== undefined) writeRecord(join(out, RECORD), record);
+    else failed = judge([record], { argv, out, never, io, note });
+  } catch (e) {
+    failed = failed || 1;
+    io.err(
+      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
+    );
+  } finally {
+    await end();
+  }
+  return failed ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The judgement, of one window's record or of several.
+
+/** Every page the check has a row for, in the order they are visited. */
+const allRows = () =>
+  pagesFor({ shop: SHOP, here: HERE, ...(win ? { kind: "PC" } : {}) });
+
+/** Judge what the windows saw, write the report, and say how many findings no line covers. */
+function judge(
+  records: RunRecord[],
+  o: {
+    argv: string[];
+    out: string;
+    never: string[];
+    io: CheckIo;
+    note: (s: string) => void;
+    /** What failed outside every window: a share that gave no record. */
+    faults?: string[];
+  },
+): number {
+  const { out, never, io, note } = o;
+  const only = option(o.argv, "--page")?.split(",");
+  const allPages = allRows();
+  const pages = allPages.filter((p) => !only || only.includes(p.id));
+  const {
+    trees,
+    notes,
+    appPages,
+    truth,
+    known,
+    agents,
+    results,
+    inLooks,
+    broken,
+    buttons,
+    ...rest
+  } = joinRecords(
+    records,
+    allPages.map((p) => p.id),
+  );
+  const runFaults = [...(o.faults ?? []), ...rest.runFaults];
+  let failed = 0;
+  {
+    // ---- the app's own list of pages: one it has and the check has no row for is a red row
     const noRow = only ? [] : uncovered(appPages, pages);
     for (const p of noRow)
       results.push({
@@ -2634,6 +2788,8 @@ local_allowed = false
           go: "",
         },
         captures: [],
+        truth,
+        known,
       });
     const report = judgeRun(results, truth, known);
     // Each other look is judged by itself, with a frame row of its own.
@@ -2678,7 +2834,8 @@ local_allowed = false
         rule: "interrupted",
         second: 0,
         part: "log",
-        text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
+        text: `the window's log says "interrupted"`,
+        detail: `${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
       });
     // The check, tested on itself: the reviewer's breaks are put into the record of every page, one at a time, and
     // the check must turn red for each. A break it does not see fails the run.
@@ -2692,7 +2849,7 @@ local_allowed = false
       .map((r) => ({
         page: r.spec.title,
         // A break a page has nothing for (a header, where the chat covers it) is left out: neither seen nor missed.
-        breaks: selfTest(r.spec, r.captures, truth, known).filter(
+        breaks: selfTest(r.spec, r.captures, r.truth, r.known).filter(
           (b) => !b.skipped,
         ),
       }));
@@ -2740,7 +2897,7 @@ local_allowed = false
           b.fault,
           of(report.rows),
           of(
-            judgeRun([{ spec: b.spec, captures: b.captures }], truth, known)
+            judgeRun([{ spec: b.spec, captures: b.captures }], b.truth, b.known)
               .rows,
           ),
         );
@@ -2790,7 +2947,8 @@ local_allowed = false
     const held = holdKnown(report.rows, listed, readPlanTasks());
     if (only) held.gone = [];
     failed = heldPasses(held) ? 0 : held.fresh.length + held.unproven.length;
-    const clean = (s: string) => cleaned(s, tree, never);
+    const clean = (s: string) =>
+      trees.reduce((t, tree) => cleaned(t, tree, never), s);
     // The window's own log lies beside the report: the same goes for it.
     const logFile = join(out, "window-output.log");
     if (existsSync(logFile))
@@ -2858,14 +3016,139 @@ local_allowed = false
         ? `the run passes: every fault, and everything not proven, is named in the known-faults file with an open Task (${held.used.length} lines used, ${held.gone.length} gone, ${held.bad.length} bad lines)`
         : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven and not listed (${held.gone.length} lines gone, ${held.bad.length} bad lines)`,
     );
-  } catch (e) {
-    failed = failed || 1;
-    io.err(
-      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
-    );
-  } finally {
-    await end();
   }
+  return failed;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One check in several windows side by side.
+
+async function runSplit(
+  argv: string[],
+  n: number,
+  io: CheckIo,
+): Promise<number> {
+  const t0 = Date.now();
+  const only = option(argv, "--page")?.split(",").filter(Boolean);
+  const press = (option(argv, "--press") ?? (only ? "page" : "all")) as
+    | "page"
+    | "frame"
+    | "all"
+    | "none";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const out = resolve(
+    option(argv, "--out") ?? join(".fleet", "window-check", stamp),
+  );
+  mkdirSync(out, { recursive: true });
+  const shares = shareOut(
+    n,
+    allRows()
+      .map((p) => p.id)
+      .filter((id) => !only || only.includes(id)),
+    {
+      press,
+      faults: WINDOW_FAULTS.filter((f) => !only || only.includes(f.page)).map(
+        (f) => f.id,
+      ),
+    },
+  );
+  // What each window is asked: the same as the whole check, without the split and with a folder of its own.
+  const rest = argv.filter(
+    (a, i) =>
+      !["--split", "--out"].includes(a) &&
+      !["--split", "--out"].includes(argv[i - 1] ?? ""),
+  );
+  const notes: string[] = [];
+  const note = (s: string) => {
+    notes.push(s);
+    io.out(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}`);
+  };
+  const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+  const kids = new Set<ReturnType<typeof spawn>>();
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    process.on(sig, () => {
+      for (const k of kids) k.kill(sig);
+    });
+  const dirOf = (s: Share) => join(out, `window-${s.n}`);
+  await Promise.all(
+    shares.map(
+      (share) =>
+        new Promise<void>((done) => {
+          note(
+            `window ${share.n} of ${share.of}: ${share.pages.length} pages, ${share.frame[1] - share.frame[0]} buttons of the frame, ${share.faults.length} faults put in`,
+          );
+          const kid = spawn(
+            cmd,
+            [...pre, "window", "check", ...rest, "--out", dirOf(share)],
+            {
+              env: { ...process.env, [SHARE]: JSON.stringify(share) },
+              stdio: ["ignore", "pipe", "pipe"],
+              windowsHide: true,
+            },
+          );
+          kids.add(kid);
+          const say = (to: (l: string) => void) => {
+            let left = "";
+            return (b: Buffer) => {
+              const lines = `${left}${b}`.split("\n");
+              left = lines.pop() ?? "";
+              for (const l of lines) to(`${share.n}| ${l}`);
+            };
+          };
+          kid.stdout.on("data", say(io.out));
+          kid.stderr.on("data", say(io.err));
+          const over = (how: string) => {
+            kids.delete(kid);
+            note(`window ${share.n} of ${share.of} is over: ${how}`);
+            done();
+          };
+          kid.on("close", (c) => over(`it ended with ${c}`));
+          kid.on("error", (e) => over(e.message));
+        }),
+    ),
+  );
+  // Everything the windows saw goes into one folder: the pictures, the logs, and one report.
+  const specs = new Map<string, PageSpec>();
+  for (const p of allRows()) {
+    specs.set(p.id, p);
+    for (const l of LOOKS) specs.set(`${p.id}@${l.id}`, inLook(p, l));
+  }
+  const records: RunRecord[] = [];
+  const faults: string[] = [];
+  let log = "";
+  for (const share of shares) {
+    const dir = dirOf(share);
+    try {
+      records.push(readRecord(join(dir, RECORD), specs));
+    } catch (e) {
+      faults.push(
+        `window ${share.n} of ${share.of} gave no record, so its pages were not checked: ${share.pages.join(", ")} (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    if (!existsSync(dir)) continue;
+    const own = join(dir, "window-output.log");
+    if (existsSync(own)) log += readFileSync(own, "utf8");
+    for (const f of readdirSync(dir))
+      if (f.endsWith(".png")) renameSync(join(dir, f), join(out, f));
+    rmSync(dir, { recursive: true, force: true });
+  }
+  writeFileSync(join(out, "window-output.log"), log);
+  if (records.length === 0) {
+    for (const f of faults) io.err(`window check: ${f}`);
+    return 1;
+  }
+  const first = records[0] as RunRecord;
+  first.notes.unshift(...notes);
+  const failed = judge(records, {
+    argv,
+    out,
+    never: neverShown().map((s) => s.toLowerCase()),
+    io,
+    note,
+    faults,
+  });
+  note(`the check in ${shares.length} windows is over`);
+  io.out(`Report: ${join(out, "report.html")}`);
   return failed ? 1 : 0;
 }
 

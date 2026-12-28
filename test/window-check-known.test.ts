@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Finding,
+  faultKey,
   heldPasses,
   holdKnown,
   type KnownFault,
@@ -15,6 +16,7 @@ import {
   renderReport,
   rowVerdict,
 } from "../src/window-check.ts";
+import { notSeenText } from "../src/window-check-buttons.ts";
 import { type CheckResult, judgeRuns } from "../src/window-check-result.ts";
 
 const finding = (text: string, more: Partial<Finding> = {}): Finding => ({
@@ -173,6 +175,57 @@ describe("window check: the known-faults file", () => {
         passes: gate.passes,
       });
     }
+  });
+
+  test("a line of yesterday still names today's finding: days, times and shares do not count", () => {
+    const text = (day: string, month: string) =>
+      `"${day} to 2026-12-28 · 6 requests" (${month}) at 04:39:16, 36%`;
+    const at = { page: "project-overview", part: "view" };
+    expect(faultKey({ ...at, text: text("2026-12-22", "Dec 22") })).toBe(
+      faultKey({ ...at, text: text("2026-12-23", "Dec 23") }),
+    );
+    expect(faultKey({ ...at, text: "6 requests" })).not.toBe(
+      faultKey({ ...at, text: "7 requests" }),
+    );
+  });
+
+  test("a button that was looked for and not found needs a line, and a line is enough", () => {
+    const key = JSON.stringify(["bugs", "view", "mp-x", "", "The x"]);
+    const text = notSeenText({ name: "mp-x", what: "The x" });
+    const gate = (found: boolean, lines: KnownFault[]) =>
+      judgeRuns(
+        [
+          {
+            file: "a",
+            name: "a",
+            text: "",
+            result: {
+              listed: [{ id: "bugs", title: "Bugs", buttons: [key] }],
+              rows: ["bugs", "bugs@plain", "bugs@dark"].map((id) => ({
+                id,
+                title: id,
+                picture: { file: "p", sha256: "", bytes: 1 },
+                pressed: [],
+                findings:
+                  id === "bugs" && found
+                    ? [{ part: "view", text, unproven: true }]
+                    : [],
+              })),
+            } as unknown as CheckResult,
+          },
+        ],
+        ["bugs"],
+        { lines },
+        { "P30.SS2.SH2.T2": "backlog" },
+      );
+    const listed = line("bugs", text, { part: "view" });
+    // Never looked for: no line covers that.
+    expect(gate(false, [listed]).noButton.map((b) => b.what)).toEqual([
+      "The x",
+    ]);
+    expect(gate(true, []).passes).toBe(false);
+    expect(gate(true, []).fresh.length).toBe(1);
+    expect(gate(true, [listed]).passes).toBe(true);
   });
 
   test("a fault of the run itself is never excused", () => {

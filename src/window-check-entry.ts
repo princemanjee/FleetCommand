@@ -27,9 +27,12 @@ export async function runWindowCheckEntry(
   const mod = (await import(pathToFileURL(entry).href)) as {
     runWindowCheck: (args: string[], io: Io) => Promise<number>;
   };
-  // The check starts itself twice more through this same command, on its throwaway fleet: only the first run records.
+  // The check starts itself more than once through this same command, on its throwaway fleets and for each window of a
+  // split check: only the first run records.
   const again =
-    process.env.FLEET_WINDOW_CHECK_TREE || process.env.FLEET_WINDOW_CHECK_STORE;
+    process.env.FLEET_WINDOW_CHECK_TREE ||
+    process.env.FLEET_WINDOW_CHECK_STORE ||
+    process.env.FLEET_WINDOW_CHECK_SHARE;
   if (again || args.includes("--help") || args.includes("-h"))
     return mod.runWindowCheck(args, io);
   // The folder is chosen here and handed on: the report the landing gate's result is made of lies in it.

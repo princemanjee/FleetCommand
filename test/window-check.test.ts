@@ -96,7 +96,9 @@ describe("a filter's count against the rows under it", () => {
       rule: "unstable",
       second: 10,
       part: "view",
-      text: 'the page did not give the same answer when visited again (plain look). Only the first time: red: grey bars after 10 seconds. Only the second time: red: it says "Checking…"',
+      text: "the page did not give the same answer when visited again (plain look)",
+      detail:
+        'only the first time: red: grey bars after 10 seconds. only the second time: red: it says "Checking…"',
     });
   });
   test("a line of totals is held against the rows under it: 7 commanders above 3 listed is wrong", () => {
@@ -441,9 +443,11 @@ describe("window check: what fails a page", () => {
       ["map", []],
       ["topology", []],
     ]);
+    // Which of the bar's readings is late, and on which page, is chance: one finding, the same words.
     expect(rows[0]?.findings[0]?.text).toBe(
-      'the status bar shows "CPU –" after 10 seconds',
+      "the status bar shows a dash for a value",
     );
+    expect(rows[0]?.findings[0]?.detail).toBe('"CPU –"');
     expect(rows[0]?.findings[0]?.on).toBe("on 2 of 3 pages: Bugs, Map");
     expect(rows.map((r) => r.frame)).toEqual([undefined, 1, 1, 0]);
   });
@@ -581,9 +585,10 @@ describe("window check: green only when everything was proven", () => {
     expect(row(more)[1]?.findings.map((f) => [f.level, f.text])).toEqual([
       [
         "unproven",
-        '1 number in the page (bugs) with no expected value: "7 runs"',
+        'numbers in the page (bugs) with no expected value: "# runs"',
       ],
     ]);
+    expect(row(more)[1]?.findings[0]?.detail).toBe('1: "7 runs"');
     const bare: PageSpec = { id: "bugs", title: "Bugs", go: "fleet-view.bugs" };
     expect(verdicts(proven(["Bugs"]), bare)).toEqual(["green", "not proven"]);
     const { read: _read, ...unread } = proven();

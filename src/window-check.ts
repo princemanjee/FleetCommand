@@ -35,6 +35,7 @@ import {
   staleBesideLive,
   type Truth,
   textsInPicture,
+  withoutFigures,
 } from "./window-check-proof.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
@@ -180,7 +181,10 @@ export interface Finding {
   rule: Rule;
   second: number;
   part: string;
+  /** What is wrong, in words that are the same in every run: a known-faults line names them exactly. */
   text: string;
+  /** What belongs to it and differs from one run to the next: a list of names, a count, what the reader read. */
+  detail?: string;
   /** "unproven": nothing wrong was seen, but it could not be proven right. Left out: wrong (red). */
   level?: "unproven";
   /** The Task that will fix it, when the known-faults file lists this fault: it stays red and does not fail the run. */
@@ -790,11 +794,24 @@ export function provePage(
   const out: Finding[] = [];
   const proven: string[] = [];
   const seen = new Set<string>();
-  const open = (rule: Rule, c: Capture, part: string, text: string) => {
+  const open = (
+    rule: Rule,
+    c: Capture,
+    part: string,
+    text: string,
+    detail?: string,
+  ) => {
     const key = `open|${rule}|${part}|${text}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ rule, second: c.second, part, text, level: "unproven" });
+    out.push({
+      rule,
+      second: c.second,
+      part,
+      text,
+      ...(detail === undefined ? {} : { detail }),
+      level: "unproven",
+    });
   };
   // A rule is said once for each part; `more` keeps two findings of one rule apart (slow at 3 s, not whole at 10 s).
   const add = (
@@ -803,11 +820,18 @@ export function provePage(
     part: string,
     text: string,
     more = "",
+    detail?: string,
   ) => {
     const key = `${rule}|${part}|${rule === "count" ? text : more}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ rule, second: c.second, part, text });
+    out.push({
+      rule,
+      second: c.second,
+      part,
+      text,
+      ...(detail === undefined ? {} : { detail }),
+    });
   };
   for (const c of captures) {
     const atLimit = c.second >= LIMITS.complete;
@@ -956,7 +980,21 @@ export function provePage(
           );
         } else if (isDash(w)) dashes.push(`"${w.trim()}"`);
       });
-      if (dashes.length === 1 && !/^"[^"]* [–—-]"$/.test(dashes[0] as string))
+      // The bar's own readings (CPU, RAM, Disk) come when they come: the check waited for them, and which are still
+      // missing on which page is chance. So it is one finding of the frame, in the same words wherever it was seen.
+      if (p.part === "status" && dashes.length > 0)
+        add(
+          "no value",
+          c,
+          p.part,
+          "the status bar shows a dash for a value",
+          "",
+          [...new Set(dashes)].join(", "),
+        );
+      else if (
+        dashes.length === 1 &&
+        !/^"[^"]* [–—-]"$/.test(dashes[0] as string)
+      )
         add(
           "no value",
           c,
@@ -1212,13 +1250,12 @@ export function provePage(
           "number",
           c,
           p.part,
-          `${n.open.length} number${n.open.length === 1 ? "" : "s"} in the ${partName(p.part)} with no expected value: ${[
-            ...new Set(n.open),
+          `numbers in the ${partName(p.part)} with no expected value: ${[
+            ...new Set(n.open.map(withoutFigures)),
           ]
-            .slice(0, 12)
-            .join(
-              ", ",
-            )}${new Set(n.open).size > 12 ? ` and ${new Set(n.open).size - 12} more` : ""}`,
+            .sort()
+            .join(", ")}`,
+          `${n.open.length}: ${[...new Set(n.open)].join(", ")}`,
         );
     }
     if (right > 0)
@@ -1254,8 +1291,9 @@ export function provePage(
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
       });
-      for (const w of pic.wrong) add("picture", c, "view", w, w.slice(0, 24));
-      for (const w of pic.open) open("picture", c, "view", w);
+      for (const w of pic.wrong)
+        add("picture", c, "view", w, w, pic.details[w]);
+      for (const w of pic.open) open("picture", c, "view", w, pic.details[w]);
       proven.push(...pic.proven);
       // The texts of every other part are looked for in the picture too: the header and the side list count against
       // the page, the chat, the status bar and the bottom line against the frame. At full width the chat is the page.
@@ -1268,12 +1306,14 @@ export function provePage(
             [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
             c.parts.flatMap((x) => x.words),
           );
-          if (t.cut.length) add("picture", c, p.part, sayCut(t.cut), "cut");
-          if (t.dotted.length)
-            add("picture", c, p.part, sayDotted(t.dotted), "cut");
-          if (t.covered.length)
-            add("picture", c, p.part, sayCovered(t.covered), "covered");
-          if (t.unseen.length) open("picture", c, p.part, sayUnseen(t.unseen));
+          for (const s of [
+            ...sayCut(t.cut),
+            ...sayDotted(t.dotted),
+            ...sayCovered(t.covered),
+          ])
+            add("picture", c, p.part, s.text, s.text, s.detail);
+          for (const s of sayUnseen(t.unseen))
+            open("picture", c, p.part, s.text, s.detail);
         }
     } else if (c.withheld === undefined)
       open(
@@ -1344,7 +1384,13 @@ export const FRAME_ROW: PageSpec = {
  * list.
  */
 export function judgeRun(
-  results: { spec: PageSpec; captures: Capture[] }[],
+  results: {
+    spec: PageSpec;
+    captures: Capture[];
+    /** The made-up fleet this page was read on, where the pages of one check were split over several. */
+    truth?: Truth;
+    known?: Known;
+  }[],
   truth: Truth,
   known?: Known,
 ): { rows: PageResult[] } {
@@ -1354,7 +1400,12 @@ export function judgeRun(
     const own: Finding[] = [];
     let n = 0;
     let open = 0;
-    const judged = provePage(r.spec, r.captures, truth, known);
+    const judged = provePage(
+      r.spec,
+      r.captures,
+      r.truth ?? truth,
+      r.known ?? known,
+    );
     for (const f of judged.findings) {
       if (!FRAME.includes(f.part.split(" ")[0] as string)) {
         own.push(f);
@@ -1368,7 +1419,8 @@ export function judgeRun(
       else frame.set(key, { f, pages: [r.spec.title] });
     }
     pages.push({
-      ...r,
+      spec: r.spec,
+      captures: r.captures,
       findings: own,
       frame: n,
       frameOpen: open,
@@ -1485,7 +1537,12 @@ export function sameTwice(first: PageResult[], again: PageResult[]): void {
       rule: "unstable",
       second: 10,
       part: "view",
-      text: `the page did not give the same answer when visited again (${look.name})${onlyOne.length ? `. Only the first time: ${list(onlyOne)}` : ""}${onlyTwo.length ? `. Only the second time: ${list(onlyTwo)}` : ""}`,
+      text: `the page did not give the same answer when visited again (${look.name})`,
+      // What only one visit showed is a finding of that visit's own row, with words of its own.
+      detail: [
+        ...(onlyOne.length ? [`only the first time: ${list(onlyOne)}`] : []),
+        ...(onlyTwo.length ? [`only the second time: ${list(onlyTwo)}`] : []),
+      ].join(". "),
     });
   }
 }
@@ -1570,11 +1627,18 @@ export interface KnownFault {
 export const CLOSED = ["done", "cancelled", "canceled", "closed", "dropped"];
 
 /**
- * A finding's words with what differs from one run to the next by itself taken out: a clock time, an age, a load of the
- * computer. The same three that the check leaves out when it holds two visits of a page against each other.
+ * A finding's words with what differs from one run to the next by itself taken out: a day, a clock time, an age, a load
+ * of the computer. What else differs is in the finding's `detail` and never in its words.
  */
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const DAY = new RegExp(
+  `\\b(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2} ${MONTH}(?: \\d{4})?|${MONTH} \\d{1,4})\\b`,
+  "gi",
+);
 const steady = (text: string): string =>
   text
+    // A day too: the sample logs end today, so a line of yesterday would name yesterday's.
+    .replace(DAY, "<day>")
     .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, "<time>")
     .replace(/\b\d+\s?(s|sec|m|min|h|d)\b( ago)?/g, "<age>")
     .replace(/\b\d+(\.\d+)?%/g, "<share>");
@@ -1797,7 +1861,7 @@ export function renderReport(r: Report): string {
           ? `<ul class="findings ${kind}">${fs
               .map(
                 (f) =>
-                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.on ? ` (${esc(f.on)})` : ""}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
+                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.detail ? ` <i>[${esc(f.detail)}]</i>` : ""}${f.on ? ` (${esc(f.on)})` : ""}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
               )
               .join("")}</ul>`
           : "";

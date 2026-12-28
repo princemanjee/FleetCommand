@@ -80,6 +80,7 @@ const HOOKS = {
   on_click: (el, f) => { mark(el).click = f; },
   on_mouse_down: (el, button, f) => { const r = rec(el); if (!onlyStops(f)) mark(el); (r.down ??= {})[button] = f; },
   on_mouse_up: (el, button, f) => { (rec(el).upOn ??= {})[button] = f; },
+  on_hover: (el, f) => { rec(el).hover = f; },
   on_mouse_down_out: (el, f) => { mark(el).outside = f; },
   on_open_change: (el, f) => { mark(el).change = f; },
   on_item_click: (el, f) => { mark(el).item = f; },
@@ -242,6 +243,12 @@ function act(e, job, cx, waits) {
   const c = all.find((x) => x.name === job.name);
   if (!c) throw new Error(`no control "${job.name}" on the ${e.part}`);
   const r = c.el.__press;
+  // The pointer is put on it and nothing is pressed: some buttons are drawn only under the pointer.
+  if (job.hover) {
+    if (typeof r.hover !== "function") throw new Error(`"${job.name}" does nothing under the pointer`);
+    r.hover(true, insideOnly(cx));
+    return;
+  }
   for (const f of [r.click, r.down?.left]) if (OPENS.test(String(f ?? ""))) throw new Error(`"${job.name}" opens something on this computer: it is not pressed`);
   if (c.kind === "off") throw new Error(`"${job.name}" is off: it takes no press`);
   if (c.kind === "field") {

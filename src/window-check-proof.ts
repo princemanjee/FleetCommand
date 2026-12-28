@@ -598,6 +598,11 @@ export interface PictureProof {
   open: string[];
   /** What the picture proved, for the report. */
   proven: string[];
+  /**
+   * What belongs to a sentence of `wrong` or `open` and differs from one run to the next (a count, what the reader made
+   * of the letters), by that sentence. A known-faults line names the sentence, so nothing that changes may stand in it.
+   */
+  details: Record<string, string>;
 }
 
 /**
@@ -617,7 +622,13 @@ export function provePicture(
     hidden?: string[];
   },
 ): PictureProof {
-  const out: PictureProof = { wrong: [], open: [], proven: [] };
+  const out: PictureProof = { wrong: [], open: [], proven: [], details: {} };
+  const say = (to: "wrong" | "open", said: Said[]) => {
+    for (const s of said) {
+      out[to].push(s.text);
+      if (s.detail !== undefined) out.details[s.text] = s.detail;
+    }
+  };
   if (read === undefined) {
     out.open.push(
       "the picture was not read (no text reader on this machine): overlap, cut-off text and the page in the picture are not proven",
@@ -643,25 +654,31 @@ export function provePicture(
     o.all,
   );
   const gone = cut.length + covered.length + unseen.length;
-  if (covered.length) out.wrong.push(sayCovered(covered));
-  if (dotted.length) out.wrong.push(sayDotted(dotted));
+  say("wrong", sayCovered(covered));
+  say("wrong", sayDotted(dotted));
   if (judged.length >= 3 && gone / judged.length > 0.4)
-    out.wrong.push(
-      `the picture shows ${judged.length - gone} of the page's ${judged.length} texts: it is not a picture of the words that were read`,
-    );
+    say("wrong", [
+      {
+        text: "the picture shows too few of the page's texts: it is not a picture of the words that were read",
+        detail: `${judged.length - gone} of ${judged.length}`,
+      },
+    ]);
   else {
-    if (cut.length) out.wrong.push(sayCut(cut));
+    if (cut.length) say("wrong", sayCut(cut));
     else out.proven.push("no text of the page is cut off in the picture");
-    if (unseen.length) out.open.push(sayUnseen(unseen));
+    say("open", sayUnseen(unseen));
     if (judged.length >= 3)
       out.proven.push(
         `the picture shows ${judged.length - gone} of the page's ${judged.length} texts`,
       );
   }
   if (lines.length < 12 && judged.length < 3)
-    out.open.push(
-      `the picture holds only ${lines.length} lines of text and the page fewer than 3 texts: too little to tell it from an empty page`,
-    );
+    say("open", [
+      {
+        text: "the picture holds fewer than 12 lines of text and the page fewer than 3 texts: too little to tell it from an empty page",
+        detail: `${lines.length} lines`,
+      },
+    ]);
 
   const over: string[] = [];
   const seenAtOnce = read.whole ?? lines;
@@ -679,9 +696,13 @@ export function provePicture(
     }
   });
   if (over.length)
-    out.wrong.push(
-      `texts lie over each other in the picture: ${over.slice(0, 4).join("; ")}${over.length > 4 ? ` and ${over.length - 4} more` : ""}`,
-    );
+    // The reader makes other letters of such a place each time, so the two texts cannot be named in the sentence.
+    say("wrong", [
+      {
+        text: "texts lie over each other in the picture",
+        detail: over.join("; "),
+      },
+    ]);
   else out.proven.push("no text lies over another");
   return out;
 }
@@ -906,23 +927,62 @@ export function textsInPicture(
   };
 }
 
-const sayTexts = (list: string[]) =>
-  `${[...list]
-    .sort()
-    .slice(0, 8)
-    .map((w) => `"${short(w)}"`)
-    .join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
-/** The finding for texts whose beginning only is in the picture. */
-export const sayCut = (cut: string[]) =>
-  `text is cut off in the picture, only its beginning is shown: ${sayTexts(cut)}`;
-/** The finding for texts whose end is in the picture and whose beginning is under something else. */
-export const sayCovered = (covered: string[]) =>
-  `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: ${sayTexts(covered)}`;
-/** The finding for texts that are not in the picture at all. */
-export const sayDotted = (dotted: string[]) =>
-  `text is cut off in the picture, with dots, that the window handed over whole: ${[...new Set(dotted)].slice(0, 8).join(", ")}`;
-export const sayUnseen = (unseen: string[]) =>
-  `the picture does not show ${unseen.length} text${unseen.length === 1 ? "" : "s"} that ${unseen.length === 1 ? "was" : "were"} drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked here for ${unseen.length === 1 ? "it" : "them"}: ${sayTexts(unseen)}`;
+/** A sentence that is the same in every run, and beside it what is not. */
+export interface Said {
+  text: string;
+  detail?: string;
+}
+/**
+ * A number nothing is held against, without its figures: "66 GB / 96 GB" is "# GB / # GB". It is not proven whatever it
+ * says, and it says something else in the next run. An id keeps its digits ("P1.SS2"), and so does a row's pattern.
+ */
+export const withoutFigures = (open: string): string =>
+  open.startsWith('the row "')
+    ? open
+    : open.replace(/(?<![A-Za-z\d.])\d[\d.,:]*/g, "#");
+const eachText = (list: string[], say: (w: string) => string): Said[] =>
+  [...new Set(list.map(short))].sort().map((w) => ({ text: say(w) }));
+/** One finding for each text whose beginning only is in the picture: a line for one text excuses no other. */
+export const sayCut = (cut: string[]): Said[] =>
+  eachText(
+    cut,
+    (w) =>
+      `a text is cut off in the picture, only its beginning is shown: "${w}"`,
+  );
+/** One finding for each text whose end is in the picture and whose beginning is under something else. */
+export const sayCovered = (covered: string[]): Said[] =>
+  eachText(
+    covered,
+    (w) =>
+      `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: "${w}"`,
+  );
+/** One finding for each text the picture cuts with dots. `dotted`: what the picture reads, and the text it is of. */
+export const sayDotted = (dotted: string[]): Said[] => {
+  const by = new Map<string, string>();
+  for (const d of dotted) {
+    const m = /^([\s\S]*) \(of "([\s\S]*)"\)$/.exec(d);
+    by.set(m?.[2] ?? d, m?.[1] ?? d);
+  }
+  return [...by]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([of, read]) => ({
+      text: `a text is cut off in the picture, with dots, that the window handed over whole: "${of}"`,
+      detail: `the picture reads "${read}"`,
+    }));
+};
+/** The one finding for texts that are not in the picture at all: which they are differs with the height of a list. */
+export const sayUnseen = (unseen: string[]): Said[] =>
+  unseen.length === 0
+    ? []
+    : [
+        {
+          text: "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
+          detail: `${unseen.length}: ${[...unseen]
+            .sort()
+            .map((w) => `"${short(w)}"`)
+            .join(", ")}`,
+        },
+      ];
 
 /** A long text, shortened for a finding: the finding names it, the report's words hold all of it. */
 const short = (w: string) => (w.length > 60 ? `${w.slice(0, 57)}…` : w);
