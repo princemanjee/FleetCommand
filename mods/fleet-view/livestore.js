@@ -670,8 +670,9 @@ export function createLiveClient(o) {
     // values older than that holds a part of it only (task P30.SS1.SH1.T60).
     const ended = (prog) => { prog.done = true; prog.left = 0; prog.at = values.revOf?.(prog.bucket) ?? 0; };
     // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
-    async function readUrgent(streams) {
-      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await readScoped(r, streams); }
+    // `read` is readScoped, handed in: functions that name each other hold themselves, and fill the window's memory (P30.SS1.SH1.T94).
+    async function readUrgent(streams, read) {
+      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await read(r, streams); }
     }
     // Task P30.SS1.SH1.T60: a store started again is empty until the machines have written to it once more, so what it lacks was
     // not deleted. Those rows stay until it is proven whole: a plan when every item is back, or when the project's new summary,
@@ -704,11 +705,12 @@ export function createLiveClient(o) {
         if (!e.kept.size) refills.delete(id);
       }
     }
-    async function readScoped(r, streams) {
-      await readScopedNow(r, streams);
+    // It hands on its own inner name, never the outer one.
+    const readScoped = async function readScoped(r, streams) {
+      await readScopedNow(r, streams, () => readUrgent(streams, readScoped));
       settleRefills();
-    }
-    async function readScopedNow(r, streams) {
+    };
+    async function readScopedNow(r, streams, between) {
       const st = await streamOf(r.bucket, streams);
       const id = `${r.bucket}|${r.filter}`;
       const whole = wholeOf(r), wholeId = `${r.bucket}|${whole}`, was = whole ? cursors.get(wholeId) : null;
@@ -741,7 +743,7 @@ export function createLiveClient(o) {
         from = got.last + 1;
         if (seen) partial.set(id, { created: st.created, from, seen });
         // Task P30.SS1.SH1.T60: a Planet opened while a long read runs is read between two of its pages, not after it.
-        await readUrgent(streams);
+        await between();
       }
       partial.delete(id);
       if (seen) {
@@ -871,7 +873,7 @@ export function createLiveClient(o) {
         // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
         for (const x of reads) {
           for (const r of typeof x === "function" ? x() : [x]) {
-            await readUrgent(streams);
+            await readUrgent(streams, readScoped);
             if (r.tail) await readLog();
             else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);
