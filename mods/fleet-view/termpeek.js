@@ -175,6 +175,9 @@ export function devType(v, spec) {
 }
 
 export class TermPeek {
+  /** What is typed, kept until it is known to have arrived (task P30.SS2.SH4.T13). */
+  get typed() { return (this.typedLines ??= new TypedLines()); }
+
   init(cx) {
     this.redraw = () => { try { cx.notify(); } catch {} };
     this.p = props() ?? {};
@@ -196,7 +199,6 @@ export class TermPeek {
     this.ws = null;
     this.screen = new Uint8Array(0);
     this.offset = 0;
-    this.typed = new TypedLines(); // what is typed, kept until it is known to have arrived (task P30.SS2.SH4.T13)
     this.token = null; // which bridge `offset` counts for
     this.turn = 0;
     this.everUp = false;
