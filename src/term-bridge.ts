@@ -4,9 +4,13 @@
 // in `src/herdr/terminal.ts`). It never starts a terminal and never writes a shell line.
 //
 // Wire format: one kind byte, then a 4-byte big-endian length, then that many bytes of data.
-//   to the viewer:   OUTPUT (1, raw bytes), EXIT (2, JSON), HELLO (3, JSON), PING (4, bytes)
+//   to the viewer:   OUTPUT (1, raw bytes), EXIT (2, JSON), HELLO (3, JSON), PING (4, bytes),
+//                    SENT (7, JSON)
 //   from the viewer: INPUT (5, UTF-8 text), RESIZE (6, JSON {cols, rows}), PING (4, bytes)
-// HELLO data is JSON `{ offset, folder, shell }`: `offset` is the absolute byte offset of the
+// SENT data is JSON `{ n, ok, sure, kind, why }`: what became of the line or key that the viewer's `n`th INPUT
+// frame of this connection finished (task P30.SS2.SH4.T13). `ok` false with `sure` true: the terminal did not
+// get it. `sure` false: nobody can tell. HELLO's `answers: true` says this bridge sends them.
+// HELLO data is JSON `{ offset, folder, shell, answers }`: `offset` is the absolute byte offset of the
 // first byte the viewer will receive (the replay starts there), `folder` is where the terminal
 // works, and `shell` is its argument list. EXIT data is JSON `{ code, signal, reason }`.
 // A screen that does not extend the last one (a redraw, a clear) is sent whole after RIS (ESC c,
@@ -19,6 +23,7 @@
 // (only a framed attach), so a non-look-only bridge calls the injected `resize` hook, if given;
 // look-only never calls it whatever it does.
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { HcRpcError } from "./herdr/client.ts";
 import type { TerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
 
@@ -41,6 +46,7 @@ export const FRAME = {
   PING: 4,
   INPUT: 5,
   RESIZE: 6,
+  SENT: 7,
 } as const;
 
 export type FrameKind = (typeof FRAME)[keyof typeof FRAME];
@@ -254,7 +260,11 @@ interface ClientData {
   line: string;
   lastWasCr: boolean;
   queue: Promise<void>;
+  /** How many INPUT frames came over this connection. */
+  inputs: number;
 }
+
+type Answer = (said: object) => void;
 
 interface ExitInfo {
   code: number | null;
@@ -289,6 +299,31 @@ function sendOutput(
         bytes.slice(at, Math.min(bytes.length, at + OUTPUT_CHUNK_BYTES)),
       ),
     );
+}
+
+/** The core's refusals that come before anything is typed, so a line refused so never reached the terminal. */
+const REFUSED = new Set([
+  "not_found",
+  "machine_unknown",
+  "finished",
+  "blocked",
+  "status_mismatch",
+  "invalid_params",
+  "config",
+]);
+
+/** What a failed send or key press says of the line: refused for sure, or nobody can tell whether it arrived. */
+export function inputFate(e: unknown): {
+  sure: boolean;
+  kind: string | null;
+  why: string;
+} {
+  const kind = (e as { kind?: unknown } | null)?.kind;
+  return {
+    sure: e instanceof HcRpcError && REFUSED.has(String(kind)),
+    kind: typeof kind === "string" ? kind : null,
+    why: e instanceof Error ? e.message : String(e),
+  };
 }
 
 /** Start the localhost-only bridge WebSocket server for one terminal. */
@@ -382,19 +417,24 @@ export async function startTermBridge(
   // Initial read before listening so the first viewer gets the screen at once.
   await poll();
 
-  function enqueue(data: ClientData, work: () => Promise<unknown>): void {
+  function enqueue(
+    data: ClientData,
+    work: () => Promise<unknown>,
+    answer: Answer,
+  ): void {
     data.queue = data.queue.then(work).then(
-      () => undefined,
+      () => answer({ ok: true }),
       (e) => {
         options.onError?.(e);
+        answer({ ok: false, ...inputFate(e) });
       },
     );
   }
 
-  function handleInput(data: ClientData, text: string): void {
+  function handleInput(data: ClientData, text: string, answer: Answer): void {
     if (lookOnly) return;
     const keys = (names: string[]) =>
-      enqueue(data, () => options.ops.keys(options.terminal, names));
+      enqueue(data, () => options.ops.keys(options.terminal, names), answer);
     for (let i = 0; i < text.length; i++) {
       const ch = text[i] as string;
       if (ch === "\r" || ch === "\n") {
@@ -406,7 +446,8 @@ export async function startTermBridge(
         const line = data.line;
         data.line = "";
         if (line === "") keys(["enter"]);
-        else enqueue(data, () => options.ops.send(options.terminal, line));
+        else
+          enqueue(data, () => options.ops.send(options.terminal, line), answer);
       } else if (ch === "\x7f" || ch === "\b") {
         data.lastWasCr = false;
         data.line = data.line.slice(0, -1);
@@ -517,6 +558,7 @@ export async function startTermBridge(
           line: "",
           lastWasCr: false,
           queue: Promise.resolve(),
+          inputs: 0,
         },
       });
       if (!upgraded)
@@ -536,6 +578,7 @@ export async function startTermBridge(
               offset: start,
               folder: folderOf(lastInfo),
               shell: shellOf(lastInfo),
+              answers: true,
             }),
           ),
         );
@@ -573,7 +616,20 @@ export async function startTermBridge(
             if (frame.kind === FRAME.PING) {
               ws.send(encodeFrame(FRAME.PING, frame.data));
             } else if (frame.kind === FRAME.INPUT) {
-              handleInput(ws.data, Buffer.from(frame.data).toString("utf8"));
+              const n = ++ws.data.inputs;
+              handleInput(
+                ws.data,
+                Buffer.from(frame.data).toString("utf8"),
+                (said) => {
+                  try {
+                    ws.send(
+                      encodeFrame(FRAME.SENT, JSON.stringify({ n, ...said })),
+                    );
+                  } catch {
+                    // the viewer left: it says itself that it had no answer
+                  }
+                },
+              );
             } else if (frame.kind === FRAME.RESIZE) {
               handleResize(frame.data);
             }

@@ -29,6 +29,7 @@ import {
   connectHc,
   HcCoreNotRunningError,
   type HcSession,
+  type HcStreamSession,
 } from "./herdr/transport.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import {
@@ -80,7 +81,9 @@ export interface TermDeps {
   home?: string;
   fleetHome?: string;
   /** How to reach herdr-core; tests pass a fake. Default: connectHc. */
-  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connect?: (
+    opts?: ConnectOptions,
+  ) => Promise<HcSession & Partial<Pick<HcStreamSession, "onClose">>>;
   connectOptions?: ConnectOptions;
   /** For `term open`: resolves the Task's Berth (tests pass a stand-in). */
   berth?: (repo: string, task: string) => Pick<Berth, "task" | "path">;
@@ -768,9 +771,12 @@ async function runServeLocal(a: ServeArgs, given: TermDeps): Promise<number> {
     a.token ?? (o.token !== undefined ? o.token : generateBridgeToken());
   let session: HcSession | undefined;
   let bridge: TermBridge | undefined;
+  let coreGone = false;
+  let closing = false;
   let record: BridgeRecord | undefined;
   try {
-    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const opened = await (o.connect ?? connectHc)(o.connectOptions);
+    session = opened;
     const client = createHcClient(session);
     await client.hello();
     const address = await resolveServedTerminal(
@@ -779,7 +785,25 @@ async function runServeLocal(a: ServeArgs, given: TermDeps): Promise<number> {
       a.terminal !== undefined,
     );
     const ops = createTerminalOps(client);
+    // Task P30.SS2.SH4.T13: failures were swallowed. Each new one is said once (the poll repeats the same one).
+    let lastError = "";
+    // A bridge whose line to the core is gone can neither show nor type: it ends, so its viewers see the drop and
+    // find or start another one, instead of typing into nothing.
+    const lost = new Promise<void>((resolve) => {
+      opened.onClose?.((e) => {
+        if (closing) return;
+        coreGone = true;
+        o.err(`fleetctl term serve: lost the core: ${failureMessage(e)}`);
+        resolve();
+      });
+    });
     bridge = await startTermBridge({
+      onError: (e) => {
+        const said = failureMessage(e);
+        if (said === lastError) return;
+        lastError = said;
+        o.err(`fleetctl term serve: ${address}: ${said}`);
+      },
       terminal: address,
       ops,
       token,
@@ -838,21 +862,23 @@ async function runServeLocal(a: ServeArgs, given: TermDeps): Promise<number> {
       o.out(`url: ${url}?token=${encodeURIComponent(bridge.token)}`);
       o.out(`token: ${bridge.token}`);
     }
-    if (a.record === undefined) await waitForStop(o.signal);
+    if (a.record === undefined)
+      await Promise.race([waitForStop(o.signal), lost]);
     else {
       const watched = watchTerminal(client, address, o);
-      await Promise.race([waitForStop(o.signal), watched.done]);
+      await Promise.race([waitForStop(o.signal), watched.done, lost]);
       watched.cancel();
     }
     return 0;
   } catch (e) {
     return reportFailure(o, a.json, e, "term serve");
   } finally {
+    closing = true;
     if (bridge !== undefined) await bridge.stop();
     if (a.record !== undefined && record !== undefined) {
       if (readBridgeRecord(a.record)?.pid === process.pid)
         rmSync(a.record, { force: true });
-      if (session !== undefined && !record.terminal.includes("/"))
+      if (session !== undefined && !coreGone && !record.terminal.includes("/"))
         await setBridgeLabel(
           createHcClient(session),
           record.terminal,

@@ -7,15 +7,15 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, terminals, openOverlay } from "herdr";
 import { iconEl, rememberFocus, hp } from "./lib.js";
-import { BridgeView, ensureBridge, keyText, isPasteKey, typedRows } from "./bridgeclient.js";
-import { screenLines, rowRuns, ICON_FONT, pathChip } from "./termpeek.js";
+import { BridgeView, TypedLines, ensureBridge, keyText, pasteText, isPasteKey, typedRows, connectingNote } from "./bridgeclient.js";
+import { screenLines, rowRuns, ICON_FONT, pathChip, typedBar, closedUnsent } from "./termpeek.js";
 import { PATH_HC } from "./termbridge.js";
 
 // The status line: live (and how it was reached, with the herdr API's failure when it fell back), reconnecting
 // or ended (task P22.SS2.SH1.T3).
 export function shellStatus(v) {
   if (v.exit) return `The shell ended${v.exit.code == null ? "" : ` (code ${v.exit.code})`}`;
-  if (!v.live) return "Reconnecting…";
+  if (!v.live) return v.typed ? connectingNote(v.typed) : "Connecting…";
   const why = v.path === PATH_HC ? ` herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead.` : "";
   return `Live.${why} Closing this window leaves the shell running.`;
 }
@@ -47,11 +47,22 @@ export class TermShell {
     this.fh = null;
     try { this.scroll = ScrollHandle.new(); } catch { this.scroll = null; }
     this.view = null;
+    // What is typed, from the first key on: before the shell is found too (task P30.SS2.SH4.T13).
+    this.typed = new TypedLines();
+    try {
+      this.drawTick = cx.timer.every(250, (cx2) => {
+        if (this.closed) { try { this.drawTick?.cancel(); } catch {} return; }
+        this.typed.tick();
+        if (this.view && !this.view.live) this.status = shellStatus(this.view);
+        if (this.drawn !== this.typed.rev) { try { cx2.notify(); } catch {} }
+      });
+    } catch {}
     try { cx.spawn(async (cx) => { try { this.fh = cx.focus_handle(); this.fh.focus(); } catch {} cx.notify(); }); } catch {}
     this.start(cx);
   }
 
   start(cx) {
+    this.starting = true;
     cx.spawn(async (cx) => {
       try {
         let sh = shellOf(this.task);
@@ -63,11 +74,13 @@ export class TermShell {
           if (!addr) throw new Error(r?.err || "fleetctl term open gave no terminal");
           sh = { address: addr };
         }
+        this.starting = false;
         this.addr = sh.address;
         const info = await ensureBridge(this.addr, { lookOnly: false });
         if (this.closed) return;
         this.view = new BridgeView(info, {
           lookOnly: false,
+          typed: this.typed,
           onChange: () => {
             const v = this.view;
             this.lines = screenLines(v.text);
@@ -78,23 +91,31 @@ export class TermShell {
           },
         });
         await this.view.run();
-      } catch (e) { this.err = String(e?.message ?? e); this.status = "Could not open the shell"; }
+      } catch (e) { this.err = String(e?.message ?? e); this.status = "Could not open the shell"; this.starting = false; this.typed.giveUp(this.err); }
       try { cx.notify(); } catch {}
     });
   }
 
   key(e, cx) {
-    if (!this.view) return;
+    if (this.view?.exit) return;
     if (isPasteKey(e)) {
       let clip = null;
       try { clip = cx.read_from_clipboard(); } catch {}
-      if (typeof clip === "string") this.view.paste(clip);
+      if (typeof clip === "string") this.typed.type(pasteText(clip));
     } else {
       const text = keyText(e);
       if (text === null) return;
-      this.view.send(text);
+      this.typed.type(text);
     }
     try { cx.stop_propagation?.(); } catch {}
+    try { cx.notify(); } catch {}
+  }
+
+  // "Send again": over the connection there is, else over a new one; with no shell found yet, that is tried again.
+  again(cx) {
+    if (this.view) this.view.again();
+    else if (this.starting) this.typed.sendAgain(); // one search at a time, or two shells would open
+    else { this.typed.sendAgain(); this.err = null; this.status = "Finding the shell…"; this.start(cx); }
     try { cx.notify(); } catch {}
   }
 
@@ -103,6 +124,7 @@ export class TermShell {
   gone() {
     if (this.closed) return;
     this.closed = true;
+    if (!this.view?.exit) closedUnsent(this.typed, this.p.name ?? `the shell of task ${this.task}`);
     try { this.view?.close(); } catch {}
     try { this.scroll?.release(); } catch {}
   }
@@ -114,8 +136,10 @@ export class TermShell {
 
   render(_cx) {
     const t = theme();
-    const typing = Boolean(this.view?.live && !this.view?.exit);
-    const shown = typing ? typedRows(this.lines, this.view.draft, Boolean(this.fh?.is_focused?.() ?? true)) : this.lines;
+    const ended = Boolean(this.view?.exit);
+    const shown = ended ? this.lines : typedRows(this.lines, this.typed.shown(), Boolean(this.fh?.is_focused?.() ?? true));
+    this.drawn = this.typed.rev;
+    const bar = typedBar(t, "fv-ts-typed", this.typed, { ended, onAgain: (cx) => this.again(cx), onClear: (cx) => { this.typed.clear(); try { cx.notify(); } catch {} } });
     const rows = shown.map((l, i) => h_flex().id(`fv-ts-r${i}`).flex_none().h(17).whitespace_nowrap()
       .children(l === "" ? [div().child(" ")] : rowRuns(l).map((r) => r.icon ? div().font_family(ICON_FONT).child(r.text) : div().child(r.text))));
     return v_flex().id("fv-termshell").size_full().bg(t.background).text_color(t.foreground)
@@ -127,13 +151,14 @@ export class TermShell {
         .child(iconEl("terminal", t.muted, 14))
         .child(div().text_size(T.text.base).font_semibold().child(this.p.name ?? `Shell · task ${this.task}`))
         .child(div().flex_1())
-        .when(Boolean(this.view?.path), (el) => el.child(pathChip(t, this.view.path, Boolean(this.view.exit))))
+        .when(Boolean(this.view?.path), (el) => el.child(pathChip(t, this.view.live || ended ? this.view.path : null, Boolean(this.view.exit))))
         .child(h_flex().id("fv-ts-close").flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
           .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close())
           .child(iconEl("x", t.muted, 13)).child("Close")))
       .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim).truncate()
         .child(this.err ? `${this.status}: ${this.err}` : this.status))
+      .when(Boolean(bar), (el) => el.child(bar))
       .child(v_flex().id("fv-ts-screen").flex_1().min_h(0).overflow_x_scroll().overflow_y_scroll().px(12).py(8)
         .font_family("JetBrains Mono").text_size(13)
         .when(Boolean(this.scroll), (el) => el.track_scroll(this.scroll))

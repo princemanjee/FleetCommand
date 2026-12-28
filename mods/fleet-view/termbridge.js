@@ -157,7 +157,9 @@ export async function connectBridge(addr, lookOnly, deps = {}) {
   const connect = deps.connect ?? ((url) => WebSocket.connect(url));
   const tryPath = async (find) => {
     const b = await find(addr, lookOnly, deps);
-    const ws = await connect(bridgeUrl(b.port, b.token, deps.offset));
+    // Another bridge (its token is its own) counts its output from its own start, so the offset is asked per bridge.
+    const offset = typeof deps.offset === "function" ? deps.offset(b.token) : deps.offset;
+    const ws = await connect(bridgeUrl(b.port, b.token, offset));
     return { ...b, ws };
   };
   let failed = null;
