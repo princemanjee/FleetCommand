@@ -65,6 +65,7 @@ import {
   sameTwice,
   type Truth,
 } from "../src/window-check.ts";
+import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
 import {
   type ButtonRule,
@@ -97,6 +98,7 @@ import {
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { playBadDays } from "./window-check-bad.ts";
 import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
 
@@ -130,7 +132,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -138,6 +140,27 @@ function option(argv: string[], name: string): string | undefined {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** The days named after --bad-days (none: all of them), or undefined without it. */
+export function badDaysAsked(argv: string[]): string[] | undefined {
+  const i = argv.indexOf("--bad-days");
+  if (i < 0) return undefined;
+  const next = argv[i + 1];
+  return next === undefined || next.startsWith("--")
+    ? []
+    : next.split(",").filter(Boolean);
+}
+
+/** Nothing of this computer goes into a report: the run's folder is named as such. */
+function cleaned(text: string, tree: string, never: string[]): string {
+  let t = text.split(tree).join("<run folder>");
+  for (const n of never)
+    t = t.replace(
+      new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+      "<withheld>",
+    );
+  return t;
+}
 
 /** The second machine's environment: the first one's, with its own home, fleet home and core. */
 /** The router's address in the throwaway fleet before its stand-in store answers: a port nothing listens on. */
@@ -219,12 +242,30 @@ export async function runWindowCheck(
     return 0;
   }
   // A word the command does not know is refused before anything is started.
-  const known = ["--out", "--page", "--look", "--press", "--button", "--keep"];
+  const known = [
+    "--out",
+    "--page",
+    "--look",
+    "--press",
+    "--button",
+    "--keep",
+    "--bad-days",
+  ];
   const unknown = argv.find(
     (a, i) =>
       !known.includes(a) &&
       (argv[i - 1] === "--keep" || !known.includes(argv[i - 1] as string)),
   );
+  // The days after --bad-days, all of them when none is named.
+  const strangeDay = badDaysAsked(argv)?.find(
+    (d) => !PLAYS.some((p) => p.id === d),
+  );
+  if (strangeDay !== undefined) {
+    io.err(
+      `window check: --bad-days takes ${PLAYS.map((p) => p.id).join(", ")}`,
+    );
+    return 2;
+  }
   if (unknown !== undefined) {
     io.err(`window check: ${unknown} is not an option`);
     io.err(USAGE);
@@ -538,11 +579,19 @@ async function storeProgram(): Promise<number> {
   const tree = process.env[INNER] as string;
   const env1 = process.env as Env;
   const store = new FakeStore();
+  // How the store answers, set by the bad days (--bad-days) at /mood: at once, each answer 4 s late, or not at all.
+  let mood = "normal";
+  const sockets = new Set<{ close: () => void }>();
   const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(req, srv) {
+    async fetch(req, srv) {
       const u = new URL(req.url);
+      if (u.pathname === "/mood") {
+        mood = u.searchParams.get("to") ?? "normal";
+        if (mood === "silent") for (const s of [...sockets]) s.close();
+        return new Response(mood);
+      }
       // What the store holds, by kind, for the report.
       if (u.pathname === "/stats")
         return Response.json(
@@ -605,25 +654,30 @@ async function storeProgram(): Promise<number> {
       }
       if (u.pathname === "/api/keys") return Response.json({ keys: [] });
       if (u.pathname === "/health") return new Response("ok");
+      // Silent: the connection is taken and nothing comes back, as from a machine that dropped off the network.
+      if (mood === "silent") await sleep(200_000);
       if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
       return new Response("the store of a window check", { status: 404 });
     },
     websocket: {
       open(ws) {
+        sockets.add(ws);
         void (async () => {
           for (;;) {
             const b = await ws.data.s.read();
             if (b === null) return;
-            ws.send(b);
+            if (mood !== "silent") ws.send(b);
           }
         })();
       },
       message(ws, m) {
-        void ws.data.s.write(
-          typeof m === "string" ? m : new TextDecoder().decode(m),
-        );
+        const text = typeof m === "string" ? m : new TextDecoder().decode(m);
+        if (mood === "silent") return;
+        if (mood === "slow") setTimeout(() => void ws.data.s.write(text), 4000);
+        else void ws.data.s.write(text);
       },
       close(ws) {
+        sockets.delete(ws);
         ws.data.s.close();
       },
     },
@@ -1619,20 +1673,6 @@ local_allowed = false
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
       return captures;
     };
-    for (const spec of pages) {
-      results.push({ spec, captures: await visit(spec) });
-      io.out(`  ${spec.title}`);
-    }
-
-    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
-    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
-    const broken: {
-      fault: WindowFault;
-      spec?: PageOf;
-      captures: Capture[];
-      no?: string;
-    }[] = [];
-    const modDir = join(appHome, "mods", "fleet-view");
     const openWindow = async () => {
       pw = openProofWindow({
         spawnSync: realOpen,
@@ -1659,6 +1699,79 @@ local_allowed = false
       for (let i = 0; i < 40 && sh(app, ["status"]).status === 0; i++)
         await sleep(250);
     };
+
+    const days = badDaysAsked(argv);
+    if (days !== undefined) {
+      const code = await playBadDays(
+        {
+          pages,
+          out,
+          tree,
+          run: (a) => sh(app, a),
+          take,
+          words,
+          wordsFile,
+          shared,
+          mood: async (to) => {
+            await fetch(`${storeUrl}/mood?to=${to}`);
+          },
+          closeWindow,
+          openWindow,
+          agent: (name, labels, cwd, script) => {
+            const file = join(tree, `${name}.mjs`);
+            writeFileSync(file, script);
+            const r = sh(hc, [
+              "run",
+              "--bg",
+              "--no-parent",
+              "--name",
+              name,
+              ...Object.entries(labels).flatMap(([k, v]) => [
+                "--label",
+                `${k}=${v}`,
+              ]),
+              "--cwd",
+              cwd,
+              "--",
+              process.execPath,
+              file,
+            ]);
+            if (r.status !== 0) throw new Error(`agent ${name}: ${r.stderr}`);
+          },
+          kill: (name) => void sh(hc, ["kill", name]),
+          fleetctl: (a, cwd) => fc(a, cwd),
+          docs: { path: docs, name: DOCS },
+          fleetHome,
+          env: env1,
+          note,
+          out_: io.out,
+          clean: (text) => cleaned(text, tree, never),
+          commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
+        },
+        days.length ? (days as PlayId[]) : undefined,
+      );
+      await end();
+      note("closed: the window, the store and both cores");
+      const log = join(out, "window-output.log");
+      if (existsSync(log))
+        writeFileSync(log, cleaned(readFileSync(log, "utf8"), tree, never));
+      return code;
+    }
+
+    for (const spec of pages) {
+      results.push({ spec, captures: await visit(spec) });
+      io.out(`  ${spec.title}`);
+    }
+
+    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
+    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
+    const broken: {
+      fault: WindowFault;
+      spec?: PageOf;
+      captures: Capture[];
+      no?: string;
+    }[] = [];
+    const modDir = join(appHome, "mods", "fleet-view");
     const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
     for (const fault of faults) {
       const spec = pages.find((p) => p.id === fault.page);
@@ -2694,16 +2807,7 @@ local_allowed = false
         held.unproven.length +
         held.gone.length +
         held.bad.length;
-    // Nothing of this computer goes into the report: the run's folder is named as such.
-    const clean = (s: string) => {
-      let t = s.split(tree).join("<run folder>");
-      for (const n of never)
-        t = t.replace(
-          new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-          "<withheld>",
-        );
-      return t;
-    };
+    const clean = (s: string) => cleaned(s, tree, never);
     // The window's own log lies beside the report: the same goes for it.
     const logFile = join(out, "window-output.log");
     if (existsSync(logFile))
