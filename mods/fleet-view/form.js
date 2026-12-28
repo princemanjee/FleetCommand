@@ -538,7 +538,7 @@ export class Form {
     if (first) { first.focus(); cx.timer.after(250, () => first.focus()); }
   }
 
-  close() { try { this.cmdTimer?.cancel(); } catch {} closeOverlay(this.p.overlay); }
+  close() { this.takeBack?.(); try { this.cmdTimer?.cancel(); } catch {} closeOverlay(this.p.overlay); }
 
   speciesRow() {
     const input = InputState.new({ placeholder: hostOs() === "windows" ? "C:\\Program Files\\App\\app.exe" : "/Applications/App.app" });
@@ -675,10 +675,16 @@ export class Form {
     // Task P30.SS1.SH1.T13: an answer's steps, for a proof run (decisions.js decStep).
     const step = (s) => { if (this.p.kind === "decision") modOf("decisions", () => import("./decisions.js")).then((m) => m.decStep(this.p.decision?.id ?? this.p.decision?.key, s)).catch(() => {}); };
     step("Record decision pressed");
+    // Task P30.SS2.SH4.T4: the page shows it decided now, before the words are kept; taken back when they are not, or when the
+    // dialog is closed before the save has it.
+    const shown = this.p.kind === "decision" ? modOf("decisions", () => import("./decisions.js"))
+      .then((m) => { const d = filledDecision(this.p.decision ?? {}); return m.showDecided(d, this.decisionPick(d), this.values.text); }).catch(() => null) : null;
+    this.takeBack = () => { shown?.then((back) => back?.()); };
     cx.spawn(async (cx) => {
       let input = null;
       try { input = await this.keepWords(); step(`kept: ${input ?? "nothing to keep"}`); } catch (e) {
         step(`not kept: ${String(e?.message ?? e)}`);
+        this.takeBack();
         this.busy = false;
         this.error = `Not saved on this computer, so nothing was sent (${String(e?.message ?? e)}). Your words are still here.`;
         cx.notify();
@@ -694,10 +700,13 @@ export class Form {
         const soon = await Promise.race([saved, pause(ANSWER_DIALOG_MS).then(() => null)]);
         if (!soon) {
           step("the dialog closes; the answer goes on");
+          const takeBack = this.takeBack;
+          this.takeBack = null;
           freeTask(async () => {
             const late = (await saved).err;
             step(late ? `not saved: ${late}` : "saved");
             if (!late) { sentOk(input); return; }
+            takeBack();
             sentFailed(input, late);
             toast("Kept, not delivered yet", `${late}\nYour words are kept on this computer and sent again until they land.`, "error");
           }).catch(() => {});
@@ -710,6 +719,7 @@ export class Form {
       step(err ? `not saved: ${err}` : "saved; the dialog closes");
       this.busy = false;
       if (err) {
+        this.takeBack();
         // Kept and sent again by itself: the dialog closes; the Decisions page shows it waiting.
         if (input && inputState(input)?.input?.act && !TYPED_WRONG.test(err)) {
           sentFailed(input, err);

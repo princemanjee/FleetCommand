@@ -223,7 +223,12 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
-import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
+import {
+  type FullPackSource,
+  launchFullPack,
+  launchRuleCard,
+  type RuleCardSource,
+} from "./rule-cards.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
@@ -463,6 +468,8 @@ export interface DispatchDeps {
   sitrep?: SitrepFetch;
   /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
   ruleCard?: RuleCardSource;
+  /** Finds the whole rule pack for a templated launch with no card; default: this machine's fleet home. */
+  fullPack?: FullPackSource;
   /**
    * Asked before anything is changed whether the Commander's model route can be used now
    * (a local model whose server is away may hold the Ship). A hold refuses the dispatch.
@@ -785,7 +792,8 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
   let message: string | undefined;
-  // The Commander's rule card, when the brief carries one: only then are the global instructions off.
+  // The Commander's rule card, or for a templated launch with none the whole rule pack, when the
+  // brief carries one: only then are the global instructions off.
   let cardLines: string[] | null = null;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   // A fork onto a copied conversation types nothing: the owner speaks to it first.
@@ -799,14 +807,15 @@ export async function dispatchTask(
     );
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
-    cardLines = (
-      deps.ruleCard ??
-      ((rank) =>
-        launchRuleCard(
-          rank,
-          deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
-        ))
-    )("commander");
+    const rulesFrom =
+      deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome };
+    cardLines = (deps.ruleCard ?? ((rank) => launchRuleCard(rank, rulesFrom)))(
+      "commander",
+    );
+    if (cardLines === null && input.limits !== undefined)
+      cardLines = (
+        deps.fullPack ?? (() => launchFullPack("commander", rulesFrom))
+      )();
     message = renderBrief({
       ...(cardLines === null ? {} : { card: cardLines }),
       kind,

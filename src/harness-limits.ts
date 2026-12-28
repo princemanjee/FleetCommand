@@ -51,8 +51,10 @@ export interface LimitsContext {
    */
   skills?: readonly string[];
   /**
-   * The launch's brief carries its level's rule card (src/rule-cards.ts): the owner's global
-   * instructions are left out where the program can. Absent: they stay.
+   * The launch's first message carries its level's rule card, or the whole rule pack in its place
+   * (src/rule-cards.ts): the owner's global instructions are left out where the program can. False: it
+   * carries neither, so his user scope stays, and his full rules with it (task P29.SS5.SH1.T2). Absent: the launch has no
+   * brief of its own to say so, and a strict one leaves the user scope out as before.
    */
   ruleCard?: boolean;
 }
@@ -217,6 +219,9 @@ export function claudeGlobalFiles(ctx: LimitsContext): string[] {
  * `all` (a launch with no template, task P29.SS5.SH1.T1): every setting but those of
  * `CLAUDE_LEFT_OUT`. His `env` goes into the launch's environment (`claudeUserEnv`).
  *
+ * `userScope` (a templated launch with neither a card nor the pack): the user scope is on, so his hooks and what he
+ * refused are read from his own file and are not passed twice; his plugins are turned off here.
+ *
  * `noGlobal`: his global instruction files are named in `claudeMdExcludes`. Leaving the user
  * scope out is not enough for a Berth under the home folder (every one on the Mac): real
  * launches on 25 Dec 2026 from a folder under the home folder still had `~/.claude/CLAUDE.md` with
@@ -224,7 +229,7 @@ export function claudeGlobalFiles(ctx: LimitsContext): string[] {
  */
 export function claudeKeptSettings(
   ctx: LimitsContext,
-  o: { all?: boolean; noGlobal?: boolean } = {},
+  o: { all?: boolean; noGlobal?: boolean; userScope?: boolean } = {},
 ): Record<string, unknown> {
   const kept: Record<string, unknown> = {
     // Never a Claude co-author line, on any machine (rule pack section 3), whether or not the
@@ -237,6 +242,11 @@ export function claudeKeptSettings(
     if (o.all === true) {
       for (const [key, value] of Object.entries(user))
         if (!Object.hasOwn(CLAUDE_LEFT_OUT, key)) kept[key] = value;
+    } else if (o.userScope === true) {
+      if (isObject(user.enabledPlugins))
+        kept.enabledPlugins = Object.fromEntries(
+          Object.keys(user.enabledPlugins).map((name) => [name, false]),
+        );
     } else {
       if (user.hooks !== undefined && typeof user.hooks === "object")
         kept.hooks = user.hooks;
@@ -419,18 +429,27 @@ export function claudeLimits(
   // keeps on every session comes back through `--settings`.
   // When his settings file cannot be read, nothing of it can be passed back, so the user scope
   // stays on: his hooks, deny rules and denied servers are never lost (task P29.SS5.SH1.T1).
+  // Neither a rule card nor the pack: the user scope stays on, because the owner's global rules are
+  // read with it and any doubt means the full rules (task P29.SS5.SH1.T2).
   const settingsRead = claudeSettingsRead(ctx);
-  if (settingsRead) r.extraArgs.push("--setting-sources", "project,local");
+  const noCard = ctx.ruleCard === false;
+  if (settingsRead && !noCard)
+    r.extraArgs.push("--setting-sources", "project,local");
   r.extraArgs.push(
     "--settings",
     JSON.stringify(
-      claudeKeptSettings(ctx, ctx.ruleCard === true ? { noGlobal: true } : {}),
+      claudeKeptSettings(ctx, {
+        noGlobal: ctx.ruleCard === true,
+        userScope: noCard,
+      }),
     ),
   );
   r.applied.push(
-    settingsRead
-      ? "settings: project and local only; the owner's hooks, what he refused and the no-co-author lines passed back (--setting-sources, --settings)"
-      : "settings: the user scope stays on, because the owner's settings file could not be read; the no-co-author lines passed (--settings)",
+    settingsRead && noCard
+      ? "settings: the user scope stays on with the owner's full rules and his allow rules, because there is no rule card and the rule pack could not be read; his plugins are off and the no-co-author lines passed (--settings)"
+      : settingsRead
+        ? "settings: project and local only; the owner's hooks, what he refused and the no-co-author lines passed back (--setting-sources, --settings)"
+        : "settings: the user scope stays on, because the owner's settings file could not be read; the no-co-author lines passed (--settings)",
   );
   if ((ctx.skills ?? []).length === 0) {
     r.extraArgs.push("--disable-slash-commands");

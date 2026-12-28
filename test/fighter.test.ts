@@ -569,6 +569,43 @@ describe("Fighters from Lieutenant templates", () => {
     expect(sent).toContain("Do not run git");
   });
 
+  test("with no card a templated Fighter gets the whole pack in its place and stays strict; with no pack either, the owner's user scope stays (task P29.SS5.SH1.T2)", async () => {
+    const PACK = ["Rule pack (in full)", "  - Every made-up rule."];
+    const launch = async (fullPack: () => string[] | null) => {
+      const { repo, core } = await setup();
+      const t = tmpl(repo, "test-runner");
+      await launchFighter(
+        core.client,
+        {
+          target: TG1,
+          repo,
+          parent: "t1",
+          shipClass: findShipClass("claude-code"),
+          model: t.model,
+          template: t,
+          files: ["src/a.ts"],
+        },
+        { ...deps, ruleCard: () => null, fullPack },
+      );
+      const run = core.calls.find((c) => c.method === "terminal.run")
+        ?.params as Record<string, unknown>;
+      const sent = core.calls.find((c) => c.method === "terminal.send")?.params
+        .text as string;
+      const argv = run.argv as string[];
+      return { argv, sent, settings: argv[argv.indexOf("--settings") + 1] };
+    };
+    const full = await launch(() => PACK);
+    expect(full.sent).toContain(`\n\n${PACK.join("\n")}\n\nRules\n`);
+    expect(full.argv[full.argv.indexOf("--setting-sources") + 1]).toBe(
+      "project,local",
+    );
+    expect(full.settings).toContain("claudeMdExcludes");
+    const none = await launch(() => null);
+    expect(none.sent).not.toContain("Rule pack");
+    expect(none.argv).not.toContain("--setting-sources");
+    expect(none.settings).not.toContain("claudeMdExcludes");
+  });
+
   test("a Commander template is refused naming the rank, and nothing starts", async () => {
     const { repo, core } = await setup();
     const t = tmpl(repo, "database");
