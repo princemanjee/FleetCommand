@@ -38,6 +38,8 @@ import { foldPlan } from "../src/plan-fold.ts";
 import { mergePlans } from "../src/plan-merge.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
+  acceptItem,
+  moveItem,
   type Plan,
   type PlanItem,
   planPath,
@@ -737,6 +739,55 @@ describe("the tie where two copies of a plan meet", () => {
     expect(same.plan.items).toEqual(old.items);
     expect(JSON.stringify(same.plan)).not.toContain("lands_with");
   });
+});
+
+test("the Try it steps: B tied to A, C and D joined into E, and a note that says built in A", async () => {
+  const X = "P1.SS1.SH1.T6";
+  const dir = project(
+    task(A, "review"),
+    task(B, "backlog"),
+    task(C, "doing"),
+    task(D, "doing"),
+    task(E, "doing"),
+    task(X, "todo"),
+  );
+  const bearings = async () =>
+    expect(
+      await main(
+        ["bearings", "--root", dir],
+        () => {},
+        () => {},
+      ),
+    ).toBe(0);
+  // Accepted by the owner or the First Mate and landed: done.
+  const finish = async (t: string) => {
+    land(dir, t);
+    await acceptItem(dir, t, "good");
+    await moveItem(dir, t, "done");
+  };
+  expect((await command(dir, ["lands-with", B, A])).code).toBe(0);
+  expect((await command(dir, ["note", X, `Built in ${A}.`])).code).toBe(0);
+  build(dir, A);
+  await bearings();
+  expect(item(dir, B).status).toBe("backlog");
+  await finish(A);
+  await bearings();
+  expect(item(dir, B).status).toBe("done");
+  expect(item(dir, B).accepted?.words).toContain(A);
+
+  const [c, d] = [build(dir, C), build(dir, D)];
+  build(dir, E);
+  joinBranch(dir, C, E);
+  joinBranch(dir, D, E);
+  reportDone(dir, C, c);
+  reportDone(dir, D, d);
+  await bearings();
+  expect([C, D].map((t) => item(dir, t).status)).toEqual(["doing", "doing"]);
+  await finish(E);
+  await bearings();
+  expect([C, D].map((t) => item(dir, t).status)).toEqual(["done", "done"]);
+  expect(item(dir, X).status).toBe("todo");
+  expect((await settleReviews(dir)).looks.map((l) => l.task)).toEqual([X]);
 });
 
 describe("a landing", () => {
