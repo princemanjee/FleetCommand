@@ -777,7 +777,7 @@ export function blockedObjects(t, G, list) {
   // tall; the ship is sized so ship and label fit in their row (they ran into the row below at 100%).
   const LABEL_H = 44;
   const s = Math.round(clamp(Math.min(G.g * 0.8, (ch - LABEL_H - 4) / 1.225, cw * 0.6), 12, 64)), sh = Math.round(s * 1.225);
-  const names = new Map(), ring = alpha(BAD, "99"), edge = alpha(BAD, "cc"), moves = moving();
+  const names = new Map(), ring = alpha(BAD, "99"), edge = alpha(BAD, "cc");
   return list.map((it, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
@@ -790,7 +790,7 @@ export function blockedObjects(t, G, list) {
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
-          .bg(ring).border_2().border_color("#ff8a80").when(moves, (e) => e.loop("opacity", { from: 0.6, to: 1, period: 1100 })))
+          .bg(ring).border_2().border_color("#ff8a80").when(moving(), (e) => e.loop("opacity", { from: 0.6, to: 1, period: 1100 })))
         .child(div().absolute().left(0).top(0).w(s).h(sh).opacity(0.78).child(image(targetImg(`${it.p.slug}:${it.x.id}`, it.x.hold != null)).w(s).h(sh)))
         .child(h_flex().absolute().top(Math.round(sh * 0.3)).left(Math.round(s * 0.82)).size(Math.round(clamp(s * 0.38, 13, 20))).rounded_full().items_center().justify_center()
           .bg(BAD).border_1().border_color("#2a1210").text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!")))
