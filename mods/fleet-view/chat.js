@@ -244,19 +244,20 @@ export function shortLabel(project, events, name) {
  */
 export function stripAgents(project, events, keep = null) {
   const all = sideAgents(project, events);
+  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
+  // Each one's short name and Task stand as long as the list does; only who runs is asked again with each crew. Worked out
+  // before the terminals are known too, or the first draw that knows them does it all.
+  let boxes = BOXES.get(all);
+  if (!boxes) BOXES.set(all, (boxes = all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) }))));
   if (!terminalsKnown()) return all;
   // Kept with the crew's own answer for the project, which is another one as soon as a terminal or a row moves (T101).
   const c = crewOfProject(project), was = STRIPS.get(c);
   if (was && was.project === project && was.all === all && was.keep === keep) return was.out;
-  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
   // One whose last live sign is old may still run, and its machine is reached: it keeps its box.
   const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
   const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
   const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
   const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
-  // Each one's short name and Task stand as long as the list does; only who runs is asked again with each crew.
-  let boxes = BOXES.get(all);
-  if (!boxes) BOXES.set(all, (boxes = all.map((n) => ({ n, name: bare(n), task: bare(boxTask(project, events, n)) }))));
   const out = boxes.filter(({ n, name, task }) => n === keep || names.has(name) || (task ? tasks.has(task) : !roster.has(name) && !lost.has(name))
     || liveAgent(project, n)).map((x) => x.n);
   STRIPS.set(c, { project, all, keep, out });
@@ -488,7 +489,9 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     // Task P30.SS1.SH1.T91: with the First Mate's space open, or no project, the First Mate conversation's.
-    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
+    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null;
+      // Which of the lines the first frame shows ask something is found out here, not while it draws (T101).
+      if (saved) { for (const e of saved.events.filter((x) => x?.type === "message").slice(-15)) asksForYes(e); this.showSaved(saved, slug); } }
     // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
     // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
     const scripted = () => {
@@ -893,7 +896,12 @@ export class Chat {
     if (!saved) {
       saved = await readSavedChat(key);
       if (!still() || this.events.length) return;
-      if (saved?.events.length) { this.showSaved(saved, key); cx.notify(); }
+      if (saved?.events.length) {
+        await readyAsks(saved.events, pause, 20, asksForYes); // the lines a window that opens draws first (task P30.SS1.SH1.T101)
+        if (!still() || this.events.length) return;
+        this.showSaved(saved, key);
+        cx.notify();
+      }
     }
     // Nothing saved yet (the first start): the folder from the fleet home's list of spacedocks, read as a file.
     const copy = home && !saved?.path ? await firstMateHomeCopy().catch(() => null) : null;
@@ -903,6 +911,8 @@ export class Chat {
     // Task P30.SS1.SH1.T96: beside the saved lines, never in their place: this machine's file holds no line of the others, and
     // after a restart their lines were gone from the screen, then from the saved list too.
     const joined = joinEvents(saved?.events, fresh);
+    await readyAsks(joined, pause, 20, asksForYes);
+    if (!still() || this.project) return;
     this.events = joined;
     this.eventsSlug = key;
     if (home) this.homeChat ??= { home: null, name: copy?.name ?? "FleetCommand", path, why: null };
@@ -939,7 +949,9 @@ export class Chat {
       const keep = key && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(key);
       const events = keep || sameLines(this.events, conv.events) ? this.events : conv.events;
       // Gone through here once, in a step of its own, so that the draw finds it done (task P30.SS1.SH1.T98).
-      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); await readyAsks(events, pause); }
+      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); await readyAsks(events, pause, 80, asksForYes); }
+      // Which agents have an icon: hundreds are gone through once for each list of lines and each build of the project (T101).
+      if (project) { await pause(1); stripAgents(project, home ? NONE : events, this.filter); await pause(1); }
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
@@ -2010,7 +2022,7 @@ export class Chat {
       .child(div().w(24).h(1).bg(t.border))
       .when(mate, (el) => el.child(own(div().id("mp-cr-orchestrator").cursor_pointer().tooltip("The Orchestrator: its own messages")
         .on_click((_e, cx) => { this.openBox(ORCHESTRATOR, cx); this.unread = 0; openChat(cx); }).child(this.mateFace(t, false, "mp-cr-label-orchestrator")))))
-      .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? NONE : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name, cx); this.unread = 0; openChat(cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`)))))))

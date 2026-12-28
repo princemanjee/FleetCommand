@@ -381,6 +381,7 @@ function mapFacts(view) {
 }
 // The rows of Planets a short draw (drawpace.js) draws whole; below them it leaves the done Tasks' pictures for the next full one.
 const MAP_ROWS_LIGHT = 3;
+const SKY_TOP = 200;
 const HULL = [[44, 33], [48, 36], [52, 39], [56, 42]];
 // The same item always gets the same ship.
 const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
@@ -439,7 +440,11 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   // `where()` gives its middle. A done one that is not picked is a still picture and nearly all of a plan's: its place and words are
   // kept, and it is two elements. 1,158 of them built anew took 48 ms of each draw, and the Map was cut off (task P30.SS1.SH1.T101).
   const spots = spotsOf(o.view, `${ns}\0${W}\0${LEVELS.map(name).join("\0")}`);
-  let later = false; // the row being drawn waits for the full draw with its done Tasks
+  let later = false; // the row being drawn is far from the part on screen, or waits for the full draw: without its done Tasks' pictures
+  // The sky begins about SKY_TOP down the page; an open item's panel over it makes that unknown, and then all is drawn.
+  const band = panel ? null : edit.host?.pageBand?.() ?? null;
+  if (band) edit.host.bandDrawn = band.top;
+  const far = (row) => (band ? SKY_TOP + (row + 1) * ch < band.top - ch || SKY_TOP + row * ch > band.bottom + ch : Boolean(edit.host?.shortDraw) && row >= MAP_ROWS_LIGHT);
   const target = (x, where, ti) => {
     if (x.status === "done" && sel !== x.id) {
       if (later) return;
@@ -480,7 +485,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
   };
   roots.forEach((p, pi) => {
-    later = Boolean(edit.host?.shortDraw) && Math.floor(pi / cols) >= MAP_ROWS_LIGHT;
+    later = far(Math.floor(pi / cols));
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
     const r = sum(p), [label, color] = LOOK[r.state];
     els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));

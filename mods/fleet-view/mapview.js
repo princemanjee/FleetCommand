@@ -744,8 +744,15 @@ const openBlocked = ({ x, p }) => () => {
 };
 // A task's project and, when clones of the same project on several machines hold it (plan task 159), which
 // machines: "wipEout · PC + Mac" (long: "wipEout, on PC and Mac").
-// `names`: the machines' short names worked out so far in this draw (hundreds of blocked Tasks, a handful of machines).
+// `names`: the machines' short names and the texts worked out so far in this draw (hundreds of blocked Tasks, a handful of
+// projects and machines).
 function holdersText(it, long = false, names = new Map()) {
+  const key = `${long ? "long" : "short"}\0${it.p.name ?? ""}\0${arr(it.holders).join("\0")}`;
+  let said = names.get(key);
+  if (said === undefined) names.set(key, (said = holdersSaid(it, long, names)));
+  return said;
+}
+function holdersSaid(it, long, names) {
   const proj = String(it.p.name ?? "").replace(/ \([^)]*\)$/, "");
   const short = (f) => { if (!names.has(f)) names.set(f, machineShort(isLocalFleet(f) ? null : f)); return names.get(f); };
   const ms = [...new Set(arr(it.holders).map(short))];
@@ -770,7 +777,7 @@ export function blockedObjects(t, G, list) {
   // tall; the ship is sized so ship and label fit in their row (they ran into the row below at 100%).
   const LABEL_H = 44;
   const s = Math.round(clamp(Math.min(G.g * 0.8, (ch - LABEL_H - 4) / 1.225, cw * 0.6), 12, 64)), sh = Math.round(s * 1.225);
-  const names = new Map();
+  const names = new Map(), ring = alpha(BAD, "99"), edge = alpha(BAD, "cc"), moves = moving();
   return list.map((it, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
@@ -783,11 +790,11 @@ export function blockedObjects(t, G, list) {
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
-          .bg(alpha(BAD, "99")).border_2().border_color("#ff8a80").when(moving(), (e) => e.loop("opacity", { from: 0.6, to: 1, period: 1100 })))
+          .bg(ring).border_2().border_color("#ff8a80").when(moves, (e) => e.loop("opacity", { from: 0.6, to: 1, period: 1100 })))
         .child(div().absolute().left(0).top(0).w(s).h(sh).opacity(0.78).child(image(targetImg(`${it.p.slug}:${it.x.id}`, it.x.hold != null)).w(s).h(sh)))
         .child(h_flex().absolute().top(Math.round(sh * 0.3)).left(Math.round(s * 0.82)).size(Math.round(clamp(s * 0.38, 13, 20))).rounded_full().items_center().justify_center()
           .bg(BAD).border_1().border_color("#2a1210").text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!")))
-      .child(v_flex().max_w(lw).mt(2).px(T.sp.sm).rounded(T.r.chip).bg("#1c0d0ee8").border_1().border_color(alpha(BAD, "cc")).items_center()
+      .child(v_flex().max_w(lw).mt(2).px(T.sp.sm).rounded(T.r.chip).bg("#1c0d0ee8").border_1().border_color(edge).items_center()
         .child(div().max_w(lw - 14).truncate().text_size(T.text.xs).font_medium().text_color("#ffe9e6").child(it.x.title))
         .child(div().max_w(lw - 14).truncate().text_size(T.text.micro).text_color("#f0b5ae").child(held ? `${proj} · held for your call` : proj)));
   });

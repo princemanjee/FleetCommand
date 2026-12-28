@@ -381,11 +381,14 @@ export function priorityChip(o, t, item, where = "row") {
   // One it has from above says so on the row: "Urgent, from Planet"; beside an open panel or in a narrow window an arrow stands
   // for the words, so the titles keep their room.
   const worded = !tight(o);
-  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(worded ? CHIP_W + 130 : CHIP_W)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
+  let chip = h_flex().id(id).flex_none().h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
-    .child(div().flex_none().text_color(p.from ? t.muted : t.foreground).child(WORD(p.value)))
-    .when(where === "row" && Boolean(p.from), (el) => el.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑")))
-    .tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title})` : `Priority: ${WORD(p.value)}`);
+    .child(div().flex_none().text_color(p.from ? t.muted : t.foreground).child(WORD(p.value)));
+  if (where === "row") {
+    chip = chip.w(worded ? CHIP_W + 130 : CHIP_W);
+    if (p.from) chip = chip.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑"));
+  }
+  chip = chip.tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title})` : `Priority: ${WORD(p.value)}`);
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
@@ -439,7 +442,8 @@ export function rowMark(o, t, item) {
   const mark = (icon, text, color, tip) => h_flex().id(`mp-pe-${o.ns}-mark-${item.id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(color).tooltip(tip).child(iconEl(icon, color, 11)).when(o.sel !== item.id && !cramped(o), (el) => el.child(text)); // the open one's panel has the words; its title keeps its room
   if (n?.state === "saving") return mark("loader", "Saving", t.muted, "Being written to the plan");
   if (n?.state === "failed") return mark("alert", "Not saved", BAD, sentence(n.why ?? ""));
-  if (unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");
+  // `o` is made for one draw: whether the plan has any words not saved is asked once in it, not twice a row.
+  if ((o.anyDraft ??= draftsStore().any(draftKey(o.ctx.key, ""))) && unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");
   if (n?.state === "saved" && Date.now() - n.at < SAVED_MS) return mark("check", "Saved", OK, savedWords(o, n));
   const a = authOf(o.view, item);
   if (a && !a.started) return h_flex().id(`mp-pe-${o.ns}-auth-mark-${item.id}`).flex_none().items_center().tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(iconEl("play", a.state === "waiting" ? WARN : OK, 11));

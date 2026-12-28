@@ -82,6 +82,8 @@ export function waitsIn(x, byId) {
   if (x.status === "done" || !Array.isArray(x.after) || !x.after.length) return [];
   return x.after.filter((d) => { const y = byId.get(String(d)); return y && y.status !== "done"; });
 }
+/** The Tasks tab's columns, in order. */
+export const TASK_COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 /** The Tasks tab's quick filters. */
 export const QUICK_TASKS = {
   blocked: (x) => x.status === "blocked",
@@ -541,11 +543,12 @@ export const asksSomething = (e) => {
 };
 const ASKS = new Map();
 /** Finds out which of the newest `n` lines ask something, a few at a time, before the chat draws them (half a ms a line). */
-export async function readyAsks(events, pause, n = 80) {
+// `ask`: what is asked of each line (the chat asks whether it wants a yes, onechat.js, which asks this first).
+export async function readyAsks(events, pause, n = 80, ask = asksSomething) {
   if (!Array.isArray(events)) return;
   let from = Date.now();
-  for (const e of events.slice(-n)) {
-    if (e?.type === "message") asksSomething(e);
+  for (const e of events.filter((x) => x?.type === "message").slice(-n)) {
+    ask(e);
     if (Date.now() - from >= 8) { await pause(1); from = Date.now(); }
   }
 }

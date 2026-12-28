@@ -35,7 +35,7 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
-import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, waitsIn } from "./counts.js";
+import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, TASK_COLS, waitsIn } from "./counts.js";
 import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { spendView } from "./spendview.js";
@@ -65,7 +65,7 @@ import { VirtualListScrollHandle, Popover } from "gpui-base";
 
 /** When this window's script began. */
 const OPENED_AT = (globalThis.__fvOpenedAt ??= Date.now());
-const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
+const COLS = TASK_COLS;
 const COL_SHOW = 6;   // board: cards per column before "+N more"
 // Greedy word wrap to `cpl` characters per line; more than two lines: the second ends with "…".
 function clamp2(text, cpl) {
@@ -129,7 +129,26 @@ export class Workspace {
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
     repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && this.project?.slug === v.slug && !prsLoaded(v.slug)) { loadPrs(cx, this.project); cx.notify(); } }, claimJob("view.prs"));
+    // The Map in Artifacts draws the pictures near the part on screen; one who scrolled on gets the next (T101).
+    try { this.pageScroll = ScrollHandle.new(); } catch {}
+    repeat(cx, 100, (cx) => {
+      if (this.bandDrawn == null || view().kind !== "artifacts") return;
+      const b = this.pageBand();
+      if (b && Math.abs(b.top - this.bandDrawn) > 200) cx.notify();
+    }, claimJob("view.band"));
     startDailyReport(cx);
+  }
+  /** The part of the page's scroll on screen, { top, bottom } in the page's own pixels; null when that is not known. */
+  pageBand() {
+    try {
+      const zoom = settings().zoom || 1, high = this.pageScroll.viewport_size().height || this.height || 0, top = this.pageScroll.offset().y / zoom;
+      return high > 0 ? { top, bottom: top + high / zoom } : null;
+    } catch { return null; } // no handle, or one that was released
+  }
+  // The page's own scroll, followed while a page asked where it stands (pageBand).
+  pageArea(body) {
+    const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);
+    return scrollY("mp-view-scroll", this.bandDrawn != null ? area.track_scroll(this.pageScroll) : area);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
   navPush(item) { (K(this).nav ??= []).push(item); }
@@ -380,7 +399,7 @@ export class Workspace {
     else if (v.kind === "secrets") body = secretsView(this, t);
     else if (v.kind === "settings") body = settingsView(this, t);
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
-    else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
+    else if (v.kind === "artifacts") { this.bandDrawn = null; body = artifactsView(this, t, cx); }
     else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
     else if (v.kind === "shipslog") body = shipslogView(this, t, cx);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
@@ -424,7 +443,7 @@ export class Workspace {
       .child(v.kind === "map" ? body
         : v.kind === "shipslog" ? v_flex().flex_1().min_h(0).px(24).pt(16).pb(24).child(body)
         : this.side ? this.withSide(t, body)
-        : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
+        : this.pageArea(body));
   }
   // The page with an item's panel beside it (takeSide).
   withSide(t, body) {
@@ -432,7 +451,7 @@ export class Workspace {
       .child(scrollY("mp-view-side-scroll", v_flex().p(T.pad.cardRoomy).pb(T.pad.page).child(this.side)));
     if (this.sideW >= Math.floor(this.layoutW())) return h_flex().flex_1().min_h(0).child(panel);
     return h_flex().flex_1().min_h(0).items_start()
-      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body))))
+      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(this.pageArea(body)))
       .child(panel);
   }
 

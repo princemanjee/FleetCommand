@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -1633,10 +1633,12 @@ export function projectCopy() {
 // The copy whose own values the pages read: "<machine>.<spacedock>" once its data is here; until then, and on a page that does
 // not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
 function copyInView() {
-  if (!LIVE.pages?.ready()) return null;
+  // Whether the page reads a project at all is asked first: the Dashboard, which does not, asks this for each of its projects.
+  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT)) return null;
   const c = projectCopy();
-  return c?.machine && readsProject(view(), { project: c.name, machine: c.machine }) ? `${c.machine}.${liveToken(c.name)}` : null;
+  return c?.machine && c.name ? `${c.machine}.${liveToken(c.name)}` : null;
 }
+const ANY_PROJECT = { project: "any" };
 // The same with a "~" after it while that copy came from a cache older than the summaries: its summary is then drawn over it
 // until it is read, or an agent that ended since was drawn at work (task P30.SS1.SH1.T19).
 const viewKey = () => { const at = copyInView(); return at && LIVE.pages?.behind?.() ? `${at}~` : at; };
@@ -1995,6 +1997,9 @@ const READY_SLICE_MS = 8;
 export async function readyForDraws(list, sleep) {
   let from = Date.now();
   const steps = arr(list).flatMap((p) => (Array.isArray(p?.tasks) ? [() => readyPlan(p.tasks), () => taskIndexOf(p.tasks)] : []));
+  // The Tasks tab of the project in view draws from the newest list at once (workspace.js liveNewest).
+  const at = currentSlug(), seen = arr(list).find((p) => p?.slug === at && Array.isArray(p.tasks));
+  if (seen) steps.push(() => boardFacts(seen.tasks), () => boardColumnsOf(seen.tasks, TASK_COLS));
   for (const step of [...steps, () => planCopies(list), () => taskSets(list)]) {
     if (Date.now() - from >= READY_SLICE_MS) { await sleep(1); from = Date.now(); }
     try { step(); } catch {} // the draw that needs it works it out, and says what is wrong
