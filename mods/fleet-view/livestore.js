@@ -14,6 +14,10 @@
 // Before this, one push consumer per bucket sent all ~17,000 values (13 MB) at once and then followed each change. The
 // Herdr window's socket could not take the burst: the store logged "Write Error" or "Client Closed" for every try,
 // and a window whose socket died part way waited forever on "loading" (the PC from 08:08 on 21 Dec 2026, the Mac too).
+// Task P30.SS1.SH1.T74: between two polls the window keeps one link open and hears of a change within a second or two. The
+// store sends no value by itself: for each stream the page reads the window asks for one notice (the headers of the next
+// message that matters to the page, never its value), then reads what came after its place, as a poll does, and asks for
+// the next notice. So a burst of any size is one notice and a few pages the window asks for. The poll stays the full check.
 // After each poll that changed a value, the values are saved to <fleet home>/live/last.json, whole and by rename.
 //
 // No imports: the same file runs under Bun (tests, against a temporary nats-server) and in the Herdr mod runtime,
@@ -32,12 +36,8 @@ export const LOG_KEEP = 1000;
 /** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
 export const LOG_LOOK_BACK = 2000;
 // A line of the main chat, as the log holds it: the owner's, the First Mate's or the Director's, or an approval.
-const isMainLine = (data) => {
-  try {
-    const v = JSON.parse(data || "null");
-    return /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director"].includes(v.from));
-  } catch { return false; }
-};
+const isMain = (v) => /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director"].includes(v.from));
+const isMainLine = (data) => { try { return isMain(JSON.parse(data || "null")); } catch { return false; } };
 
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
 export const POLL_EVERY_MS = 300000;
@@ -65,6 +65,49 @@ export const QUIET_MS = 16000;
 /** Between polls the window looks this often whether the store is there, and waits this long for its first word. */
 export const PROBE_EVERY_MS = 12000;
 export const PROBE_WAIT_MS = 14000;
+/** Task P30.SS1.SH1.T74: after a notice the window waits this long, since one write moves several streams at once. */
+export const NOTICE_WAIT_MS = 150;
+/** It reads for notices at most this often, however fast the store changes. */
+export const FOLLOW_GAP_MS = 1000;
+/** A quiet link is asked for a sign of life this often (6 bytes); under PROBE_EVERY_MS, so no probe connects beside it. */
+export const KEEP_MS = 10000;
+/** How often a quiet link tells the window that its values are still current ("as of" moves on; one draw). */
+export const TELL_MS = 60000;
+/** A follower that gave no sign for this long was cut off by the runtime: another one starts. */
+export const FOLLOW_LOST_MS = 120000;
+/** More patterns than this on one stream are asked for as the whole stream. */
+export const NOTICE_FILTERS = 50;
+
+/** Whether every key of pattern `b` is one of pattern `a`; and whether some key can be one of both. */
+const covers = (a, b) => {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === ">") return b.length > i;
+    if (b[i] === undefined || b[i] === ">" || (a[i] !== "*" && a[i] !== b[i])) return false;
+  }
+  return a.length === b.length;
+};
+const meets = (a, b) => {
+  for (let i = 0; i < a.length && i < b.length; i++) {
+    if (a[i] === ">" || b[i] === ">") return true;
+    if (a[i] !== "*" && b[i] !== "*" && a[i] !== b[i]) return false;
+  }
+  return a.length === b.length;
+};
+/** The patterns of one stream's notice: none inside another (the store refuses two that share a key), else all of it. */
+export function noticeFilters(filters) {
+  const all = [...new Set(filters)].map((f) => f.split("."));
+  if (all.length > NOTICE_FILTERS) return [">"];
+  const kept = all.filter((f, i) => !all.some((g, j) => i !== j && covers(g, f)));
+  if (kept.some((f, i) => kept.some((g, j) => j > i && meets(f, g)))) return [">"];
+  return kept.map((f) => f.join(".")).sort();
+}
+
+/** The place in its stream of a message a consumer sent, from its reply subject ($JS.ACK..., see pendingOf), or 0. */
+export function noticeSeq(reply) {
+  const t = String(reply ?? "").split(".");
+  return Number(t.length === 9 ? t[5] : t.length >= 12 ? t[7] : 0) || 0;
+}
+
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
@@ -461,6 +504,7 @@ export async function startLive(o) {
 
 class AuthError extends Error {}
 class StaleError extends Error {}
+class NoNotices extends Error {}
 
 /** One plain sentence for the screen. Never holds the password. */
 export function plainError(e, { host, user, pass } = {}) {
@@ -490,7 +534,8 @@ export function plainError(e, { host, user, pass } = {}) {
  * - own: this machine's own records (ownread.js), or none: a value they gave is not replaced by the store's while they are read
  * - cursors: a Map the caller keeps (and may save): per read, the stream's birth and the last sequence read (pollOne(reads))
  * - everyMs / downMs / pollLimitMs / answerMs / pageBatch / pageBytes: tests shorten them
- * Returns { run, state(), pollNow(), drop(), stop() }.
+ * - follow: false for polls only; noticeWaitMs / gapMs / keepMs / tellMs: tests shorten them
+ * Returns { run, state(), link(), pollNow(), drop(), stop() }.
  */
 export function createLiveClient(o) {
   let join = o.join;
@@ -515,6 +560,11 @@ export function createLiveClient(o) {
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
   const cursors = o.cursors ?? new Map();
+  // Task P30.SS1.SH1.T74: the link kept between polls. `wanted` is what the last good poll read, `known` how far each stream
+  // had come by then ({ created, last }), `tailAt` the log's place at the last read of its tail.
+  let wanted = null, known = new Map(), tailAt = null;
+  const lineSeq = new Map(); // a log line's key -> its place in the log, for the lines read since the window started
+  const link = { on: false, sock: null, end: null, wake: null, busy: null, turn: 0, beat: 0, heard: 0, rounds: 0, links: 0, lost: 0, cause: null };
   // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
@@ -524,7 +574,8 @@ export function createLiveClient(o) {
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
 
-  async function pollOnce(reads = null, urgent = null) {
+  // `hold` (follow): the kept link's own part, run once it is signed in; without it, a poll.
+  async function pollOnce(reads = null, urgent = null, hold = null) {
     if (pass == null) {
       const r = await o.password();
       if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); if (r?.slow) e.slowPassword = true; else e.noPassword = true; throw e; }
@@ -543,15 +594,16 @@ export function createLiveClient(o) {
     };
     const c = Promise.resolve().then(() => o.connect(url));
     let late = false, settled = false;
+    let s = null;
     try {
-      sock = await Promise.race([c, silent(() => settled, () => { late = true; return new Error(`no answer in ${answerMs * SILENT_WAITS} ms`); })]);
+      s = await Promise.race([c, silent(() => settled, () => { late = true; return new Error(`no answer in ${answerMs * SILENT_WAITS} ms`); })]);
       settled = true;
     } catch (e) {
       settled = true;
       if (late) c.then((x) => { try { x.close(); } catch {} }, () => {});
       const x = new Error(String(e?.message ?? e)); x.unreachable = true; throw x;
     }
-    const s = sock;
+    if (hold) link.sock = s; else sock = s;
     const parser = new NatsParser();
     const inbox = `_INBOX.${Math.random().toString(36).slice(2)}${now().toString(36)}`;
     const waiting = new Map(); // reply subject -> { take(msg), reject(e) }
@@ -569,6 +621,7 @@ export function createLiveClient(o) {
       try { s.close(); } catch {}
       onFailed();
     };
+    if (hold) link.end = fail;
     let changed = false, anyChange = false;
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
@@ -589,8 +642,9 @@ export function createLiveClient(o) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
           rx++;
-          heard = now();
-          if (state.quiet) setState({ quiet: false });
+          // A poll's time limit counts from what the poll heard, never from the kept link's.
+          if (hold) link.heard = now(); else heard = now();
+          if (state.quiet && !(hold && state.polling)) setState({ quiet: false });
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -608,16 +662,18 @@ export function createLiveClient(o) {
     })();
     // One answer, or several messages ending in a status (a batched read): `take(msg)` returns true when done. Fails the
     // poll when the store stays silent (SILENT_WAITS).
-    const ask = (subject, payload, take) => {
+    // `before`: what goes out with the question, in one write. A failed poll rejects what waits, so nothing here hangs on
+    // `failedP`: on a link kept for hours every question would leave its own reaction there.
+    const ask = (subject, payload, take, before = "") => {
       if (failed) return Promise.reject(failed);
       const reply = subject === "PING" ? "PONG" : `${inbox}.${++seq}`;
       let done = null, refuse = null;
       const p = new Promise((res, rej) => { done = res; refuse = rej; });
       waiting.set(reply, { reject: (e) => refuse(e), take(m) { try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
       if (subject === "PING") send("PING\r\n");
-      else send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
+      else send(`${before}PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
       const stall = silent(() => !waiting.has(reply) || failed, () => new StaleError(`no answer to ${subject}`));
-      return Promise.race([p, stall, dead()]).finally(() => waiting.delete(reply));
+      return Promise.race([p, stall]).finally(() => waiting.delete(reply));
     };
     // One page of a batched direct get: up to `batch` messages, then "204 EOB" (Nats-Num-Pending: how many are left) or
     // "404" (nothing left). Resolves { last, left } or { missing } (no such stream).
@@ -659,10 +715,10 @@ export function createLiveClient(o) {
     // shorter than what was read) is read whole.
     async function streamOf(b, had) {
       if (had.has(b)) return had.get(b);
-      const info = await ask(`$JS.API.STREAM.INFO.KV_${b}`, "", (m) => m);
+      const info = await ask(`$JS.API.STREAM.INFO.${b === "log" ? LOG_STREAM : `KV_${b}`}`, "", (m) => m);
       let j = {};
       try { j = JSON.parse(info.data || "{}"); } catch {}
-      const st = j.error || info.status === 503 ? null : { created: String(j.created ?? ""), last: Number(j.state?.last_seq ?? 0) };
+      const st = j.error || info.status === 503 ? null : { created: String(j.created ?? ""), first: Math.max(1, Number(j.state?.first_seq ?? 1)), last: Number(j.state?.last_seq ?? 0) };
       had.set(b, st);
       return st;
     }
@@ -739,6 +795,7 @@ export function createLiveClient(o) {
         }, r.filter);
         if (got.missing) { partial.delete(id); return ended(prog); }
         prog.left = got.left;
+        if (got.last > st.last) st.last = got.last; // written while this read ran: its place is past it
         if (got.left <= 0 || got.last === 0) break;
         from = got.last + 1;
         if (seen) partial.set(id, { created: st.created, from, seen });
@@ -788,12 +845,10 @@ export function createLiveClient(o) {
     }
     // Task P30.SS1.SH1.T13 (message 29): the newest `r.last` lines of one project, on whichever machine they were written; after
     // that only the new ones. The project's lines are spread over the whole log, so it is read back from its end.
-    async function readLogOf(r) {
-      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
-      let j = {};
-      try { j = JSON.parse(info.data || "{}"); } catch {}
-      if (j.error || info.status === 503) return;
-      const last = Number(j.state?.last_seq ?? 0), first = Math.max(1, Number(j.state?.first_seq ?? 1)), created = String(j.created ?? "");
+    async function readLogOf(r, streams) {
+      const st = await streamOf("log", streams);
+      if (!st) return;
+      const { last, first, created } = st;
       const id = `log|${r.filter}`, cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
       if (delta && cur.seq === last) return;
@@ -803,9 +858,10 @@ export function createLiveClient(o) {
         let got = [], cutAt = r.last * 2;
         for (let from = start; ;) {
           const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
-            got.push([key, m.data, Boolean(r.main) && isMainLine(m.data)]);
+            got.push([key, m.data, Boolean(r.main) && isMainLine(m.data), m]);
             if (got.length > cutAt) { got = newest(got); cutAt = got.length + r.last; }
           }, r.filter);
+          if (p.last > st.last) st.last = p.last;
           if (p.missing || p.left <= 0 || p.last === 0) return got;
           from = p.last + 1;
         }
@@ -817,25 +873,99 @@ export function createLiveClient(o) {
         got = await read(start);
         if (got.length >= r.last || start <= first) break;
       }
-      for (const [key, data] of newest(got)) put("log", key, data, false);
-      cursors.set(id, { created, seq: last });
+      for (const [key, data, , m] of newest(got)) { lineAt(key, m); put("log", key, data, false); }
+      cursors.set(id, { created, seq: st.last });
     }
-    async function readLog() {
-      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
-      let j = {};
-      try { j = JSON.parse(info.data || "{}"); } catch {}
-      if (j.error || info.status === 503) return;
-      const last = Number(j.state?.last_seq ?? 0);
-      if (!last) return;
-      await page(LOG_STREAM, "log.", Math.max(1, last - logTail + 1), logTail, (key, m) => put("log", key, m.data, false));
+    const lineAt = (key, m) => lineSeq.set(key, Number(headerOf(m.headers, "Nats-Sequence") ?? 0));
+    // A poll reads the whole tail; the kept link only the lines after the last read of it.
+    async function readLog(streams) {
+      const st = await streamOf("log", streams);
+      if (!st?.last) return;
+      const { last, created } = st;
+      const on = hold && tailAt?.created === created && tailAt.seq <= last;
+      if (on && tailAt.seq === last) return;
+      const got = await page(LOG_STREAM, "log.", Math.max(1, last - logTail + 1, on ? tailAt.seq + 1 : 1), logTail, (key, m) => { lineAt(key, m); put("log", key, m.data, false); });
+      tailAt = { created, seq: Math.max(last, got.last) };
+      if (got.last > last) st.last = got.last;
       trimLog();
+    }
+    // Task P30.SS1.SH1.T74: each read of a chat brings its new lines, and none went: a window open for a day held every line
+    // since. Once enough came, the lines beyond the newest of every read go, as they would for a window opened now.
+    function trimChats(did) {
+      const chats = did.filter((r) => r.last && !r.tail), m = values.bucket("log");
+      if (!chats.length || did.some((r) => r.tail) || m.size <= (o.logKeep ?? LOG_KEEP) || m.size < (link.trimmed ?? 0) + (o.logSlack ?? LOG_TAIL)) return;
+      const keys = [...m.keys()].map((k, i) => [k, lineSeq.get(k) ?? 0, i]).sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+      const keep = new Set();
+      for (const r of chats) {
+        let n = 0;
+        for (const [k] of keys) if (keyMatches(r.filter, k) && (n++ < r.last || (r.main && isMain(m.get(k))))) keep.add(k);
+      }
+      for (const [k] of keys) if (!keep.has(k) && chats.some((r) => keyMatches(r.filter, k))) { values.set("log", k, undefined); raw.delete(rawKey("log", k)); lineSeq.delete(k); }
+      link.trimmed = m.size;
     }
     function trimLog() {
       const m = values.bucket("log");
       const keep = o.logKeep ?? LOG_KEEP;
       if (m.size <= keep) return;
       let drop = m.size - keep;
-      for (const k of [...m.keys()]) { if (drop-- <= 0) break; values.set("log", k, undefined); raw.delete(rawKey("log", k)); }
+      for (const k of [...m.keys()]) { if (drop-- <= 0) break; values.set("log", k, undefined); raw.delete(rawKey("log", k)); lineSeq.delete(k); }
+    }
+    // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
+    // after the reads before it are in (it may name none). One read at a time: the window's
+    // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
+    async function readAll(list, streams) {
+      const did = [];
+      for (const x of list) {
+        for (const r of typeof x === "function" ? x() : [x]) {
+          await readUrgent(streams, readScoped);
+          if (r.tail) await readLog(streams);
+          else if (r.last) await readLogOf(r, streams);
+          else if (r.keys) await readKeys(r, streams);
+          else await readScoped(r, streams);
+          did.push(r);
+        }
+      }
+      trimChats(did);
+      return did;
+    }
+    // Task P30.SS1.SH1.T74: asks for one notice on each stream that `did` read, of the first message past the place of the
+    // reads that is one of theirs: one written meanwhile is told at once. The subscription ends with that one message
+    // (UNSUB <sid> 1), and with it the store's consumer, so no change storm reaches this socket.
+    const doors = new Map(); // bucket -> { sig, sid }
+    let sids = 1;
+    async function askNotices(did, streams, rung) {
+      const by = new Map();
+      for (const r of did) {
+        const st = streams.get(r.bucket);
+        if (!st) continue;
+        const id = r.keys ? `${r.bucket}|keys|${r.name ?? ""}` : `${r.bucket}|${r.filter}`;
+        const from = r.tail ? tailAt?.seq ?? st.last : cursors.get(id)?.seq ?? st.last;
+        const e = by.get(r.bucket) ?? by.set(r.bucket, { st, from, filters: [] }).get(r.bucket);
+        e.from = Math.min(e.from, from);
+        e.filters.push(...(r.tail ? [">"] : r.keys ?? [r.filter]));
+      }
+      for (const [b, d] of doors) if (!by.get(b)?.filters.length) { doors.delete(b); waiting.delete(d.to); await send(`UNSUB ${d.sid}\r\n`); }
+      for (const [b, e] of by) {
+        if (!e.filters.length) continue;
+        const stream = b === "log" ? LOG_STREAM : `KV_${b}`, prefix = b === "log" ? "log." : `$KV.${b}.`;
+        const filters = noticeFilters(e.filters), sig = `${e.st.created}|${filters.join(" ")}`, was = doors.get(b);
+        if (was?.sig === sig) continue; // still waited for
+        const sid = ++sids, to = `${inbox}.n.${sid}`;
+        if (was) waiting.delete(was.to);
+        doors.set(b, { sig, sid, to });
+        waiting.set(to, { reject() {}, take(m) {
+          waiting.delete(to);
+          if (doors.get(b)?.sid === sid) doors.delete(b);
+          rung.set(b, Math.max(rung.get(b) ?? 0, noticeSeq(m.reply)));
+          link.wake?.();
+        } });
+        const config = { deliver_subject: to, deliver_policy: "by_start_sequence", opt_start_seq: e.from + 1, ack_policy: "none", max_deliver: 1, headers_only: true, mem_storage: true, num_replicas: 1, filter_subjects: filters.map((f) => prefix + f) };
+        const said = await ask(`$JS.API.CONSUMER.CREATE.${stream}`, JSON.stringify({ stream_name: stream, config }), (m) => m,
+          `${was ? `UNSUB ${was.sid}\r\n` : ""}SUB ${to} ${sid}\r\nUNSUB ${sid} 1\r\n`);
+        let j = null;
+        try { j = JSON.parse(said.data || "null"); } catch {}
+        if (!j || j.error) throw new NoNotices(j?.error?.description ?? `status ${said.status}`);
+      }
     }
 
     try {
@@ -866,23 +996,27 @@ export function createLiveClient(o) {
       }
       // Task P30.SS1.SH1.T64: a store that answers again is being read, not down, though all of it may take a while.
       if (state.phase === "down") setState({ phase: "loading", error: null });
-      if (reads) {
+      if (hold) {
+        await hold({
+          round: async (rung) => {
+            urgent = wanted.urgent;
+            for (const [b, seq] of rung) { const st = known.get(b); if (st && seq > st.last) st.last = seq; }
+            rung.clear();
+            const streams = known, did = await readAll(wanted.reads, streams);
+            if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+            return () => askNotices(did, streams, rung);
+          },
+          ping: () => ask("PING", "", () => true),
+          failed: () => failed,
+          failedP,
+        });
+      } else if (reads) {
         const streams = new Map();
-        // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
-        // after the reads before it are in (it may name none). One read at a time: the window's
-        // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
-        for (const x of reads) {
-          for (const r of typeof x === "function" ? x() : [x]) {
-            await readUrgent(streams, readScoped);
-            if (r.tail) await readLog();
-            else if (r.last) await readLogOf(r);
-            else if (r.keys) await readKeys(r, streams);
-            else await readScoped(r, streams);
-          }
-        }
+        await readAll(reads, streams);
+        known = streams;
       } else {
         for (const b of buckets) await readBucket(b);
-        if (logTail > 0) await readLog();
+        if (logTail > 0) await readLog(new Map());
       }
       if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
       return anyChange;
@@ -898,6 +1032,7 @@ export function createLiveClient(o) {
     if (!j || (j.host === join.host && j.wsPort === join.wsPort && (j.term ?? 0) === (join.term ?? 0))) return false;
     join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
     setState({ host, term: j.term ?? 0 });
+    link.end?.(new Error("the store is somewhere else now"));
     return true;
   }
 
@@ -908,6 +1043,11 @@ export function createLiveClient(o) {
     setState({ polling: true, nextPollAt: null });
     let over = false;
     try {
+      // One reader at a time: two on the same places could put an older value over a newer one.
+      if (link.busy) {
+        await Promise.race([link.busy, sleep(answerMs)]);
+        if (link.busy) link.end?.(new Error("a poll goes first"));
+      }
       heard = now();
       const watch = async () => {
         while (!over && !stopped) {
@@ -931,6 +1071,7 @@ export function createLiveClient(o) {
       setState({ phase: "live", error: null, quiet: false, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
       try { o.onBatch?.(); } catch {}
       try { o.onLive?.(changed); } catch {}
+      if (reads?.length && o.follow !== false) { wanted = { reads, urgent }; keepLink(); }
       return { ok: true, changed };
     } catch (e) {
       if (stopped) return { ok: false, changed: false, error: e };
@@ -953,6 +1094,87 @@ export function createLiveClient(o) {
     } finally { over = true; }
   }
 
+  // Task P30.SS1.SH1.T74: the link between polls. Started by a good poll, and by the next one when the runtime cut it off;
+  // while it runs, a good poll only wakes it, since the page may read something else now.
+  function keepLink() {
+    if (link.on && now() - link.beat < (o.followLostMs ?? FOLLOW_LOST_MS)) { link.wake?.(); return; }
+    link.end?.(new Error("another one follows"));
+    link.busy = null;
+    link.on = true;
+    link.beat = now();
+    const mine = ++link.turn;
+    followLoop(mine).catch(() => {}).finally(() => { if (link.turn === mine) link.on = false; });
+  }
+  async function followLoop(mine) {
+    const gapMs = o.gapMs ?? FOLLOW_GAP_MS, keepMs = o.keepMs ?? KEEP_MS, tellMs = o.tellMs ?? TELL_MS;
+    const over = () => stopped || link.turn !== mine;
+    const beat = () => { link.beat = now(); };
+    // Waits for a notice, a good poll or the end of the link, `ms` at most.
+    const rest = async (ms) => { await Promise.race([new Promise((res) => { link.wake = res; }), sleep(ms)]); link.wake = null; beat(); };
+    const current = () => { values.asOf = now(); };
+    let told = now(), failures = 0;
+    await sleep(o.noticeWaitMs ?? NOTICE_WAIT_MS);
+    while (!over()) {
+      beat();
+      // While the store is down or a poll runs, the polls are the ones to ask it.
+      if (state.polling || state.phase !== "live") { await sleep(Math.min(200, gapMs)); continue; }
+      // The window's sleep never ends once a newer start took over (livestart.js). One that ended just before that still came
+      // back, and the old start opened a link of its own: so a last one, right before.
+      await sleep(1);
+      if (over() || state.polling) continue;
+      try {
+        await pollOnce(null, null, async ({ round, ping, failed, failedP }) => {
+          if (over()) return;
+          known = new Map(); // what was written while there was no link: each stream is asked how far it is
+          link.links++;
+          const rung = new Map();
+          failedP.then(() => link.wake?.());
+          let read = null, at = -Infinity;
+          while (!over() && !failed()) {
+            beat();
+            if (state.polling) { await sleep(Math.min(50, gapMs)); continue; }
+            if (state.phase !== "live") return;
+            if (rung.size || read !== wanted) {
+              const wait = Math.max(rung.size ? o.noticeWaitMs ?? NOTICE_WAIT_MS : 0, at + gapMs - now());
+              if (wait > 0) await sleep(wait);
+              await sleep(1); // as before a connect: a start that another took over from reads no more
+              if (state.polling || over() || failed()) continue;
+              at = now();
+              let done = null;
+              link.busy = new Promise((res) => { done = res; });
+              const want = wanted, rev = values.rev;
+              try { await (await round(rung))(); } finally { link.busy = null; done(); }
+              read = want;
+              link.rounds++;
+              failures = 0;
+              current();
+              // The words of a link that was lost go; what changed was drawn already (onBatch).
+              if (state.error || values.rev !== rev || now() - told >= tellMs) { told = now(); setState({ error: null, cause: null, liveAt: now() }); }
+              continue;
+            }
+            await rest(keepMs);
+            if (over() || failed() || rung.size || read !== wanted || state.polling) continue;
+            // A bucket that was not there may be made since.
+            for (const [b, st] of known) if (!st) { known.delete(b); read = null; }
+            await ping();
+            current();
+            if (now() - told >= tellMs) { told = now(); setState({ liveAt: now() }); }
+          }
+          if (failed()) throw failed();
+        });
+      } catch (e) {
+        if (over()) return;
+        // A store that gives no notices, or refuses the sign-in, is polled as before: nothing to say, and the next good poll tries again.
+        if (e instanceof NoNotices || e instanceof AuthError || e?.noPassword) { link.cause = String(e.message); return; }
+        link.lost++;
+        link.cause = String(e?.message ?? e).split(/\r?\n/)[0];
+        // The second failure in a row: the values stand still, and the status bar says from when they are.
+        if (++failures > 1 && !state.polling && state.phase === "live" && !state.quiet) setState({ quiet: true });
+        await sleep(failures > 1 ? downMs : gapMs);
+      }
+    }
+  }
+
   async function run() {
     while (!stopped) {
       const { ok } = await pollOne();
@@ -972,12 +1194,14 @@ export function createLiveClient(o) {
     state: () => ({ ...state }),
     /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
     heardAt: () => heard,
+    /** The link kept between polls: { on, rounds, links, lost, cause, heard }. */
+    link: () => ({ on: link.on, rounds: link.rounds, links: link.links, lost: link.lost, cause: link.cause, heard: link.heard }),
     /**
      * Whether the store is there: a connection and its first word, nothing asked. True while a poll runs or was just heard.
      * False too for a store that is back while the window still says it is silent: only a poll ends that.
      */
     async probe() {
-      if (stopped || state.polling || now() - heard < (o.probeEveryMs ?? PROBE_EVERY_MS)) return true;
+      if (stopped || state.polling || now() - Math.max(heard, link.heard) < (o.probeEveryMs ?? PROBE_EVERY_MS)) return true;
       let s = null, over = false;
       const word = (async () => {
         s = await o.connect(url);
@@ -993,8 +1217,8 @@ export function createLiveClient(o) {
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
     /** Drop the socket of a poll that runs (it fails and the next one follows). */
-    drop() { try { sock?.close(); } catch {} },
-    stop() { stopped = true; try { sock?.close(); } catch {} if (poke) poke(); },
+    drop() { try { sock?.close(); } catch {} try { link.sock?.close(); } catch {} },
+    stop() { stopped = true; try { sock?.close(); } catch {} link.end?.(new Error("stopped")); link.wake?.(); if (poke) poke(); },
   };
 }
 

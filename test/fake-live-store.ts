@@ -20,6 +20,45 @@ export class FakeStore {
   streams = new Map<string, { created: string; last: number; msgs: Msg[] }>();
   sent: string[] = [];
   asked: { stream: string; filter: string; from: number }[] = [];
+  /** The streams whose state was asked for (task P30.SS1.SH1.T74). */
+  infos: string[] = [];
+  /** Every connection opened, open ones among them; and the notices sent (headers only, no value). */
+  connects = 0;
+  open = new Set<{ close(): void }>();
+  notices: string[] = [];
+  /** Down: every connection is refused. */
+  down = false;
+  /** An older store that refuses to say what changes. */
+  noNotices = false;
+  private doors = new Set<{
+    sid: string;
+    stream: string;
+    filters: string[];
+    from: number;
+    tell(m: Msg): void;
+  }>();
+  /** The notices still waited for. */
+  waitingDoors() {
+    return [...this.doors].map((d) => ({
+      stream: d.stream,
+      filters: d.filters,
+      from: d.from,
+    }));
+  }
+  /** Take the store away: every connection ends and no new one opens, until `down` is false again. */
+  stop() {
+    this.down = true;
+    for (const c of [...this.open]) c.close();
+  }
+  private ring(stream: string, m: Msg) {
+    for (const d of [...this.doors])
+      if (
+        d.stream === stream &&
+        m.seq >= d.from &&
+        d.filters.some((f) => FakeStore.matches(f, m.subject))
+      )
+        d.tell(m);
+  }
   stream(b: string) {
     const name = `KV_${b}`;
     let s = this.streams.get(name);
@@ -39,6 +78,7 @@ export class FakeStore {
       data: del ? "" : JSON.stringify(value),
       del,
     });
+    this.ring(`KV_${b}`, s.msgs.at(-1) as Msg);
   }
   /** A line of the Ship's Log stream (`log.<machine>.<spacedock>.<id>`). */
   log(key: string, value: unknown) {
@@ -53,6 +93,7 @@ export class FakeStore {
       data: JSON.stringify(value),
       del: false,
     });
+    this.ring("LOG", s.msgs.at(-1) as Msg);
   }
   del(b: string, key: string) {
     this.put(b, key, null, true);
@@ -67,6 +108,9 @@ export class FakeStore {
     return f.length === s.length;
   }
   connect() {
+    if (this.down) throw new Error("connection refused");
+    this.connects++;
+    const mine: (typeof this.doors extends Set<infer D> ? D : never)[] = [];
     const out: Uint8Array[] = [];
     let wake: (() => void) | null = null;
     let closed = false;
@@ -80,7 +124,7 @@ export class FakeStore {
       const n = enc.encode(data).length;
       push(`HMSG ${subject} 1 ${h} ${h + n}\r\n${head}\r\n\r\n${data}\r\n`);
     };
-    return {
+    const conn = {
       read: async () => {
         while (!out.length && !closed)
           await new Promise<void>((r) => {
@@ -89,18 +133,67 @@ export class FakeStore {
         return out.shift() ?? null;
       },
       write: async (text: string) => {
+        if (closed) throw new Error("the socket is closed");
         if (text === "PING\r\n") return push("PONG\r\n");
-        const m = /^PUB (\S+) (\S+) \d+\r\n([\s\S]*)\r\n$/.exec(text);
+        // A subscription given up (no count after its number): its notice comes no more.
+        for (const [, sid] of text.matchAll(/^UNSUB (\d+)\r$/gm))
+          for (const d of mine) if (d.sid === sid) this.doors.delete(d);
+        const m =
+          /^(?:SUB \S+ \S+\r\n|UNSUB [^\r]+\r\n)*PUB (\S+) (\S+) \d+\r\n([\s\S]*)\r\n$/.exec(
+            text,
+          );
         if (!m) return;
         const [, subject, to, body] = m as unknown as string[];
         const info = /^\$JS\.API\.STREAM\.INFO\.(.+)$/.exec(subject as string);
         if (info) {
+          this.infos.push(info[1] as string);
           const s = this.streams.get(info[1] as string);
           const j = s
             ? { created: s.created, state: { last_seq: s.last } }
             : { error: { code: 404 } };
           const d = JSON.stringify(j);
           push(`MSG ${to} 1 ${enc.encode(d).length}\r\n${d}\r\n`);
+          return;
+        }
+        const make = /^\$JS\.API\.CONSUMER\.CREATE\.(.+)$/.exec(
+          subject as string,
+        );
+        if (make) {
+          const cfg = JSON.parse(body as string).config;
+          const said = (j: unknown) => {
+            const d = JSON.stringify(j);
+            push(`MSG ${to} 1 ${enc.encode(d).length}\r\n${d}\r\n`);
+          };
+          if (this.noNotices)
+            return said({ error: { code: 403, description: "refused" } });
+          const stream = make[1] as string;
+          const door = {
+            sid: String(/\.n\.(\d+)$/.exec(cfg.deliver_subject)?.[1]),
+            stream,
+            filters: cfg.filter_subjects as string[],
+            from: cfg.opt_start_seq as number,
+            // One notice, then its subscription is over (UNSUB <sid> 1).
+            tell: (x: Msg) => {
+              this.doors.delete(door);
+              this.notices.push(x.subject);
+              const head = `NATS/1.0\r\nNats-Msg-Size: ${x.data.length}\r\n\r\n`;
+              const n = enc.encode(head).length;
+              push(
+                `HMSG ${cfg.deliver_subject} 9 $JS.ACK.${stream}.c.1.${x.seq}.1.0.0 ${n} ${n}\r\n${head}\r\n`,
+              );
+            },
+          };
+          said({ name: "c" });
+          this.doors.add(door);
+          mine.push(door);
+          const old = this.streams
+            .get(stream)
+            ?.msgs.find(
+              (x) =>
+                x.seq >= door.from &&
+                door.filters.some((f) => FakeStore.matches(f, x.subject)),
+            );
+          if (old) door.tell(old);
           return;
         }
         const get = /^\$JS\.API\.DIRECT\.GET\.(.+)$/.exec(subject as string);
@@ -162,9 +255,13 @@ export class FakeStore {
       },
       close: () => {
         closed = true;
+        for (const d of mine) this.doors.delete(d);
+        this.open.delete(conn);
         wake?.();
       },
     };
+    this.open.add(conn);
+    return conn;
   }
 }
 
