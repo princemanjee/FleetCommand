@@ -329,8 +329,9 @@ export async function runWindowCheck(
       `#!/bin/sh\nexec ${self.map((a) => `'${a}'`).join(" ")} "$@"\n`,
     );
     chmodSync(join(bin, "fleetctl"), 0o755);
-    // A button that opens a link or a folder runs one of these. Pressed by the check it must open nothing on the
-    // person's screen, so each is a stand-in that writes down what it was given.
+    // Each is a stand-in that writes down what it was given, for the run's own programs. The window does not find
+    // them: Herdr gives its scripts the system's PATH. So a control that opens a link or a folder is not pressed at
+    // all (`skip` in src/window-check-buttons.ts), and the press command refuses one it can tell (press.js).
     for (const opener of ["open", "xdg-open", "osascript", "pbcopy"]) {
       writeFileSync(
         join(bin, opener),
@@ -2262,6 +2263,11 @@ local_allowed = false
           label: "Show the top",
         },
         { page: "dashboard", part: "view", name: "mp-dk-none-act" },
+        { page: "dashboard", part: "view", name: "mp-dk-act-all" },
+        { page: "machines", part: "view", name: "mp-mo-none-act" },
+        { page: "map", part: "view", name: "mp-map-card-x" },
+        { page: "map", part: "view", name: "mp-map-past-x" },
+        { page: "map", part: "view", name: "mp-map-legend-x" },
         { part: "lights", name: "mp-logo-rail" },
         // Escape empties the side list's filter, where something stands in it.
         {
@@ -2379,7 +2385,7 @@ local_allowed = false
               const a = await press({ ...step, name: control.name });
               if (a.error !== undefined)
                 note(`${id}: "${control.name}" before ${name}: ${a.error}`);
-              await sleep(300);
+              await sleep(step.wait === undefined ? 300 : step.wait * 1000);
               continue;
             }
             if (rule.each && name === rule.name && found.length > 1) {

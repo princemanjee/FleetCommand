@@ -8,8 +8,10 @@
 // Only a check's own window loads this file (words.js: the kept value mp.windowCheck, written before the window
 // starts). In the owner's window it is never loaded and the command is refused there (words.js).
 //
-// What a press would do outside the window is written down and not done: a link opened in the browser, a text put on
-// this computer's clipboard. The check says so beside the button.
+// What a press would hand to the runtime for outside the window (a link, a text for this computer's clipboard) is
+// written down and not done. The check says so beside the button. A page that runs the system's own opener cannot be
+// kept from it, so such a control is not pressed: one whose handler says so is refused here, the others are marked in
+// the check's lines (src/window-check-buttons.ts).
 //
 // Of the mod this module imports nothing; words.js hands it its own state.
 
@@ -33,6 +35,9 @@ function endWaits() {
 /** What is known of an element: kept on the element itself, so it goes when the draw's elements go. */
 const rec = (el) => (el.__press ??= { kids: [] });
 const isEl = (x) => x !== null && typeof x === "object" && typeof x.child === "function";
+
+/** A handler that runs this computer's opener: the browser or the Finder would come up on the person's screen. */
+const OPENS = /\b(openPath|openDocs|openLink|openUrl)\(/;
 
 /** Everything a press did that leaves the window, since it was last asked. */
 const OUT = [];
@@ -163,9 +168,9 @@ export function controlsOf(e) {
     const r = el.__press;
     if (!drawn(el, e.root)) continue;
     const text = label(el);
-    const said = { ...(text ? { label: text } : {}), ...(r.tip ? { tip: r.tip } : {}), ...(r.click && look(el) ? { look: look(el) } : {}) };
-    const base = r.id ?? r.tip ?? text ?? "";
     const press = r.down?.left && !onlyStops(r.down.left) ? r.down.left : null;
+    const said = { ...(text ? { label: text } : {}), ...(r.tip ? { tip: r.tip } : {}), ...((r.click || press) && look(el) ? { look: look(el) } : {}) };
+    const base = r.id ?? r.tip ?? text ?? "";
     if (r.field) {
       const st = r.field.__press;
       add(el, "field", r.id ?? `field:${st?.hint || (st?.many ? "long text" : "text")}`, { ...(st?.hint ? { label: st.hint } : {}), ...valueOf(r.field) });
@@ -214,15 +219,18 @@ function guardDraw(cx) {
 }
 
 /** Run one kind of handler on the element and on what lies around it, inside out, until one stops it. */
-function along(el, pick, event, cx, waits) {
+function along(el, pick, event, cx, waits, last) {
   const stopped = {};
   const c = insideOnly(cx, stopped);
-  for (let x = el; x && !stopped.yes; x = x.__press?.up) {
+  let at = null;
+  for (let x = el; x && !stopped.yes && at !== last; x = x.__press?.up) {
+    at = x;
     const f = x.__press ? pick(x.__press) : null;
     if (typeof f !== "function") continue;
     const r = f(event, c);
     if (typeof r?.then === "function") waits.push(r);
   }
+  return stopped.yes ? at : undefined;
 }
 
 const within = (el, box) => { for (let x = el; x; x = x.__press?.up) if (x === box) return true; return false; };
@@ -234,6 +242,7 @@ function act(e, job, cx, waits) {
   const c = all.find((x) => x.name === job.name);
   if (!c) throw new Error(`no control "${job.name}" on the ${e.part}`);
   const r = c.el.__press;
+  for (const f of [r.click, r.down?.left]) if (OPENS.test(String(f ?? ""))) throw new Error(`"${job.name}" opens something on this computer: it is not pressed`);
   if (c.kind === "off") throw new Error(`"${job.name}" is off: it takes no press`);
   if (c.kind === "field") {
     const st = r.field;
@@ -273,10 +282,11 @@ function act(e, job, cx, waits) {
     if (x.outside && !within(c.el, el)) x.outside(event, insideOnly(cx));
     if (x.change && x.open && !within(c.el, el)) x.change(false, insideOnly(cx));
   }
-  along(c.el, (x) => x.down?.[button], event, cx, waits);
+  // Who stops the press keeps it from all that lies around: those never see it go down, so they are not clicked.
+  const stop = along(c.el, (x) => x.down?.[button], event, cx, waits);
   along(c.el, (x) => x.upOn?.[button], event, cx, waits);
   if (button === "right") return;
-  along(c.el, (x) => x.click, { click_count: 1, modifiers: NONE }, cx, waits);
+  along(c.el, (x) => x.click, { click_count: 1, modifiers: NONE }, cx, waits, stop);
   const menu = inTrigger(c.el);
   if (menu?.__press.change) menu.__press.change(!menu.__press.open, insideOnly(cx));
 }

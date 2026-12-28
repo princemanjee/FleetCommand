@@ -251,8 +251,44 @@ describe("the press command", () => {
     at.draw();
     const said = await press(at, { part: "view", name: "open" });
     expect(said).toMatchObject({ tag: "p", ok: true, out: [] });
-    expect(did).toEqual(["down", "click 1", "card click"]);
+    expect(did).toEqual(["down", "click 1"]);
     expect(at.cx.notified).toBeGreaterThan(0);
+  });
+
+  it("clicks what lies around too, where nothing stops the press", async () => {
+    await checkWindow();
+    const did: string[] = [];
+    const at = part("view bugs", () =>
+      div()
+        .id("card")
+        .on_click(() => did.push("card"))
+        .child(
+          div()
+            .id("open")
+            .on_click(() => did.push("open")),
+        ),
+    );
+    at.draw();
+    await press(at, { part: "view", name: "open" });
+    expect(did).toEqual(["open", "card"]);
+  });
+
+  it("does not press what opens the browser or the Finder of this computer", async () => {
+    await checkWindow();
+    let opened = 0;
+    const openPath = (_x: string) => {
+      opened++;
+    };
+    const at = part("form", () =>
+      div()
+        .id("docs")
+        .on_click(() => openPath("https://example.com")),
+    );
+    at.draw();
+    const said = await press(at, { part: "form", name: "docs" });
+    expect(said.ok).toBe(false);
+    expect(said.error).toContain("opens something on this computer");
+    expect(opened).toBe(0);
   });
 
   it("types in a field, gives it Enter, and gives a part a key", async () => {
