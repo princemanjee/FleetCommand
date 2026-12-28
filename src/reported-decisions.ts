@@ -219,10 +219,13 @@ async function pass(
 ): Promise<void> {
   const found = reportedDecisions(readLedger(ledgerPath(root, o)).records);
   if (found.length === 0) return;
-  if (readPlan(root, o) === undefined) return;
+  // Read again only after something here wrote it: a plan of megabytes read once per report took seconds. A hold
+  // another process made meanwhile is still found, inside the plan's lock (`reuse` below).
+  let read = readPlan(root, o);
+  if (read === undefined) return;
   for (const d of found) {
-    // Read again each time: a hold made just before changes the plan.
-    const plan = readPlan(root, o) as Plan;
+    read ??= readPlan(root, o) as Plan;
+    const plan: Plan = read;
     const had = holdOfReport(plan, d);
     if (had === undefined) {
       if (d.resolved !== undefined) continue; // closed before it was ever held: nothing to show
@@ -242,6 +245,7 @@ async function pass(
         d.task,
         d.target === undefined ? "commander" : "fighter",
       );
+      read = undefined;
       const item = await holdTask(
         root,
         {
@@ -277,6 +281,7 @@ async function pass(
     }
     const hold = had.hold as Hold;
     if (d.resolved !== undefined && hold.state !== "answered") {
+      read = undefined;
       await answerHold(
         root,
         {
@@ -293,6 +298,7 @@ async function pass(
       d.key !== undefined &&
       hold.state === "answered"
     ) {
+      read = undefined;
       await resolveReport(root, d, hold, o);
       result.resolved.push(d.key);
     }
