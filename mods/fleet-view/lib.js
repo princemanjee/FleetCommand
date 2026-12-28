@@ -452,7 +452,7 @@ export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 /** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
-export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old ? undefined : d?.n); };
+export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old || (d?.failed && !d.n) ? undefined : d?.n); };
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.

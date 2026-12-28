@@ -199,7 +199,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     root.child(line(t, `mp-tasks-away-${m}${old ? "-old" : ""}`, BAD, old ? `${machineShort(m)}: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`
       : `${machineShort(m)} is not heard from${since ? ` ${sinceText(since)}` : ""}${!l.length ? "" : `: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => r.name).join(", ")})`}`));
 
-  if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));
+  if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No project here yet. Add the folder of a git repository with New project on the Dashboard; its Tasks then show here."));
   for (const r of S.repos) {
     const k = repoKey(r);
     root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${repoTitle(r)}`));

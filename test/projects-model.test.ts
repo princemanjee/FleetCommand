@@ -437,7 +437,7 @@ describe("the page", () => {
             task("P1.SS1.SH1.T2", "review"),
           ),
           live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
-          proofs: { "P1.SS1.SH1.T2": { state: "held" } },
+          holds: [{ id: "D1", prompt: "Which host?", state: "open" }],
         }),
       ],
       NOW,

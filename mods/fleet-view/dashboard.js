@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, engineHas, planOld, plansPart,
+  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
   button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
@@ -21,6 +21,8 @@ import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./c
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { comparePicks, taskWaits, needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
 import { oneLine } from "./answershape.js";
+import { asksForYes } from "./onechat.js";
+import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
@@ -361,7 +363,7 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
       continue;
     }
     asked.add(`${it.slug}\t${it.from}`);
-    const canApprove = it.kind === "ask" || (it.kind === "approval" && Boolean(it.approvalId));
+    const canApprove = (it.kind === "ask" && asksForYes(it)) || (it.kind === "approval" && Boolean(it.approvalId));
     needs.push({ key: it.id, rank: RANK[it.kind] ?? 5, dot: WARN, name: it.from, p, live, ts: it.ts, text: oneLine(it.text), item: it,
       act: canApprove ? ["Approve", (cx) => approve(cx, it)] : ["Answer", (cx) => startReply(cx, it)],
       act2: canApprove ? ["Answer", (cx) => startReply(cx, it)] : null,
@@ -554,7 +556,7 @@ function list(t, G) {
       .child(txt(T.text.xs, t.muted).font_medium().child(label))
       .when(g === "done", (e) => e.child(txt(T.text.xs, t.dim).hover((s) => s.text_color(t.foreground)).child(folded ? "show" : "hide"))));
     first = false;
-    if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", "Nothing needs you right now.", ["Open mailbox", () => modOf("lib", () => import("./lib.js")).then((l) => l.openMailbox()), "G M"])); continue; }
+    if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", needsKnown(G) === null ? "What needs you is not read yet." : "Nothing needs you right now.", ["Open mailbox", () => modOf("lib", () => import("./lib.js")).then((l) => l.openMailbox()), "G M"])); continue; }
     if (folded) continue;
     const cap = S.filter ? Infinity : g === "needs" ? 8 : 5;
     for (const r of items.slice(0, cap)) { out.child(row(t, r, flat.length)); flat.push(r); }
@@ -751,6 +753,10 @@ function needsTotal(G) {
   const mail = G.needs.filter((r) => !r.waiting && !r.decision).length;
   try { return mail + waitingCount(); } catch { return mail; }
 }
+// Null while a part was not read and nothing was found: "0" and "all clear" are said only of what was read (task P30.SS2.SH4.T6).
+const needsKnown = (G) => needsTotal(G) || (demo() || needsYouNow() !== null ? 0 : null);
+/** What an empty fleet is told to do first. */
+export const FIRST_STEP = "No project here yet. Start by adding the folder of a git repository; its Tasks and agents then show here.";
 // The list tab's number: the tile's count, and the waiting rows after a "+" (P8.SS1.SH1.T48).
 export function groupCount(g, rows) {
   if (g !== "needs") return String(rows.length);
@@ -793,13 +799,13 @@ function tiles(t, G, X, cw, cx, short = false) {
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
   const least = plansPart(S.projects) ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
-  const needsN = needsTotal(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
+  const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": a decision that is is in "Needs you", and a Task blocked by hand waits for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
@@ -810,7 +816,8 @@ function tiles(t, G, X, cw, cx, short = false) {
     { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
-    ...((sp) => [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
+    // The money strip above says it as "Spent today", so the tile is there only where the strip is not (task P30.SS2.SH4.T6).
+    ...((sp) => !short && !demo() ? [] : [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile(wholeSpend())),
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
@@ -996,8 +1003,8 @@ export function dashboardView(ws, t, cx) {
   decisionRows(cx);
   const G = dashboardRows();
   const ready = G.ready.length;
-  const needsN = needsTotal(G);
-  const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
+  const needsN = needsKnown(G);
+  const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : needsN === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
   if (!S.at || dashUnread(S.projects)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   const X = seriesNow(cx);
@@ -1030,6 +1037,7 @@ export function dashboardView(ws, t, cx) {
     .child(askBox(t, cx))
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
+    .when(!S.projects.length && !demo(), (e) => e.child(emptyLine(t, "mp-dk-first", FIRST_STEP, ["Add a project", () => openForm("project-new")])))
     .when(Boolean(strays), (e) => e.child(strays))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw, cx)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(charts()) : v_flex().w_full().gap(T.sp.lg).child(needs()).child(charts())))

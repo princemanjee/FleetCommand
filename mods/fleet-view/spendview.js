@@ -160,8 +160,10 @@ const usageMissing = (fleet) => liveJoined() && Boolean(liveSpendRead(fleet, "us
 export const usageUnread = (names, ok, raw) => names.some(usageMissing) || (ok.length > 0 && !raw);
 const WAIT = { value: "…", sub: "reading spend", tone: "wait" };
 const isMoney = (tile) => /[1-9]/.test(tile.value);
-/** A tile that comes to nothing while a machine's usage was not read says it is being read. */
-const known = (st, tile) => (st.usageMissing && tile.tone !== "bad" && !isMoney(tile) ? WAIT : tile);
+// Task P30.SS2.SH4.T6: with the copy read and no report of a machine in it, "reading spend" stood there for good; it names the machine.
+const unreported = (st) => ({ value: "–", sub: `no spend reported yet by ${st.unreported.map((f) => machineShort(f)).join(", ")}`, tone: "wait" });
+/** A tile that comes to nothing while a machine's usage was not read says it is being read, or which machine has not reported. */
+const known = (st, tile) => (st.usageMissing && tile.tone !== "bad" && !isMoney(tile) ? (st.unreported?.length ? unreported(st) : WAIT) : tile);
 
 function refresh(cx, S) {
   const sel = wantOf(S);
@@ -200,6 +202,7 @@ function refresh(cx, S) {
     }));
     const bad = got.filter((g) => !g.ok);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
+    S.unreported = liveUsable() ? names.filter(usageMissing) : [];
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
     S.err = bad.length ? spendErrors(bad) : null;
@@ -473,7 +476,7 @@ export function spendSince(h = H, st = S) {
     return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}`, tone: "ok" };
   }
   if (x) return { label: "Since the first record", value: "—", sub: "no usage recorded", tone: "dim" };
-  if (h.err) return { label: "Since the first record", value: "—", sub: "history not read: that fleet's fleetctl has no history yet", tone: "dim" };
+  if (h.err) return { label: "Since the first record", value: "—", sub: missing.length ? `no history reported yet by ${missing.map((f) => machineShort(f)).join(", ")}` : "history not read", tone: "dim" };
   return { label: "Since the first record", value: "…", sub: "reading history", tone: "wait" };
 }
 // "SEP 2023": the start of the long-range total in the status line.
