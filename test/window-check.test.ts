@@ -1179,6 +1179,16 @@ describe("the Python the text reader tries", () => {
       ["py", "-3"],
     ]);
   });
+  test("inside the check, where LOCALAPPDATA is the throwaway's, the real one beside APPDATA is tried too", () => {
+    const got = pythonsToTry("win32", "/tmp/state", "/u/AppData/Roaming");
+    expect(got).toHaveLength(4);
+    expect(got[0]).toEqual([
+      join("/tmp/state", "FleetCommandReader", "python.exe"),
+    ]);
+    expect(got[1]).toEqual([
+      join("/u/AppData", "Local", "FleetCommandReader", "python.exe"),
+    ]);
+  });
   test("without the app-data folder, or off Windows, nothing new is tried", () => {
     expect(pythonsToTry("win32", undefined)).toEqual([["python"], ["py", "-3"]]);
     expect(pythonsToTry("linux", "/x")).toEqual([["python3"]]);

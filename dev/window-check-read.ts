@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
 
 export interface Reader {
@@ -21,11 +21,16 @@ export interface Reader {
 export function pythonsToTry(
   platform: string,
   localAppData: string | undefined,
+  appData?: string,
 ): string[][] {
   if (platform !== "win32") return [["python3"]];
-  const own = localAppData
-    ? [[join(localAppData, "FleetCommandReader", "python.exe")]]
-    : [];
+  // Inside the check the run's own LOCALAPPDATA is the throwaway fleet's; the real roaming folder (APPDATA) still
+  // points at the person's, and the local one lies beside it.
+  const folders = [
+    localAppData,
+    appData ? join(dirname(appData), "Local") : undefined,
+  ].filter((f, i, all): f is string => !!f && all.indexOf(f) === i);
+  const own = folders.map((f) => [join(f, "FleetCommandReader", "python.exe")]);
   return [...own, ["python"], ["py", "-3"]];
 }
 
@@ -35,6 +40,7 @@ function pythonReader(): string[] | { none: string } {
   for (const python of pythonsToTry(
     process.platform,
     process.env.LOCALAPPDATA,
+    process.env.APPDATA,
   )) {
     const [cmd, ...pre] = python as [string, ...string[]];
     // With no picture named it loads its models and says "ready".
