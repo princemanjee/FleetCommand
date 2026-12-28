@@ -189,6 +189,13 @@ describe("the pages", () => {
       expect(s).toContain("Reading the whole plan…");
       expect(s).not.toContain("no breakdown yet");
     });
+    it("a part whose store stopped answering says so, not that it is read", () => {
+      lib.setLiveWho({ here: "mac" });
+      lib.setLiveState({ phase: "down", error: "refused" });
+      const s = breakdown(plan({ part: true }));
+      expect(s).toContain("The live store stopped answering");
+      expect(s).not.toContain("Reading the whole plan…");
+    });
     it("a plan that could not be read says why", () => {
       const s = breakdown(plan({ err: new Error("disk away") }));
       expect(s).toContain("Could not read this plan: disk away");

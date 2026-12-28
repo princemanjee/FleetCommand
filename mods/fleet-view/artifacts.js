@@ -17,7 +17,7 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
-import { pause, planHolds, planOld } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { readState, stateLine } from "./readstate.js";
 
 const PART = "Reading the whole plan…";
@@ -709,7 +709,7 @@ export function artifactsView(ws, t, cx) {
   const file = short ? fullPlan(a.ctx.key) : null;
   const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
-  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : PART) : null;
+  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
   // Its text only for the Plan tab, the one that shows it.
   if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
   // In a narrow page (the LCARS look's always is) the list of plans stands over the plan, not beside it: the rows and the Map
