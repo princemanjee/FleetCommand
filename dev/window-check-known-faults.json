@@ -13,6 +13,18 @@
   },
   {
     "page": "frame",
+    "part": "slides",
+    "text": "the side list's slide stopped before its end, between folded and open",
+    "task": "P30.SS2.SH4.T14"
+  },
+  {
+    "page": "frame",
+    "part": "draws",
+    "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+    "task": "P30.SS2.SH2.T5"
+  },
+  {
+    "page": "frame",
     "part": "header",
     "text": "\"mp-h-pause\" (\"Pause spacedock\" in the header) was pressed: nothing changed on the header",
     "task": "P30.SS2.SH3.T1"
@@ -1408,6 +1420,12 @@
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "machine-access",
+    "part": "view",
+    "text": "\"mp-vm-p-*\" (A project of the other machine) was pressed: nothing changed on the view",
+    "task": "P30.SS2.SH4.T15"
   },
   {
     "page": "machine-settings",
