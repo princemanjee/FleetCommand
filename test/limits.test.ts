@@ -177,14 +177,17 @@ describe("fleetctl limits (P30.SS1.SH1.T120)", () => {
     calls = join(dir, "calls.txt");
   });
   // On Windows a made-up program that is just ending still holds its folder (EBUSY).
-  afterEach(() =>
-    rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 20,
-      retryDelay: 100,
-    }),
-  );
+  // The wait must leave the event loop free: only then does the program see its input closed, and end.
+  afterEach(async () => {
+    for (let i = 0; ; i++)
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        return;
+      } catch (e) {
+        if (i === 40) throw e;
+        await Bun.sleep(100);
+      }
+  });
 
   // A program that writes down that it was started, then runs `body` for each line `m` it is given.
   const program = (name: string, body: string) => {
