@@ -6,9 +6,10 @@
 // Progress is output: the screen, a file the command holds open for writing, or any file written in the
 // isolated copy, ignored folders included. Output into a pipe cannot be read, so there the CPU use of
 // the processes stands for it. CPU use with no pipe is not progress (the owner's order), but such an
-// agent is not ended either: the owner is asked. So is he about anything that cannot be seen.
+// agent is not ended either: the First Mate is asked, as about anything that cannot be seen. The owner is
+// asked only when the First Mate passes the question up (task P30.SS1.SH1.T82).
 // Standard library only.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   closeSync,
   fstatSync,
@@ -26,7 +27,6 @@ import {
 } from "node:fs";
 import {
   chmod,
-  copyFile,
   lstat,
   mkdir,
   readFile,
@@ -53,6 +53,7 @@ import type { Plan, PlanItem } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
 import { descendantsOf, sampleParents } from "./process-tree.ts";
 import { repoVisibility, type Visibility } from "./repo-visibility.ts";
+import { windowsWhoami } from "./route-access.ts";
 import { checkLine, redactSecrets } from "./secrets-check.ts";
 import { testLockPath, waitsForLock } from "./test-lock.ts";
 
@@ -631,6 +632,536 @@ export async function endStuck(
 }
 
 // ---------------------------------------------------------------------------
+// Secrets (task P30.SS1.SH1.T82). Each rule below finds where a secret stands, so the same rules clean a command
+// line or a screen, see over the end of a wrapped screen line, and say whether a file may be copied. Where a text
+// may be a secret or not, it is taken for one: the mark in its place says that something was left out.
+
+const REMOVED = "[secret removed]";
+/** Stands before the colon of a normal sentence (`Password: required`) while `redactSecrets` looks at it. */
+const NORMAL = "\ue000";
+type Span = [start: number, end: number];
+
+/** Words that follow a secret's name in a sentence and are no secret themselves. */
+const COMMON = new Set(
+  (
+    "a an the this that these those it its is are was were be been being to of in on at for from by with without as " +
+    "and or not no nor but if then than so when while until before after because which who what where how why " +
+    "you your we our they their he his she her i my must may might can cannot could should would will shall do does " +
+    "did has have had use uses used using set sets see read reads keep keeps give gives take takes ask asks asked " +
+    "make makes goes comes only also always never again now here there all any each every some one two both more " +
+    "flag flags option options argument arguments value values field header parameter works worked fails failed " +
+    "missing required optional wrong invalid expired unknown empty unset given found include omit same-origin"
+  ).split(" "),
+);
+/** What a setting holds when it holds no secret. */
+const NO_VALUE = new Set(
+  (
+    "true false null undefined none nil yes no ok string number boolean bool str int any unknown required optional " +
+    "missing wrong invalid expired empty unset"
+  ).split(" "),
+);
+/** What stands on a line before `at`. */
+const lineTo = (text: string, at: number): string =>
+  text.slice(Math.max(text.lastIndexOf("\n", at - 1) + 1, at - 2000), at);
+const wordOf = (value: string): string =>
+  value.replace(/[.,;:!?)}\]]+$/, "").toLowerCase();
+
+/** Parts of a name after which it is about a secret and holds none (`token_count`, `key-file`). */
+const ABOUT =
+  /^(?:count|length|limit|size|type|types|name|names|usage|file|files|path|paths|stdin|prompt|policy|jar|format|code|board|ttl|kind|record|source|state|service|store)$/;
+const STRONG =
+  /^(?:pw|creds?|jwt|cookies?|passin|passout)$|(?:token|secret|password|passwd|passphrase|passcode|pwd|credential|apikey|secretkey|accesskey|privatekey)s?$|^password|^(?:pg|db|my|user|root|admin)pass$/;
+
+/**
+ * Whether a setting, a flag or a field of this name holds a secret. `key` alone is also a word like any other, and
+ * code names many things a key of some kind (`some`).
+ */
+function secretName(name: string): "yes" | "some" | "key" | undefined {
+  if (name === "_auth") return "yes";
+  const parts = name
+    .replace(/([a-z\d])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[_.$-]+/)
+    .map((x) => x.replace(/\d+$/, ""))
+    .filter((x) => x !== "");
+  if (/^(?:no|skip|without)$/.test(parts[0] ?? "")) return undefined;
+  if (parts.slice(1).some((x) => ABOUT.test(x))) return undefined;
+  if (parts.some((x) => STRONG.test(x)) || parts.at(-1) === "pass")
+    return "yes";
+  const key = parts.indexOf("key");
+  if (key === -1) return undefined;
+  if (/^(?:primary|foreign|sort|public|partition)$/.test(parts[key - 1] ?? ""))
+    return undefined;
+  if (parts.length === 1) return "key";
+  return /^(?:api|secret|access|private|encryption|signing|master|admin|client|auth)$/.test(
+    parts[key - 1] ?? "",
+  )
+    ? "yes"
+    : "some";
+}
+
+const sticky = (re: RegExp, text: string, at: number): string | undefined => {
+  re.lastIndex = at;
+  return re.exec(text)?.[0];
+};
+
+/** The value that starts at `at`, without its quotes: a shell word, a quoted text or a JSON string. */
+function valueAt(
+  text: string,
+  at: number,
+  inAddress = false,
+): { span: Span; quoted: boolean } | undefined {
+  if (text.startsWith(REMOVED, at)) return undefined;
+  const escaped = sticky(/\\(["'])[^\n]*?\\\1/y, text, at);
+  if (escaped !== undefined)
+    return { span: [at + 2, at + escaped.length - 2], quoted: true };
+  const quote = text[at];
+  if (quote === '"' || quote === "'") {
+    const whole = sticky(
+      /"(?:\\[\s\S]|[^"\\]){0,400}"|'[^']{0,400}'/y,
+      text,
+      at,
+    );
+    const span: Span =
+      whole === undefined
+        ? // It never closes: the screen cut it.
+          [at + 1, at + (sticky(/[^\n]*/y, text, at) as string).length]
+        : [at + 1, at + whole.length - 1];
+    return text.startsWith(REMOVED, span[0])
+      ? undefined
+      : { span, quoted: true };
+  }
+  const bare = sticky(
+    inAddress ? /[^\s'"&#]+/y : /[^\s'"]+(?:(?:'[^'\s]*'|"[^"\s]*")[^\s'"]*)*/y,
+    text,
+    at,
+  );
+  return bare === undefined
+    ? undefined
+    : { span: [at, at + bare.length], quoted: false };
+}
+
+/** Whether a run of letters and digits looks like chance and not like words: base64, a key, a hash. */
+function looksRandom(s: string): boolean {
+  const padded = s.endsWith("=");
+  const body = s.replace(/=+$/, "");
+  if (padded && s.length >= 12 && s.length % 4 === 0)
+    return /[a-z]/.test(body) && /[A-Z]/.test(body);
+  if (body.length < 24 || /^[0-9a-f]{40}$/.test(body)) return false;
+  if (body.includes("var/folders/")) return false;
+  let marks = 0;
+  let changes = 0;
+  let before = "";
+  for (const c of body) {
+    const kind = /[a-z]/.test(c)
+      ? "a"
+      : /[A-Z]/.test(c)
+        ? "A"
+        : /\d/.test(c)
+          ? "0"
+          : "";
+    if (kind === "") {
+      marks++;
+      continue;
+    }
+    // A capital before a small letter starts a word.
+    if (before !== "" && kind !== before && !(before === "A" && kind === "a"))
+      changes++;
+    before = kind;
+  }
+  return marks <= body.length / 10 && changes / body.length >= 0.24;
+}
+
+/** The rest of a command from `at` on: to the end of its line, or to what ends or closes it. */
+const commandFrom = (text: string, at: number): string =>
+  sticky(
+    /(?:\\\r?\n|\\[^\n]|"(?:\\[^\n]|[^"\\\n])*"|'[^'\n]*'|[^\n;|&'"\\]){0,4000}/y,
+    text,
+    at,
+  ) ?? "";
+
+/** Where a command stops reading like one (`after login the app runs with`). */
+function proseAt(command: string): number {
+  for (const m of command.matchAll(/[^\s,]+/g))
+    if (m[0] === "run" || COMMON.has(m[0].toLowerCase())) return m.index;
+  return command.length;
+}
+
+/** Programs that take a password with a flag of one letter; `joined`: only when it stands right behind the flag. */
+const PROGRAMS: Array<{ name: RegExp; flag: string; joined?: boolean }> = [
+  { name: /(?<![\w.-])sshpass\b/g, flag: "p" },
+  // `mysql -p shop` asks for the password and names a database.
+  {
+    name: /(?<![\w.-])(?:(?:mysql|mariadb)[\w-]*|mycli)/g,
+    flag: "p",
+    joined: true,
+  },
+  { name: /(?<![\w.-])mongo(?:sh|dump|restore|export|import)?\b/g, flag: "p" },
+  // `docker login -p X`, and the same of podman, helm and others.
+  { name: /\blogin\b/g, flag: "p" },
+  { name: /(?<![\w.-])redis-cli\b/g, flag: "a" },
+  // `7z x -p a.7z` asks for it.
+  { name: /(?<![\w.-])7z[azr]?\b/g, flag: "p", joined: true },
+  { name: /(?<![\w.-])(?:un)?zip\b/g, flag: "P" },
+  { name: /(?<![\w.-])curl\b/g, flag: "b" },
+];
+
+interface RuleOptions {
+  /** Told where the colon or equals sign of a normal text stands. */
+  normal?: (at: number) => void;
+  /** The text is a file's: a value there may be a name or a call, and a place for a secret (`$TOKEN`) is none. */
+  file?: "code" | "text";
+}
+
+/** Where the secrets of a text stand. */
+function secretSpans(text: string, o: RuleOptions = {}): Span[] {
+  const out: Span[] = [];
+  const add = (start: number, end: number) => {
+    if (end <= start) return;
+    if (
+      o.file !== undefined &&
+      /^(?:\$[A-Z_{(]|<|%[sd(]|\*{3}|\.{3}|…|\[|\{\{)/.test(
+        text.slice(start, end),
+      )
+    )
+      return;
+    out.push([start, end]);
+  };
+
+  // `NAME=value`, `name: value`, `"name": "value"`, `--name=value`, `?name=value`.
+  for (const m of text.matchAll(
+    /(?<![\w.$-])(?:--?)?([A-Za-z_][\w.$-]*)(\\?["'])?([ \t]*)(:?=(?![=>~])|:(?!\/\/|[:=]))([ \t]*)/g,
+  )) {
+    const name = m[1] as string;
+    const kind = secretName(name);
+    if (kind === undefined) continue;
+    // `ok ? "pass" : "fail"`.
+    if (
+      m[2] !== undefined &&
+      /\?\s*["']$/.test(text.slice(0, m.index).slice(-9))
+    )
+      continue;
+    const at = m.index + m[0].length;
+    const colon = m[4] === ":";
+    const v = valueAt(text, at, /[?&#]/.test(text[m.index - 1] ?? ""));
+    if (v === undefined) continue;
+    const value = text.slice(...v.span);
+    const eol = text.indexOf("\n", v.span[1]);
+    const after = text.slice(v.span[1], eol === -1 ? undefined : eol);
+    const word = wordOf(value);
+    const line = lineTo(text, v.span[0]);
+    const normal = v.quoted
+      ? false
+      : NO_VALUE.has(word) ||
+        (colon && COMMON.has(word) && /^\s+[A-Za-z]/.test(after)) ||
+        (/^\d+$/.test(word) &&
+          (/tokens$/i.test(name) ||
+            (name === "pass" && /\bfail/.test(line + after)))) ||
+        (/^(?:OLD)?PWD$/.test(name) && /^(?:[/~]|[A-Za-z]:\\)/.test(value)) ||
+        (o.file === "code" &&
+          (colon || m[3] !== "" || m[5] !== "" || name !== name.toUpperCase()));
+    if (
+      normal ||
+      (((kind === "key" && colon) || (kind !== "yes" && o.file === "code")) &&
+        !(/\d/.test(value) && /[a-z]/i.test(value) && value.length >= 8))
+    ) {
+      o.normal?.(m.index + m[0].length - `${m[4]}${m[5]}`.length);
+      continue;
+    }
+    // A passphrase of several words.
+    const more =
+      colon && !v.quoted && /pass(?:word|phrase)$/i.test(name)
+        ? (/^(?:[ \t]+[\w-]+)+[ \t]*$/.exec(after)?.[0].trimEnd().length ?? 0)
+        : 0;
+    add(v.span[0], v.span[1] + more);
+  }
+
+  // `--name value`.
+  for (const m of text.matchAll(
+    /(?<![\w-])--?([A-Za-z][\w.-]*)(?:[ \t]*\\?\r?\n[ \t]*|[ \t]+)(?=[^\s-])/g,
+  )) {
+    if (secretName(m[1] as string) === undefined) continue;
+    const v = valueAt(text, m.index + m[0].length);
+    // `--key <slug>` in a usage line.
+    if (v === undefined || /^<[\w-]/.test(text.slice(...v.span))) continue;
+    // A report's key is its name.
+    if (m[1] === "key" && /\bfleetctl\b[^\n]*$/.test(lineTo(text, m.index)))
+      continue;
+    const word = wordOf(text.slice(...v.span));
+    if (!v.quoted && (COMMON.has(word) || NO_VALUE.has(word))) continue;
+    if (/tokens$/i.test(m[1] as string) && /^\d+$/.test(word)) continue;
+    add(...v.span);
+  }
+
+  // `://name:password@`, to the last @ of the word: a password may hold one.
+  for (const m of text.matchAll(/:\/\/[^\s/:@'"]{0,200}:/g)) {
+    const at = m.index + m[0].length;
+    const all = sticky(/[^\s'"]{0,400}@/y, text, at);
+    if (all !== undefined && !/^\d{1,5}[/?#]/.test(all))
+      add(at, at + all.length - 1);
+  }
+  for (const m of text.matchAll(/(https?:\/\/)[^\s/:@'"[\]]{8,200}(?=@)/g))
+    add(m.index + (m[1] as string).length, m.index + m[0].length);
+
+  // `-u name:password`, `--user name:password`.
+  for (const m of text.matchAll(
+    /(?<![\w-])(?:--(?:proxy-)?user(?:[ \t]*=[ \t]*|[ \t]+)|-[A-Za-z]{0,6}u(?:[ \t]*=[ \t]*|[ \t]+|(?=[^\s=-])))/g,
+  )) {
+    const v = valueAt(text, m.index + m[0].length);
+    if (v === undefined) continue;
+    const value = text.slice(...v.span);
+    const colon = value.indexOf(":");
+    if (colon === -1 || value.startsWith(REMOVED, colon + 1)) continue;
+    if (/^\w+:\/\/|^\d+:\d+$/.test(value)) continue;
+    add(v.span[0] + colon + 1, v.span[1]);
+  }
+
+  for (const p of PROGRAMS)
+    for (const m of text.matchAll(p.name)) {
+      const from = m.index + m[0].length;
+      const command = commandFrom(text, from);
+      const prose = m[0] === "login" ? proseAt(command) : command.length;
+      for (const f of command.matchAll(
+        new RegExp(`(?<=\\s)-${p.flag}(=|(?:\\\\\\r?\\n|[ \\t])*)`, "g"),
+      )) {
+        const spaced = /\s/.test(f[1] as string);
+        if (spaced && p.joined === true) continue;
+        const at = from + f.index + f[0].length;
+        if (spaced && text[at] === "-") continue;
+        const v = valueAt(text, at);
+        if (v === undefined) continue;
+        const value = text.slice(...v.span);
+        if (!v.quoted && spaced && COMMON.has(wordOf(value))) continue;
+        // Without a `=` it names a file of cookies.
+        if (p.flag === "b" && !value.includes("=")) continue;
+        if (f.index > prose) continue;
+        add(...v.span);
+      }
+    }
+
+  for (const m of text.matchAll(
+    /\bauthorization(?:\\?["'])?\s*[:=]\s*(?:\\?["'`])?((?:bearer|basic|token|negotiate|apikey|key|digest|aws4-hmac-sha256)[ \t]+)?/gi,
+  )) {
+    const at = m.index + m[0].length;
+    const v = valueAt(text, at);
+    if (v === undefined) continue;
+    const word = wordOf(text.slice(...v.span));
+    if (m[1] === undefined && (COMMON.has(word) || NO_VALUE.has(word)))
+      continue;
+    // These two are a list of fields.
+    const list = /^(?:digest|aws4)/i.test(m[1] ?? "");
+    add(at, list ? at + (sticky(/[^\n]*/y, text, at) ?? "").length : v.span[1]);
+  }
+  for (const m of text.matchAll(/\bbearer[ \t]+([^\s'"\\]{8,})/gi)) {
+    const value = m[1] as string;
+    if (value.length < 20 && !/\d/.test(value)) continue;
+    add(m.index + m[0].length - value.length, m.index + m[0].length);
+  }
+
+  for (const m of text.matchAll(/\bcookie(?:\\?["'])?[ \t]*:[ \t]*/gi)) {
+    const at = m.index + m[0].length;
+    const all = sticky(/[^\s=;'"]+=[^\n'"]*(?:"[^"\n]*"[^\n'"]*)*/y, text, at);
+    if (all !== undefined) add(at, at + all.trimEnd().length);
+  }
+
+  for (const m of text.matchAll(/(?<![A-Za-z0-9])eyJ[\w-]{5,}(?:\.[\w-]+)*/g))
+    add(m.index, m.index + m[0].length);
+  for (const m of text.matchAll(/[A-Za-z0-9+/_-]{8,}={0,2}(?![\w=])/g)) {
+    // The hash of a file or an image is public.
+    if (/\bsha\d{1,3}[-:]$/i.test(text.slice(m.index - 8, m.index))) continue;
+    if (/^sha\d{1,3}-/.test(m[0]) || !looksRandom(m[0])) continue;
+    add(m.index, m.index + m[0].length);
+  }
+
+  // The lines of a private key whose head is not there any more.
+  for (const m of text.matchAll(/-----END [A-Z0-9 ]*PRIVATE KEY/g)) {
+    let end = text.lastIndexOf("\n", m.index);
+    while (end > 0) {
+      const start = text.lastIndexOf("\n", end - 1) + 1;
+      const l = /^([\s│┃║]*)([A-Za-z0-9+/=]+)[\s│┃║]*$/.exec(
+        text.slice(start, end),
+      );
+      if (l === null) break;
+      const at = start + (l[1] as string).length;
+      add(at, at + (l[2] as string).length);
+      end = start - 1;
+    }
+  }
+  return out;
+}
+
+/** How far a full screen line may end before the widest one: the frame of a box, a mark or an indent. */
+const EDGE = 8;
+
+/** The lines of a screen without their frames and indents, and which of them the terminal may have wrapped. */
+function screenLines(text: string) {
+  const lines: Array<{ start: number; end: number; width: number }> = [];
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const left = (/^[\s│┃║]*/.exec(raw) as RegExpExecArray)[0].length;
+    const body = raw.slice(left).replace(/[\s│┃║]+$/, "");
+    lines.push({
+      start: at + left,
+      end: at + left + body.length,
+      width: body === "" ? 0 : left + body.length,
+    });
+    at += raw.length + 1;
+  }
+  const widest = lines.reduce((w, l) => Math.max(w, l.width), 0);
+  const firstWord = (i: number): number => {
+    const l = lines[i];
+    return l === undefined
+      ? 0
+      : (sticky(/[^\s]*/y, text.slice(l.start, l.end), 0) ?? "").length;
+  };
+  return {
+    lines,
+    firstWord,
+    /** Broken in the middle of a word. */
+    cut: (i: number): boolean =>
+      widest >= 40 &&
+      firstWord(i + 1) > 0 &&
+      (lines[i]?.width ?? 0) >= widest - EDGE,
+    /** Broken there or between two words, the next of which had no room. */
+    full: (i: number): boolean =>
+      widest >= 40 &&
+      firstWord(i + 1) > 0 &&
+      (lines[i]?.width ?? 0) + 1 + firstWord(i + 1) > widest - EDGE,
+  };
+}
+
+/** The secrets that stand over the end of a screen line, as spans of the text itself. */
+function wrappedSpans(text: string, found: readonly Span[]): Span[] {
+  const s = screenLines(text);
+  const out: Span[] = [];
+  for (const [joint, joins] of [
+    ["", s.cut],
+    [" ", s.full],
+  ] as const) {
+    if (!s.lines.some((_, i) => joins(i))) continue;
+    let joined = "";
+    const places: number[] = [];
+    s.lines.forEach((l, i) => {
+      for (let at = l.start; at < l.end; at++) places.push(at);
+      const between = joins(i) ? joint : "\n";
+      joined += text.slice(l.start, l.end) + between;
+      if (between !== "") places.push(-1);
+    });
+    for (const [start, end] of secretSpans(joined)) {
+      // One piece for each line it stands on, so the lines stay.
+      let from = -1;
+      let to = -1;
+      for (const at of [...places.slice(start, end), -1]) {
+        if (at !== -1 && at === to) {
+          to++;
+          continue;
+        }
+        if (from !== -1) out.push([from, to]);
+        from = at;
+        to = at === -1 ? -1 : at + 1;
+      }
+    }
+  }
+  // One that ends where a full line ends may go on in the next.
+  const ends = new Set([...found, ...out].map((x) => x[1]));
+  s.lines.forEach((l, i) => {
+    const next = s.lines[i + 1];
+    if (next === undefined || !ends.has(l.end) || !s.cut(i)) return;
+    const end = next.start + s.firstWord(i + 1);
+    out.push([next.start, end]);
+    ends.add(end);
+  });
+  return out;
+}
+
+/**
+ * A command line, or a screen that shows some, without the secrets given on it: it goes into the ledger,
+ * a note, a Decisions item and the saved screen text.
+ */
+export function withoutSecrets(text: string): string {
+  const normal: number[] = [];
+  const own = secretSpans(text, { normal: (at) => normal.push(at) });
+  const spans = [
+    ...own,
+    ...(text.includes("\n") ? wrappedSpans(text, own) : []),
+  ]
+    // A mark left by an earlier pass stays as it is.
+    .filter(([a, b]) => !/^\[?secret$|^removed\]?/.test(text.slice(a, b)))
+    .sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0;
+  const copy = (to: number) => {
+    let from = at;
+    for (const n of normal)
+      if (n >= from && n < to) {
+        out += text.slice(from, n) + NORMAL;
+        from = n;
+      }
+    out += text.slice(from, to);
+  };
+  for (let i = 0; i < spans.length; ) {
+    const start = (spans[i] as Span)[0];
+    let end = start;
+    // Only those that share text are one: two pieces that touch over a line's end stay two.
+    do end = Math.max(end, (spans[i++] as Span)[1]);
+    while (i < spans.length && (spans[i] as Span)[0] < end);
+    copy(start);
+    // The ends of the lines a value stands on stay.
+    out += REMOVED + (text.slice(start, end).match(/\n/g) ?? []).join("");
+    at = end;
+  }
+  copy(text.length);
+  return redactSecrets(out).replaceAll(NORMAL, "");
+}
+
+const CODE_FILE =
+  /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|gd|lua|sql|vue|svelte|html?|css|scss)$/i;
+/** How much of a file is looked at before others get their turn. */
+const LOOK_CHARS = 64 * 1024;
+
+/** Why a file's content stays out of a copy; undefined when it is text for certain and shows no secret. */
+async function contentRefused(
+  name: string,
+  data: Buffer | string,
+  until: number,
+): Promise<string | undefined> {
+  let text: string;
+  try {
+    text =
+      typeof data === "string"
+        ? data
+        : new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    return "it cannot be read as text";
+  }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: what no text file holds
+  if (/[\0-\x08\x0e-\x1a\x1c-\x1f\ufffd]/.test(text))
+    return "it cannot be read as text";
+  const file = CODE_FILE.test(name) ? "code" : "text";
+  for (let at = 0; at < text.length; ) {
+    let end = Math.min(text.length, at + LOOK_CHARS);
+    const eol = text.lastIndexOf("\n", end - 1) + 1;
+    if (end < text.length && eol > at) end = eol;
+    // A line longer than that is looked at with a piece of what stood before.
+    const part = text.slice(
+      text[at - 1] === "\n" ? at : Math.max(0, at - 500),
+      end,
+    );
+    if (
+      secretSpans(part, { file }).length > 0 ||
+      part
+        .split("\n")
+        .some((l) => checkLine(l, "", 0).some((v) => v.type !== "home_path"))
+    )
+      return "it may hold a secret";
+    at = end;
+    if (Date.now() > until) return "the copy took too long";
+    await new Promise((r) => setImmediate(r));
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
 // Saving its work
 
 export type Saved =
@@ -675,15 +1206,39 @@ export function isSecretFile(path: string): boolean {
   );
 }
 
-/** Whether a text file has a key in it, as the commit hook finds one. */
-async function hasKey(file: string): Promise<boolean> {
-  const text = await readFile(file, "utf8");
-  return (
-    !text.includes("\0") &&
-    text
-      .split("\n")
-      .some((l) => checkLine(l, "", 0).some((v) => v.type !== "home_path"))
-  );
+/** A program of Windows itself, run without holding up the caller; its output. */
+function runWindows(program: string, args: string[]): Promise<string> {
+  return new Promise((res, rej) => {
+    execFile(
+      program,
+      args,
+      { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+      (e, out, err) =>
+        e === null
+          ? res(out)
+          : rej(
+              new Error(
+                `${basename(program)} failed: ${err.trim() || out.trim() || e.message}`,
+              ),
+            ),
+    );
+  });
+}
+
+/** Make a new, empty folder, and all that comes into it, readable by this user only; throws when that fails. */
+async function ownerOnly(dir: string): Promise<void> {
+  if (process.platform !== "win32") {
+    await chmod(dir, 0o700);
+    return;
+  }
+  // By number: over OpenSSH the names in the environment may name no account (task P30.SS1.SH1.T79).
+  const whoami = windowsWhoami();
+  const said = await runWindows(whoami, ["/user", "/fo", "csv", "/nh"]);
+  const sid = /S-1-[\d-]+/.exec(said)?.[0];
+  if (sid === undefined) throw new Error("this user's number is not known");
+  await runWindows(join(dirname(whoami), "icacls.exe"), [
+    ...[dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)(F)`],
+  ]);
 }
 
 /** Copy the uncommitted work to `dir`: a patch of the tracked files, and the untracked ones, within the limits. */
@@ -713,10 +1268,22 @@ async function copyWork(
     }
     return sizes.get(f) ?? 0;
   };
-  /** Why a file stays out of the copy; undefined when it goes in. */
+  /** Why what the last commit has of a tracked file stays out: the patch shows the lines that were removed. */
+  const oldRefused = async (f: string): Promise<string | undefined> => {
+    const size = await sizeBefore(f);
+    if (size === 0) return undefined;
+    if (size > COPY_FILE_BYTES)
+      return `it was ${Math.round(size / 1024 / 1024)} MB`;
+    if (Date.now() > until) return "the copy took too long";
+    const old = await git("cat-file", "blob", `HEAD:${f}`);
+    if (old.code !== 0) throw new Error(old.err);
+    return contentRefused(f, old.out, until);
+  };
+  /** Why a file stays out of the copy; undefined when it goes in. `read` gets what was looked at. */
   const refused = async (
     f: string,
     tracked = false,
+    read?: (data: Buffer) => void,
   ): Promise<string | undefined> => {
     if (isSecretFile(f)) return "it may hold a secret";
     const st = await lstat(join(berth, f)).catch(() => undefined);
@@ -727,14 +1294,18 @@ async function copyWork(
         return `it was deleted, and was ${Math.round(size / 1024 / 1024)} MB`;
       if (bytes + size > COPY_TOTAL_BYTES) return "the copy is full";
       bytes += size;
-      return undefined;
+      return tracked ? await oldRefused(f) : undefined;
     }
     if (st.size > COPY_FILE_BYTES)
       return `it is ${Math.round(st.size / 1024 / 1024)} MB`;
     if (bytes + st.size > COPY_TOTAL_BYTES) return "the copy is full";
     if (Date.now() > until) return "the copy took too long";
-    if (st.size <= 1024 * 1024 && (await hasKey(join(berth, f))))
-      return "it has a key in it";
+    const data = await readFile(join(berth, f));
+    const why =
+      (await contentRefused(f, data, until)) ??
+      (tracked ? await oldRefused(f) : undefined);
+    if (why !== undefined) return why;
+    read?.(data);
     bytes += st.size;
     return undefined;
   };
@@ -742,7 +1313,7 @@ async function copyWork(
   await mkdir(dirname(dir), { recursive: true });
   // Only this user reads it.
   await mkdir(dir, { mode: 0o700 });
-  await chmod(dir, 0o700);
+  await ownerOnly(dir);
 
   const without: string[] = [];
   for (const f of changed) {
@@ -763,12 +1334,15 @@ async function copyWork(
 
   let copied = 0;
   for (const f of untracked) {
+    let data: Buffer | undefined;
     // Git names another repository inside this one as a folder.
     const why = f.endsWith("/")
       ? "it is a repository of its own"
       : copied >= COPY_FILES
         ? "the copy is full"
-        : await refused(f);
+        : await refused(f, false, (d) => {
+            data = d;
+          });
     if (why !== undefined) {
       leftOut.push(`${f} (${why})`);
       continue;
@@ -779,7 +1353,13 @@ async function copyWork(
       const st = await lstat(from);
       await mkdir(dirname(to), { recursive: true });
       if (st.isSymbolicLink()) await symlink(await readlink(from), to);
-      else await copyFile(from, to);
+      // What was looked at, not what the file may hold by now.
+      else if (data !== undefined)
+        await writeFile(to, data, { mode: st.mode & 0o777 });
+      else {
+        leftOut.push(`${f} (it changed meanwhile)`);
+        continue;
+      }
       copied++;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
@@ -796,8 +1376,8 @@ async function copyWork(
 /**
  * Save an agent's uncommitted work: a commit on its Task branch in a repository known to be private;
  * anywhere else, or when that commit is refused, a copy in `dir` (the fleet home, never git), with the
- * isolated copy left as it is. The copy leaves out ignored files, files with secrets, repositories inside
- * this one and what is over its limits, and names them. The caller's process never stands still for it.
+ * isolated copy left as it is. The copy leaves out ignored files, files that may hold a secret or are no text
+ * for certain, repositories inside this one and what is over its limits, and names all but the ignored ones. The caller's process never stands still for it.
  * Nothing is saved, and so nothing may be ended, during an unfinished merge.
  */
 export async function saveWork(o: {
@@ -905,7 +1485,7 @@ export function savedWords(s: Saved): string {
 // What was done before, from the ledger and the plan
 
 export interface StuckHistory {
-  /** It was ended once already: the next time it is stuck it goes to the owner. */
+  /** It was ended once already: the next time it is stuck the First Mate is asked. */
   ended: boolean;
   /** Why it could not be ended, when that was tried. */
   endFailed: string | null;
@@ -953,41 +1533,6 @@ const oneLine = (s: string, max: number): string => {
   return one.length > max ? `${one.slice(0, max - 3)}...` : one;
 };
 
-/**
- * A command line, or a screen that shows some, without the secrets given on it: it goes into the ledger,
- * a note, a Decisions item and the saved screen text.
- */
-export function withoutSecrets(text: string): string {
-  return redactSecrets(
-    text
-      .replace(/(:\/\/[^\s/:@]*):[^\s/@]+@/g, "$1:[secret removed]@")
-      .replace(
-        /((?:^|[\s'"])(?:-{1,2}[\w-]*|\w*)(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|key(?![a-z]))[\w-]*(?:=|\s+(?!-)))(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
-        (all, lead: string) =>
-          // A plain word before another one (`test token parser`) is no assignment.
-          lead.endsWith("=") || /^[\s'"]*-/.test(lead)
-            ? `${lead}[secret removed]`
-            : all,
-      )
-      .replace(/(\s-u\s+['"]?[^\s:'"]+):[^\s'"]+/g, "$1:[secret removed]")
-      .replace(/(\bsshpass\s+-p\s*)\S+/g, "$1[secret removed]")
-      // `mysql -pX`: only joined to it, since `mysql -p shop` asks for the password and names a database.
-      .replace(
-        /(\b(?:mysql|mariadb)(?:\\\r?\n|[^\n])*?\s-p)(?:"[^"]*"|'[^']*'|[^\s'"]+)/g,
-        "$1[secret removed]",
-      )
-      // `docker login -p X`, and the same of podman, helm and others.
-      .replace(
-        /(\blogin\b(?:\\\r?\n|[^\n])*?\s-p[\s=]*)(?:"[^"]*"|'[^']*'|[^\s'"]+)/g,
-        "$1[secret removed]",
-      )
-      .replace(
-        /(authorization:\s*(?:\w+\s+)?)[^\s'"]+/gi,
-        "$1[secret removed]",
-      ),
-  );
-}
-
 /** The command as its writer typed it, out of the wrapper an agent program puts round it. */
 export function commandText(p: Proc): string {
   const m = /\beval '((?:[^']|'\\''|'"'"')*)'/.exec(p.command);
@@ -1020,7 +1565,7 @@ export function restartNote(o: {
       : s.how === "folder"
         ? ` Your uncommitted work is still in your isolated copy, and a copy of it is in ${s.dir}.${leftOutWords(s)}`
         : "";
-  return `You were stuck: ${o.what} showed no progress for ${o.minutes} min and you did not answer when asked, so it was ended and you were restarted.${where} If a command hung, do not run it again the same way: find out why it hangs, give it a time limit, or report blocked. If you get stuck again you are not restarted; the owner is asked.`;
+  return `You were stuck: ${o.what} showed no progress for ${o.minutes} min and you did not answer when asked, so it was ended and you were restarted.${where} If a command hung, do not run it again the same way: find out why it hangs, give it a time limit, or report blocked. If you get stuck again you are not restarted; the First Mate is asked what to do.`;
 }
 
 /** The one Decisions item of a stuck Task. */
