@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout, settings } from "herdr";
 import {
-  crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
   terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf } from "./lib.js";
@@ -360,7 +360,6 @@ export class Header {
   init(cx) {
     this.project = null;
     this.machines = [];
-    this.secrets = [];
     this.hover = false;
     try { KHs(this).fh = cx.focus_handle(); } catch {}
     this.focusAt = shared("mp.focus")?.at;
@@ -369,7 +368,6 @@ export class Header {
       const v = view();
       this.project = v.kind === "project" ? await loadProject(v.slug) : this.project;
       this.machines = await loadMachines();
-      this.secrets = await loadSecrets();
       cx.notify();
     }), 4000, "header");
   }
@@ -610,7 +608,7 @@ export class Header {
         : this.frame(t, crumbs(["Assimilations"]), newBtn, seg, h.sub);
     }
     if (v.kind === "spend") return this.frame(t, crumbs(["Spend"]), null, seg, "StarFleet Command usage");
-    return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, `${this.secrets.length} secret${this.secrets.length === 1 ? "" : "s"}`);
+    return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, secretsHeader());
   }
 
   // One row: breadcrumb (+ status), the meta inline after it, actions and the Workspace / Terminals switch.

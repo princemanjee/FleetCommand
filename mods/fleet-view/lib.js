@@ -1283,7 +1283,7 @@ function traceGone(what, v) {
 
 // Something was changed from here (a write): the next read of each refresh is a new answer.
 export function storeChanged() {
-  for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e) e.fresh = true;
+  for (const e of [ST.fleet, ST.snaps, ST.secrets, ...ST.sd.values()]) if (e) e.fresh = true;
 }
 const FLEET_TIMEOUT = 120000;
 // Task P26.SS4.SH1.T3 (D4, D7 step 5): the timed fleet-wide refresh (`screen fleet`, a program on every machine) runs only
@@ -2502,12 +2502,34 @@ export async function herdrMachines(own = []) {
   return out;
 }
 // Secrets come from `fleetctl secret list --json` (never a value): { name, kind, owned_by, shared_with, created_at }.
-// They come with the fleet-wide refresh (plan task 157): no program of their own.
-export async function loadSecrets() {
-  if (demo()) return DEMO_SECRETS;
-  const f = await fleetData();
+// They come with the fleet-wide refresh (plan task 157), except with a live store joined: no fleet-wide refresh runs then and
+// the store never holds a secret's name, so this machine's list is read by itself (task P30.SS2.SH4.T6: the page said
+// "0 secrets" on every joined machine, for ever).
+ST.secrets ??= entry();
+const ownSecretList = () => liveJoined() && liveUsable();
+export const forgetSecrets = () => { ST.secrets = entry(); };
+/**
+ * The secrets as last read, the one source of the page and its header: { list, state }. `state` is "read", "reading" (no
+ * answer yet) or "failed" (asked, and no list came); an empty list means "none" only when it is "read".
+ */
+export function secretsNow() {
+  if (demo()) return { list: DEMO_SECRETS, state: "read" };
+  const e = ownSecretList() ? ST.secrets : ST.fleet;
+  const rows = e === ST.fleet ? e.val?.secrets : e.val;
+  if (!Array.isArray(rows)) return { list: [], state: e.tried && !e.p && !e.refused && !e.val?.live ? "failed" : "reading" };
   // `shared_spacedocks` names the spacedocks a secret is shared with (the agents alone cannot: the roster is fleet-wide).
-  return arr(f?.secrets).map((s) => ({ ...s, projects: arr(s.projects).length ? arr(s.projects) : arr(s.shared_spacedocks).map((n) => spacedockSlug("local", n)), agents: arr(s.agents ?? s.shared_with) }));
+  return { list: rows.map((s) => ({ ...s, projects: arr(s.projects).length ? arr(s.projects) : arr(s.shared_spacedocks).map((n) => spacedockSlug("local", n)), agents: arr(s.agents ?? s.shared_with) })), state: "read" };
+}
+export async function loadSecrets() {
+  if (ownSecretList()) {
+    await fromEntry(ST.secrets, FLEET_EVERY, async () => {
+      const r = await fleetctl(["secret", "list"], { json: true });
+      return r.ok && Array.isArray(r.json) ? r.json : null;
+    });
+  } else if (!demo()) await fleetData();
+  const now = secretsNow();
+  setSharedIf("mp.secretsRead", `${now.state} ${now.list.length}`); // the header draws again as the page does
+  return now.list;
 }
 // Machine locks: <fleet home>/locks.json. loadLocks() also caches them for lockOf() (sync, for rendering).
 export async function loadLocks() {
@@ -4394,7 +4416,7 @@ const ENDING_MS = 3000;
  * Plan said "Reading this page…" and the chat had no project.
  */
 export function dropAskedRuns() {
-  for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }
+  for (const e of [ST.fleet, ST.snaps, ST.secrets, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }
   FB.p = null; FB.at = 0;
   FH.p = FH.dir ? Promise.resolve() : null;
   WATCH.p = null;
