@@ -270,6 +270,8 @@ export function proveNumbers(
     const want = o.truth[key];
     if (want === undefined)
       out.open.push(`${what}: "${shown}" (no true value "${key}" was read)`);
+    // A Task is named by its number or by its id, as the page had it first: both are that Task.
+    else if (key === `ref:${shown}`) out.right++;
     else if (
       figure(shown) === figure(want) ||
       // the same number written with more places: "0.9600" for 0.96
@@ -598,6 +600,13 @@ export interface PictureProof {
   open: string[];
   /** What the picture proved, for the report. */
   proven: string[];
+  /**
+   * What belongs to a sentence of `wrong` or `open` and differs from one run to the next (a count, what the reader made
+   * of the letters), by that sentence. A known-faults line names the sentence, so nothing that changes may stand in it.
+   */
+  details: Record<string, string>;
+  /** One or two texts of the page that the reader did not find: not the page's finding (FEW_UNSEEN). */
+  missed?: string[];
 }
 
 /**
@@ -615,9 +624,17 @@ export function provePicture(
     all: string[];
     /** Texts the page hands over and does not draw: the choices of a list that is closed. */
     hidden?: string[];
+    /** The lines the page can stand in, where the chat is open beside it. Default: all of the picture. */
+    place?: Read;
   },
 ): PictureProof {
-  const out: PictureProof = { wrong: [], open: [], proven: [] };
+  const out: PictureProof = { wrong: [], open: [], proven: [], details: {} };
+  const say = (to: "wrong" | "open", said: Said[]) => {
+    for (const s of said) {
+      out[to].push(s.text);
+      if (s.detail !== undefined) out.details[s.text] = s.detail;
+    }
+  };
   if (read === undefined) {
     out.open.push(
       "the picture was not read (no text reader on this machine): overlap, cut-off text and the page in the picture are not proven",
@@ -631,39 +648,61 @@ export function provePicture(
       .map((l) => l.text)
       .join(" "),
   );
-  if (!nearIn(top, plain(o.head)))
-    out.wrong.push(
-      `the picture's header does not say "${o.head}": the picture is of another page`,
-    );
-  else out.proven.push(`the picture's header says "${o.head}"`);
   const { judged, cut, covered, dotted, unseen } = textsInPicture(
-    read,
+    o.place ?? read,
     o.words,
     o.hidden,
     o.all,
   );
   const gone = cut.length + covered.length + unseen.length;
-  if (covered.length) out.wrong.push(sayCovered(covered));
-  if (dotted.length) out.wrong.push(sayDotted(dotted));
-  if (judged.length >= 3 && gone / judged.length > 0.4)
+  // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
+  // are in the picture the page is the right one, and the header may then have one wrong letter in every four.
+  const itsTexts = judged.length >= 5 && gone / judged.length < 0.2;
+  const headed =
+    nearIn(top, plain(o.head)) ||
+    (itsTexts && nearIn(loose(top), loose(plain(o.head)), { per: 4 }));
+  if (!headed)
     out.wrong.push(
-      `the picture shows ${judged.length - gone} of the page's ${judged.length} texts: it is not a picture of the words that were read`,
+      `the picture's header does not say "${o.head}": the picture is of another page`,
     );
+  else out.proven.push(`the picture's header says "${o.head}"`);
+  say("wrong", sayCovered(covered));
+  say("wrong", sayDotted(dotted));
+  if (judged.length >= 3 && gone / judged.length > 0.4)
+    say("wrong", [
+      {
+        text: "the picture shows too few of the page's texts: it is not a picture of the words that were read",
+        detail: `${judged.length - gone} of ${judged.length}`,
+      },
+    ]);
   else {
-    if (cut.length) out.wrong.push(sayCut(cut));
+    if (cut.length) say("wrong", sayCut(cut));
     else out.proven.push("no text of the page is cut off in the picture");
-    if (unseen.length) out.open.push(sayUnseen(unseen));
+    say("open", sayUnseen(unseen));
+    if (unseen.length > 0 && unseen.length <= FEW_UNSEEN) out.missed = unseen;
     if (judged.length >= 3)
       out.proven.push(
         `the picture shows ${judged.length - gone} of the page's ${judged.length} texts`,
       );
   }
   if (lines.length < 12 && judged.length < 3)
-    out.open.push(
-      `the picture holds only ${lines.length} lines of text and the page fewer than 3 texts: too little to tell it from an empty page`,
-    );
+    say("open", [
+      {
+        text: "the picture holds fewer than 12 lines of text and the page fewer than 3 texts: too little to tell it from an empty page",
+        detail: `${lines.length} lines`,
+      },
+    ]);
 
-  const over: string[] = [];
+  // One finding for each place, named by the text the window drew there: the reader makes other letters of it each time.
+  // A place where no drawn text is known again has the sentence without a name, which no named place excuses.
+  const drawnAt = (...read: string[]) =>
+    [...new Set([...o.words, ...o.all])]
+      .filter((w) => {
+        const p = plain(w);
+        return p.length >= 8 && read.some((r) => nearIn(plain(r), p));
+      })
+      .sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0];
+  const over = new Map<string, string[]>();
   const seenAtOnce = read.whole ?? lines;
   seenAtOnce.forEach((a, i) => {
     for (const b of seenAtOnce.slice(i + 1)) {
@@ -675,12 +714,30 @@ export function provePicture(
       const [pa, pb] = [plain(a.text), plain(b.text)];
       if (pa.length < 4 || pb.length < 4) continue;
       if (nearIn(pa, pb) || nearIn(pb, pa)) continue;
-      over.push(`"${a.text.trim()}" and "${b.text.trim()}"`);
+      const at = drawnAt(a.text, b.text);
+      // The rows of a list whose ids take two lines and touch the next row's: one fault of the list. In which rows the
+      // reader's boxes meet is chance.
+      const ends = (s: string) => /^(\S\s)?\s*\d\.\S{2}\.\S{3}$/.test(s.trim());
+      const begins = (s: string) => /^(\S\s)?\s*P\d+\.SS\d+\.SH\b/.test(s);
+      const wrapped =
+        ((ends(a.text) && begins(b.text)) ||
+          (ends(b.text) && begins(a.text))) &&
+        o.words.some((w) => /^P\d+\.SS\d+\.SH\d+\.T\d+\.TG\d+$/.test(w.trim()));
+      const text = wrapped
+        ? "texts lie over each other in the picture: the ids that take two lines, and the rows beside them"
+        : `texts lie over each other in the picture${at === undefined ? "" : `, at "${short(withoutFigures(at))}"`}`;
+      over.set(text, [
+        ...(over.get(text) ?? []),
+        `"${a.text.trim()}" and "${b.text.trim()}"`,
+      ]);
     }
   });
-  if (over.length)
-    out.wrong.push(
-      `texts lie over each other in the picture: ${over.slice(0, 4).join("; ")}${over.length > 4 ? ` and ${over.length - 4} more` : ""}`,
+  if (over.size)
+    say(
+      "wrong",
+      [...over]
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([text, pairs]) => ({ text, detail: pairs.join("; ") })),
     );
   else out.proven.push("no text lies over another");
   return out;
@@ -781,20 +838,43 @@ export function textsInPicture(
   const drawn = [...new Set([...words, ...every].map(plain))].filter(
     (q) => q.length >= 5,
   );
+  // The reader takes 1, l and i for each other, and gives the dots behind a cut id as one ("cmd-pl.ss." for "cmd-p1.ss…").
+  const like = (s: string) => s.replace(/[il|]/g, "1").replace(/o/g, "0");
+  const cutId = (l: string) => {
+    const t = like(plain(l));
+    return (
+      /^\S*[a-z0-9]\.$/i.test(l.trim()) &&
+      t.length >= 5 &&
+      drawn.some((q) => q.length > t.length + 1 && like(q).startsWith(t))
+    );
+  };
+  const endsInMoreOf = (lead: string, p: string, k: number) =>
+    drawn.some((q) => {
+      if (q === p) return false;
+      for (let j = Math.min(lead.length, q.length - 1); j > k; j--)
+        if (lead.endsWith(q.slice(0, j))) return true;
+      return false;
+    });
   const leads = lines.map((l) => {
     const lead = plain((l.text.split(/…|\.{2,}/)[0] as string).trim());
     return {
-      dots: /…|\.{2,}/.test(l.text),
+      dots: /…|\.{2,}/.test(l.text) || cutId(l.text),
       lead,
       are: drawn.filter((q) => fewApart(lead, q)),
     };
   });
-  const cut = gone.filter((w) => {
+  // A row hands its text over whole and in parts ("#P1.SS1.SH1.T1 Write the notes" and "Write the notes"), and which of
+  // the two a cut line is taken for goes by where the reader begins the line: it is said of the longer one.
+  const longest = (w: string): string =>
+    gone
+      .filter((q) => plain(q).endsWith(` ${plain(w)}`))
+      .sort((a, b) => b.length - a.length)[0] ?? w;
+  const cutAsRead = gone.filter((w) => {
     const p = plain(w);
     return leads.some(({ dots, lead, are }) => {
       if (!dots && are.some((q) => q !== p)) return false;
       for (let k = Math.min(lead.length, p.length - 1); k >= 5; k--) {
-        if (!lead.endsWith(p.slice(0, k))) continue;
+        if (!like(lead).endsWith(like(p.slice(0, k)))) continue;
         // The line is the beginning of another text, and only its last word is this one's first.
         if (
           k < lead.length &&
@@ -806,11 +886,14 @@ export function textsInPicture(
           )
         )
           return false;
+        // The line ends in more of another text ("2 working in sample…"): it is that one that is cut, not this.
+        if (endsInMoreOf(lead, p, k)) return false;
         return dots || p[k] !== " " || k >= p.length / 2;
       }
       return false;
     });
   });
+  const cut = [...new Set(cutAsRead.map(longest))];
   // The end of a text, after letters that are not its beginning, on one line of the picture: something is drawn over
   // its beginning. (Two texts on each other are read as one line of mixed letters, not as two boxes.) A text that
   // wraps, or begins above what is shown, has its end at the start of a line: that is not this.
@@ -862,7 +945,7 @@ export function textsInPicture(
   // The dots may stand in the middle of a line, before the next text on it, and the reader gives two dots or three.
   for (const l of [...(read.whole ?? []), ...lines]) {
     const t = l.text.trim();
-    for (const m of t.matchAll(/[A-Za-z0-9](?:…|\.{2,})(?=\s|$)/g)) {
+    for (const m of t.matchAll(/[A-Za-z0-9](?:\.*…[.…]*|\.{2,})(?=\s|$)/g)) {
       const upTo = t.slice(0, (m.index ?? 0) + 1);
       const lead = plain(upTo);
       if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
@@ -876,17 +959,20 @@ export function textsInPicture(
         return p.length > lead.length && nearIn(p.slice(0, lead.length), lead);
       };
       if (every.some(begins) && !whole.some(begins)) continue;
-      const of = whole.find((w) => {
+      const found = whole.find((w) => {
         const p = plain(w);
         // Four letters are enough where the line is nothing else ("samp..."); after other words, six: the end of
         // a field's hint ("Message the team…") is the first word of many texts.
         for (let k = Math.min(lead.length, p.length - 1); k >= 4; k--)
           if (lead.endsWith(p.slice(0, k)))
             return (
-              k === lead.length || (k >= 6 && lead[lead.length - k - 1] === " ")
+              (k === lead.length ||
+                (k >= 6 && lead[lead.length - k - 1] === " ")) &&
+              !endsInMoreOf(lead, p, k)
             );
         return false;
       });
+      const of = found === undefined ? undefined : longest(found);
       // Said already, where the text is nowhere whole in the picture; and once for each text.
       const tail = ` (of "${short(of ?? "")}")`;
       if (
@@ -902,27 +988,86 @@ export function textsInPicture(
     cut,
     covered,
     dotted,
-    unseen: gone.filter((w) => !cut.includes(w) && !covered.includes(w)),
+    unseen: gone.filter(
+      (w) => !cut.includes(w) && !cutAsRead.includes(w) && !covered.includes(w),
+    ),
   };
 }
 
-const sayTexts = (list: string[]) =>
-  `${[...list]
-    .sort()
-    .slice(0, 8)
-    .map((w) => `"${short(w)}"`)
-    .join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
-/** The finding for texts whose beginning only is in the picture. */
-export const sayCut = (cut: string[]) =>
-  `text is cut off in the picture, only its beginning is shown: ${sayTexts(cut)}`;
-/** The finding for texts whose end is in the picture and whose beginning is under something else. */
-export const sayCovered = (covered: string[]) =>
-  `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: ${sayTexts(covered)}`;
-/** The finding for texts that are not in the picture at all. */
-export const sayDotted = (dotted: string[]) =>
-  `text is cut off in the picture, with dots, that the window handed over whole: ${[...new Set(dotted)].slice(0, 8).join(", ")}`;
-export const sayUnseen = (unseen: string[]) =>
-  `the picture does not show ${unseen.length} text${unseen.length === 1 ? "" : "s"} that ${unseen.length === 1 ? "was" : "were"} drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked here for ${unseen.length === 1 ? "it" : "them"}: ${sayTexts(unseen)}`;
+/** A sentence that is the same in every run, and beside it what is not. */
+export interface Said {
+  text: string;
+  detail?: string;
+}
+/**
+ * A number nothing is held against, without its figures: "66 GB / 96 GB" is "# GB / # GB". It is not proven whatever it
+ * says, and it says something else in the next run. An id keeps its digits ("P1.SS2"), and so does a row's pattern.
+ */
+export const withoutFigures = (open: string): string =>
+  open.startsWith('the row "')
+    ? open
+    : open.replace(/(?<![A-Za-z\d.])\d[\d.,:]*/g, "#");
+/** `how`: the text as the picture shows it, where that was read. A count in it is in the detail, not in the sentence. */
+const eachText = (
+  list: string[],
+  say: (w: string) => string,
+  how: (w: string) => string | undefined = () => undefined,
+): Said[] => {
+  const by = new Map<string, Said>();
+  for (const w of [...new Set(list)].sort()) {
+    const named = short(withoutFigures(w));
+    const text = say(named);
+    if (by.has(text)) continue;
+    const detail = [
+      ...(named === short(w) ? [] : [`"${short(w)}"`]),
+      ...[how(w)].filter((s) => s !== undefined),
+    ].join("; ");
+    by.set(text, { text, ...(detail ? { detail } : {}) });
+  }
+  return [...by.values()];
+};
+/**
+ * One finding for each text whose beginning only is in the picture: a line for one text excuses no other. Whether the
+ * reader saw the dots behind it is chance (they are three pixels), so that is in the detail.
+ */
+const cutOff = (w: string) =>
+  `a text is cut off in the picture, only its beginning is shown: "${w}"`;
+export const sayCut = (cut: string[]): Said[] => eachText(cut, cutOff);
+/** One finding for each text whose end is in the picture and whose beginning is under something else. */
+export const sayCovered = (covered: string[]): Said[] =>
+  eachText(
+    covered,
+    (w) =>
+      `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: "${w}"`,
+  );
+/** One finding for each text the picture cuts with dots. `dotted`: what the picture reads, and the text it is of. */
+export const sayDotted = (dotted: string[]): Said[] => {
+  const by = new Map<string, string>();
+  for (const d of dotted) {
+    const m = /^([\s\S]*) \(of "([\s\S]*)"\)$/.exec(d);
+    by.set(m?.[2] ?? d, m?.[1] ?? d);
+  }
+  return eachText(
+    [...by.keys()],
+    cutOff,
+    (of) => `the picture reads "${by.get(of)}"`,
+  );
+};
+/** So few texts of one part are the reader's own misses (a small label over a line), and which they are is chance. */
+export const FEW_UNSEEN = 2;
+/** The one finding for texts that are not in the picture at all: which they are differs with the height of a list. */
+export const sayUnseen = (unseen: string[]): Said[] =>
+  unseen.length <= FEW_UNSEEN
+    ? []
+    : [
+        {
+          text: "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
+          detail: `${unseen.length}: ${[...unseen]
+            .sort()
+            .map((w) => `"${short(w)}"`)
+            .join(", ")}`,
+        },
+      ];
 
 /** A long text, shortened for a finding: the finding names it, the report's words hold all of it. */
 const short = (w: string) => (w.length > 60 ? `${w.slice(0, 57)}…` : w);

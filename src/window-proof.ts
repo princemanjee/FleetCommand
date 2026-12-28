@@ -1,15 +1,17 @@
-// The window-proof gate (task P10.SS1.SH1.T233). A Task whose branch changes FleetView
+// The window-proof gate (tasks P10.SS1.SH1.T233 and P30.SS2.SH1.T5). A Task whose branch changes FleetView
 // (mods/fleet-view/) or a src/ file a FleetView page reads through is not accepted
-// (`fleetctl task accept`) or merged (`fleetctl ship merge`) until it carries window proof:
-// pictures of the named pages, taken in the real window on the branch's head commit and
-// recorded with `fleetctl task proof`. Proof taken on an older commit counts only while nothing but
-// plain merges of the default branch came after it (`madeOld`, task P30.SS1.SH1.T88). Only the
-// owner can pass the gate without proof, with `--owner-override "<his words>"`, which is
-// recorded; an agent (the First Mate included) cannot.
+// (`fleetctl task accept`), queued or merged until its head commit carries the whole-app check's own
+// result (`fleetctl window check`, src/window-check-result.ts): a run on that exact commit with
+// pictures of every page the change touches, every button on those pages pressed, and no finding
+// that the known-faults list on the default branch does not cover. The pages come from the files
+// changed; a file several pages share means every page. Pictures recorded by hand
+// (`fleetctl task proof`) stay on the Task for a reader and pass nothing. Only the owner can pass the
+// gate without the check, with `--owner-override "<his words>"`, which is recorded; an agent (the
+// First Mate included) cannot.
 //
-// The list of files a page reads through is PAGE_READS below: the one place it is kept.
-// The records live in `<repo>/.fleet/window-proof/<task>.json`; each proof is also a note on
-// the Task and a ledger record.
+// The list of files a page reads through is PAGE_READS below, and a FleetView file that belongs to
+// certain pages is in VIEW_PAGES: the one place each is kept. Hand-made pictures and the owner's words
+// live in `<repo>/.fleet/window-proof/<task>.json`.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -27,10 +29,20 @@ import {
 import { basename, join } from "node:path";
 import { newestBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
-import { readMergeTree } from "./merge-tree.ts";
 import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
-import { noteItem } from "./plan-store.ts";
+import { noteItem, readPlan } from "./plan-store.ts";
+import {
+  type CheckResult,
+  checkRecordOf,
+  FRAME_PAGE,
+  goneWords,
+  type Judged,
+  judgeRuns,
+  knownFaultsAt,
+  openWords,
+  readRuns,
+} from "./window-check-result.ts";
 
 export const WINDOW_PROOF_EVENT = "task.window_proof";
 export const WINDOW_OVERRIDE_EVENT = "task.window_override";
@@ -38,7 +50,7 @@ export const WINDOW_REFUSED_EVENT = "task.window_refused";
 
 export class WindowProofError extends Error {}
 
-/** A page name that means "any page that uses this file": the proof must name at least one page. */
+/** Said of a file several pages share: every page must be checked. */
 export const ANY_PAGE = "any";
 
 /** One group of files a FleetView page reads through, and the pages it shows on. */
@@ -47,7 +59,7 @@ export interface PageRead {
   what: string;
   /** Repository-relative path, with "/" separators. */
   match: RegExp;
-  /** The pages the change must be seen on; {@link ANY_PAGE} when it feeds many. */
+  /** The pages the change must be checked on, by their ids in the check; {@link ANY_PAGE} when it feeds many. */
   pages: (file: string) => string[];
 }
 
@@ -56,37 +68,83 @@ const fixed =
   (): string[] =>
     pages;
 
-/** FleetView files that are one page: `<name>view.js` is the `<name>` page, plus these. */
-const VIEW_PAGES: Record<string, string> = {
-  "mailbox.js": "mailbox",
-  "decisions.js": "decisions",
-  "decisionspec.js": "decisions",
-  "chat.js": "chat",
-  "chatsaved.js": "chat",
-  "chattrace.js": "chat",
-  "dashboard.js": "dashboard",
+const MACHINE_PAGES = [
+  "machines",
+  "machine",
+  "machine-services",
+  "machine-access",
+  "machine-settings",
+];
+const PLAN_PAGES = ["artifacts", "plan-tree", "plan-map"];
+
+/**
+ * The FleetView files that belong to certain pages, by the pages' ids in the whole-app check. Every other file is
+ * shared: a change to it means every page. A page's file that another page's file imports names that page too, which
+ * `test/window-proof.test.ts` holds against the imports.
+ */
+export const VIEW_PAGES: Record<string, readonly string[]> = {
+  "activityview.js": ["project-activity", "project-agents", "agent", "map"],
+  "agentsview.js": ["project-agents", "agent"],
+  "artifacts.js": PLAN_PAGES,
+  "assimilationfixture.js": [
+    "assimilations",
+    "decisions",
+    "chat",
+    "dashboard",
+    "map",
+  ],
+  "assimilationsview.js": [
+    "assimilations",
+    "decisions",
+    "chat",
+    "dashboard",
+    "map",
+  ],
+  "attachments.js": ["chat", "shipslog"],
+  "boardview.js": ["project-board"],
+  "bugsview.js": ["bugs"],
+  "buildermodel.js": ["templates"],
+  "builderview.js": ["templates"],
+  "chat.js": ["chat"],
+  "clipboard.js": ["clipboard"],
+  "conversation.js": ["chat", "mailbox", "dashboard"],
+  "dashboard.js": ["dashboard"],
+  "limitsmodel.js": ["limits", ...MACHINE_PAGES],
+  "limitsview.js": ["limits", ...MACHINE_PAGES],
+  "mailbox.js": ["mailbox", "chat", "dashboard"],
+  "mapview.js": ["map"],
+  "planlast.js": ["project-plan"],
+  "planview.js": ["project-plan"],
+  "prdata.js": ["project-prs"],
+  "projectactivity.js": ["project-activity", "project-agents", "agent", "map"],
+  "projectsview.js": ["projects"],
+  "prs.js": ["project-prs"],
+  "servicesview.js": ["services", ...MACHINE_PAGES],
+  "shipslog.js": ["shipslog"],
+  "spendview.js": ["spend", "dashboard", ...MACHINE_PAGES],
+  "tasksview.js": ["tasks"],
+  "templatesview.js": ["templates"],
+  "topologyview.js": ["topology"],
+  "vmview.js": MACHINE_PAGES,
 };
 
-/** The page a FleetView file is, or {@link ANY_PAGE} for a file many pages share. */
-export function fleetViewPage(file: string): string {
-  const name = basename(file);
-  const known = VIEW_PAGES[name];
-  if (known !== undefined) return known;
-  const m = /^([a-z]+)view\.js$/.exec(name);
-  return m?.[1] ?? ANY_PAGE;
-}
+/** The pages a FleetView file is on, or {@link ANY_PAGE} for a file many pages share. */
+export const fleetViewPages = (file: string): string[] =>
+  /^mods\/fleet-view\/[^/]+$/.test(file)
+    ? [...(VIEW_PAGES[basename(file)] ?? [ANY_PAGE])]
+    : [ANY_PAGE];
 
 /**
  * Every file a FleetView page reads through (task P10.SS1.SH1.T233): FleetView itself and the
  * fleetctl reads it calls for the live store, the screen commands, spend, the plan, decisions,
- * chat, the mailbox and bearings. `test/window-proof.test.ts` checks each entry still names
+ * chat, the mailbox, bearings and the pages of one subject each. `test/window-proof.test.ts` checks each entry still names
  * files that exist.
  */
 export const PAGE_READS: readonly PageRead[] = [
   {
     what: "FleetView",
     match: /^mods\/fleet-view\//,
-    pages: (f) => [fleetViewPage(f)],
+    pages: fleetViewPages,
   },
   {
     what: "the live store FleetView reads",
@@ -103,19 +161,19 @@ export const PAGE_READS: readonly PageRead[] = [
     what: "the spend reads",
     match:
       /^src\/(spend|spend-panel|spend-history|waste|token-views|usage)\.ts$/,
-    pages: fixed("spend"),
+    pages: fixed("spend", "dashboard", "project-overview"),
   },
   {
     what: "the plan reads (fleetctl plan list, task show, item detail)",
     match:
       /^src\/(plan-store|plan-command|plan-detail-cli|plan-home|item-detail)\.ts$/,
-    pages: fixed("tasks"),
+    pages: fixed(ANY_PAGE),
   },
   {
     what: "the decisions reads",
     match:
       /^src\/(decision-[a-z-]+|recorded-decisions|reported-decisions|hold)\.ts$/,
-    pages: fixed("decisions"),
+    pages: fixed("decisions", "dashboard", "mailbox", "project-overview"),
   },
   {
     what: "the chat reads",
@@ -132,9 +190,75 @@ export const PAGE_READS: readonly PageRead[] = [
     match: /^src\/bearings\.ts$/,
     pages: fixed(ANY_PAGE),
   },
+  {
+    what: "the reads of agents and machines (agent ls, fleet ls, sector ls, stats)",
+    match:
+      /^src\/(agent-cli|agent-here|agent-model|fleets|fleet-roster|sector|stats)\.ts$/,
+    pages: fixed(ANY_PAGE),
+  },
+  {
+    what: "the bugs reads",
+    match: /^src\/(bugs|bugs-cli)\.ts$/,
+    pages: fixed("bugs"),
+  },
+  {
+    what: "the Assimilations reads",
+    match:
+      /^src\/(assimilation|assimilation-cli|assimilations|new-assimilation)\.ts$/,
+    pages: fixed("assimilations", "map"),
+  },
+  {
+    what: "the secrets reads",
+    match:
+      /^src\/(secret-request|secret-store|secret-sync|mac-secrets|linux-secrets|windows-secrets)\.ts$/,
+    pages: fixed("tokens", "machine-access"),
+  },
+  {
+    what: "the services reads",
+    match: /^src\/services(-[a-z]+)*\.ts$/,
+    pages: fixed("services", "machine-services"),
+  },
+  {
+    what: "the pull requests read",
+    match: /^src\/pr-list\.ts$/,
+    pages: fixed("project-prs"),
+  },
+  {
+    what: "the agent templates reads",
+    match: /^src\/agent-(templates|template-draft|template-new)\.ts$/,
+    pages: fixed("templates"),
+  },
+  {
+    what: "the limits reads (fleetctl director show, set, override)",
+    match:
+      /^src\/director-(charter|cli|set|set-cli|overrides|override-cli)\.ts$/,
+    pages: fixed("limits", "machine-settings"),
+  },
+  {
+    what: "the topology read",
+    match: /^src\/topology\.ts$/,
+    pages: fixed("topology"),
+  },
+  {
+    what: "the Ship's Log read",
+    match: /^src\/ships-log\.ts$/,
+    pages: fixed("shipslog"),
+  },
+  {
+    what: "the usage limits reads",
+    match: /^src\/(limits|ext-usage)\.ts$/,
+    pages: fixed("dashboard"),
+  },
+  {
+    what: "the reads of the Task's panel and the search",
+    match:
+      /^src\/(task-comments|berth-diff|git-json|git-json-cli|search|search-cli|deep-search)\.ts$/,
+    // Not FRAME_PAGE: this list is made while the file loads, and the file that name is from may be loading this one.
+    pages: fixed("frame"),
+  },
 ];
 
-/** A changed file a page reads through, and the pages it must be seen on. */
+/** A changed file a page reads through, and the pages it must be checked on. */
 export interface GatedFile {
   file: string;
   what: string;
@@ -153,13 +277,12 @@ export function gatedFiles(files: readonly string[]): GatedFile[] {
   return out;
 }
 
-/** The named pages a set of gated files must be seen on (without {@link ANY_PAGE}). */
-export function requiredPages(gated: readonly GatedFile[]): string[] {
-  const out: string[] = [];
-  for (const g of gated)
-    for (const p of g.pages)
-      if (p !== ANY_PAGE && !out.includes(p)) out.push(p);
-  return out;
+/** The pages a set of gated files must be checked on; undefined when one of them is shared, which means every page. */
+export function requiredPages(
+  gated: readonly GatedFile[],
+): string[] | undefined {
+  const out = new Set(gated.flatMap((g) => g.pages));
+  return out.has(ANY_PAGE) ? undefined : [...out];
 }
 
 // ---------------------------------------------------------------------------
@@ -490,7 +613,7 @@ export async function recordProof(
   rec.proofs.push(proof);
   writeProofs(root, rec);
   const popts = { platform: o.platform, home: o.home };
-  const line = `Window proof: ${proof.pages.join(", ")} seen on ${proof.machine} on commit ${short(proof.commit)} (${pictures.length} picture${pictures.length === 1 ? "" : "s"})`;
+  const line = `Pictures by hand: ${proof.pages.join(", ")} seen on ${proof.machine} on commit ${short(proof.commit)} (${pictures.length} picture${pictures.length === 1 ? "" : "s"})`;
   try {
     await noteItem(root, task, line, "system", popts);
   } catch {
@@ -522,227 +645,124 @@ export type GateResult =
   | {
       state: "passed";
       head: string;
-      via: "proof" | "override";
-      /** The proofs that show the pages together, newest first; each may be from before a plain merge of main. */
-      proofs?: WindowProof[];
+      via: "check" | "override";
+      /** The runs that show the pages together, newest first. */
+      runs?: CheckResult[];
+      /** Lines of the known-faults list that can go. */
+      gone?: string;
       override?: OwnerOverride;
     }
   | {
       state: "refused";
       head: string;
       gated: GatedFile[];
+      /** The pages the change touches; {@link ANY_PAGE} alone for every page. */
       pages: string[];
+      judged: Judged;
       message: string;
     };
 
-/** The pages of `pages` that `proof` does not show. */
-function lacks(proof: WindowProof, pages: readonly string[]): string[] {
-  const seen = proof.pages.map((p) => p.toLowerCase());
-  return pages.filter((p) => !seen.includes(p));
-}
-
-/** A few file names for a sentence: those a page reads through first. */
-function named(files: readonly string[]): string {
-  const page = new Set(gatedFiles(files).map((g) => g.file));
-  const all = [
-    ...files.filter((f) => page.has(f)),
-    ...files.filter((f) => !page.has(f)),
-  ];
-  if (all.length === 0) return "no file";
-  return all.length > 3
-    ? `${all.slice(0, 3).join(", ")} and ${all.length - 3} more`
-    : all.join(", ");
-}
-
-/** The files that differ between two commits or trees. */
-function changedBetween(root: string, a: string, b: string): string[] {
-  const d = git(root, [
-    "-c",
-    "core.quotePath=false",
-    "diff",
-    "--name-only",
-    "--no-renames",
-    a,
-    b,
-  ]);
-  if (!d.ok)
-    throw new WindowProofError(
-      `git cannot compare ${short(a)} with ${short(b)}; nothing was checked`,
-    );
-  return d.out === "" ? [] : d.out.split(/\r?\n/);
-}
-
-/** The page files the branch changed as of `commit`, against where it had left the default branch then. */
-function ownPageFiles(root: string, commit: string): string[] {
-  const fork = git(root, ["merge-base", newestBase(root), commit]);
-  if (!fork.ok)
-    throw new WindowProofError(
-      `cannot tell where the branch had left the default branch at ${short(commit)}; nothing was checked`,
-    );
-  return gatedFiles(changedBetween(root, fork.out, commit)).map((g) => g.file);
-}
-
 /**
- * The files of a merge that are not as git's own merge of its two parents leaves them: each file that conflicted, and
- * each that was changed beside. Undefined when git cannot make that merge again.
+ * Whether `task` may be accepted or merged: its change touches no page, or the whole-app check's own result on its head
+ * commit covers it. The change is what the branch adds to origin's default branch. An old copy of that only adds other
+ * Tasks' files, and may lack a line of the known-faults list, so a fetch is made only before a refusal, and a page that
+ * asks for many Tasks waits on no network.
  */
-function settledByHand(
+export function windowGate(
   root: string,
-  commit: string,
-  parents: readonly string[],
-): string[] | undefined {
-  // Not `git()`: a merge with conflicts ends with 1 and still prints what is asked for.
-  const r = spawnSync(
-    "git",
-    [
-      "-c",
-      "core.quotePath=false",
-      "merge-tree",
-      "--write-tree",
-      "--name-only",
-      "--no-messages",
-      ...parents,
-    ],
-    { cwd: root, encoding: "utf8", windowsHide: true },
-  );
-  if (r.status !== 0 && r.status !== 1) return undefined;
-  try {
-    const { tree, rest } = readMergeTree(r.stdout ?? "");
-    const files = new Set([...rest, ...changedBetween(root, tree, commit)]);
-    // A conflict with no file to name is a conflict all the same.
-    return r.status === 1 && files.size === 0 ? undefined : [...files];
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Why pictures taken on `commit` are old on the branch's head, or undefined when they still count (task
- * P30.SS1.SH1.T88): every commit after it is a merge of origin's default branch that git makes the same by itself, and
- * none changes a page file the Task changes. Only the commits are read, never a message. Origin's default branch is its
- * own line of commits: neither a commit only this machine's copy has, nor a side branch, landed since or not, is a merge
- * of it. Whatever git cannot say makes the pictures old.
- */
-function madeOld(
-  root: string,
-  change: BranchChange,
-  commit: string,
-): string | undefined {
-  if (commit === change.head) return undefined;
-  const line = git(root, [
-    "rev-list",
-    "--first-parent",
-    "--parents",
-    change.head,
-  ]);
-  const commits = line.ok
-    ? line.out.split(/\r?\n/).map((l) => l.split(" "))
-    : [];
-  const at = commits.findIndex((c) => c[0] === commit);
-  if (at < 0) {
-    if (!git(root, ["cat-file", "-e", `${commit}^{commit}`]).ok)
-      return `commit ${short(commit)} is not on this machine`;
-    return `commit ${short(commit)} is no longer on the branch's own line, which differs from it in ${named(changedBetween(root, commit, change.head))}`;
-  }
-  const mains = git(root, ["rev-list", "--first-parent", originBase(root)]);
-  const ofMain = new Set(mains.ok ? mains.out.split(/\r?\n/) : []);
-  // As the branch was then and as it is now: a merge may have made one of its files main's.
-  const own = new Set([
-    ...gatedFiles(change.files).map((g) => g.file),
-    ...ownPageFiles(root, commit),
-  ]);
-  for (const [c = "", ...parents] of commits.slice(0, at).reverse()) {
-    const [mine = "", other = ""] = parents;
-    const files = changedBetween(root, mine, c);
-    if (parents.length !== 2)
-      return `commit ${short(c)} after it changed ${named(files)}`;
-    if (!ofMain.has(other))
-      return `the merge ${short(c)} after it is not one of origin's default branch and changed ${named(files)}`;
-    const hand = settledByHand(root, c, parents);
-    if (hand === undefined)
-      return `git cannot make the merge ${short(c)} after it again, which changed ${named(files)}`;
-    if (hand.length > 0)
-      return `the merge ${short(c)} after it was settled by hand in ${named(hand)}`;
-    const touched = files.filter((f) => own.has(f));
-    if (touched.length > 0)
-      return `the merge ${short(c)} of the default branch changed ${named(touched)}`;
-  }
-  return undefined;
-}
-
-/**
- * Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. The
- * change is what the branch adds to origin's default branch. An old copy of that only adds other Tasks' files, so a
- * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network. When that fetch fails,
- * only commits already known here to be origin's are left out. What any other merge brought in needs proof, whatever its
- * message says of where it came from: whoever makes the merge writes the message.
- */
-export function windowGate(root: string, task: string): GateResult {
-  const g = gateAsKnown(root, task);
+  task: string,
+  o: ProofOptions = {},
+): GateResult {
+  const g = gateAsKnown(root, task, o);
   if (g.state !== "refused") return g;
-  if (freshenOrigin(root)) return gateAsKnown(root, task);
+  if (freshenOrigin(root)) return gateAsKnown(root, task, o);
   const unreached = originUnreached(root);
   return unreached === undefined
     ? g
     : { ...g, message: `${g.message} (${unreached})` };
 }
 
-function gateAsKnown(root: string, task: string): GateResult {
-  const change = branchChange(root, task);
-  const gated = gatedFiles(change.files);
-  if (gated.length === 0) return { state: "not-gated", head: change.head };
-  const pages = requiredPages(gated);
-  const rec = readProofs(root, task);
-  // Newest first. Proofs add up: a branch's pages may be taken on two machines (task P30.SS1.SH1.T88).
-  const old = new Map<string, string | undefined>();
-  const why = (p: WindowProof): string | undefined => {
-    if (!old.has(p.commit)) old.set(p.commit, madeOld(root, change, p.commit));
-    return old.get(p.commit);
-  };
-  const shown = [...rec.proofs].reverse().filter((p) => p.pictures.length > 0);
-  const proofs: WindowProof[] = [];
-  let lacking = pages;
-  for (const p of shown) {
-    if (proofs.length > 0 && lacking.length === 0) break;
-    const left = lacks(p, lacking);
-    if (proofs.length > 0 && left.length === lacking.length) continue;
-    if (why(p) !== undefined) continue;
-    proofs.push(p);
-    lacking = left;
+/** The plan's Tasks and their status, for the Tasks the known-faults list names; undefined when it cannot be read. */
+function taskStates(
+  root: string,
+  o: ProofOptions,
+): Record<string, string> | undefined {
+  try {
+    const plan = readPlan(root, { platform: o.platform, home: o.home });
+    return plan === undefined
+      ? undefined
+      : Object.fromEntries(plan.items.map((i) => [i.id, i.status]));
+  } catch {
+    return undefined;
   }
-  if (proofs.length > 0 && lacking.length === 0)
-    return { state: "passed", head: change.head, via: "proof", proofs };
-  const override = [...rec.overrides]
-    .reverse()
-    .find((x) => x.commit === change.head);
-  if (override !== undefined)
-    return { state: "passed", head: change.head, via: "override", override };
+}
 
+/** The machine that holds a result of this commit, as the check's record on the Task says. */
+function ranOn(
+  root: string,
+  task: string,
+  head: string,
+  o: ProofOptions,
+): string | undefined {
+  try {
+    const plan = readPlan(root, { platform: o.platform, home: o.home });
+    const r = checkRecordOf(plan?.items.find((i) => i.id === task));
+    return r?.commit === head ? r.machine : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function gateAsKnown(root: string, task: string, o: ProofOptions): GateResult {
+  const change = branchChange(root, task);
+  const { head } = change;
+  const gated = gatedFiles(change.files);
+  if (gated.length === 0) return { state: "not-gated", head };
+  const pages = requiredPages(gated);
+  const runs = readRuns(root, head, o);
+  const judged = judgeRuns(
+    runs,
+    pages,
+    knownFaultsAt(root, originBase(root)),
+    runs.length === 0 ? undefined : taskStates(root, o),
+  );
+  if (judged.passes) {
+    const gone = goneWords(judged);
+    return {
+      state: "passed",
+      head,
+      via: "check",
+      runs: judged.runs,
+      ...(gone === undefined ? {} : { gone }),
+    };
+  }
+  const rec = readProofs(root, task);
+  const override = [...rec.overrides].reverse().find((x) => x.commit === head);
+  if (override !== undefined)
+    return { state: "passed", head, via: "override", override };
   const files = gated.map((g) => g.file);
   const changed =
     files.length > 4
       ? `${files.slice(0, 4).join(", ")} and ${files.length - 4} more`
       : files.join(", ");
-  // What the proofs that count show already is not asked for again.
-  const want =
-    lacking.length > 0
-      ? `the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}`
-      : "each page it changes";
-  let missing: string;
-  // The newest proof that would have helped, had nothing made it old.
-  const stale = shown.find(
-    (p) =>
-      why(p) !== undefined &&
-      (pages.length === 0 || lacks(p, lacking).length < lacking.length),
-  );
-  const latest = stale ?? shown.find((p) => why(p) !== undefined);
-  if (proofs.length > 0)
-    missing = `its window proof on ${short(change.head)} does not show the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}${stale === undefined ? "" : ` (the one taken on commit ${short(stale.commit)} does not count: ${why(stale)})`}`;
-  else if (latest !== undefined)
-    missing = `its window proof was taken on commit ${short(latest.commit)}, not on the branch head ${short(change.head)}, and does not count: ${why(latest)}`;
-  else missing = "it has no window proof";
-  const message = `${task} changes FleetView (${changed}) and ${missing}. It needs pictures of ${want} seen working in the real window on commit ${short(change.head)}: take them, then run fleetctl task proof ${task} --pictures <folder> --pages ${lacking.length > 0 ? lacking.join(",") : "<pages>"} --machine <name>`;
-  return { state: "refused", head: change.head, gated, pages, message };
+  const byHand =
+    rec.proofs.length === 0
+      ? ""
+      : " Pictures recorded by hand are on the Task, and they do not count.";
+  const there = runs.length === 0 ? ranOn(root, task, head, o) : undefined;
+  const elsewhere =
+    there === undefined
+      ? ""
+      : ` ${there} has a result of this commit, which is not here yet (fleetctl task accept ${task} brings it).`;
+  const message = `${task} changes FleetView (${changed}), and the whole-app check has not passed on its commit ${short(head)}: ${openWords(judged).join(". ")}.${elsewhere}${byHand} Run it on that commit, in the Task's isolated copy with everything committed: bun src/cli.ts window check${pages === undefined || pages.includes(FRAME_PAGE) ? "" : ` (or, for these pages only, --page ${pages.join(",")})`}`;
+  return {
+    state: "refused",
+    head,
+    gated,
+    pages: pages ?? [ANY_PAGE],
+    judged,
+    message,
+  };
 }
 
 /**
@@ -754,9 +774,10 @@ function gateAsKnown(root: string, task: string): GateResult {
 export function landingGate(
   root: string,
   task: string,
+  o: ProofOptions = {},
 ): Extract<GateResult, { state: "refused" }> | undefined {
   try {
-    const g = windowGate(root, task);
+    const g = windowGate(root, task, o);
     return g.state === "refused" ? g : undefined;
   } catch (e) {
     if (e instanceof WindowProofError && e.message.startsWith("the branch "))
@@ -834,6 +855,9 @@ export async function recordRefusal(
           head: r.head,
           pages: r.pages,
           files: r.gated.map((g) => g.file),
+          // The refusal's words name the first few; all of them are here.
+          not_checked: r.judged.noPage.map((p) => p.id),
+          not_pressed: r.judged.noButton.map((b) => `${b.page}: ${b.what}`),
         },
       },
       { platform: o.platform, home: o.home },

@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -57,9 +58,7 @@ writeFileSync(
   "# Release notes\n\nThe team chat takes files and pasted pictures.\n",
 );
 
-const hc = spawnSync("sh", ["-c", "command -v hc"], {
-  encoding: "utf8",
-}).stdout.trim();
+const hc = findProgram("hc") as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const appHome = mkdtempSync("/tmp/fh21-");
 const core = startCore(hc, fleetHome);

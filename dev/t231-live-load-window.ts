@@ -21,6 +21,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { findProgram } from "./find-program.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -42,10 +43,7 @@ const { getFleetHome } = await import("../src/fleet-home.ts");
 
 if (process.platform !== "darwin")
   throw new Error("run this on the Mac (Docker is there)");
-const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
-    .stdout.split(/\r?\n/)[0]
-    ?.trim() as string;
+const which = (p: string) => findProgram(p) as string;
 const hc = which("hc");
 const app = findHerdrApp({ includeDefault: true }) as string;
 const cli = resolve(import.meta.dir, "..", "src", "cli.ts");

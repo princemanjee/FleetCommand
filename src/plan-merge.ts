@@ -671,8 +671,8 @@ export function laterMark<T extends Pick<Authorization, "at" | "checked">>(
 }
 
 /**
- * Three-way merge key by key: what one side changed stands. Where both did, the retro's two keys and the proof's record take
- * the later text (each begins with its time: `["<time>",…]`, `{"state":…,"at":"<time>"` and `{"at":"<time>"`), every
+ * Three-way merge key by key: what one side changed stands. Where both did, the retro's two keys and the records of the
+ * proof and of the whole-app check take the later text (each begins with its time: `["<time>",…]`, `{"state":…,"at":"<time>"` and `{"at":"<time>"`), every
  * other key this side's.
  */
 function mergeKeys(b: unknown, o: unknown, t: unknown): unknown {
@@ -686,7 +686,12 @@ function mergeKeys(b: unknown, o: unknown, t: unknown): unknown {
     if (same(vo, vt)) v = vo;
     else if (same(vo, vb)) v = vt;
     else if (same(vt, vb)) v = vo;
-    else if (k === "retro" || k === "retro_due" || k === "proof")
+    else if (
+      k === "retro" ||
+      k === "retro_due" ||
+      k === "proof" ||
+      k === "window_check"
+    )
       v = when(vt) > when(vo) ? vt : vo;
     else v = vo ?? vt;
     if (v !== undefined) out[k] = v;
@@ -739,7 +744,11 @@ function mergeItem(
     else if (
       (k === "detail" || k === "detail_sources") &&
       [o, t].some(
-        (i) => i.detail?.retro_due ?? i.detail?.retro ?? i.detail?.proof,
+        (i) =>
+          i.detail?.retro_due ??
+          i.detail?.retro ??
+          i.detail?.proof ??
+          i.detail?.window_check,
       )
     )
       v = mergeKeys(vb, vo, vt);

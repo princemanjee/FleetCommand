@@ -126,6 +126,8 @@ export async function sayWords(tag, more = {}) {
       const controls = W.press?.sayControls(e) ?? [];
       return { part: e.part, words: [...e.words], drawing: e.drawing, ...(e.marks?.length ? { marks: e.marks } : {}), ...(controls.length ? { controls } : {}) };
     }),
+    // How wide the side list's column is, as its top part last measured it (lib.js measure): a slide may stop short.
+    ...(globalThis.__fvRects?.lights?.w ? { left: Math.round(globalThis.__fvRects.lights.w) } : {}),
     // What the caller adds: the app's own list of pages (palette.js).
     ...more,
   });

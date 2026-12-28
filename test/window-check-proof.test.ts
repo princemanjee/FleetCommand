@@ -193,6 +193,20 @@ describe("window check proofs: every number has an expected value", () => {
     },
     fixed: [/\bCtrl K\b/, /\b30 days\b/],
   };
+  test("a Task's row names it by its number or by its own id; another Task's id is wrong", () => {
+    const row = (name: string) =>
+      proveNumbers(
+        { part: "view dashboard", words: ["Write the notes", `#${name}`] },
+        {
+          ...o,
+          truth: { ...o.truth, "ref:P1.SS1.SH1.T2": 6 },
+          lines: [["Write the notes", "#{ref:P1.SS1.SH1.T2}"]],
+        },
+      );
+    expect(row("6").wrong).toEqual([]);
+    expect(row("P1.SS1.SH1.T2")).toEqual({ wrong: [], open: [], right: 1 });
+    expect(row("P1.SS1.SH1.T3").wrong.length).toBe(1);
+  });
   test("a number equal to the made-up fleet's is right; one that differs is wrong", () => {
     const ok = proveNumbers(
       {
@@ -410,14 +424,25 @@ describe("window check proofs: the picture is read", () => {
     ]);
   });
   test("a text the page drew and the picture does not show is NOT PROVEN: covered, crushed or further down", () => {
+    const more = ["Alpha crew", "Bravo crew", "Delta crew"];
+    const ws = [...words, ...more];
+    const p = provePicture(good, { ...o, words: ws, all: ws });
+    expect(p.wrong).toEqual([]);
+    // Which texts they are differs from run to run: it stands beside the sentence, never in it.
+    const said =
+      "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those";
+    expect(p.open).toEqual([said]);
+    expect(p.details[said]).toBe('3: "Alpha crew", "Bravo crew", "Delta crew"');
+    expect(p.missed).toBeUndefined();
+  });
+  test("one or two texts that the reader did not find are handed over by name, never dropped", () => {
     const p = provePicture(
       { ...good, lines: good.lines.filter((l) => l.text !== "sample-pc") },
       o,
     );
     expect(p.wrong).toEqual([]);
-    expect(p.open).toEqual([
-      'the picture does not show 1 text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked here for it: "sample-pc"',
-    ]);
+    expect(p.open).toEqual([]);
+    expect(p.missed).toEqual(["sample-pc"]);
   });
   test("a text of any length is looked for; one that wraps is found line by line", () => {
     const long =
@@ -438,8 +463,7 @@ describe("window check proofs: the picture is read", () => {
     expect(wrapped.wrong).toEqual([]);
     expect(wrapped.open).toEqual([]);
     const absent = provePicture(good, { ...o, words: ws, all: ws });
-    expect(absent.open.length).toBe(1);
-    expect(absent.open[0]).toContain("The courier's date is read");
+    expect(absent.missed).toEqual([long]);
   });
   test("a text whose beginning only is in the picture is cut off: red, with dots and without", () => {
     const ws = [
@@ -459,19 +483,21 @@ describe("window check proofs: the picture is read", () => {
       { ...o, words: ws, all: ws },
     );
     expect(p.wrong).toEqual([
-      'text is cut off in the picture, only its beginning is shown: "Check for outdated packages every night", "Message the team (@ to ask one agent)"',
+      // One finding for each: a line for one cut text excuses no other.
+      'a text is cut off in the picture, only its beginning is shown: "Check for outdated packages every night"',
+      'a text is cut off in the picture, only its beginning is shown: "Message the team (@ to ask one agent)"',
     ]);
     expect(p.open).toEqual([]);
   });
   test("a choice of a closed list is handed over and not drawn: it is not looked for", () => {
     const ws = [...words, "All agents"];
-    expect(provePicture(good, { ...o, words: ws, all: ws }).open.length).toBe(
-      1,
-    );
+    expect(provePicture(good, { ...o, words: ws, all: ws }).missed).toEqual([
+      "All agents",
+    ]);
     expect(
       provePicture(good, { ...o, words: ws, all: ws, hidden: ["All agents"] })
-        .open,
-    ).toEqual([]);
+        .missed,
+    ).toBeUndefined();
   });
   test("a picture of another page is red: by its header, and by its words", () => {
     const spend: Read = {
@@ -485,8 +511,90 @@ describe("window check proofs: the picture is read", () => {
     };
     expect(provePicture(spend, o).wrong).toEqual([
       'the picture\'s header does not say "Settings": the picture is of another page',
-      "the picture shows 0 of the page's 6 texts: it is not a picture of the words that were read",
+      "the picture shows too few of the page's texts: it is not a picture of the words that were read",
     ]);
+  });
+  test("a header read a little wrongly over the page's own texts is that page; over other texts it is another", () => {
+    const wrong = { ...good, lines: [...good.lines] };
+    wrong.lines[0] = line("Sett1nqs", 283, 82);
+    expect(provePicture(wrong, o).wrong).toEqual([]);
+    const other = {
+      ...wrong,
+      lines: [wrong.lines[0] as ReadLine, line("Spent today", 300, 180)],
+    };
+    expect(provePicture(other, o).wrong[0]).toContain("of another page");
+  });
+  test("texts over each other are named by the text the window drew there: a listed place excuses no other", () => {
+    const at = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 302, 120)] },
+        { ...o, all: [...words, "Build script for staging"] },
+      ).wrong;
+    expect(at("P1.SS2.SH Build script for staging", "1.T1.T61")).toEqual([
+      'texts lie over each other in the picture, at "Build script for staging"',
+    ]);
+    expect(at("some other label", "1.T1.T61")).toEqual([
+      "texts lie over each other in the picture",
+    ]);
+  });
+  test("a list whose ids take two lines and touch the next row is one finding; anything else over a row is its own", () => {
+    const at = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 302, 120)] },
+        {
+          ...o,
+          words: [...words, "P1.SS1.SH1.T1.TG1"],
+          all: [...words, "Build script for staging"],
+        },
+      ).wrong;
+    const ids =
+      "texts lie over each other in the picture: the ids that take two lines, and the rows beside them";
+    expect(at("P1.SS2.SH Build script for staging", "© 1.T1.T61")).toEqual([
+      ids,
+    ]);
+    expect(at("1.T3.TG1", "P1.SS1.SH")).toEqual([ids]);
+    expect(at("Build script for staging", "some other label")).toEqual([
+      'texts lie over each other in the picture, at "Build script for staging"',
+    ]);
+  });
+  test("a line that ends in more of another text is not this one cut", () => {
+    const ws = [...words, "sample-site"];
+    const p = provePicture(
+      {
+        ...good,
+        lines: [...good.lines, line("2 working in sample…", 300, 960)],
+      },
+      { ...o, words: ws, all: [...ws, "2 working in sample-shop"] },
+    );
+    expect(p.wrong).toEqual([]);
+    expect(p.missed).toEqual(["sample-site"]);
+  });
+  test("a cut line is said of the row's whole text wherever the reader begins it, and with any dots after it", () => {
+    const title = "Write the install notes for Linux";
+    const row = `#P1.SS2.SH1.T2 ${title}`;
+    const ws = [...words, title, row];
+    const at = (read: string) =>
+      provePicture(
+        { ...good, lines: [...good.lines, line(read, 900, 400, 260)] },
+        { ...o, words: ws, all: ws },
+      ).wrong;
+    const said = [
+      `a text is cut off in the picture, only its beginning is shown: "${row}"`,
+    ];
+    expect(at("#P1.SS2.SH1.T2 Write the inst...")).toEqual(said);
+    expect(at("Write the inst...")).toEqual(said);
+    expect(at("Write the inst.…")).toEqual(said);
+  });
+  test("an id cut in the page is seen as cut when the reader takes its 1 for an l and its dots for one", () => {
+    const ws = [...words, "cmd-p1.ss1.sh1.t3"];
+    const p = provePicture(
+      { ...good, lines: [...good.lines, line("cmd-pl.ss.", 900, 400, 80)] },
+      { ...o, words: ws, all: ws },
+    );
+    expect(p.wrong).toEqual([
+      'a text is cut off in the picture, only its beginning is shown: "cmd-p1.ss1.sh1.t3"',
+    ]);
+    expect(p.missed).toBeUndefined();
   });
   test("two texts that the reading of the whole picture saw over each other are red; one text read twice is not", () => {
     const two = [
@@ -494,9 +602,9 @@ describe("window check proofs: the picture is read", () => {
       line("READY ZONE", 960, 302, 120),
     ];
     const over = provePicture({ ...good, whole: two }, o);
-    expect(over.wrong).toEqual([
-      'texts lie over each other in the picture: "cmd-p1.ss1" and "READY ZONE"',
-    ]);
+    const said = "texts lie over each other in the picture";
+    expect(over.wrong).toEqual([said]);
+    expect(over.details[said]).toBe('"cmd-p1.ss1" and "READY ZONE"');
     // The same text from the whole picture and from a band: two lines in `lines`, one in `whole`.
     const twice = provePicture(
       {

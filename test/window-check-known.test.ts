@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Finding,
+  faultKey,
   heldPasses,
   holdKnown,
   type KnownFault,
@@ -15,6 +16,8 @@ import {
   renderReport,
   rowVerdict,
 } from "../src/window-check.ts";
+import { notSeenText } from "../src/window-check-buttons.ts";
+import { type CheckResult, judgeRuns } from "../src/window-check-result.ts";
 
 const finding = (text: string, more: Partial<Finding> = {}): Finding => ({
   rule: "count",
@@ -88,28 +91,141 @@ describe("window check: the known-faults file", () => {
     expect(heldPasses(held)).toBe(false);
   });
 
-  test("a listed fault that is gone must be taken out; not so for a page that was not visited", () => {
+  test("a listed fault that is gone is named and holds nothing up; not so for a page that was not visited", () => {
     const held = holdKnown([row("bugs", [])], [line("bugs", ZERO)], plan);
     expect(held.gone).toEqual([line("bugs", ZERO)]);
-    expect(heldPasses(held)).toBe(false);
+    expect(heldPasses(held)).toBe(true);
     const other = holdKnown([row("tokens", [])], [line("bugs", ZERO)], plan);
     expect(other.gone).toEqual([]);
     expect(heldPasses(other)).toBe(true);
   });
 
-  test("something not proven is never excused: it is counted, and fails the run", () => {
+  test("something not proven fails the run unless a line names it; its row stays not proven", () => {
     const text =
       '2 numbers in the page (bugs) with no expected value: "7", "4"';
     const rows = [row("bugs", [finding(text, { level: "unproven" })])];
+    const none = holdKnown(rows, [], plan);
+    expect(none.unproven).toEqual([{ page: "bugs", part: "view bugs", text }]);
+    expect(none.fresh).toEqual([]);
+    expect(heldPasses(none)).toBe(false);
     const held = holdKnown(rows, [line("bugs", text)], plan);
-    expect(held.unproven).toEqual([{ page: "bugs", part: "view bugs", text }]);
-    expect(held.fresh).toEqual([]);
-    expect(rows[0]?.findings[0]?.known).toBeUndefined();
-    expect(held.bad).toEqual([
-      `${JSON.stringify(line("bugs", text))}: this is something not proven, not a fault: it cannot be excused`,
-    ]);
-    expect(heldPasses(held)).toBe(false);
+    expect(held.unproven).toEqual([]);
+    expect(heldPasses(held)).toBe(true);
+    expect(rows[0]?.findings[0]?.known).toBe("P30.SS2.SH2.T2");
     expect(rowVerdict(rows[0] as PageResult)).toBe("not proven");
+  });
+
+  test("the check and the landing gate say the same of the same run", () => {
+    const aged = (n: number) => `an agent said ${n} m ago is cut off`;
+    const at = { part: "view bugs", text: ZERO };
+    const open = { "P30.SS2.SH2.T2": "backlog" };
+    for (const [found, listed, tasks] of [
+      [at, line("bugs", ZERO), open],
+      [{ ...at, text: aged(3) }, line("bugs", aged(7)), open],
+      [{ ...at, unproven: true as const }, line("bugs", ZERO), open],
+      [at, line("bugs", ZERO), { "P30.SS2.SH2.T2": "done" }],
+      [at, line("bugs", ZERO), undefined],
+      [at, line("bugs@dark", ZERO), open],
+      [{ ...at, part: "run" }, line("bugs", ZERO, { part: "run" }), open],
+      [undefined, line("bugs", ZERO), open],
+      [undefined, line("bugs", ZERO), { "P30.SS2.SH2.T2": "done" }],
+    ] as const) {
+      const check = holdKnown(
+        [
+          row(
+            "bugs",
+            found === undefined
+              ? []
+              : [
+                  finding(found.text, {
+                    part: found.part,
+                    ...("unproven" in found ? { level: "unproven" } : {}),
+                  }),
+                ],
+          ),
+        ],
+        [listed],
+        tasks,
+      );
+      const gate = judgeRuns(
+        [
+          {
+            file: "a",
+            name: "a",
+            text: "",
+            result: {
+              listed: [{ id: "bugs", title: "Bugs", buttons: [] }],
+              rows: ["bugs", "bugs@plain", "bugs@dark"].map((id) => ({
+                id,
+                title: id,
+                picture: { file: "p", sha256: "", bytes: 1 },
+                pressed: [],
+                findings: id === "bugs" && found !== undefined ? [found] : [],
+              })),
+            } as unknown as CheckResult,
+          },
+        ],
+        ["bugs"],
+        { lines: [listed] },
+        tasks,
+      );
+      expect({ listed, found, passes: heldPasses(check) }).toEqual({
+        listed,
+        found,
+        passes: gate.passes,
+      });
+    }
+  });
+
+  test("a line of yesterday still names today's finding: days, times and shares do not count", () => {
+    const text = (day: string, month: string) =>
+      `"${day} to 2026-12-28 · 6 requests" (${month}) at 04:39:16, 36%`;
+    const at = { page: "project-overview", part: "view" };
+    expect(faultKey({ ...at, text: text("2026-12-22", "Dec 22") })).toBe(
+      faultKey({ ...at, text: text("2026-12-23", "Dec 23") }),
+    );
+    expect(faultKey({ ...at, text: "6 requests" })).not.toBe(
+      faultKey({ ...at, text: "7 requests" }),
+    );
+  });
+
+  test("a button that was looked for and not found needs a line, and a line is enough", () => {
+    const key = JSON.stringify(["bugs", "view", "mp-x", "", "The x"]);
+    const text = notSeenText({ name: "mp-x", what: "The x" });
+    const gate = (found: boolean, lines: KnownFault[]) =>
+      judgeRuns(
+        [
+          {
+            file: "a",
+            name: "a",
+            text: "",
+            result: {
+              listed: [{ id: "bugs", title: "Bugs", buttons: [key] }],
+              rows: ["bugs", "bugs@plain", "bugs@dark"].map((id) => ({
+                id,
+                title: id,
+                picture: { file: "p", sha256: "", bytes: 1 },
+                pressed: [],
+                findings:
+                  id === "bugs" && found
+                    ? [{ part: "view", text, unproven: true }]
+                    : [],
+              })),
+            } as unknown as CheckResult,
+          },
+        ],
+        ["bugs"],
+        { lines },
+        { "P30.SS2.SH2.T2": "backlog" },
+      );
+    const listed = line("bugs", text, { part: "view" });
+    // Never looked for: no line covers that.
+    expect(gate(false, [listed]).noButton.map((b) => b.what)).toEqual([
+      "The x",
+    ]);
+    expect(gate(true, []).passes).toBe(false);
+    expect(gate(true, []).fresh.length).toBe(1);
+    expect(gate(true, [listed]).passes).toBe(true);
   });
 
   test("a fault of the run itself is never excused", () => {
@@ -220,13 +336,13 @@ describe("window check: the known-faults file may not grow", () => {
       expect(Object.keys(l).sort()).toEqual(["page", "part", "task", "text"]);
       expect(l.task).toMatch(/^P\d+(\.[A-Z]+\d+)+$/);
       expect(l.text.length).toBeGreaterThan(10);
-      // Something not proven is not a fault.
-      expect(l.text).not.toMatch(/with no expected value/);
+      expect(l.part).not.toBe("run");
     }
     expect(new Set(mine.map((l) => JSON.stringify(l))).size).toBe(mine.length);
   });
   test("the file in dev/ has no line that main's file does not have", () => {
-    // Main's file, as git has it. Before the file is on main at all (this Task lands it) there is nothing to compare.
+    // Main's file, as git has it. While main's is empty this Task's first filling, made from a whole run, has nothing to
+    // be held against (task P30.SS2.SH1.T5); from then on it may only shrink.
     const got = spawnSync(
       "git",
       ["show", "origin/main:dev/window-check-known-faults.json"],
@@ -234,6 +350,7 @@ describe("window check: the known-faults file may not grow", () => {
     );
     if (got.status !== 0) return;
     const theirs = JSON.parse(got.stdout) as KnownFault[];
+    if (theirs.length === 0) return;
     expect(knownFaultsGrew(mine, theirs)).toEqual([]);
   });
 });

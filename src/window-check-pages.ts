@@ -28,13 +28,9 @@ const WORKING_AGENTS: Expect = {
 export function pagesFor(o: {
   shop: string;
   here: string;
-  /** The made-up fleet has this machine only: on Windows the second is left out (ticket G6), and nothing of it is asked for. */
-  alone?: boolean;
   /** What FleetView calls this kind of computer: "Mac" when left out, "PC" on Windows. */
   kind?: string;
 }): PageSpec[] {
-  const there = (text: string) =>
-    !(o.alone && /\bsample-(pc|site)\b|\{decisionsSite\}/.test(text));
   const named = (text: string) =>
     o.kind === undefined ? text : text.replace(/ · Mac$/, ` · ${o.kind}`);
   const project = (tab: string) => `fleet-view.go:project:${o.shop}@${tab}`;
@@ -194,6 +190,8 @@ export function pagesFor(o: {
       id: "shipslog",
       title: "Ship's Log",
       go: "fleet-view.shipslog",
+      // Choices of the closed list "All spacedocks".
+      hidden: ["sample-docs · This fleet", "sample-site · sample-pc"],
       // Ticket E3 of the fix plan: "waiting on you" is one number in the Ship's Log, the Mailbox and the Dashboard.
       expect: [
         {
@@ -331,10 +329,8 @@ export function pagesFor(o: {
   ];
   return pages.map(inProject).map((p) => {
     const [view, head, app] = IDENT[p.id] ?? [];
-    const must = MUST[p.id]?.filter(there);
-    const lines = LINES[p.id]
-      ?.filter((row) => row.every(there))
-      .map((row) => row.map(named));
+    const must = MUST[p.id];
+    const lines = LINES[p.id]?.map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
     return {
       ...p,
@@ -544,6 +540,8 @@ const LINES: Record<string, string[][]> = {
     [
       "Needs you",
       "{needYou}",
+      "Finished, not looked at",
+      "{unseen}",
       "Working",
       "{working}",
       "Ready",

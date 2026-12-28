@@ -9,7 +9,7 @@
 //      Then a line is typed and not sent, the window closed and opened: it is back in the box.
 //   2. Templates is opened, then a terminal: the header names the terminal, and Templates is not marked.
 //   3. The Agents explorer: every agent has its short id in full (P28.1.1 T2 and P28.2.1 T2 differ).
-//   4. The status bar says what the Claude and Codex figures are (the values are the stale ones the owner's window held).
+//   4. The status bar says what the Claude and Codex limits are (here: not read, since nothing is asked).
 // Also on the pictures: the First Mate's chat lists its history with no project open (7), one pill names it (6), and
 // the status bar says who is idle and who needs the owner (9).
 //   bun dev/p30-sh4-t5-window.ts <out folder> [fleet-view | fleet-view-lcars]
@@ -60,9 +60,6 @@ const log: string[] = [];
 // The checks file is committed to a public repository: no line of it names this PC's home or its temporary folder.
 const HOME_PATH =
   /[A-Za-z]:[\\/]+Users[\\/]+[^\\/"\s]+([\\/]+AppData[\\/]+Local[\\/]+Temp[\\/]+fc-p30t5-\w+)?/g;
-/** The time `days` from now (before it when negative), as the limits file writes one. */
-const isoAt = (days: number) =>
-  new Date(Date.now() + days * 86400000).toISOString();
 const note = (line: string) => {
   const s = line.replace(HOME_PATH, "<proof>");
   log.push(s);
@@ -83,6 +80,9 @@ const user = join(tree, "user");
 mkdirSync(user, { recursive: true });
 process.env.USERPROFILE = user;
 process.env.HOME = user;
+// The window reads the limits itself (task P30.SS1.SH1.T120), and Codex answers with the real account's figures even
+// with a made-up home folder. So here nothing is asked: both say "not read", and no real figure is in a picture.
+process.env.FLEETCTL_NO_LIMITS = "1";
 const MACHINE = "proof-pc";
 // The private core names itself after the computer, and FleetView shows that name. On Windows a program that has these
 // set in its own environment is told this name when it asks for the computer's (they are Windows' own, made for
@@ -462,27 +462,6 @@ async function openWindow(tag: string, first: boolean) {
         layout: look,
         // The Dashboard's lower part, where the limits stand beside the machines, without the page's tiles above it.
         ...(PAGES ? { "mp.devDashSkip": 2 } : {}),
-        // A saved limits reading (message 19), as the owner's window held one: Claude's week ended since it was read,
-        // Codex's month was read six days ago. Nothing on this machine reads the limits again, so they stay as saved.
-        "mp.limits": {
-          claude: {
-            ok: true,
-            five_hour: null,
-            seven_day: { used: 65, resets_at: isoAt(-2) },
-            at: isoAt(-3),
-          },
-          codex: {
-            ok: true,
-            primary: {
-              used: 1,
-              window_minutes: 43200,
-              resets_at: isoAt(24),
-            },
-            secondary: null,
-            at: isoAt(-6),
-          },
-          checked: Date.now() - 3 * 86400000,
-        },
       }),
     );
     writeFileSync(
@@ -585,8 +564,8 @@ try {
     const cells = cellsOf(s);
     check(
       cells.includes("Claude limit: not read") &&
-        cells.includes("Codex month 99% left, read 6 d ago"),
-      `4 (message 17): the status bar shows both limits, worded: a window that ended is "not read", a saved figure says what it is of and its age (${cells.filter((c) => /claude|codex/i.test(c)).join(" | ") || "none"})`,
+        cells.includes("Codex limit: not read"),
+      `4 (message 17): the status bar names both limits; with nothing to read, each says "not read" and no figure (${cells.filter((c) => /claude|codex/i.test(c)).join(" | ") || "none"})`,
     );
     check(
       cells.some((c) => /^\d+ waiting for orders/.test(c)) &&

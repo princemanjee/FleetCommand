@@ -8,16 +8,19 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { cpus, hostname, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import {
   nameNotHidden,
   preloadOption,
   standIn,
+  VM_STAT,
 } from "../dev/window-check-preload.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
+import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
+  gatherLooks,
   inLook,
   judgePage,
   judgeRun,
@@ -28,10 +31,13 @@ import {
   type Part,
   renderReport,
   rowVerdict,
+  SIDE_LIST,
   sameTwice,
+  stoppedShort,
   tabsAgainstRows,
   totalsAgainstRows,
   twoStates,
+  waitingValues,
 } from "../src/window-check.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
 
@@ -96,7 +102,9 @@ describe("a filter's count against the rows under it", () => {
       rule: "unstable",
       second: 10,
       part: "view",
-      text: 'the page did not give the same answer when visited again (plain look). Only the first time: red: grey bars after 10 seconds. Only the second time: red: it says "Checking…"',
+      text: "the page did not give the same answer when visited again (plain look)",
+      detail:
+        'only the first time: red: grey bars after 10 seconds. only the second time: red: it says "Checking…"',
     });
   });
   test("a line of totals is held against the rows under it: 7 commanders above 3 listed is wrong", () => {
@@ -441,9 +449,11 @@ describe("window check: what fails a page", () => {
       ["map", []],
       ["topology", []],
     ]);
+    // Which of the bar's readings is late, and on which page, is chance: one finding, the same words.
     expect(rows[0]?.findings[0]?.text).toBe(
-      'the status bar shows "CPU –" after 10 seconds',
+      "the status bar shows a dash for a value",
     );
+    expect(rows[0]?.findings[0]?.detail).toBe('"CPU –"');
     expect(rows[0]?.findings[0]?.on).toBe("on 2 of 3 pages: Bugs, Map");
     expect(rows.map((r) => r.frame)).toEqual([undefined, 1, 1, 0]);
   });
@@ -581,13 +591,191 @@ describe("window check: green only when everything was proven", () => {
     expect(row(more)[1]?.findings.map((f) => [f.level, f.text])).toEqual([
       [
         "unproven",
-        '1 number in the page (bugs) with no expected value: "7 runs"',
+        'a number in the page (bugs) with no expected value: "# runs"',
       ],
+    ]);
+    expect(row(more)[1]?.findings[0]?.detail).toBe('"7 runs"');
+    // One finding for each: a second number beside a listed one is a finding of its own.
+    expect(
+      row(proven([...good, "7 runs", "4 kits"]))[1]?.findings.map(
+        (f) => f.text,
+      ),
+    ).toEqual([
+      'a number in the page (bugs) with no expected value: "# kits"',
+      'a number in the page (bugs) with no expected value: "# runs"',
     ]);
     const bare: PageSpec = { id: "bugs", title: "Bugs", go: "fleet-view.bugs" };
     expect(verdicts(proven(["Bugs"]), bare)).toEqual(["green", "not proven"]);
     const { read: _read, ...unread } = proven();
     expect(verdicts(unread as Capture)).toEqual(["green", "not proven"]);
+  });
+
+  test("a side list that stopped before its full width is one fault of the frame, with no width in its words", async () => {
+    const f = row(proven(good, { narrow: 155 }))[0]?.findings.find((x) =>
+      x.text.startsWith("the side list's slide stopped"),
+    );
+    expect(f?.text).not.toMatch(/\d/);
+    expect(f?.detail).toContain("155");
+    expect(
+      [48, 49, 50, 155, 266, 267, 268, undefined].map(stoppedShort),
+    ).toEqual([false, false, true, true, true, false, false, false]);
+    // The widths are FleetView's own.
+    const bar = readFileSync("mods/fleet-view/toolbar.js", "utf8");
+    expect(bar).toContain(
+      `LEFT = { id: "mp-sidebar-col", open: ${SIDE_LIST.open}, rail: ${SIDE_LIST.folded},`,
+    );
+  });
+
+  test("a value that came after ten seconds is a fault, and part of the page's slowness where that is said", () => {
+    const late = { lateValue: '"Wasted …"', at: 11.3 };
+    const only = row(proven(good, late))[1]?.findings;
+    expect(only?.map((f) => f.text)).toContain(
+      'the page (bugs) still says "Wasted …" after 10 seconds',
+    );
+    const slow = row(proven(good, { ...late, late: true }))[1]?.findings;
+    expect(slow?.map((f) => f.text)).not.toContain(
+      'the page (bugs) still says "Wasted …" after 10 seconds',
+    );
+    expect(
+      slow?.find((f) => f.text.startsWith("the page shows no words"))?.detail,
+    ).toContain('"Wasted …" came only at second 11.3');
+    const view = (words: string[]) => [
+      { part: "view bugs", words, drawing: false },
+    ];
+    expect(waitingValues(view(["Wasted", "…", "Spent", "$1"]))).toBe(
+      '"Wasted …"',
+    );
+    expect(waitingValues(view(["Wasted", "$1", "a cut t…"]))).toBeUndefined();
+  });
+
+  test("what goes by the clock is one finding for all looks; a look's own faults stay in its row", () => {
+    const f = (part: string, on: string) => ({
+      rule: "picture" as const,
+      second: 10,
+      part,
+      text: `${part} fault`,
+      on,
+    });
+    const of = (id: string, findings: PageResult["findings"]): PageResult => ({
+      spec: { id, title: id, go: "" },
+      captures: [],
+      findings,
+      proven: [],
+    });
+    const rows = [
+      of("frame", [f("slides", "Plan")]),
+      of("bugs", []),
+      of("frame@plain", [f("slides", "Board"), f("status", "Board")]),
+      of("frame@dark", [f("draws", "Map")]),
+    ];
+    gatherLooks(rows);
+    expect(
+      rows.map((r) => r.findings.map((x) => `${x.part}: ${x.on}`)),
+    ).toEqual([
+      ["slides: Plan; Board", "draws: Map"],
+      [],
+      ["status: Board"],
+      [],
+    ]);
+  });
+
+  test("a page late in one look only is one finding of the page, and no change of its answer", () => {
+    const late = {
+      rule: "loading" as const,
+      second: 3,
+      part: "view bugs",
+      text: "the page shows no words after 3 seconds (grey bars)",
+      detail: "second 11.4",
+    };
+    const other = { ...late, rule: "count" as const, text: "a count is wrong" };
+    const of = (id: string, findings: PageResult["findings"]): PageResult => ({
+      spec: {
+        id,
+        title: id,
+        go: "",
+        ...(id.includes("@")
+          ? { look: { id: "plain", name: "plain look" } }
+          : {}),
+      },
+      captures: [proven(good)],
+      findings,
+      proven: [],
+    });
+    const first = [of("bugs", [])];
+    const again = [of("bugs@plain", [late])];
+    sameTwice(first, again);
+    expect(first[0]?.findings).toEqual([]);
+    const rows = [...first, ...again];
+    gatherLooks(rows);
+    expect(rows.map((r) => r.findings.map((f) => [f.text, f.detail]))).toEqual([
+      [[late.text, "plain look: second 11.4"]],
+      [],
+    ]);
+    // Any other difference between two visits is still a finding.
+    const wrong = [of("bugs", [])];
+    sameTwice(wrong, [of("bugs@plain", [other])]);
+    expect(wrong[0]?.findings.map((f) => f.rule)).toEqual(["unstable"]);
+  });
+
+  test("a draw that was stopped and drawn again is one fault of the frame; a page that stays broken keeps its own", () => {
+    const texts = (c: Capture) =>
+      row(c).map((r) => [
+        r.spec.id,
+        r.findings.filter((f) => f.level !== "unproven").map((f) => f.text),
+      ]);
+    expect(texts(proven(good, { cut: ["view bugs"] }))).toEqual([
+      [
+        "frame",
+        [
+          "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+        ],
+      ],
+      ["bugs", []],
+    ]);
+    const bar = proven(good, { cut: ["view bugs"] });
+    bar.read = {
+      ...(bar.read as NonNullable<Capture["read"]>),
+      texts: [
+        ...(bar.read?.lines.map((l) => l.text) ?? []),
+        "this input state has been released and can no longer be rendered",
+      ],
+    };
+    expect(texts(bar)).toEqual([
+      ["frame", []],
+      [
+        "bugs",
+        [
+          "a draw of the page (bugs) was cut off: it uses a field that was released, and a red bar says so",
+        ],
+      ],
+    ]);
+  });
+
+  test("a page still grey at 10 seconds is waited for and judged as it then is; that it was late is one red finding", () => {
+    const r = row(proven(good, { late: true, at: 14.2 }))[1];
+    expect(r?.findings.map((f) => [f.text, f.detail])).toEqual([
+      [
+        "the page shows no words after 3 seconds (grey bars)",
+        "it was still grey after 10 seconds; the last picture is of second 14.2",
+      ],
+    ]);
+  });
+
+  test("the made-up machines have the same figures whatever this computer does", async () => {
+    const real = { cores: cpus().length, memory: totalmem() };
+    const back = standIn({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
+    try {
+      const s = await collectStats({
+        sampleMs: 50,
+        freeMemory: async () => vmStatFree(VM_STAT) ?? 0,
+      });
+      expect(Math.round(s.cpu.usagePercent / 5)).toBe(5);
+      expect([s.memory.usedPercent, s.disk?.usedPercent]).toEqual([40, 50]);
+      expect(s.cpu.cores).toBe(real.cores);
+    } finally {
+      back();
+    }
+    expect(totalmem()).toBe(real.memory);
   });
 
   test("the reviewer's breaks are red: wrong page, never loads, raw error, wrong count, cut-off text, old value as live, wrong header, overlap", () => {
@@ -600,6 +788,19 @@ describe("window check: green only when everything was proven", () => {
     const other = proven();
     (other.parts[6] as Part).part = "view spend";
     expect(red(other)).toEqual(["wrong page"]);
+    // What is wrong on that other page is its own row's, and which page it is does not change the finding's words.
+    const bad = (view: string) => {
+      const c = proven([...good, "TypeError: undefined is not an object"]);
+      (c.parts[6] as Part).part = view;
+      return row(c)
+        .flatMap((r) => r.findings)
+        .filter((f) => f.level !== "unproven")
+        .map((f) => f.text);
+    };
+    expect(bad("view spend")).toEqual([
+      "the page asked for is bugs, and the window shows another",
+    ]);
+    expect(bad("view map")).toEqual(bad("view spend"));
     // grey bars for ever: no words, or the skeleton's mark, or a loading line
     expect(red(proven([]))).toContain("missing");
     const bars = proven();
@@ -724,8 +925,36 @@ describe("window check: the command", () => {
       expect(WINDOW_CHECK_SOURCE_ONLY).toContain("bun src/cli.ts window check");
       // the real driver is there in this checkout, and answers wrong usage without opening anything
       lines.length = 0;
-      expect(await runWindowCheckEntry(["--no-such-option"], io)).toBe(2);
+      const kept: unknown[] = [];
+      const record: Parameters<typeof runWindowCheckEntry>[3] = async (
+        input,
+        run,
+      ) => {
+        kept.push(input);
+        return { code: await run(), lines: ["kept"] };
+      };
+      const go = (args: string[]) =>
+        runWindowCheckEntry(args, io, undefined, record);
+      expect(await go(["--no-such-option", "--out", dir])).toBe(2);
       expect(lines.join("\n")).toContain("Usage: bun src/cli.ts window check");
+      // the first program's run is kept for the landing gate, with the folder its report goes into
+      expect(kept).toEqual([
+        {
+          checkout: join(import.meta.dir, ".."),
+          argv: ["--no-such-option", "--out", dir],
+          out: dir,
+        },
+      ]);
+      expect(lines.at(-1)).toBe("kept");
+      // not one that only asks for the usage, and not the programs the check itself starts
+      expect(await go(["--help"])).toBe(0);
+      process.env.FLEET_WINDOW_CHECK_TREE = dir;
+      try {
+        expect(await go(["--no-such-option"])).toBe(2);
+      } finally {
+        delete process.env.FLEET_WINDOW_CHECK_TREE;
+      }
+      expect(kept.length).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -772,21 +1001,17 @@ describe("window check: the figure after a project in the side list", () => {
   });
 });
 
-describe("window check: a made-up fleet of one machine", () => {
-  test("nothing of the second machine is asked for, and all of the first still is", () => {
+describe("window check: the made-up fleet on a PC", () => {
+  test("both machines are asked for, and this one is called a PC", () => {
     const o = { shop: "sample-shop", here: "sample-mac" };
-    const both = pagesFor(o);
-    const one = pagesFor({ ...o, alone: true, kind: "PC" });
-    expect(one.map((p) => p.id)).toEqual(both.map((p) => p.id));
+    const mac = pagesFor(o);
+    const pc = pagesFor({ ...o, kind: "PC" });
     const asked = (p: PageSpec) => JSON.stringify([p.must, p.lines]);
-    for (const p of one)
-      expect(asked(p)).not.toMatch(/sample-(pc|site)|decisionsSite/);
     const of = (list: PageSpec[], id: string) =>
       list.find((p) => p.id === id) as PageSpec;
-    expect(of(both, "machines").must).toEqual(["sample-mac", "sample-pc"]);
-    expect(of(one, "machines").must).toEqual(["sample-mac"]);
-    expect(asked(of(one, "map"))).toContain("sample-docs · PC");
-    expect(asked(of(both, "map"))).toContain("sample-docs · Mac");
+    expect(of(pc, "machines").must).toEqual(["sample-mac", "sample-pc"]);
+    expect(asked(of(pc, "map"))).toContain("sample-docs · PC");
+    expect(asked(of(mac, "map"))).toContain("sample-docs · Mac");
   });
 });
 

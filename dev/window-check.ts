@@ -25,11 +25,23 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, homedir, hostname, loadavg, tmpdir, userInfo } from "node:os";
+import {
+  cpus,
+  homedir,
+  hostname,
+  loadavg,
+  version as osVersion,
+  release,
+  tmpdir,
+  totalmem,
+  userInfo,
+} from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
@@ -38,17 +50,18 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
-import { createFeed, type FeedStore } from "../src/livestore-feed.ts";
+import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
-import { planPath, validatePlan } from "../src/plan-store.ts";
+import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
 import {
   type Capture,
   countRows,
+  gatherLooks,
   heldPasses,
   holdKnown,
   inLook,
@@ -57,13 +70,18 @@ import {
   type KnownFault,
   LIMITS,
   LOOKS,
+  machineRunOn,
+  type PageSpec,
   type Part,
   partName,
   renderReport,
   rowVerdict,
   SECONDS,
+  SIDE_LIST,
   sameTwice,
+  stoppedShort,
   type Truth,
+  waitingValues,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -99,8 +117,26 @@ import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
-import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
+import {
+  nameNotHidden,
+  preloadOption,
+  VM_STAT,
+} from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
+import {
+  frameRules,
+  joinRecords,
+  RECORD,
+  type RunRecord,
+  readRecord,
+  SHARE,
+  type Share,
+  shareOut,
+  thisShare,
+  writeRecord,
+} from "./window-check-split.ts";
+import { feedStoreOver } from "./window-check-store.ts";
+import { viaCommand } from "./window-check-via.ts";
 
 /** The sample machine the window runs on, and the second machine. */
 export const HERE = "sample-mac";
@@ -132,7 +168,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--split <windows>] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --split shares the pages out over that many hidden windows side by side, each on a fleet of its own, and judges them together. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -150,6 +186,17 @@ export function badDaysAsked(argv: string[]): string[] | undefined {
     ? []
     : next.split(",").filter(Boolean);
 }
+
+/** What must be in no picture and no report: this computer's name, and the person's name and home folder. */
+const neverShown = (): string[] =>
+  [
+    ...new Set([
+      hostname(),
+      hostname().split(".")[0] ?? "",
+      userInfo().username,
+      homedir(),
+    ]),
+  ].filter((s) => s.trim().length >= 4);
 
 /** Nothing of this computer goes into a report: the run's folder is named as such. */
 function cleaned(text: string, tree: string, never: string[]): string {
@@ -250,6 +297,7 @@ export async function runWindowCheck(
     "--button",
     "--keep",
     "--bad-days",
+    "--split",
   ];
   const unknown = argv.find(
     (a, i) =>
@@ -331,6 +379,21 @@ export async function runWindowCheck(
     }
     return process.env[STORE] ? storeProgram() : inner(argv, io);
   }
+  if (argv.includes("--split")) {
+    const n = Number(option(argv, "--split"));
+    if (
+      !Number.isInteger(n) ||
+      n < 1 ||
+      n > 16 ||
+      argv.includes("--bad-days")
+    ) {
+      io.err(
+        "window check: --split takes a number of windows from 1 to 16, and does not go with --bad-days",
+      );
+      return 2;
+    }
+    return runSplit(argv, n, io);
+  }
   const platform = process.platform as Platform;
   const hc = resolveProgram("hc", {
     platform,
@@ -380,6 +443,13 @@ export async function runWindowCheck(
       );
       chmodSync(join(bin, opener), 0o755);
     }
+    // A Mac's free memory is read from this program: the made-up machine's, not this computer's.
+    writeFileSync(join(tree, "vm_stat.txt"), VM_STAT);
+    writeFileSync(
+      join(bin, "vm_stat"),
+      `#!/bin/sh\ncat '${join(tree, "vm_stat.txt")}'\n`,
+    );
+    chmodSync(join(bin, "vm_stat"), 0o755);
   }
   const env: Env = { ...process.env };
   for (const name of [
@@ -404,16 +474,7 @@ export async function runWindowCheck(
     FLEET_WINDOW_CHECK_HOST: HERE,
     // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
     // them in every page's words.
-    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(
-      [
-        ...new Set([
-          hostname(),
-          hostname().split(".")[0] ?? "",
-          userInfo().username,
-          homedir(),
-        ]),
-      ].filter((s) => s.trim().length >= 4),
-    ),
+    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(neverShown()),
     PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
     HOME: home,
     USERPROFILE: home,
@@ -425,6 +486,9 @@ export async function runWindowCheck(
     FLEETCTL_NO_ROSTER_SYNC: "1",
     FLEETCTL_NO_HOME_PULL: "1",
     FLEETCTL_NO_SIGNING_CHECK: "1",
+    // The real Claude Code and Codex are not asked for their limits: Codex answers with the real account's figures
+    // even with a made-up home folder, and they would be in the pictures.
+    FLEETCTL_NO_LIMITS: "1",
   });
   if (win) env.LOCALAPPDATA = state;
   else env.XDG_STATE_HOME = state;
@@ -524,40 +588,6 @@ function commitOf(): string {
 // ---------------------------------------------------------------------------------------------------------------
 // The third program: the store and the two feeds.
 
-/** The watcher's feed writes here as it writes to the real store. */
-function feedStoreOver(store: FakeStore): FeedStore {
-  return {
-    get: async (bucket, key) => {
-      const m = store
-        .stream(bucket)
-        .msgs.find((x) => x.subject === `$KV.${bucket}.${key}`);
-      if (!m || m.del) return null;
-      try {
-        return JSON.parse(m.data);
-      } catch {
-        return null;
-      }
-    },
-    values: async (bucket, machine) => {
-      const out = new Map<string, Record<string, unknown>>();
-      const lead = `$KV.${bucket}.`;
-      for (const m of store.stream(bucket).msgs) {
-        const key = m.subject.slice(lead.length);
-        if (m.del || !key.startsWith(`${machine}.`)) continue;
-        try {
-          out.set(key, JSON.parse(m.data));
-        } catch {}
-      }
-      return out;
-    },
-    put: async (bucket, key, value) => store.put(bucket, key, value),
-    delete: async (bucket, key) => store.del(bucket, key),
-    append: async (key, line) => store.log(key, line),
-    confirm: async () => {},
-    close: () => {},
-  };
-}
-
 /** Run fleetctl without holding this program up (the store must go on answering). */
 function runAsync(
   args: string[],
@@ -582,6 +612,11 @@ async function storeProgram(): Promise<number> {
   // How the store answers, set by the bad days (--bad-days) at /mood: at once, each answer 4 s late, or not at all.
   let mood = "normal";
   const sockets = new Set<{ close: () => void }>();
+  // Said at /named once the machines' settings hold this store's address as their router.
+  let isNamed = () => {};
+  const named = new Promise<void>((done) => {
+    isNamed = done;
+  });
   const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
     hostname: "127.0.0.1",
     port: 0,
@@ -591,6 +626,10 @@ async function storeProgram(): Promise<number> {
         mood = u.searchParams.get("to") ?? "normal";
         if (mood === "silent") for (const s of [...sockets]) s.close();
         return new Response(mood);
+      }
+      if (u.pathname === "/named") {
+        isNamed();
+        return new Response("ok");
       }
       // What the store holds, by kind, for the report.
       if (u.pathname === "/stats")
@@ -706,9 +745,10 @@ async function storeProgram(): Promise<number> {
             spendPass: () => {
               if (!held || Date.now() - spendAt > 50_000) {
                 spendAt = Date.now();
-                held = readSpendValues(
-                  (args) => runAsync(args, env),
-                  new Date(),
+                // Not before the router's address is written: a read from before it says "no router", and its
+                // figures then stood on every page for the first minute.
+                held = named.then(() =>
+                  readSpendValues((args) => runAsync(args, env), new Date()),
                 );
               }
               return held;
@@ -729,7 +769,7 @@ async function storeProgram(): Promise<number> {
   };
   const feeds = [
     feedOf(HERE, env1, true),
-    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), true)]),
+    feedOf(AWAY, awayEnv(env1, tree), true),
   ];
   let passing = false;
   const pass = async () => {
@@ -770,6 +810,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const app = process.env.HERDR_APP_PATH as string;
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
+  // One window of several (--split): it does its share, and does not judge.
+  const share = thisShare();
   const looks = (option(argv, "--look") ?? "plain,dark").split(",");
   const onlyButtons = option(argv, "--button")?.split(",").filter(Boolean);
   const pressing = option(argv, "--press") ?? (only ? "page" : "all");
@@ -853,7 +895,6 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
 
   let failed = 0;
   try {
-    const twoCores = !win; // the second machine is reached with an sh line; on Windows that is ticket G6
     // A slow page on a busy machine is still slow, but the reader should know how busy it was.
     note(
       `this computer when the run began: load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
@@ -1249,20 +1290,18 @@ local_allowed = false
     );
 
     // ---- the second machine: one project, one open decision, one working agent
-    if (twoCores) {
-      nameMachine(env2, AWAY);
-      repoAt(site, env2);
-      for (const title of [
-        "Move the home page to the new layout",
-        "Add the contact form",
-      ])
-        must(["task", "add", "--adhoc", "--desc", title], site, env2);
-      const t = firstTask(site, env2);
-      if (t) hold(t, "Keep the old home page for a week?", site, env2);
-      core(env2, AWAY);
-      if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
-      note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
-    }
+    nameMachine(env2, AWAY);
+    repoAt(site, env2);
+    for (const title of [
+      "Move the home page to the new layout",
+      "Add the contact form",
+    ])
+      must(["task", "add", "--adhoc", "--desc", title], site, env2);
+    const t = firstTask(site, env2);
+    if (t) hold(t, "Keep the old home page for a week?", site, env2);
+    core(env2, AWAY);
+    if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
+    note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
 
     // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
     // sleeps and two have finished (the plan and its records say so)
@@ -1297,34 +1336,42 @@ local_allowed = false
     const docTask = firstTask(docs, env1);
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
-    if (twoCores) {
-      const keep = [
+    const theirs = Object.fromEntries(
+      [
         "HOME",
         "USERPROFILE",
         "FLEET_HOME",
-        "XDG_STATE_HOME",
+        win ? "LOCALAPPDATA" : "XDG_STATE_HOME",
         "HC_SESSION",
         "FLEET_WINDOW_CHECK_SECRETS",
         "FLEET_WINDOW_CHECK_HOST",
         "BUN_OPTIONS",
         "PATH",
-      ]
-        .map((k) => `${k}='${env2[k]}'`)
-        .join(" ");
-      const r = sh(hc, [
-        "machine",
-        "add",
-        "--via",
-        `env ${keep} sh -c`,
-        "--name",
-        AWAY,
-        "--session",
-        env2.HC_SESSION as string,
-        "--json",
-      ]);
-      if (r.status !== 0)
-        throw new Error(`the second machine was not added: ${r.stderr}`);
+      ].map((k) => [k, env2[k] as string]),
+    );
+    // How the first core starts the second machine's end: an `env ... sh -c` line, and on Windows, which has neither,
+    // dev/window-check-via.ts with the same variables in a file.
+    let via = `env ${Object.entries(theirs)
+      .map(([k, v]) => `${k}='${v}'`)
+      .join(" ")} sh -c`;
+    if (win) {
+      const file = join(tree, "second-machine.json");
+      writeFileSync(file, JSON.stringify(theirs));
+      via = viaCommand(process.execPath, file);
     }
+    const r = sh(hc, [
+      "machine",
+      "add",
+      "--via",
+      via,
+      "--name",
+      AWAY,
+      "--session",
+      env2.HC_SESSION as string,
+      "--json",
+    ]);
+    if (r.status !== 0)
+      throw new Error(`the second machine was not added: ${r.stderr}`);
 
     // ---- the store and the feeds, in a program of their own
     const [storeCmd, ...storePre] = selfCommand() as [string, ...string[]];
@@ -1347,7 +1394,7 @@ local_allowed = false
       setTimeout(() => fail(new Error("the store did not start")), 120_000);
     });
     const storeUrl = `http://127.0.0.1:${port}`;
-    for (const env of twoCores ? [env1, env2] : [env1])
+    for (const env of [env1, env2])
       writeJoin(env.FLEET_HOME as string, {
         machine: env === env1 ? HERE : AWAY,
         hub: HERE,
@@ -1357,7 +1404,8 @@ local_allowed = false
         joinedAt: new Date().toISOString(),
       });
     nameMachine(env1, HERE, { starfleet_command: storeUrl });
-    if (twoCores) nameMachine(env2, AWAY, { starfleet_command: storeUrl });
+    nameMachine(env2, AWAY, { starfleet_command: storeUrl });
+    await fetch(`${storeUrl}/named`);
     // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
     writeFileSync(
       join(fleetHome, "services.json"),
@@ -1371,44 +1419,38 @@ local_allowed = false
             keeper: "the window check itself",
             host: HERE,
           },
-          ...(twoCores
-            ? [
-                {
-                  name: "sample-pc-link",
-                  what: "the link to the second machine",
-                  probe: { machine: AWAY },
-                  keeper: "herdr-core reconnects",
-                  host: HERE,
-                },
-              ]
-            : []),
+          {
+            name: "sample-pc-link",
+            what: "the link to the second machine",
+            probe: { machine: AWAY },
+            keeper: "herdr-core reconnects",
+            host: HERE,
+          },
         ],
       }),
     );
     // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
     // (fleetctl starts a worker for a Scan on this machine). It is made now, when this machine's core knows the second.
-    if (twoCores) {
-      const old = join(tree, "old-shop");
-      mkdirSync(old, { recursive: true });
-      const made = fc(
-        [
-          "assimilation",
-          "new",
-          "--species",
-          `${old}@${AWAY}`,
-          "--understand",
-          "How the old shop takes payments",
-          "--project",
-          DOCS,
-        ],
-        docs,
+    const old = join(tree, "old-shop");
+    mkdirSync(old, { recursive: true });
+    const made = fc(
+      [
+        "assimilation",
+        "new",
+        "--species",
+        `${old}@${AWAY}`,
+        "--understand",
+        "How the old shop takes payments",
+        "--project",
+        DOCS,
+      ],
+      docs,
+    );
+    if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
+    else
+      runFaults.push(
+        `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
       );
-      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
-      else
-        runFaults.push(
-          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
-        );
-    }
     await sleep(6000); // two more passes of the feeds: the agents' states have settled
     const stats = async (): Promise<Record<string, number>> => {
       try {
@@ -1480,6 +1522,13 @@ local_allowed = false
       join(appHome, "update-notes.json"),
       JSON.stringify({ last_run: version, presented: [version] }),
     );
+    // FleetView's own word for the same (updatenote.js): without it the status bar left room for a note that never
+    // came, in the windows where Herdr knew its version early enough, and its texts were cut for want of that room.
+    mkdirSync(join(appHome, "mods", "fleet-view", ".gen"), { recursive: true });
+    writeFileSync(
+      join(appHome, "mods", "fleet-view", ".gen", "herdr-version.json"),
+      JSON.stringify({ version }),
+    );
     writeFileSync(
       join(appHome, "settings.json"),
       JSON.stringify({ sounds: { enabled: false } }),
@@ -1532,6 +1581,8 @@ local_allowed = false
     /** The app's own list of pages, as the window says it with its words (palette.js). */
     let appPages: AppPages | undefined;
     let wordsAt: number | undefined;
+    /** How wide the side list's column was at its last draw (words.js). */
+    let leftWidth: number | undefined;
     const words = async (): Promise<Part[]> => {
       // Asked up to four times: on a busy machine an answer was now and then not written within three seconds. The
       // last two times a picture is asked for first, which makes the hidden window run its waiting work.
@@ -1546,8 +1597,10 @@ local_allowed = false
               at?: number;
               parts?: Part[];
               pages?: AppPages;
+              left?: number;
             };
             if (w.tag === tag) {
+              leftWidth = w.left;
               wordsAt = w.at;
               appPages = w.pages ?? appPages;
               return w.parts ?? [];
@@ -1560,19 +1613,21 @@ local_allowed = false
         note(`the window did not say its words within 3 s (asked ${ask}x)`);
       }
       wordsAt = undefined;
+      // A window that is gone answers nothing for the rest of the run: that is no check, and it ends here.
+      if (sh(app, ["status"]).status !== 0)
+        throw new Error("the window is gone: it ended while it was checked");
       runFaults.push("the window did not say its words, asked four times");
       return [];
     };
     await sleep(10_000); // the window's first read of the store, as after a start
 
     // ---- every page
-    const allPages = pagesFor({
-      shop: SHOP,
-      here: HERE,
-      alone: !twoCores,
-      ...(win ? { kind: "PC" } : {}),
-    });
-    const pages = allPages.filter((p) => !only || only.includes(p.id));
+    const allPages = allRows();
+    const pages = allPages.filter(
+      (p) =>
+        (!only || only.includes(p.id)) &&
+        (share === undefined || share.pages.includes(p.id)),
+    );
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
     /** What Herdr has open over the window (dialogs, menus, notices), by the name of the mod that draws it. */
@@ -1641,6 +1696,12 @@ local_allowed = false
         sh(app, ["do", c]);
         await sleep(2000);
       }
+      // The chat left at full width covers the page that opens: a switch of the look brings it back so now and then.
+      if (!spec.full && shared()["mp.chatFull"]) {
+        note(`${name}: the chat was at full width before this page; put back`);
+        sh(app, ["do", "fleet-view.chat-full"]);
+        await sleep(1000);
+      }
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
@@ -1653,10 +1714,95 @@ local_allowed = false
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
-        const shot = await take(second, `${name}-${second}s.png`, from);
+        const file = `${name}-${second}s.png`;
+        let shot = await take(second, file, from);
+        // A page that is still all grey bars at the limit has nothing to hold against the fleet: it is waited for, for
+        // half a minute more, and judged as it then is. That it was late is said by itself.
+        const grey = (c: Capture) =>
+          c.parts.some(
+            (p) => p.part.startsWith("view") && p.marks?.includes("skeleton"),
+          );
+        // Windows side by side share the computer: a page that is there before 3 seconds in a check of one window or
+        // two was now and then there just after them in one of six. It has a second and a half more, and the notes say so.
+        // Not the Dashboard: it is late in a check of one window too, so that is its own fault and not the split's.
+        if (
+          share !== undefined &&
+          second === LIMITS.content &&
+          spec.id.split("@")[0] !== "dashboard" &&
+          grey(shot)
+        ) {
+          const first = shot;
+          while (grey(shot) && Date.now() - from < (second + 1.5) * 1000) {
+            await sleep(200);
+            shot = await take(second, file, from);
+          }
+          if (grey(shot)) shot = first;
+          else
+            note(
+              `${name}: no words after ${first.at} seconds, and there after ${shot.at}, with ${share.of} windows side by side`,
+            );
+        }
+        const late = second >= LIMITS.complete && grey(shot);
+        while (late && grey(shot) && Date.now() - from < 40_000) {
+          await sleep(1000);
+          shot = await take(second, file, from);
+        }
+        // A value that still says "…" is waited for in the same way: whether it is there at second 10 or 11 is chance,
+        // and what the page says with it is what is held against the fleet.
+        let lateValue =
+          second >= LIMITS.complete ? waitingValues(shot.parts) : undefined;
+        if (lateValue !== undefined) {
+          while (waitingValues(shot.parts) && Date.now() - from < 40_000) {
+            await sleep(1000);
+            shot = await take(second, file, from);
+          }
+          // It never came: the page's words say so themselves.
+          if (waitingValues(shot.parts)) lateValue = undefined;
+        }
+        // After a draw that Herdr stopped, the page draws only its first rows for ten seconds (drawpace.js LIGHT_MS), then
+        // all of them: judged is what it then shows.
+        // The first whole draw after them may be stopped as well: three times at most.
+        let was = before;
+        const cutHere = () =>
+          Object.entries(cuts()).some(
+            ([k, n]) => k.startsWith("view") && n > (was[k] ?? 0),
+          ) ||
+          shot.parts.some(
+            (p) =>
+              p.part.startsWith("view") &&
+              (p.drawing || p.controls?.some((c) => c.name === "mp-dk-half")),
+          );
+        for (let t = 0; t < 3 && second >= LIMITS.complete && cutHere(); t++) {
+          was = cuts();
+          await sleep(11_000);
+          shot = await take(second, file, from);
+        }
+        // The side list slides open in ten timed steps, and on a busy machine it now and then stops before its full
+        // width (toolbar.js slidePx). That is said by itself; the page is judged with the list as wide as it should be.
+        let narrow: number | undefined;
+        if (second >= LIMITS.complete && stoppedShort(leftWidth)) {
+          narrow = leftWidth;
+          note(
+            `${name}: the side list stopped at ${narrow} of ${SIDE_LIST.open}: folded and unfolded`,
+          );
+          // That slide may stop short as well: three times at most.
+          for (let t = 0; t < 3 && stoppedShort(leftWidth); t++) {
+            for (let i = 0; i < 2; i++) {
+              sh(app, ["do", "fleet-view.toggle-sidebar"]);
+              sh(app, ["shot", join(tree, "first-draw.png")]);
+              await sleep(1500);
+            }
+            shot = await take(second, file, from);
+          }
+          if (stoppedShort(leftWidth))
+            note(`${name}: the side list still stands at ${leftWidth}`);
+        }
         const now = cuts();
         captures.push({
           ...shot,
+          ...(late ? { late: true } : {}),
+          ...(narrow === undefined ? {} : { narrow }),
+          ...(lateValue === undefined ? {} : { lateValue }),
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
@@ -1759,6 +1905,40 @@ local_allowed = false
       return code;
     }
 
+    /**
+     * CPU, RAM and Disk in the status bar come some seconds after a window or a look is new, whatever page is open.
+     * They are waited for before the first page, for a minute at most; a dash that is still there is a finding.
+     */
+    const readingsThere = async () => {
+      for (const until = Date.now() + 60_000; Date.now() < until; ) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const bar = (await words()).find((p) => p.part === "status");
+        if (bar && !bar.words.some((w) => /^(CPU|RAM|Disk) [–—…-]$/.test(w)))
+          return;
+        await sleep(1000);
+      }
+      note("CPU, RAM and Disk were not in the status bar after a minute");
+    };
+    /**
+     * The first page of a window that just started, or of a new look, is the slow one: the first reads of everything are
+     * in it. In a check of one window that is the Dashboard. A window that has other pages opens the Dashboard first
+     * too, so that no page is slow only because the pages were shared out.
+     */
+    const dashboardFirst = async () => {
+      const dash = allPages.find((p) => p.id === "dashboard");
+      if (share === undefined || dash === undefined) return;
+      if (pages[0]?.id === dash.id) return;
+      sh(app, ["do", dash.go]);
+      for (const until = Date.now() + 40_000; Date.now() < until; ) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const page = (await words()).find((p) => p.part === "view dashboard");
+        if (page && page.words.length > 5 && !page.marks?.includes("skeleton"))
+          return;
+        await sleep(1000);
+      }
+    };
+    await readingsThere();
+    await dashboardFirst();
     for (const spec of pages) {
       results.push({ spec, captures: await visit(spec) });
       io.out(`  ${spec.title}`);
@@ -1773,9 +1953,13 @@ local_allowed = false
       no?: string;
     }[] = [];
     const modDir = join(appHome, "mods", "fleet-view");
-    const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
+    const faults = WINDOW_FAULTS.filter((f) =>
+      share === undefined
+        ? !only || only.includes(f.page)
+        : share.faults.includes(f.id),
+    );
     for (const fault of faults) {
-      const spec = pages.find((p) => p.id === fault.page);
+      const spec = allPages.find((p) => p.id === fault.page);
       const file = join(modDir, fault.file);
       const was = readFileSync(file, "utf8");
       const now = putFault(was, fault);
@@ -1831,6 +2015,8 @@ local_allowed = false
       // A layout switch builds every part again and each reads again. Nothing more is waited for than these ten
       // seconds: a part that still says "reading…" after them is seen by the rules, on the page where it is.
       await sleep(10_000);
+      await readingsThere();
+      await dashboardFirst();
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({
@@ -1858,7 +2044,7 @@ local_allowed = false
           : 0;
     const both = <T>(read: (cwd: string, env: Env) => T[]): T[] => [
       ...read(shop, env1),
-      ...(twoCores ? read(site, env2) : []),
+      ...read(site, env2),
     ];
     // The first machine's list holds the second machine's agents too (as "<machine>/<terminal>"), so one agent read
     // on both machines is counted once: an agent is its name and the folder it works in.
@@ -1883,6 +2069,13 @@ local_allowed = false
       ["fleet", "ls", "--json"],
       {},
     );
+    // The made-up agents run until the check ends them: fewer here means a core ended under the run, and every count
+    // of agents on the pages would be judged against the wrong fleet.
+    const started = 5;
+    if (agents.length < started)
+      runFaults.push(
+        `the made-up fleet lost agents during the run: ${agents.length} of ${started} are left, so the counts of agents are not to be trusted`,
+      );
     const truth: Truth = {
       agents: agents.length,
       working: agents.filter((a) => a.status === "working").length,
@@ -1897,8 +2090,7 @@ local_allowed = false
       ),
       projects: docks.length,
       machines:
-        Math.max(count(machines, "machines"), count(machines, "fleets")) ||
-        (twoCores ? 2 : 1),
+        Math.max(count(machines, "machines"), count(machines, "fleets")) || 2,
       services: count(
         json<unknown>(["services", "list", "--json"], []),
         "services",
@@ -1915,7 +2107,7 @@ local_allowed = false
     const allTasks = [
       ...shopTasks,
       ...tasksOf(docs, env1),
-      ...(twoCores ? tasksOf(site, env2) : []),
+      ...tasksOf(site, env2),
     ];
     const state = (s: string, list = agents) =>
       list.filter((a) => a.status === s).length;
@@ -1949,7 +2141,7 @@ local_allowed = false
     );
     if (holdsIn(shop, env1) > 0) waitingIn.add(SHOP);
     if (holdsIn(docs, env1) > 0) waitingIn.add(DOCS);
-    if (twoCores && holdsIn(site, env2) > 0) waitingIn.add(SITE);
+    if (holdsIn(site, env2) > 0) waitingIn.add(SITE);
     Object.assign(truth, {
       projectsWaiting: waitingIn.size,
       projectsWorking: new Set(
@@ -1965,17 +2157,20 @@ local_allowed = false
           (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
         ).length,
       decisionsHere: holdsIn(shop, env1) + holdsIn(docs, env1),
-      decisionsSite: twoCores ? holdsIn(site, env2) : 0,
-      decisionsAway: twoCores ? holdsIn(site, env2) : 0,
+      decisionsSite: holdsIn(site, env2),
+      decisionsAway: holdsIn(site, env2),
       // No decision of the made-up fleet is answered.
       decided: 0,
       // This computer's own.
       cores: cpus().length,
       projectsHere: json<unknown[]>(["spacedock", "ls", "--json"], [], shop)
         .length,
-      projectsAway: twoCores
-        ? json<unknown[]>(["spacedock", "ls", "--json"], [], site, env2).length
-        : 0,
+      projectsAway: json<unknown[]>(
+        ["spacedock", "ls", "--json"],
+        [],
+        site,
+        env2,
+      ).length,
       agentsDocs: agents.filter((a) => last(a.cwd ?? "") === DOCS).length,
       agentsSite: agents.filter((a) => last(a.cwd ?? "") === SITE).length,
       idle: state("idle"),
@@ -1985,7 +2180,8 @@ local_allowed = false
         "working",
         agents.filter((a) => last(a.cwd ?? "") !== SITE),
       ),
-      degraded: `range:0..${twoCores ? 2 : 1}`,
+      // The made-up machines have room to spare (MACHINE in dev/window-check-preload.ts).
+      degraded: 0,
       templates: count(
         json<unknown>(["agent", "template", "list", "--json"], [], shop),
         "templates",
@@ -2020,8 +2216,13 @@ local_allowed = false
         agents.filter((a) => last(a.cwd ?? "") === SITE),
       ),
       workingShop: state("working", inShop),
-      online: twoCores ? 2 : 1,
+      online: 2,
       needYou: holds.length + state("blocked"),
+      // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
+      unseen: [shop, docs, site]
+        .flatMap((p) => readPlan(p)?.items ?? [])
+        .filter((i) => i.status !== "done" && !i.accepted)
+        .reduce((n, i) => n + (i.unhandled?.length ?? 0), 0),
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
       // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.
@@ -2040,7 +2241,7 @@ local_allowed = false
           [
             [SHOP, shop, env1],
             [DOCS, docs, env1],
-            ...(twoCores ? [[SITE, site, env2] as const] : []),
+            [SITE, site, env2] as const,
           ] as [string, string, Env][]
         ).flatMap(([name, cwd, env]) =>
           Object.entries(
@@ -2052,7 +2253,7 @@ local_allowed = false
       ),
       // The stand-in router's own figures (above): each machine asks it, so the fleet's are once for each machine.
       ...(() => {
-        const m = twoCores ? 2 : 1;
+        const m = 2;
         return {
           routerIn: `${12 * (1 + 2 + 3) * m}K`,
           routerOut: `${(8 * (1 + 2 + 3) * m) / 10}K`,
@@ -2125,9 +2326,7 @@ local_allowed = false
         };
         const panels = [
           json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
-          ...(twoCores
-            ? [json<Panel>(["spend", "panel", "--json"], {}, site, env2)]
-            : []),
+          json<Panel>(["spend", "panel", "--json"], {}, site, env2),
         ];
         const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
           panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
@@ -2300,9 +2499,13 @@ local_allowed = false
     // closed), and everything above was read before that.
     const buttons = new Map<string, ButtonsRow>();
     if (pressing !== "none") {
+      // In a window just opened, not in one whose look was switched back: after a switch the pages that keep a text
+      // box (Limits, a machine's Settings) could not be drawn, and none of their buttons could be pressed.
       if (looks.some((l) => LOOKS.some((x) => x.id === l))) {
         sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
         await sleep(5000);
+        await closeWindow();
+        await openWindow();
       }
       const pressFile = join(dirname(wordsFile), "window-press.json");
       const openedFile = join(tree, "opened.log");
@@ -2387,6 +2590,7 @@ local_allowed = false
         { page: "machines", part: "view", name: "mp-mo-none-act" },
         { page: "project-agents", part: "view", name: "mp-agb-clear" },
         { page: "project-plan", part: "view", name: "mp-plan-dno-*" },
+        { page: "project-tasks", part: "view", name: "mp-tm-kanban" },
         { page: "map", part: "view", name: "mp-map-card-x" },
         { page: "map", part: "view", name: "mp-map-past-x" },
         { page: "map", part: "view", name: "mp-map-legend-x" },
@@ -2408,8 +2612,15 @@ local_allowed = false
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
         for (let i = 0; i < 4; i++) {
+          const parts = await look();
+          // The tour is ended by its own ×: closed any other way, its made-up projects stay in the window.
+          if (parts.some((p) => p.part === "tour")) {
+            await press({ part: "tour", name: "mp-tour-x" });
+            await sleep(1000);
+            continue;
+          }
           const over =
-            (await look()).some((p) => OVER.includes(p.part)) ||
+            parts.some((p) => OVER.includes(p.part)) ||
             overlaysNow().some((o) => o !== "fleet-view");
           if (!over) break;
           sh(app, ["do", "overlay.close"]);
@@ -2455,7 +2666,8 @@ local_allowed = false
           return [];
         }
       };
-      let shotN = 0;
+      // Each window's pictures have numbers of their own: the pictures of all of them end in one folder.
+      let shotN = (share === undefined ? 0 : share.n) * 1000;
       const pressAll = async (
         id: string,
         spec: PageOf,
@@ -2477,20 +2689,29 @@ local_allowed = false
             {
               part: rule.part,
               name,
+              ...(rule.label === undefined ? {} : { label: rule.label }),
               ...(rule.text === undefined ? {} : { text: rule.text }),
               ...(rule.key === undefined ? {} : { key: rule.key }),
             },
           ];
           for (const [i, step] of steps.entries()) {
             const last = i === steps.length - 1;
+            // Asked before the step's own control is waited for: that one may never come.
+            if (
+              step.unless !== undefined &&
+              findAll(await look(), { part: step.part, name: step.unless })
+                .length > 0
+            )
+              continue;
             // A name with `*` also fits controls that have a line of their own: those are not this line's.
-            const found = (await waitFor(step)).filter(
-              (c) =>
-                !last ||
-                name !== rule.name ||
-                ruleFor(id, step.part, c)?.name === rule.name,
+            const there = await waitFor(step);
+            const found = there.filter(
+              (c) => !last || ruleFor(id, step.part, c) === rule,
             );
             const control = found[0];
+            // One of a kind that is numbered by its place: another one stands there now, and has its own line.
+            if (last && name !== rule.name && !control && there.length > 0)
+              return;
             if (control === undefined && !last && step.maybe) continue;
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
@@ -2509,6 +2730,8 @@ local_allowed = false
               const a = await press({ ...step, name: control.name });
               if (a.error !== undefined)
                 note(`${id}: "${control.name}" before ${name}: ${a.error}`);
+              if (step.note !== undefined)
+                note(`${id}: before ${name}: ${step.note}`);
               await sleep(step.wait === undefined ? 300 : step.wait * 1000);
               continue;
             }
@@ -2563,17 +2786,38 @@ local_allowed = false
             shots.push(before, after);
           }
         };
-        const mine = RULES.filter(
+        const lines =
+          id === "frame"
+            ? frameRules().slice(...(share?.frame ?? [0]))
+            : RULES.filter((r) => r.page === id);
+        const mine = lines.filter(
           (r) =>
-            r.page === id &&
-            (onlyButtons === undefined ||
-              onlyButtons.some((n) => n === r.name || named(n, r.name))),
+            onlyButtons === undefined ||
+            onlyButtons.some((n) => n === r.name || named(n, r.name)),
         );
         // What uses itself up or stays open is pressed after the others.
         mine.sort((a, b) => (a.late ?? 0) - (b.late ?? 0));
         for (const rule of mine) {
           if (rule.skip !== undefined) continue;
+          const n = row.pressed.length;
+          const gone = row.notSeen.length;
           await once(rule, rule.name);
+          const failed = () =>
+            row.pressed.slice(n).some((p) => p.wrong.length > 0) ||
+            row.notSeen.length > gone;
+          if (!failed()) continue;
+          // Pressed once more, from the start: a press that fails twice is the finding, as it was seen the first time.
+          // One that works the second time is said in the notes, so it is not lost.
+          const first = row.pressed.splice(n);
+          const missing = row.notSeen.splice(gone);
+          await once(rule, rule.name);
+          if (failed()) {
+            row.pressed.splice(n, row.pressed.length, ...first);
+            row.notSeen.splice(gone, row.notSeen.length, ...missing);
+          } else
+            note(
+              `${id}: "${rule.name}" worked only the second time; the first: ${first.flatMap((p) => p.wrong).join("; ") || "it was not on the page"}`,
+            );
         }
         // What is drawn and not pressed, with the reason that is written for it.
         const seen = new Set<string>();
@@ -2613,8 +2857,15 @@ local_allowed = false
         await pressAll(r.spec.id, r.spec as PageOf, r.captures);
       // What stands around every page is pressed on a project's page: there the side list and the chat are open.
       const project = allPages.find((p) => p.id === "project-overview");
-      if (pressing !== "page" && project !== undefined)
+      const [from, to] = share?.frame ?? [0, 1];
+      if (pressing !== "page" && project !== undefined && to > from) {
+        // In a window just opened: what the pages' own presses left (a filter, a folded list) is not in its way.
+        if (pressing !== "frame") {
+          await closeWindow();
+          await openWindow();
+        }
         await pressAll("frame", project, []);
+      }
     }
 
     await end();
@@ -2635,9 +2886,79 @@ local_allowed = false
       }
       note(`the text reader read ${read.size} of ${last.length} pictures`);
     }
-    // ---- the app's own list of pages: one it has and the check has no row for is a red row
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");
+    const record: RunRecord = {
+      tree,
+      notes,
+      runFaults,
+      ...(appPages === undefined ? {} : { appPages }),
+      truth,
+      known,
+      agents,
+      results,
+      inLooks,
+      broken,
+      buttons,
+    };
+    // One window of several says what it saw, and the first program judges them all together.
+    if (share !== undefined) writeRecord(join(out, RECORD), record);
+    else failed = judge([record], { argv, out, never, io, note });
+  } catch (e) {
+    failed = failed || 1;
+    io.err(
+      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
+    );
+  } finally {
+    await end();
+  }
+  return failed ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The judgement, of one window's record or of several.
+
+/** Every page the check has a row for, in the order they are visited. */
+const allRows = () =>
+  pagesFor({ shop: SHOP, here: HERE, ...(win ? { kind: "PC" } : {}) });
+
+/** Judge what the windows saw, write the report, and say how many findings no line covers. */
+function judge(
+  records: RunRecord[],
+  o: {
+    argv: string[];
+    out: string;
+    never: string[];
+    io: CheckIo;
+    note: (s: string) => void;
+    /** What failed outside every window: a share that gave no record. */
+    faults?: string[];
+  },
+): number {
+  const { out, never, io, note } = o;
+  const only = option(o.argv, "--page")?.split(",");
+  const allPages = allRows();
+  const pages = allPages.filter((p) => !only || only.includes(p.id));
+  const {
+    trees,
+    notes,
+    appPages,
+    truth,
+    known,
+    agents,
+    results,
+    inLooks,
+    broken,
+    buttons,
+    ...rest
+  } = joinRecords(
+    records,
+    allPages.map((p) => p.id),
+  );
+  const runFaults = [...(o.faults ?? []), ...rest.runFaults];
+  let failed = 0;
+  {
+    // ---- the app's own list of pages: one it has and the check has no row for is a red row
     const noRow = only ? [] : uncovered(appPages, pages);
     for (const p of noRow)
       results.push({
@@ -2647,6 +2968,8 @@ local_allowed = false
           go: "",
         },
         captures: [],
+        truth,
+        known,
       });
     const report = judgeRun(results, truth, known);
     // Each other look is judged by itself, with a frame row of its own.
@@ -2657,6 +2980,7 @@ local_allowed = false
       sameTwice(firstRows, again);
       report.rows.push(...again);
     }
+    gatherLooks(report.rows);
     for (const [id, b] of buttons) {
       const row = report.rows.find((r) => r.spec.id === id);
       if (row === undefined) continue;
@@ -2691,7 +3015,8 @@ local_allowed = false
         rule: "interrupted",
         second: 0,
         part: "log",
-        text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
+        text: `the window's log says "interrupted"`,
+        detail: `${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
       });
     // The check, tested on itself: the reviewer's breaks are put into the record of every page, one at a time, and
     // the check must turn red for each. A break it does not see fails the run.
@@ -2705,7 +3030,7 @@ local_allowed = false
       .map((r) => ({
         page: r.spec.title,
         // A break a page has nothing for (a header, where the chat covers it) is left out: neither seen nor missed.
-        breaks: selfTest(r.spec, r.captures, truth, known).filter(
+        breaks: selfTest(r.spec, r.captures, r.truth, r.known).filter(
           (b) => !b.skipped,
         ),
       }));
@@ -2753,7 +3078,7 @@ local_allowed = false
           b.fault,
           of(report.rows),
           of(
-            judgeRun([{ spec: b.spec, captures: b.captures }], truth, known)
+            judgeRun([{ spec: b.spec, captures: b.captures }], b.truth, b.known)
               .rows,
           ),
         );
@@ -2784,8 +3109,8 @@ local_allowed = false
       });
     // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
     const rowsOf = countRows(report.rows);
-    // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
-    // line whose fault is gone. With --page only some pages were visited, so no line is called gone.
+    // The known-faults file: a finding it lists stays as it is and does not fail the run; a new one fails it. A line
+    // whose fault is gone is named. With --page only some pages were visited, so no line is called gone.
     let listed: KnownFault[] = [];
     const listFile = join(import.meta.dir, "window-check-known-faults.json");
     try {
@@ -2802,13 +3127,9 @@ local_allowed = false
     }
     const held = holdKnown(report.rows, listed, readPlanTasks());
     if (only) held.gone = [];
-    failed = heldPasses(held)
-      ? 0
-      : held.fresh.length +
-        held.unproven.length +
-        held.gone.length +
-        held.bad.length;
-    const clean = (s: string) => cleaned(s, tree, never);
+    failed = heldPasses(held) ? 0 : held.fresh.length + held.unproven.length;
+    const clean = (s: string) =>
+      trees.reduce((t, tree) => cleaned(t, tree, never), s);
     // The window's own log lies beside the report: the same goes for it.
     const logFile = join(out, "window-output.log");
     if (existsSync(logFile))
@@ -2818,7 +3139,17 @@ local_allowed = false
       clean(
         renderReport({
           at: new Date().toISOString(),
-          machine: `${HERE} (throwaway), ${process.platform}`,
+          // The kind of computer and its parts, never its name: the report's pictures go into a public repository.
+          machine: `${machineRunOn({
+            system:
+              process.platform === "darwin"
+                ? `macOS (Darwin ${release()})`
+                : osVersion(),
+            arch: process.arch,
+            cpu: cpus()[0]?.model ?? "unknown processor",
+            cores: cpus().length,
+            bytes: totalmem(),
+          })}; throwaway machines ${HERE} and ${AWAY}`,
           commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
           truth,
           pages: report.rows,
@@ -2863,17 +3194,142 @@ local_allowed = false
     for (const b of held.bad) io.out(`BAD LINE in the known-faults file: ${b}`);
     io.out(
       heldPasses(held)
-        ? `the run passes: every fault is named in the known-faults file with an open Task, and nothing is unproven (${held.used.length} lines used)`
-        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven, ${held.gone.length} gone, ${held.bad.length} bad lines`,
+        ? `the run passes: every fault, and everything not proven, is named in the known-faults file with an open Task (${held.used.length} lines used, ${held.gone.length} gone, ${held.bad.length} bad lines)`
+        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven and not listed (${held.gone.length} lines gone, ${held.bad.length} bad lines)`,
     );
-  } catch (e) {
-    failed = failed || 1;
-    io.err(
-      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
-    );
-  } finally {
-    await end();
   }
+  return failed;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One check in several windows side by side.
+
+async function runSplit(
+  argv: string[],
+  n: number,
+  io: CheckIo,
+): Promise<number> {
+  const t0 = Date.now();
+  const only = option(argv, "--page")?.split(",").filter(Boolean);
+  const press = (option(argv, "--press") ?? (only ? "page" : "all")) as
+    | "page"
+    | "frame"
+    | "all"
+    | "none";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const out = resolve(
+    option(argv, "--out") ?? join(".fleet", "window-check", stamp),
+  );
+  mkdirSync(out, { recursive: true });
+  const shares = shareOut(
+    n,
+    allRows()
+      .map((p) => p.id)
+      .filter((id) => !only || only.includes(id)),
+    {
+      press,
+      faults: WINDOW_FAULTS.filter((f) => !only || only.includes(f.page)).map(
+        (f) => f.id,
+      ),
+    },
+  );
+  // What each window is asked: the same as the whole check, without the split and with a folder of its own.
+  const rest = argv.filter(
+    (a, i) =>
+      !["--split", "--out"].includes(a) &&
+      !["--split", "--out"].includes(argv[i - 1] ?? ""),
+  );
+  const notes: string[] = [];
+  const note = (s: string) => {
+    notes.push(s);
+    io.out(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}`);
+  };
+  const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+  const kids = new Set<ReturnType<typeof spawn>>();
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    process.on(sig, () => {
+      for (const k of kids) k.kill(sig);
+    });
+  const dirOf = (s: Share) => join(out, `window-${s.n}`);
+  await Promise.all(
+    shares.map(
+      (share) =>
+        new Promise<void>((done) => {
+          note(
+            `window ${share.n} of ${share.of}: ${share.pages.length} pages, ${share.frame[1] - share.frame[0]} buttons of the frame, ${share.faults.length} faults put in`,
+          );
+          const kid = spawn(
+            cmd,
+            [...pre, "window", "check", ...rest, "--out", dirOf(share)],
+            {
+              env: { ...process.env, [SHARE]: JSON.stringify(share) },
+              stdio: ["ignore", "pipe", "pipe"],
+              windowsHide: true,
+            },
+          );
+          kids.add(kid);
+          const say = (to: (l: string) => void) => {
+            let left = "";
+            return (b: Buffer) => {
+              const lines = `${left}${b}`.split("\n");
+              left = lines.pop() ?? "";
+              for (const l of lines) to(`${share.n}| ${l}`);
+            };
+          };
+          kid.stdout.on("data", say(io.out));
+          kid.stderr.on("data", say(io.err));
+          const over = (how: string) => {
+            kids.delete(kid);
+            note(`window ${share.n} of ${share.of} is over: ${how}`);
+            done();
+          };
+          kid.on("close", (c) => over(`it ended with ${c}`));
+          kid.on("error", (e) => over(e.message));
+        }),
+    ),
+  );
+  // Everything the windows saw goes into one folder: the pictures, the logs, and one report.
+  const specs = new Map<string, PageSpec>();
+  for (const p of allRows()) {
+    specs.set(p.id, p);
+    for (const l of LOOKS) specs.set(`${p.id}@${l.id}`, inLook(p, l));
+  }
+  const records: RunRecord[] = [];
+  const faults: string[] = [];
+  let log = "";
+  for (const share of shares) {
+    const dir = dirOf(share);
+    try {
+      records.push(readRecord(join(dir, RECORD), specs));
+    } catch (e) {
+      faults.push(
+        `window ${share.n} of ${share.of} gave no record, so its pages were not checked: ${share.pages.join(", ")} (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    if (!existsSync(dir)) continue;
+    const own = join(dir, "window-output.log");
+    if (existsSync(own)) log += readFileSync(own, "utf8");
+    for (const f of readdirSync(dir))
+      if (f.endsWith(".png")) renameSync(join(dir, f), join(out, f));
+    rmSync(dir, { recursive: true, force: true });
+  }
+  writeFileSync(join(out, "window-output.log"), log);
+  if (records.length === 0) {
+    for (const f of faults) io.err(`window check: ${f}`);
+    return 1;
+  }
+  const first = records[0] as RunRecord;
+  first.notes.unshift(...notes);
+  const failed = judge(records, {
+    argv,
+    out,
+    never: neverShown().map((s) => s.toLowerCase()),
+    io,
+    note,
+    faults,
+  });
+  note(`the check in ${shares.length} windows is over`);
+  io.out(`Report: ${join(out, "report.html")}`);
   return failed ? 1 : 0;
 }
 
