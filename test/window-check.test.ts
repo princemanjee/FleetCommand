@@ -24,6 +24,7 @@ import {
   inLook,
   judgePage,
   judgeRun,
+  machineRunOn,
   NOT_JUDGED,
   namesTwice,
   type PageResult,
@@ -1156,5 +1157,15 @@ describe("window check: the report", () => {
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");
+  });
+});
+
+describe("the machine a run was made on", () => {
+  const parts = { system: "Windows 11 Pro", arch: "x64", cpu: "CPU ", cores: 16, bytes: 32 * 1024 ** 3 };
+  test("names the fleet's own name for the computer when given one", () => {
+    expect(machineRunOn({ ...parts, fleetName: "rog" })).toBe("rog: Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+  });
+  test("is the kind and parts alone when no fleet name is given", () => {
+    expect(machineRunOn(parts)).toBe("Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
   });
 });
