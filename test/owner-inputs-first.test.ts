@@ -23,7 +23,7 @@ import {
   runOwnerInputsCommand,
 } from "../src/owner-inputs.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { setExecHandler } from "./herdr-mod-mock.ts";
+import { keepModState, setExecHandler } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modUrl = (f: string) =>
@@ -82,7 +82,9 @@ const ledgerIds = () =>
     .map((r) => (r.data as { id: string }).id);
 
 const WAITS = { ...keep.WAITS };
+let putBack = () => {};
 beforeEach(() => {
+  putBack = keepModState();
   tmp = mkdtempSync(join(tmpdir(), "fc-first-"));
   repo = join(tmp, "repo");
   home = join(tmp, "home");
@@ -130,6 +132,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  // Bun 1.4 shares the modules between the files of a run: the next file must not get this one's backup or program.
+  keep.setBackupForTest(null);
+  putBack();
   Object.assign(keep.WAITS, WAITS);
   if (oldHome === undefined) delete process.env.FLEET_HOME;
   else process.env.FLEET_HOME = oldHome;

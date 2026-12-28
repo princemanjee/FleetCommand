@@ -52,7 +52,10 @@ beforeAll(async () => {
   await load("workspace.js");
   const had = new Map(sharedStore);
   const modState = keepModState();
+  const waits = { ...keep.WAITS };
   putBack = () => {
+    keep.setBackupForTest(null);
+    Object.assign(keep.WAITS, waits);
     sharedStore.clear();
     for (const [k, v] of had) sharedStore.set(k, v);
     modState();
@@ -113,6 +116,15 @@ beforeEach(() => {
     sharedStore.delete(k);
   typed = [];
   refuse = "";
+  // Its own backup, in memory: a file run before this one in the same process may have left a broken one.
+  const inputs: Any[] = [];
+  keep.setBackupForTest({
+    append: async (rec: Any) => {
+      inputs.push(rec);
+    },
+    readAll: async () => ({ inputs, receipts: [] }),
+  });
+  Object.assign(keep.WAITS, { first: 15000, backup: 10000 });
   const core = TERMS.map((t) => ({
     address: t.address,
     name: t.name,
