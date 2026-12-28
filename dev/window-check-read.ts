@@ -14,12 +14,28 @@ export interface Reader {
   read(files: string[]): Promise<Map<string, Read>>;
 }
 
+/**
+ * The Pythons to try, first first. On Windows the one set up for this reader (FleetCommandReader under the local
+ * app-data folder) comes before `python` and `py -3`; PATH is not touched.
+ */
+export function pythonsToTry(
+  platform: string,
+  localAppData: string | undefined,
+): string[][] {
+  if (platform !== "win32") return [["python3"]];
+  const own = localAppData
+    ? [[join(localAppData, "FleetCommandReader", "python.exe")]]
+    : [];
+  return [...own, ["python"], ["py", "-3"]];
+}
+
 /** The Python that has the reader's package, with the reader's file: ready to be given pictures. Or why there is none. */
 function pythonReader(): string[] | { none: string } {
   const file = join(import.meta.dir, "window-check-read.py");
-  for (const python of process.platform === "win32"
-    ? [["python"], ["py", "-3"]]
-    : [["python3"]]) {
+  for (const python of pythonsToTry(
+    process.platform,
+    process.env.LOCALAPPDATA,
+  )) {
     const [cmd, ...pre] = python as [string, ...string[]];
     // With no picture named it loads its models and says "ready".
     const r = spawnSync(cmd, [...pre, file], {

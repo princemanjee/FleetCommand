@@ -16,6 +16,7 @@ import {
   standIn,
   VM_STAT,
 } from "../dev/window-check-preload.ts";
+import { pythonsToTry } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
@@ -1167,5 +1168,19 @@ describe("the machine a run was made on", () => {
   });
   test("is the kind and parts alone when no fleet name is given", () => {
     expect(machineRunOn(parts)).toBe("Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+  });
+});
+
+describe("the Python the text reader tries", () => {
+  test("on Windows its own folder comes before python and py -3", () => {
+    expect(pythonsToTry("win32", "C:\Users\x\AppData\Local")).toEqual([
+      [join("C:\Users\x\AppData\Local", "FleetCommandReader", "python.exe")],
+      ["python"],
+      ["py", "-3"],
+    ]);
+  });
+  test("without the app-data folder, or off Windows, nothing new is tried", () => {
+    expect(pythonsToTry("win32", undefined)).toEqual([["python"], ["py", "-3"]]);
+    expect(pythonsToTry("linux", "/x")).toEqual([["python3"]]);
   });
 });
