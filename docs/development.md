@@ -1594,13 +1594,23 @@ Checks: `bun test test/screen-check.test.ts` (the comparisons and the command, w
 
 ## Window check: the real window on a throwaway fleet (task P30.SS2.SH1.T1)
 
-`bun src/cli.ts window check [--out <folder>] [--page <id>,<id>] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>] [--keep]` (the command `fleetctl window check`, from a source checkout) opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
+`bun src/cli.ts window check [--out <folder>] [--page <id>,<id>] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>] [--split <windows>] [--keep]` (the command `fleetctl window check`, from a source checkout) opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
 
 **Where it runs.** From a source checkout: `bun src/cli.ts window check`. The driver is `dev/window-check.ts`, loaded at run time through `src/window-check-entry.ts` the way the dev commands are; a compiled `fleetctl` holds none of it and says that the check needs a source checkout. The rules and the report are in `src/window-check.ts`, the proofs in `src/window-check-proof.ts`, the pages in `src/window-check-pages.ts`, the check's test of itself in `src/window-check-breaks.ts`.
 
 On Windows the check needs Git for Windows: the second made-up machine is reached with `hc machine add --via`, through `dev/window-check-via.ts`, which runs hc's line under git's `sh`. The picture reader needs Python 3 with `rapidocr_onnxruntime`.
 
 A new proof script finds a program with `findProgram` from `dev/find-program.ts`, never with `sh -c "command -v ..."` alone: `test/window-check-windows.test.ts` fails on that.
+
+**Several windows side by side (`--split <1 to 16>`).** The outer program shares the pages, the frame's buttons and the faults put into the window over that many runs (`dev/window-check-split.ts`). Each has its own fleet, home, core, store and hidden window, and writes what it saw to `window-<n>/record.json`. The outer program then judges all the records at once with the same code as a run of one window, so the frame's row still sees every page. Only the outer run counts for landing, and a window that gave no record fails it.
+
+- **Time** on the Mac Studio (28 cores): 85 minutes in one window, 45 in two, 26 in four, 19 to 20 in six. In six windows the last one to end is the one with the most of the frame's buttons to press.
+- **A page that is late only because of the other windows.** In a split run a page with nothing to show after 3 seconds has a second and a half more; the run's notes name it when it needed them. After that it is a fault as before.
+- **The made-up machines** say the same load in every run (CPU 23%, memory 40 of 100 GB, disk 500 of 1,000 GB): with the computer's real figures a page said "degraded" in one run and not in the next.
+
+**A finding says the same in every run**, or no line of the known-faults file could name it. What changes (a count, a time, the letters the reader made of a text) stands beside it as its `detail`. One cut text is one finding, one number without an expected value is one finding, and a cut text is said of the part of the window it stands in. What goes by the clock is one finding of the frame for all looks: a draw that Herdr stopped and that was drawn again (`draws`), one or two texts of a part that the reader did not find (`reader`), a side list whose slide stopped before its end (`slides`; the check folds and unfolds it, then reads the page).
+
+**A press that fails is done once more**, from the start. Only one that fails twice is a finding; one that worked the second time is in the run's notes.
 
 **The buttons.** After every page was read, each button on it is pressed. With `--page` only those pages' own buttons are (`--press page`); a run of every page also presses what stands around them, once, on a project's page (`--press all`). `--press frame` presses only that, `--press none` nothing, and `--button "mp-dec-*"` only the lines whose name fits, to look again at one that was wrong.
 

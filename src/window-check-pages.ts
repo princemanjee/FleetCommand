@@ -190,6 +190,8 @@ export function pagesFor(o: {
       id: "shipslog",
       title: "Ship's Log",
       go: "fleet-view.shipslog",
+      // Choices of the closed list "All spacedocks".
+      hidden: ["sample-docs · This fleet", "sample-site · sample-pc"],
       // Ticket E3 of the fix plan: "waiting on you" is one number in the Ship's Log, the Mailbox and the Dashboard.
       expect: [
         {

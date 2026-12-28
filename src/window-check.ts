@@ -916,10 +916,10 @@ export function provePage(
       add(
         "picture",
         c,
-        "lights",
-        "the side list opened and stopped before its full width, so its names were cut",
+        "slides",
+        "the side list's slide stopped before its end, between folded and open",
         "narrow",
-        `it stopped at ${c.narrow} of ${SIDE_LIST.open}`,
+        `it stopped at ${c.narrow}: folded is ${SIDE_LIST.folded}, open ${SIDE_LIST.open}`,
       );
     if (c.withheld !== undefined)
       out.push({
@@ -1511,10 +1511,29 @@ const FRAME = [
   "chat",
   "status",
   "lcars-bottom",
-  // No parts of the window: the draws of all of them, and the reading of their pictures.
+  // No parts of the window: the draws of all of them, the reading of their pictures, the columns that slide.
   "draws",
   "reader",
+  "slides",
 ];
+/** What goes by the clock or by the reader, not by the page or the look it met: one finding for all looks. */
+const ANY_LOOK = ["draws", "reader", "slides"];
+/** Puts those findings of the other looks' frame rows into the first look's, each once with every place it was met. */
+export function gatherLooks(rows: PageResult[]): void {
+  const first = rows.find((r) => r.spec.id === "frame");
+  if (first === undefined) return;
+  for (const row of rows) {
+    if (row === first || row.spec.id.split("@")[0] !== "frame") continue;
+    for (const f of row.findings.filter((x) => ANY_LOOK.includes(x.part))) {
+      const have = first.findings.find(
+        (x) => x.part === f.part && x.text === f.text,
+      );
+      if (have === undefined) first.findings.push(f);
+      else if (f.on) have.on = have.on ? `${have.on}; ${f.on}` : f.on;
+    }
+    row.findings = row.findings.filter((x) => !ANY_LOOK.includes(x.part));
+  }
+}
 /** The parts that change with the page but are drawn by the frame's code. */
 const SHARED = ["header", "sidebar"];
 const roleOf = (f: Finding) => f.part.split(" ")[0] as string;

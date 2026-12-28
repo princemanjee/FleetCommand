@@ -863,7 +863,13 @@ export function textsInPicture(
       are: drawn.filter((q) => fewApart(lead, q)),
     };
   });
-  const cut = gone.filter((w) => {
+  // A row hands its text over whole and in parts ("#P1.SS1.SH1.T1 Write the notes" and "Write the notes"), and which of
+  // the two a cut line is taken for goes by where the reader begins the line: it is said of the longer one.
+  const longest = (w: string): string =>
+    gone
+      .filter((q) => plain(q).endsWith(` ${plain(w)}`))
+      .sort((a, b) => b.length - a.length)[0] ?? w;
+  const cutAsRead = gone.filter((w) => {
     const p = plain(w);
     return leads.some(({ dots, lead, are }) => {
       if (!dots && are.some((q) => q !== p)) return false;
@@ -887,6 +893,7 @@ export function textsInPicture(
       return false;
     });
   });
+  const cut = [...new Set(cutAsRead.map(longest))];
   // The end of a text, after letters that are not its beginning, on one line of the picture: something is drawn over
   // its beginning. (Two texts on each other are read as one line of mixed letters, not as two boxes.) A text that
   // wraps, or begins above what is shown, has its end at the start of a line: that is not this.
@@ -938,7 +945,7 @@ export function textsInPicture(
   // The dots may stand in the middle of a line, before the next text on it, and the reader gives two dots or three.
   for (const l of [...(read.whole ?? []), ...lines]) {
     const t = l.text.trim();
-    for (const m of t.matchAll(/[A-Za-z0-9](?:…|\.{2,})(?=\s|$)/g)) {
+    for (const m of t.matchAll(/[A-Za-z0-9](?:\.*…[.…]*|\.{2,})(?=\s|$)/g)) {
       const upTo = t.slice(0, (m.index ?? 0) + 1);
       const lead = plain(upTo);
       if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
@@ -952,7 +959,7 @@ export function textsInPicture(
         return p.length > lead.length && nearIn(p.slice(0, lead.length), lead);
       };
       if (every.some(begins) && !whole.some(begins)) continue;
-      const of = whole.find((w) => {
+      const found = whole.find((w) => {
         const p = plain(w);
         // Four letters are enough where the line is nothing else ("samp..."); after other words, six: the end of
         // a field's hint ("Message the team…") is the first word of many texts.
@@ -965,6 +972,7 @@ export function textsInPicture(
             );
         return false;
       });
+      const of = found === undefined ? undefined : longest(found);
       // Said already, where the text is nowhere whole in the picture; and once for each text.
       const tail = ` (of "${short(of ?? "")}")`;
       if (
@@ -980,7 +988,9 @@ export function textsInPicture(
     cut,
     covered,
     dotted,
-    unseen: gone.filter((w) => !cut.includes(w) && !covered.includes(w)),
+    unseen: gone.filter(
+      (w) => !cut.includes(w) && !cutAsRead.includes(w) && !covered.includes(w),
+    ),
   };
 }
 

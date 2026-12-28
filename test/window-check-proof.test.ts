@@ -569,6 +569,22 @@ describe("window check proofs: the picture is read", () => {
     expect(p.wrong).toEqual([]);
     expect(p.missed).toEqual(["sample-site"]);
   });
+  test("a cut line is said of the row's whole text wherever the reader begins it, and with any dots after it", () => {
+    const title = "Write the install notes for Linux";
+    const row = `#P1.SS2.SH1.T2 ${title}`;
+    const ws = [...words, title, row];
+    const at = (read: string) =>
+      provePicture(
+        { ...good, lines: [...good.lines, line(read, 900, 400, 260)] },
+        { ...o, words: ws, all: ws },
+      ).wrong;
+    const said = [
+      `a text is cut off in the picture, only its beginning is shown: "${row}"`,
+    ];
+    expect(at("#P1.SS2.SH1.T2 Write the inst...")).toEqual(said);
+    expect(at("Write the inst...")).toEqual(said);
+    expect(at("Write the inst.…")).toEqual(said);
+  });
   test("an id cut in the page is seen as cut when the reader takes its 1 for an l and its dots for one", () => {
     const ws = [...words, "cmd-p1.ss1.sh1.t3"];
     const p = provePicture(

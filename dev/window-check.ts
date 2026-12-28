@@ -61,6 +61,7 @@ import { getVersion } from "../src/version.ts";
 import {
   type Capture,
   countRows,
+  gatherLooks,
   heldPasses,
   holdKnown,
   inLook,
@@ -1720,6 +1721,20 @@ local_allowed = false
           c.parts.some(
             (p) => p.part.startsWith("view") && p.marks?.includes("skeleton"),
           );
+        // Windows side by side share the computer: a page that is there before 3 seconds in a check of one window or
+        // two was now and then there just after them in one of six. It has a second and a half more, and the notes say so.
+        if (share !== undefined && second === LIMITS.content && grey(shot)) {
+          const first = shot;
+          while (grey(shot) && Date.now() - from < (second + 1.5) * 1000) {
+            await sleep(200);
+            shot = await take(second, file, from);
+          }
+          if (grey(shot)) shot = first;
+          else
+            note(
+              `${name}: no words after ${first.at} seconds, and there after ${shot.at}, with ${share.of} windows side by side`,
+            );
+        }
         const late = second >= LIMITS.complete && grey(shot);
         while (late && grey(shot) && Date.now() - from < 40_000) {
           await sleep(1000);
@@ -2636,6 +2651,7 @@ local_allowed = false
             {
               part: rule.part,
               name,
+              ...(rule.label === undefined ? {} : { label: rule.label }),
               ...(rule.text === undefined ? {} : { text: rule.text }),
               ...(rule.key === undefined ? {} : { key: rule.key }),
             },
@@ -2654,7 +2670,7 @@ local_allowed = false
               (c) =>
                 !last ||
                 name !== rule.name ||
-                ruleFor(id, step.part, c)?.name === rule.name,
+                ruleFor(id, step.part, c) === rule,
             );
             const control = found[0];
             if (control === undefined && !last && step.maybe) continue;
@@ -2925,6 +2941,7 @@ function judge(
       sameTwice(firstRows, again);
       report.rows.push(...again);
     }
+    gatherLooks(report.rows);
     for (const [id, b] of buttons) {
       const row = report.rows.find((r) => r.spec.id === id);
       if (row === undefined) continue;

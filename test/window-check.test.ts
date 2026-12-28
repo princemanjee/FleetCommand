@@ -20,6 +20,7 @@ import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
+  gatherLooks,
   inLook,
   judgePage,
   judgeRun,
@@ -610,7 +611,7 @@ describe("window check: green only when everything was proven", () => {
 
   test("a side list that stopped before its full width is one fault of the frame, with no width in its words", async () => {
     const f = row(proven(good, { narrow: 155 }))[0]?.findings.find((x) =>
-      x.text.startsWith("the side list opened and stopped"),
+      x.text.startsWith("the side list's slide stopped"),
     );
     expect(f?.text).not.toMatch(/\d/);
     expect(f?.detail).toContain("155");
@@ -626,6 +627,37 @@ describe("window check: green only when everything was proven", () => {
     expect(bar).toContain(
       `LEFT = { id: "mp-sidebar-col", open: ${SIDE_LIST.open}, rail: ${SIDE_LIST.folded},`,
     );
+  });
+
+  test("what goes by the clock is one finding for all looks; a look's own faults stay in its row", () => {
+    const f = (part: string, on: string) => ({
+      rule: "picture" as const,
+      second: 10,
+      part,
+      text: `${part} fault`,
+      on,
+    });
+    const of = (id: string, findings: PageResult["findings"]): PageResult => ({
+      spec: { id, title: id, go: "" },
+      captures: [],
+      findings,
+      proven: [],
+    });
+    const rows = [
+      of("frame", [f("slides", "Plan")]),
+      of("bugs", []),
+      of("frame@plain", [f("slides", "Board"), f("status", "Board")]),
+      of("frame@dark", [f("draws", "Map")]),
+    ];
+    gatherLooks(rows);
+    expect(
+      rows.map((r) => r.findings.map((x) => `${x.part}: ${x.on}`)),
+    ).toEqual([
+      ["slides: Plan; Board", "draws: Map"],
+      [],
+      ["status: Board"],
+      [],
+    ]);
   });
 
   test("a draw that was stopped and drawn again is one fault of the frame; a page that stays broken keeps its own", () => {

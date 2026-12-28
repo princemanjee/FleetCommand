@@ -28,6 +28,8 @@ export interface Control {
 export interface Step {
   part: string;
   name: string;
+  /** What stands on it, in part, where its name goes by its place. */
+  label?: string;
   text?: string;
   key?: string;
   /** Seconds before the next press. */
@@ -170,12 +172,17 @@ export function findControl(
 }
 export function findAll(
   parts: Part[],
-  step: { part: string; name: string },
+  step: { part: string; name: string; label?: string },
 ): Control[] {
+  const { label } = step;
   return parts
     .filter((p) => roleOf(p.part) === step.part)
     .flatMap((p) => p.controls ?? [])
-    .filter((c) => named(step.name, c.name));
+    .filter(
+      (c) =>
+        named(step.name, c.name) &&
+        (label === undefined || Boolean(c.label?.includes(label))),
+    );
 }
 
 /**
@@ -384,7 +391,7 @@ export function badRules(rules: ButtonRule[] = RULES): string[] {
   const seen = new Set<string>();
   for (const r of rules) {
     const id = `${r.page}, ${r.part}: ${r.name}`;
-    const key = `${id}|${r.text ?? ""}|${r.key ?? ""}|${JSON.stringify(r.first ?? [])}`;
+    const key = `${id}|${r.label ?? ""}|${r.text ?? ""}|${r.key ?? ""}|${JSON.stringify(r.first ?? [])}`;
     if (seen.has(key)) out.push(`${id} is written twice`);
     seen.add(key);
     if (!/\S/.test(r.what) || !/\S/.test(r.see))
@@ -1280,7 +1287,10 @@ const taskPanel = [
   at("view", "mp-card-P1.SS2.SH1.T3"),
   at("chat", "mp-tp-tab-overview"),
 ];
-const waste = [at("sidebar", "mp-act-dash"), at("view", "mp-dk-t7")];
+const waste = [
+  at("sidebar", "mp-act-dash"),
+  at("view", "mp-dk-t*", { label: "Dollars wasted" }),
+];
 const FRAME: ButtonRule[] = [
   // ---- the icons at the left
   opens("tasks-page", "Tasks", "tasks-page"),
@@ -4281,17 +4291,20 @@ const MORE_OF_PAGES: ButtonRule[] = [
   ]),
   on("dashboard")(
     "view",
-    "mp-dk-t7",
+    "mp-dk-t*",
     'The tile "Dollars wasted"',
     "The failures that cost money.",
     { opens: "waste" },
+    // The tiles are numbered by their place, and "Spend today" is there only until the router's spend is read.
+    { label: "Dollars wasted" },
   ),
   on("dashboard")(
     "view",
-    "mp-dk-t8",
+    "mp-dk-t*",
     'The tile "Not landed"',
     "A notice says that all of it has landed.",
     { shows: ["Everything accepted has landed."] },
+    { label: "Not landed" },
   ),
   choice(
     "dashboard",
