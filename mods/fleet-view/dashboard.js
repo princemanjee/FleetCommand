@@ -310,9 +310,10 @@ function startReply(cx, it) {
 // Each draw asks for the waiting and the newly finished tasks; picking and sorting them out of every task took a third of the
 // time a draw may take (task P30.SS1.SH1.T13). Kept with the task list they are of, for a minute.
 const PICKED = new WeakMap();
-const UNSEEN = { done: "Reported done", blocked: "Reported blocked", failed: "Reported failed", message: "Did not get a chat line" };
+// Short: the row has little room, and the Task's title comes after it.
+const UNSEEN = { done: "Done", blocked: "Blocked", failed: "Failed", message: "Missed a chat line" };
 const unseenRow = ({ x, p }, m) => ({ key: `u:${p.slug}:${x.id}${m.kind === "message" ? `:${m.id}` : ""}`, dot: m.kind === "done" ? WARN : BAD, name: x.agent || "–", p, live: null, ts: m.at, taskId: x.id,
-  text: `${UNSEEN[m.kind] ?? "Reported"} · #${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
+  text: `${UNSEEN[m.kind] ?? m.kind} · #${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
 function pickedTasks(P) {
   const copies = taskCopies(P), had = PICKED.get(copies);
   if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;

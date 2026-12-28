@@ -53,9 +53,9 @@ describe("Finished, not looked at", () => {
   it("lists each Task with what it said and since when, the longest wait first", () => {
     const rows = unseen([project(PLAN)]);
     expect(rows.map((r: Mod) => r.text)).toEqual([
-      "Reported blocked · #T2 Refit",
-      "Did not get a chat line · #T2 Refit",
-      "Reported done · #T1 Paint",
+      "Blocked · #T2 Refit",
+      "Missed a chat line · #T2 Refit",
+      "Done · #T1 Paint",
     ]);
     // The age beside a row is counted from the report.
     expect(rows[2].ts).toBe(PLAN[0].unhandled[0].at);

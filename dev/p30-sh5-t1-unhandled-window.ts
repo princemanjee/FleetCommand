@@ -199,6 +199,14 @@ function feed() {
     os: "x",
     watcher: { lastPassAt: new Date().toISOString() },
   });
+  put(`spend/${here}._.panel`, {
+    ok: true,
+    json: {
+      day: new Date().toISOString().slice(0, 10),
+      total: { requests: 0, input: 0, output: 0, cost_usd: 0 },
+      ...{ by: {}, ships: [] },
+    },
+  });
   // Nothing used: without an answer the window counts the prompts in this machine's own files.
   put(`spend/${here}._.usage`, {
     ok: true,
@@ -363,7 +371,10 @@ try {
   await setItem(repo, other, { status: "doing" });
   await appendEvent(repo, {
     kind: "ship.dispatch",
-    data: { task, class: "claude-code", kind: "build" },
+    data: {
+      ...{ task, class: "claude-code", kind: "build" },
+      name: `cmd-${task.toLowerCase()}`,
+    },
   });
   await appendEvent(repo, {
     kind: REPORT_KIND,
