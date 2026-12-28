@@ -90,7 +90,7 @@ export function projectSummary(dock, now = Date.now()) {
   const openOf = (id) => arr(reports.get(str(id))?.open);
   const lastOf = (id) => reports.get(str(id))?.last ?? null;
 
-  // What waits on the Fleet Admiral: the open decisions put to him, and nothing else. Finished work is the First Mate's to
+  // What waits on the Fleet Admiral: the open decisions put to them, and below the blocked outside work. Finished work is the First Mate's to
   // check and accept, proved (task P30.SS2.SH4.T6) or not (task P29.SS2.SH1.T1).
   const admiral = [];
   const unproved = [], proved = [];
@@ -116,6 +116,11 @@ export function projectSummary(dock, now = Date.now()) {
     const open = openOf(id);
     const c = liveByTask.get(id);
     const title = str(t.title) || id;
+    // Outside work, such as a release, is the owner's to unblock; the Decisions page lists it (counts.js waitsOnOwner).
+    if (t.status === "blocked" && !decided.has(id) && waitsOnOwner(t, items, now)) {
+      admiral.push({ kind: "blocked", id, task: id, text: title, title: t.blocked_reason ? `Blocked: ${str(t.blocked_reason)}` : "Blocked, no reason given" });
+      continue;
+    }
     if (t.status === "blocked" && !decided.has(id)) {
       other.push({ kind: "blocked", id, title, text: t.blocked_reason ? `Blocked: ${str(t.blocked_reason)}` : "Blocked, no reason given" });
       continue;
@@ -270,7 +275,8 @@ export const projectsWord = (n) => plural(n, "project");
 /** The one line under a project's name, in plain words. */
 export function headline(state, { admiral = [], working = [], other = [], next = null } = {}) {
   if (state === "admiral") {
-    return `Waiting on you: ${plural(admiral.length, "decision")}`;
+    const b = admiral.filter((a) => a.kind === "blocked").length, d = admiral.length - b;
+    return `Waiting on you: ${[d && plural(d, "decision"), b && plural(b, "blocked Task")].filter(Boolean).join(", ")}`;
   }
   if (state === "working") return `Working on ${working[0].title}${working.length > 1 ? ` and ${plural(working.length - 1, "more Task")}` : ""}`;
   if (state === "waiting") return `Waiting: ${other[0].title}`;
@@ -400,7 +406,7 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
-import { isDecision, isClosedDuplicate, provedForOwner } from "./counts.js";
+import { isDecision, isClosedDuplicate, provedForOwner, waitsOnOwner } from "./counts.js";
 import { waitsOnMe } from "./decisionspec.js";
 import { planView, pickPlaces, priorityOf } from "./planedit.js";
 import { agentWord, doesText } from "./crew.js";

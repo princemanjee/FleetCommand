@@ -1035,11 +1035,13 @@ An agent's state has one word everywhere, from one table: `AGENT_WORDS` and `age
 | stopped on an error | Its terminal reports an error. |
 | starting | It was just launched and has said nothing yet. |
 | stopped responding | Its terminal is there without a sign of life: only a shell is left in it, or its state is unknown. |
-| finished | It runs, does not work, and it reported its Task done (the Task may still wait for the owner). A turn that ended is not enough. This replaces the rule of plan task 159, which docked an idle agent on the map as finished. |
+| finished | It runs, does not work, and it reported its Task done (the Task may still wait for the supervisor's check). A turn that ended is not enough. This replaces the rule of plan task 159, which docked an idle agent on the map as finished. |
 | asleep | The watcher put it to sleep. |
 | ended | Its terminal is closed. |
 
-No word stands for two of these, and only "working" is in a number of working agents. A Task that is blocked is a separate matter: the map says "Task blocked, waits on you" under the agent's name, in its bar and in the header.
+No word stands for two of these, and only "working" is in a number of working agents. Ended agents are in no count. A Task that is blocked is a separate matter: the map says "Task blocked" under the agent's name, in its bar and in the header, and beside it how many things wait on the owner. An agent that asks a question does not make its Task wait on the owner either; the rule for that is under "What waits on you" below.
+
+A place with no running agent says "None running, 3 ended." when agents ran there, and "No agents yet." only when none did (`noneRunningText` in `projectactivity.js`: the Overview and the map). The map counts from the messages the window has already read, so it starts no program. When some projects' messages are not read, it says "at least", or only "No agent is running."
 
 Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
 
@@ -1927,7 +1929,7 @@ The watcher runs `autoUnblockPass` (`src/auto-unblock.ts`) on every registered r
 - A blocked task with no decision is held and answered (`holdBlockedTasks`), and a decision already open (held earlier, or on another machine) that `autoApproveSkip` passes is answered with its recommended option, in `AUTO_WORDS`. The answer reopens the task.
 - Where the task's isolated copy is on this machine, its agent gets an inbox line to carry on; with no terminal running, `fleetctl dispatch <task>` is started again, at most 3 times a task. A core that does not answer is tried on the next pass. What was followed up is kept in `.fleet/ledger/auto-unblock.json`.
 - A Task in review that `settleReviews` leaves waiting is queued for the supervisor as a wake (`review-queue-<repo>-<task>`), once. No decision is held for it.
-- The Decisions page applies the same rule while drawing (`routedHold`, `routedTask` in `mods/fleet-view/decisionspec.js`): such holds, blocked tasks with only the fixed options, and Tasks in review are neither listed nor counted. Outward work is.
+- The Decisions page applies the same rule while drawing (`routedHold` in `mods/fleet-view/decisionspec.js`, `waitsOnOwner` in `counts.js`): such holds, blocked tasks with only the fixed options, and Tasks in review are neither listed nor counted. Outward work is.
 
 - A task blocked on something outside the fleet is left alone (task P10.SS1.SH1.T86, `blockedOutside` in `src/outside-block.ts`): no decision is held on it and no fallback decision on it is answered. That is a blocked task whose plan entry has a reason (`fleetctl plan block <id> --reason "..."`), or whose agent's latest report is `blocked` or `paused` with no `resolved` for that report's key.
 
@@ -4433,6 +4435,7 @@ Proof in the real window, hidden: `bun dev/p30-t21-proof-answer-window.ts <out>`
 On 24 Dec the pages of the rebuild loaded well and said wrong things: "Needs you 72" and "Not landed 171" with no question open and nothing waiting to land, 1389 Tasks in a plan of 762, agents that had ended weeks before. Each number now has one rule and one place.
 
 - **Needs you** (`counts.js` `waitsOnYou`, `needsYouItems`, `needsYouTotal`; `lib.js` `needsYouNow`). A question somebody asked and an approval, not answered, done or snoozed, plus the Decisions page's own number. Left out: notices of the watcher, the Director, Herdr and fleetctl, plain messages, Tasks in review (the supervisor's to look at), a message that names a decision (the Decisions page counts that decision while it is open) and an approval that has a decision. The activity bar, the Mailbox's header, the LCARS bar and the Dashboard's tile all show this one sum. A click on the tile lists exactly what it counts, decisions among them. The Mailbox opens on "Needs you", with a line that opens the Decisions page; "All open" lists everything else that is not done.
+- **What waits on you in a plan** (`counts.js` `waitsOnOwner`, task P30.SS2.SH4.T6). Two things: an open question held for the owner, and a blocked Task about outside work, such as a release, that no open question is about (task P10.SS1.SH1.T74). Any other blocked Task, a finished Task and a question that a level below holds do not. Tasks, Decisions, Projects, the Overview, the Dashboard, the map, the LCARS bar and the notice all use this one function or the number made with it. `bun test test/p30-r6-counts.test.ts` checks it.
 - **Not landed** is the landing queue itself. The watcher puts it in each project's `listing` value (`landing`, from `landingRows` in `src/land.ts`; `[]` when nothing waits). The `dock` value holds the landing records, and one whose end was never recorded stayed there for good. From a watcher older than this, only an accepted Task that is not done and whose landing moved within a day counts.
 - **Tasks** (`counts.js` `isDecision`, `tasksOnly`; `planmodel.js` `isTaskItem`). A decision kept in the plan has a Task's level and is no Task: the Plan page, the board, the Overview, the Tasks counts and `taskSets` leave it out (`taskSets().held` holds the open ones). A Task accepted with the words "Closed as a word-for-word duplicate ..." is not counted as done anywhere (`isClosedDuplicate`; `duplicate:done` in the summary's counts).
 - **Agents** (`livepages.js` `liveAgentRow` `ended`, `lib.js` `listedAgents`, `agentsOf`). An agent is listed while a terminal runs it, while it sleeps, or for five minutes after it was sent out. Its last report no longer keeps it there.

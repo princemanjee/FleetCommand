@@ -12,7 +12,7 @@
 // kanban and actions (Chat, Assign task, Open, Start/Stop). Drag a ship: Mothball Yard = stop, Neutral Zone = start /
 // resume, onto another ship = hand over the current task (always confirmed; demo mode only toasts).
 // Keys (workspace.js onKey → mapKey): Tab / arrows cycle ships, Enter opens the card, Esc closes, c chat, t task, o open.
-import { compareTasks } from "./counts.js";
+import { compareTasks, waitsOnOwner } from "./counts.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run, settings } from "herdr";
@@ -25,7 +25,10 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
+  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents,
+  FIRST_MATE, eventsRead, needsYouNow } from "./lib.js";
+import { agentsThatRan, noneRunningText } from "./projectactivity.js";
+import { noteRoom, noteState } from "./updatenote.js";
 import { openForm } from "./form.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
@@ -60,9 +63,11 @@ const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
 // ship that starts stands where it will work.
 // A ship whose Task is blocked says that too, whatever its terminal does.
 export const says = (f) => (f.say ? wordText(f.say) : `${wordText(f.word)}${f.state === "blocked" ? " · Task blocked" : ""}`);
-/** "2 Tasks blocked", for the header and the counts bar. Only an open question waits on the owner (task P30.SS2.SH4.T6). */
+// Herdr's "Updated to" note (updatenote.js) covers the map's bottom right corner, 25 px high; in the LCARS look it sits below the map.
+const noteLift = () => (shared("layout") !== "fleet-view-lcars" && noteRoom(noteState()) > 0 ? 22 : 0);
+/** "2 Tasks blocked", for the header and the counts bar. What waits on the owner is said beside it, as every page counts it (task P30.SS2.SH4.T6). */
 const blockedLabel = (n) => (n === 1 ? "Task blocked" : "Tasks blocked");
-const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", asks: WARN, error: BAD, starting: IDLE_C, silent: BAD, unheard: BAD };
+const STATE_C = { blockedT: BAD, owner: WARN,working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", asks: WARN, error: BAD, starting: IDLE_C, silent: BAD, unheard: BAD };
 const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 5 };
 const inFilter = (f) => !S.filter || (S.filter === "__loose" ? Boolean(f.p.loose) : f.p.slug === S.filter);
 const zoneOf = (state) => (state === "stopped" ? "idle" : state);
@@ -112,9 +117,31 @@ async function load(beat) {
   }
   return out;
 }
+/**
+ * How many agents ended, for a map without a ship: { n, all }, by the rule of the Overview's line (projectactivity.js): the ones
+ * the record of a project names, and the ones the crew and the past ships know (task P30.SS2.SH4.T6: "No agents yet" stood beside
+ * three that ended). Only messages this window has read are looked at, so no program starts; `all` is false when some are not read.
+ */
+export function endedAgents(projects) {
+  const { past, all: ships } = mapShipFacts(projects);
+  if (ships.length) return { n: 0, all: true };
+  const names = new Set();
+  // The First Mate is one agent, whichever project's record names it.
+  const add = (p, name) => names.add(name === FIRST_MATE ? name : `${String(p?.name).toLowerCase()}\0${name}`);
+  let all = true;
+  for (const p of arr(projects)) {
+    const events = eventsRead(p.slug);
+    if (!events) { all = false; continue; }
+    for (const a of agentsThatRan({ events }, p)) add(p, a);
+  }
+  for (const f of past) add(f.p, f.a.name);
+  for (const r of crewNow(projects).ended) add(r.p, r.a.name);
+  return { n: names.size, all };
+}
 function refresh(cx) {
   runRefresh(S, cx, async (cx, beat) => {
     try { S.projects = await load(beat); } catch {}
+    try { S.ended = endedAgents(S.taskProjects ?? S.projects); } catch {}
     S.at = Date.now();
     cx.notify();
   }, { silentMs: liveUsable() ? 10000 : 60000 });
@@ -623,7 +650,7 @@ function chips(t, all) {
 function countsBar(t, by, extra, nb = 0, least = "") {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
-  const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
+  const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("owner", "waiting on you"), part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
@@ -687,7 +714,7 @@ function pastPanel(t, past) {
 }
 function legend(t) {
   if (!S.legend) {
-    return panel(t).id("mp-map-legend-open").absolute().bottom(T.sp.lg).right(T.sp.lg).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().cursor_pointer()
+    return panel(t).id("mp-map-legend-open").absolute().bottom(T.sp.lg + noteLift()).right(T.sp.lg).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().cursor_pointer()
       .on_mouse_down("left", stopDown).on_click((_e, cx) => { S.legend = true; cx.notify(); })
       .child(iconEl("map", t.muted, 12)).child(div().text_size(T.text.xs).text_color(t.muted).child("Legend"));
   }
@@ -695,7 +722,7 @@ function legend(t) {
     .child(div().flex_none().size(T.dot).rounded_full().bg(ZONES[z].color))
     .child(div().w(112).flex_none().text_size(T.text.xs).font_medium().text_color(t.foreground).child(ZONES[z].place))
     .child(div().text_size(T.text.xs).text_color(t.muted).child((z === "rea" ? reaMeaning() : ZONES[z].meaning)));
-  return v_flex().id("mp-map-legend").absolute().bottom(T.sp.lg).right(T.sp.lg).w(330).p(T.sp.md).gap(T.sp.xxs).rounded(T.r.panel)
+  return v_flex().id("mp-map-legend").absolute().bottom(T.sp.lg + noteLift()).right(T.sp.lg).w(330).p(T.sp.md).gap(T.sp.xxs).rounded(T.r.panel)
     .bg(alpha(t.surface, "eb")).border_1().border_color(t.border).shadow_md().on_mouse_down("left", stopDown)
     .child(h_flex().items_center().pb(T.sp.xs)
       .child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child("Where ships go"))
@@ -727,7 +754,7 @@ export function blockedObjects(t, G, list) {
   const [x0, y0, x1, y1] = ZONES.blocked.rect;
   const L = G.ox + x0 * G.iw, Tp = G.oy + y0 * G.ih + (S.blkTop ?? 0);
   let Wr = (x1 - x0) * G.iw, Hr = Math.max(60, (y1 - y0) * G.ih - (S.blkTop ?? 0));
-  const lgL = G.W - (S.legend ? 330 : 90) - T.sp.lg - 8, lgT = G.H - (S.legend ? 240 : 44) - T.sp.lg - 8;
+  const lgL = G.W - (S.legend ? 330 : 90) - T.sp.lg - 8, lgT = G.H - (S.legend ? 240 : 44) - T.sp.lg - 8 - noteLift();
   // They step left of the legend whenever there is room for two objects, else above it; and never past the map's right edge.
   if (L + Wr > lgL && Tp + Hr > lgT) { if (lgL - L >= 150) Wr = lgL - L; else Hr = Math.max(40, lgT - Tp); }
   Wr = Math.max(60, Math.min(Wr, G.W - 8 - L));
@@ -747,7 +774,7 @@ export function blockedObjects(t, G, list) {
     const held = it.x.hold != null, proj = holdersText(it);
     return v_flex().id(`mp-map-bo-${i}`).absolute().left(Math.round(mid - lw / 2)).top(Math.round(top)).w(lw).items_center().cursor_pointer()
       .on_mouse_down("left", stopDown)
-      .tooltip(`Blocked\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
+      .tooltip(`${waitsOnOwner(it.x, it.p?.planItems ?? it.p?.tasks) ? "Blocked · waiting on you" : "Blocked"}\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
@@ -958,12 +985,14 @@ export function mapView(ws, t, cx) {
   const lost = unheardOf(crewNow(S.projects));
   if (lost.length) by.unheard = lost.length;
   by.blockedT = nBlocked;
+  by.owner = needsYouNow() ?? 0; // the badge's own number: a part not read yet is not said as 0
+  const yours = by.owner ? ` · ${by.owner} waiting on you` : "";
   zc.blockedTasks = blockedShown.length;
   // "At least" while a plan is here in part only (task P30.SS1.SH1.T60).
   const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
   const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
   zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${planAge ? ` · ${planAge}` : ""}` : "No agents";
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `No agents${yours}`;
   // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
   if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
@@ -1069,7 +1098,7 @@ export function mapView(ws, t, cx) {
       .child(panel(t).px(T.pad.card).h(T.h.row).items_center().text_size(T.text.sm).text_color(t.muted).child("Hailing the fleet…"))))
     .when(S.at > 0 && all.length === 0, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
       .child(panel(t).p(T.pad.cardRoomy).gap(T.sp.lg).items_center().on_mouse_down("left", stopDown)
-        .child(div().text_size(T.text.sm).text_color(t.muted).child(past.length ? `No agent is running · ${past.length} ended` : "No agents yet."))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(noneRunningText(S.ended?.n ?? 0, S.ended?.all ?? false)))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all)))
     .child(countsBar(t, by, all.length - shown.length, nBlocked, least))

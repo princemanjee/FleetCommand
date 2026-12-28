@@ -45,14 +45,15 @@ export function startNotifier(cx) {
 const waits = (it) => it.kind === "task" || waitsOnYou(it);
 /**
  * What the notice says of several new items. Only what waits for an answer is said to need you, as every "Needs you" counts it: a
- * plain message, one about a decision the Decisions page holds, and a blocked Task do not (task P30.SS2.SH4.T6).
+ * blocked Task about outside work does (`owner`, counts.js waitsOnOwner); a plain message, one about a decision the Decisions page
+ * holds, and any other blocked Task do not (task P30.SS2.SH4.T6).
  */
 export function newsTitle(news) {
-  const n = news.filter((it) => it.kind !== "task" && waitsOnYou(it)).length, b = news.filter((it) => it.kind === "task").length, m = news.length - n - b;
+  const n = news.filter((it) => (it.kind === "task" ? it.owner : waitsOnYou(it))).length, b = news.filter((it) => it.kind === "task" && !it.owner).length, m = news.length - n - b;
   return [n && `${n} new item${n === 1 ? " needs" : "s need"} you`, b && `${b} Task${b === 1 ? "" : "s"} blocked`, m && `${m} new message${m === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
 }
 /** The title of a notice about one item. A Task without an agent is named as a Task, never "unassigned". */
-export const oneTitle = (one) => (one.kind === "task" ? (one.from && one.from !== "unassigned" ? `${one.from} is blocked` : "A Task is blocked")
+export const oneTitle = (one) => (one.kind === "task" && one.owner ? "A blocked Task waits on you" : one.kind === "task" ? (one.from && one.from !== "unassigned" ? `${one.from} is blocked` : "A Task is blocked")
   : one.kind === "ask" ? `${one.from} asks you` : one.kind === "approval" ? `${one.from} needs your approval` : `Message from ${one.from}`);
 
 // What was written this long before the last look may reach the window only after it (a watcher's pass, a slow machine).

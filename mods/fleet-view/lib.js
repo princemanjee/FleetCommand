@@ -4186,6 +4186,14 @@ export function chatNote(slugs, lines = true, now = new Date()) {
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
+/** The messages of a project this window has read, as its own page lists them; null when it has read none yet. Asks no program. */
+const SHOWN_EVENTS = new WeakMap(); // the same list again for the same read, so what is made of it is kept
+export function eventsRead(slug) {
+  const all = LAST_EVENTS.get(slug);
+  if (!all) return null;
+  if (!SHOWN_EVENTS.has(all)) SHOWN_EVENTS.set(all, all.filter((e) => !e.brief));
+  return SHOWN_EVENTS.get(all);
+}
 // The chat's records of a spacedock on this machine, read from its chat-only file (task P10.SS1.SH1.T176: the owner,
 // 19 Dec 15:54, "chat window is empty AGAIN.. when are we going to have apermenant fix for this??"). fleetctl writes
 // every message, approval and Ship report to `.fleet/ledger/chat.jsonl` as it writes the ledger, and keeps that file

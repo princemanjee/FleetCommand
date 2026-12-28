@@ -23,7 +23,8 @@ import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
+import { waitsOnOwner } from "./counts.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, useLiveChoices, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
@@ -542,7 +543,7 @@ export function build(projects, sel = ALL_FLEETS) {
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
     // Task P10.SS1.SH1.T74: with only the fixed options to offer it is fleetctl's to unblock; outward work is listed.
-    if (d) d.also.push(it); else if (!routedTask(it.x)) g.plan.push(it);
+    if (d) d.also.push(it); else if (waitsOnOwner(it.x)) g.plan.push(it);
   }
   // A task in review (ready for review) is never a decision: it is in the First Mate's review queue (task
   // P10.SS1.SH1.T74, src/auto-unblock.ts).

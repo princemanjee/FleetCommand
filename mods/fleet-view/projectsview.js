@@ -564,15 +564,15 @@ function projectCard(t, r) {
         .child(iconEl("alert", WARN, 14))
         .child(div().text_size(T.text.sm).font_semibold().text_color(WARN).child("Waiting on you"))
         .child(div().flex_1())
-        .when(r.admiral.some((a) => a.kind === "decision"), (e) => e.child(div().id(`${id}-dec`).flex_none().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+        .when(r.admiral.length > 0, (e) => e.child(div().id(`${id}-dec`).flex_none().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); openDecisions(); })
           .child("Open Decisions"))))
       .children(r.admiral.map((a, i) => h_flex().id(`${id}-you-${i}`).gap(T.sp.md).items_start()
-        .child(div().flex_none().pt(T.sp.xxs).child(badge("Decision", WARN)))
+        .child(div().flex_none().pt(T.sp.xxs).child(badge(a.kind === "blocked" ? "Blocked" : "Decision", WARN)))
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(wrapText(t, a.text, { weight: "medium" }))
-          .when(Boolean(a.kind === "decision" && a.title && a.title !== a.text), (e) => e.child(wrapText(t, `for ${a.title}`, { color: t.dim, size: T.text.xs })))))));
+          .when(Boolean(a.title && a.title !== a.text), (e) => e.child(wrapText(t, a.kind === "blocked" ? a.title : `for ${a.title}`,{ color: t.dim, size: T.text.xs })))))));
   }
   // A saved card keeps only the first items of each list; it still counts them all.
   const nWorking = r.counts?.working ?? r.working.length;

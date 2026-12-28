@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
+import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { asksForYes } from "./onechat.js";
 import { T } from "./tokens.js";
@@ -212,6 +212,7 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
     const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
     const key = keyOf.get(slug) ?? slug;
     items.push({ id: `${key}:task:${x.id}:${x.status}`, legacy: `${slug}:task:${x.id}:${x.status}`, slug, proj: key === slug ? proj : { ...proj, conversation: true }, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
+      owner: waitsOnOwner(x, proj.planItems ?? proj.tasks), // the notice says so; the Decisions page counts it
       text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
   }
   if (demo()) items.push(...demoExtras(projs));

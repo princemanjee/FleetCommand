@@ -6,7 +6,7 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
-import { heldBelow, taskWaits } from "./counts.js";
+import { heldBelow, taskWaits, waitsOnOwner } from "./counts.js";
 import { holderName } from "./decisionspec.js";
 import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
@@ -32,15 +32,15 @@ export function proofWords(proof) {
 const firstPart = (s) => String(s ?? "").trim().split(/[;.](?:\s|$)/)[0].trim();
 /**
  * A task's state in the owner's words, from its plan record. One in progress is only started: `taskNow` says whether anyone works
- * on it. `items`: its plan, to say what a waiting one waits for. Only an open question put to the owner is "waiting on you": a
- * blocked Task said it too, so the pages gave three numbers for one plan (task P30.SS2.SH4.T6).
+ * on it. `items`: its plan, to say what a waiting one waits for. "waiting on you" is said by counts.js waitsOnOwner alone: every
+ * blocked Task said it, so the pages gave three numbers for one plan (task P30.SS2.SH4.T6).
  */
 export function taskState(item, items = null) {
   const status = item?.status;
   if (status === "done") return "done";
   if (item?.accepted) return "accepted";
   if (item?.hold && item.hold.state !== "answered" && heldBelow(item)) return `waiting on ${holderName(item.hold)}`;
-  if (item?.hold?.state === "open") return "waiting on you";
+  if (waitsOnOwner(item, items)) return item.blocked_reason && !item.hold ? `waiting on you: ${firstPart(item.blocked_reason)}` : "waiting on you";
   switch (status) {
     case "backlog":
     case "todo":

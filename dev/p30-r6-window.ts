@@ -1,9 +1,10 @@
 // Task P30.SS2.SH4.T6 proof: the real Herdr window, hidden, with a made-up project, a Herdr home, a fleet home and a
 // herdr-core of its own, and a store in this program's memory (test/fake-live-store.ts). Nothing of the owner's is touched.
 // The plan is the one of dev/t72-hand-block-window.ts (two Tasks blocked by hand, one blocked by its agent, one with an open
-// decision, one ready), with a finished Task whose proof was made and a started one whose proof was refused.
+// decision, one ready), with a finished Task whose proof was made, a started one whose proof was refused, one that comes after
+// it, and one blocked about outside work, which waits on the owner (task P10.SS1.SH1.T74).
 //   1. Tokens & Access with 33 made-up secrets while fleetctl takes SLOW_MS for each answer, and once it answers.
-//   2. Every count of what waits on the owner, on each page, in both looks: one open decision, so 1.
+//   2. Every count of what waits on the owner, on each page, in both looks: an open decision and the outside work, so 2.
 //   3. The dollars wasted on a machine without a failure log: the other machine's total, from the store.
 //   4. A new message and a Task newly blocked by hand: what the notice says.
 //   5. (`--steps 5`) A fleet without any project.
@@ -388,7 +389,10 @@ try {
   const ready = add("Polish the bridge (ready to start)");
   const finished = add("Clean the lamps (finished, its proof was made)");
   const refused = add("Mend the sail (reported done, its proof was refused)");
-  add(`Hoist the sail (comes after ${refused})`);
+  const later = add(`Hoist the sail (comes after ${refused})`);
+  fc("plan", "set", later, "--after", refused);
+  const outside = add("Release the star charts (blocked, outside work)");
+  fc("plan", "block", outside, "--reason", "the printer waits for your go");
   for (const id of [started, finished, refused]) fc("plan", "start", id);
   fc("plan", "block", byHand);
   fc("plan", "block", withReason, "--reason", "the galley parts are late");
@@ -479,8 +483,8 @@ try {
       }
       const s = shared();
       check(
-        s["mp.decisions"]?.n === 1 && (s["mp.mailboxN"] ?? 0) === 0,
-        `one decision waits: decisions ${s["mp.decisions"]?.n}, the Mailbox's own part ${s["mp.mailboxN"]}`,
+        s["mp.decisions"]?.n === 2 && (s["mp.mailboxN"] ?? 0) === 0,
+        `one question and one blocked Task about outside work wait: decisions ${s["mp.decisions"]?.n}, the Mailbox's own part ${s["mp.mailboxN"]}`,
       );
       if (STEPS.includes("4")) {
         note("---- 4. the notice");
@@ -494,7 +498,12 @@ try {
           "--from",
           "first-mate",
         );
-        fc("plan", "block", tag === "plain" ? ready : started);
+        // Plain: a Task that does not wait on the owner. LCARS: one about outside work, which does.
+        fc(
+          "plan",
+          "block",
+          tag === "plain" ? ready : add("Publish the star map"),
+        );
         pass();
         await until(
           () => (shared()["mp.notice"]?.at ?? 0) > had,
