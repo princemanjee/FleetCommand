@@ -27,7 +27,7 @@ import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
-import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
+import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend, usageOf, usageRev } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
@@ -146,15 +146,15 @@ export function usageIn(reports, sel) {
 }
 function refreshUsage(cx) {
   const sel = ALL;
-  if (demo() || !usageReadDue(U, sel)) return;
+  // The reports are the ones the money is made of (spendview.js usageOf): a newer one there is drawn here too, with no program started.
+  const newer = !liveJoined() && U.rev !== usageRev() && !(U.busy && Date.now() - Number(U.busy) < USAGE_STALE);
+  if (demo() || !(newer || usageReadDue(U, sel))) return;
   U.busy = Date.now();
   cx.spawn(async (cx) => {
     try {
       const names = usageFleets(await loadFleetChoices());
-      const got = await Promise.all(names.map(async (fleet) => {
-        const r = liveJoined() ? liveSpendRead(fleet, "usage") : await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
-        return r.ok && r.json ? r.json : null;
-      }));
+      const got = await Promise.all(names.map((fleet) => usageOf(fleet, USAGE_EVERY)));
+      U.rev = usageRev();
       const ok = got.filter(Boolean);
       if (ok.length) { usageIn(ok, sel); cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute

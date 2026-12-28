@@ -111,6 +111,31 @@ describe("Spend with a machine that has not reported", () => {
   });
 });
 
+describe("the usage report", () => {
+  it("is read once for all that is made of it, and a failed read keeps no figure", async () => {
+    spend.forgetKeptMoney();
+    let starts = 0;
+    let code = 0;
+    setExecHandler(async () => {
+      starts++;
+      return { code, stdout: JSON.stringify({ days: [] }), stderr: "no" };
+    });
+    const [a, b] = await Promise.all([
+      spend.usageOf("local", 0),
+      spend.usageOf("local", 60000),
+    ]);
+    expect(a).toEqual({ days: [] });
+    expect(b).toBe(a);
+    expect(await spend.usageOf("local", 60000)).toBe(a);
+    expect(starts).toBe(1);
+    spend.forgetKeptMoney();
+    lib.resetReads();
+    code = 1;
+    expect(await spend.usageOf("local", 60000)).toBeNull();
+    spend.forgetKeptMoney();
+  });
+});
+
 describe("agents whose last live sign is old", () => {
   it("are counted neither as working nor as waiting", () => {
     const old = {

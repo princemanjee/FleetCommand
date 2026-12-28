@@ -176,9 +176,14 @@ function refresh(cx, S) {
     // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
+    const ask = panelsToAsk(names);
     const got = await Promise.all(names.map(async (fleet) => {
+      if (!ask(fleet)) return { fleet, ok: false, json: null, err: FAILED.by.get(fleet).err };
+      if (!liveJoined()) started();
       const r = liveJoined() ? liveSpendRead(fleet, "panel") : await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
-      return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
+      const g = { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
+      panelSaid(g);
+      return g;
     }));
     S.loading = 0;
     S.at = Date.now();
@@ -208,13 +213,9 @@ function refresh(cx, S) {
     S.err = bad.length ? spendErrors(bad) : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
-    // P8.SS1.SH1.T47: and the month, so the read starts at whichever of the two is earlier.
+    // P8.SS1.SH1.T47: and the month. This estimate stands in for the panel, so it is read as often as the panel is.
     const day = localDay(), wk = localWeekStart(), mo = localMonthStart();
-    const since = mo < wk ? mo : wk;
-    const logs = await Promise.all(bad.map(async (g) => {
-      const r = liveJoined() ? liveSpendRead(g.fleet, "usage") : await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
-      return r.ok ? r.json : null;
-    }));
+    const logs = await Promise.all(bad.map((g) => usageOf(g.fleet, 5000)));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
     // Task P20.SS2.SH1.T2: with StarFleet Command unread, Tokens by Task still shows (the records, no OmniRoute side).
     S.errTokens = bad.length ? { tokens_by_task: logs.filter(Boolean).flatMap((l) => l.tokens_by_task ?? []).sort((a, b) => b.total - a.total), token_drift_percent: logs.find((l) => l?.token_drift_percent)?.token_drift_percent } : null;
@@ -222,18 +223,9 @@ function refresh(cx, S) {
     S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
     // P10.SS1.SH1.T7 (bug B6): and the fleets whose panel was read, for what bypassed their gateway; without it
     // the Dashboard said $0 today, this week and this month while the logs held ~$788 of Claude Code that day.
-    // Read at most every OUTSIDE_EVERY ms (the Dashboard's own usage read keeps 5 minutes too): every 30 s it
-    // took the Dashboard over its 12 fleetctl starts a minute (plan task 157).
+    // At most OUTSIDE_EVERY ms old: read every 30 s it took the Dashboard over its fleetctl starts a minute (plan task 157).
     // From the copy the read costs nothing, and one made before a machine's usage was in stood for five minutes as "$0".
-    const key = `${ok.map((g) => g.fleet).join(",")}|${S.rev ?? ""}`;
-    if (S.outsideKey !== key || Date.now() - (S.outsideAt ?? 0) > OUTSIDE_EVERY) {
-      S.outsideRaw = await Promise.all(ok.map(async (g) => {
-        const r = liveJoined() ? liveSpendRead(g.fleet, "usage") : await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
-        return r.ok && r.json ? { fleet: g.fleet, usage: r.json } : null;
-      }));
-      S.outsideKey = key;
-      S.outsideAt = Date.now();
-    }
+    S.outsideRaw = await outsideReports(ok.map((g) => g.fleet));
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
     const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
@@ -305,6 +297,78 @@ function tokensCard(t, panel) {
 // counts as gone.
 export const READ_STALE = 180000;
 export const OUTSIDE_EVERY = 5 * 60000;
+/**
+ * Task P30.SS2.SH4.T6: one `usage` report of each machine for all that is made of it: the Dashboard's tokens per day, the estimate
+ * of what went round the gateway, and the estimate in place of a panel that failed. Each read its own, and with failing panels the
+ * Dashboard started 13 programs a minute. The whole report has every day the shorter one (`--since`) had; logSpend picks the days.
+ */
+const USE = (globalThis.__fvUsageKept ??= { by: new Map(), rev: 0 });
+export const usageRev = () => USE.rev;
+// The programs started for the money in the last minute. The rest of the Dashboard starts 5 a minute at most, and the whole is to
+// stay at 10: with 5 started here, a report that is not too old waits for the next refresh.
+const STARTS = (globalThis.__fvMoneyStarts ??= []);
+const MONEY_STARTS = 5;
+const started = () => { STARTS.push(Date.now()); };
+const mayStart = () => {
+  const now = Date.now(), late = STARTS.filter((at) => at <= now && now - at < 60000); // a clock set back leaves none in the future
+  STARTS.splice(0, STARTS.length, ...late);
+  return late.length < MONEY_STARTS;
+};
+/** A machine's usage report, at most `keep` ms old, or null when it could not be read. One read at a time for each machine. */
+export async function usageOf(fleet, keep) {
+  if (liveJoined()) { const r = liveSpendRead(fleet, "usage"); return r.ok && r.json ? r.json : null; }
+  const k = USE.by.get(fleet) ?? { at: 0, json: null, tried: 0, run: null };
+  USE.by.set(fleet, k);
+  if (k.at > Date.now()) k.at = 0;
+  if (k.json && Date.now() - k.at <= keep) return k.json;
+  if (k.run && Date.now() - k.tried < READ_STALE) return k.run;
+  if (k.json && Date.now() - k.at <= OUTSIDE_EVERY && !mayStart()) return k.json;
+  started();
+  k.tried = Date.now();
+  k.run = (async () => {
+    try {
+      const r = await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
+      if (!r.ok || !r.json) return null;
+      k.json = r.json; k.at = Date.now(); USE.rev++;
+      return k.json;
+    } finally { k.run = null; }
+  })();
+  return k.run;
+}
+const EARLY = 60000; // a report is renewed this long before it is too old, one machine at each refresh, so their reads do not fall together
+/** The reports for the estimate outside the gateway, of the machines whose panel was read: none older than OUTSIDE_EVERY. */
+async function outsideReports(fleets) {
+  const age = (f) => Date.now() - (USE.by.get(f)?.at ?? 0), tried = (f) => Date.now() - (USE.by.get(f)?.tried ?? 0);
+  const next = [...fleets].sort((a, b) => age(b) - age(a)).find((f) => age(f) > OUTSIDE_EVERY - EARLY);
+  return await Promise.all(fleets.map(async (fleet) => {
+    // One that just failed is not asked again at every refresh.
+    if (!liveJoined() && age(fleet) > OUTSIDE_EVERY && !USE.by.get(fleet)?.run && tried(fleet) < EARLY) return null;
+    const usage = await usageOf(fleet, OUTSIDE_EVERY - (fleet === next ? EARLY : 0));
+    return usage ? { fleet, usage } : null;
+  }));
+}
+/**
+ * The panels that failed, and when the next one of them is asked. The estimate of the session logs stands in for such a machine and
+ * is read at every refresh; its panel was asked again beside it each time. One of them is asked a minute, the longest ago first, and
+ * all at once when one answers.
+ */
+const FAILED = (globalThis.__fvPanelsFailed ??= { by: new Map(), next: 0 });
+const ASK_AGAIN = 55000;
+const forgetFailed = () => { FAILED.by.clear(); FAILED.next = 0; };
+/** Forget every report and failed panel kept (tests: one window's state in many). */
+export const forgetKeptMoney = () => { USE.by.clear(); USE.rev++; STARTS.length = 0; forgetFailed(); };
+function panelsToAsk(names) {
+  if (liveJoined()) return () => true;
+  const down = names.filter((f) => FAILED.by.has(f)).sort((a, b) => FAILED.by.get(a).at - FAILED.by.get(b).at);
+  const again = down.length && (Date.now() >= FAILED.next || FAILED.next - Date.now() > ASK_AGAIN) ? down[0] : null;
+  if (again) FAILED.next = Date.now() + ASK_AGAIN;
+  return (f) => !FAILED.by.has(f) || f === again;
+}
+function panelSaid({ fleet, ok, err }) {
+  if (liveJoined()) return;
+  if (!ok) { FAILED.by.set(fleet, { at: Date.now(), err }); FAILED.next = Math.max(FAILED.next, Date.now() + ASK_AGAIN); }
+  else if (FAILED.by.has(fleet)) forgetFailed();
+}
 export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - Number(st.loading) < READ_STALE;
 // Reads the panel when it is older than 30 s or the fleet selector changed; the Spend page and the
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
