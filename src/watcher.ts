@@ -875,7 +875,7 @@ const homeOpt = (o: WatchOptions): { fleetHome?: string } =>
 const INBOX_EVERY_MS = 5_000;
 
 /** One pass over every registered spacedock's steering inboxes (receipts, idle-only delivery). */
-async function inboxDeliverPass(
+export async function inboxDeliverPass(
   o: WatchOptions,
   tracker: InboxTracker,
   wakeTried: Map<string, number> = new Map(),
