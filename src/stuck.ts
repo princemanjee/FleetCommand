@@ -847,6 +847,86 @@ function windowsWords(
   }
 }
 
+/** A command that reads a secret from what is piped into it. */
+const READS_SECRET =
+  /^(?:\s|[\\`^]\r?\n)*(?:ConvertTo-SecureString\b|chpasswd\b|sudo\b.*\s-S\b)|\s(?:--[\w-]*-?stdin|--with-token|--passphrase-fd[ =]0|-pass(?:in|out)?\s+stdin)(?![\w-])|\bsecrets?\s+(?:set|put|create|add)\b/is;
+/** A variable or a call: it shows nothing. */
+const NO_LITERAL = /^["']?(?:\$\{?[\w:.]+\}?["']?$|\$\(|`)/;
+
+/** The secrets piped into a command: `echo value | docker login --password-stdin`, `"value" | ConvertTo-SecureString`. */
+function pipedSpans(text: string): Span[] {
+  const out: Span[] = [];
+  const add = (start: number, value: string) => {
+    if (value === "" || value.includes(REMOVED) || NO_LITERAL.test(value))
+      return;
+    const q = value[0] as string;
+    const whole =
+      /["']/.test(q) &&
+      value.length > 1 &&
+      value.indexOf(q, 1) === value.length - 1;
+    out.push(
+      whole
+        ? [start + 1, start + value.length - 1]
+        : [start, start + value.length],
+    );
+  };
+  for (const m of text.matchAll(/(?<!\|)\|(?!\|)/g)) {
+    // A line that ends with the pipe goes on in the next.
+    const from =
+      m.index +
+      1 +
+      (sticky(/(?:\s|[\\`^]\r?\n)*/y, text, m.index + 1) ?? "").length;
+    if (!READS_SECRET.test(` ${commandFrom(text, from)}`)) continue;
+    const before = lineTo(text, m.index);
+    const start = m.index - before.length;
+    // The last one that prints, and what it is given; other commands may stand between (`| tr -d '\n' |`).
+    const prints = [
+      ...before.matchAll(
+        /(?<![\w.-])(?:echo|printf|Write-Output|Write-Host)(?:[ \t]+(?:-[neE]+|--|-NoNewline|-InputObject)(?=[ \t]))*[ \t]+/gi,
+      ),
+    ].at(-1);
+    if (prints !== undefined) {
+      const at = prints.index + prints[0].length;
+      const given = (
+        sticky(
+          /(?:"(?:\\[^\n]|[^"\\\n])*"|'[^'\n]*'|\\[^\n]|[^\n|;&])*/y,
+          before,
+          at,
+        ) ?? ""
+      ).trimEnd();
+      const rest = before.slice(at + given.length);
+      if (/^\s*(?:\||$)/.test(rest) && !/;|&&/.test(rest)) {
+        // `printf '%s' value`: the pattern stays.
+        const pattern = /^printf/i.test(prints[0])
+          ? (/^(?:"[^"]*%[^"]*"|'[^']*%[^']*'|[^\s"']*%\S*)\s+(?=\S)/.exec(
+              given,
+            )?.[0].length ?? 0)
+          : 0;
+        add(start + at + pattern, given.slice(pattern));
+        continue;
+      }
+    }
+    // A quoted text that is the whole command, not a file's name behind a program.
+    const text1 =
+      /(?:^|[(;=>$#%❯{}&|,│])\s*((["'])(?:(?!\2)[^\n]|\2\2|[\\`]\2)*\2)\s*$/.exec(
+        before,
+      );
+    if (text1 !== null)
+      add(
+        start + before.trimEnd().length - (text1[1] as string).length,
+        text1[1] as string,
+      );
+  }
+  // `docker login --password-stdin <<< value`.
+  for (const m of text.matchAll(/<<<[ \t]*/g)) {
+    if (!READS_SECRET.test(` ${lineTo(text, m.index)}`)) continue;
+    const v = valueAt(text, m.index + m[0].length);
+    if (v !== undefined && !NO_LITERAL.test(text.slice(...v.span)))
+      out.push(v.span);
+  }
+  return out;
+}
+
 /** The passwords that stand in Windows commands by their place alone. */
 function windowsSpans(text: string): Span[] {
   const out: Span[] = [];
@@ -1009,7 +1089,7 @@ function secretSpans(text: string, o: RuleOptions = {}): Span[] {
     add(v.span[0] + colon + 1, v.span[1]);
   }
 
-  for (const span of windowsSpans(text)) add(...span);
+  for (const span of [...windowsSpans(text), ...pipedSpans(text)]) add(...span);
 
   for (const p of PROGRAMS)
     for (const m of text.matchAll(p.name)) {
