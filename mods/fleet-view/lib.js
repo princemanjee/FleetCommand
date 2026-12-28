@@ -242,10 +242,24 @@ export function coreExecArgs(command, args = [], options = {}) {
   return ["exec", "--timeout", String(secs), ...(options?.cwd ? ["--cwd", String(options.cwd)] : []), "--", String(command), ...args.map(String)];
 }
 const coreError = (r) => { try { return JSON.parse(r.stdout || r.stderr || "{}")?.error ?? null; } catch { return null; } };
+// The app's hc() takes no time limit and stops at 30 s whatever `--timeout` asks, so a longer call starts the `hc`
+// program itself, whose limit is ours to set (task P30.SS2.SH5.T14: a Merge press on a busy Mac read as refused).
+// The core's own limit ends the program first; ours is a little later, for a core that never answers.
+const HERDR_HC_MS = 30000;
+const NO_PROGRAM = /not found|no such file|cannot (start|find)|not installed/i;
+async function hcFor(argv, command) {
+  const secs = Number(argv[2]);
+  if (secs * 1000 <= HERDR_HC_MS) return hc(argv);
+  try { return await exec("hc", argv, { timeout: Math.min(600000, secs * 1000 + 5000) }); } catch (e) {
+    if (isTimeoutError(e)) throw new Error(`${command} took longer than ${secs} s and was stopped`);
+    if (NO_PROGRAM.test(String(e?.message ?? e))) return hc(argv); // never started, so asking again is safe
+    throw e;
+  }
+}
 // Runs one program through herdr-core. A program that cannot start, or runs past its limit, throws as exec does.
 export async function coreExec(command, args = [], options = {}) {
   const argv = coreExecArgs(command, args, options);
-  const r = await hc(argv);
+  const r = await hcFor(argv, command);
   if (r.code === 124 && /\[hc\] timed out/.test(r.stderr ?? "")) throw new Error(`${command} took longer than ${argv[2]} s and was stopped`);
   const e = r.code !== 0 ? coreError(r) : null;
   if (e?.kind === "spawn_failed") throw new Error(e.message || `cannot start ${command}`);
