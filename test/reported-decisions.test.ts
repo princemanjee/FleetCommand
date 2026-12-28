@@ -4,8 +4,16 @@
 // Each such report is now a hold on the worker's Task with its file in `.fleet-decisions/`, made when the report
 // is made and, for reports already in a ledger, by `hold sync`; one already held (by hand too) is not held again;
 // and the report and its decision close together. A throwaway repository with a berth stands in for the fleet.
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 import {
   existsSync,
   mkdirSync,
@@ -25,6 +33,7 @@ import { answerHold, holdTask, openHolds } from "../src/hold.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
+import { holdReportedDecisions } from "../src/reported-decisions.ts";
 import { openItems } from "../src/status.ts";
 
 setDefaultTimeout(60_000);
@@ -150,6 +159,24 @@ const reportsOf = (root: string) =>
   );
 
 describe("a needs-decision report is a decision on the page", () => {
+  test("a pass over reports already held reads the plan the same number of times however many there are", async () => {
+    const planReads = async (count: number) => {
+      const { root } = repo();
+      for (let i = 1; i <= count; i++)
+        await inLedger(root, T1, `k${i}`, `Question ${i}?`);
+      expect((await holdReportedDecisions(root)).held).toHaveLength(count);
+      const reads = spyOn(fs, "readFileSync");
+      try {
+        const again = await holdReportedDecisions(root);
+        expect(again).toEqual({ held: [], closed: [], resolved: [] });
+        return reads.mock.calls.filter((c) => c[0] === planPath(root)).length;
+      } finally {
+        reads.mockRestore();
+      }
+    };
+    expect(await planReads(5)).toBe(await planReads(1));
+  });
+
   test("the report holds it at once, with its file, and hold list shows it", async () => {
     const { root, berth } = repo();
     const r = await ask(berth, "store");

@@ -105,6 +105,18 @@ The check is `bun test test/fleet-view-p27-limits.test.ts` (the calls run for re
 
 Checks: `bun test test/limits.test.ts test/limits-pages.test.ts`. In a real hidden window: `bun dev/p30-t120-limits-window.ts <out folder>`; its pictures show this machine's own figures, so never commit them to a public place.
 
+## What `fleetctl bearings` costs (task P30.SS1.SH1.T90)
+
+A git start takes about 20 ms or more on Windows, so `bearings` asks once where it can.
+
+- `stackedOn` (`src/review-hold-back.ts`) lists the Task branches with `for-each-ref` (the tips, then `--merged` with `--no-merged`) and asks branch by branch only when a listing fails.
+- `finishUnmergedPlan` and `ensureMergeDriver` (`src/plan-share.ts`) each read once per project.
+- `holdReportedDecisions` (`src/reported-decisions.ts`) reads the plan again only after it wrote.
+
+Measured on the Windows PC: on a copy of the fleet home 8.2-9.3 s before and 4.4-4.8 s after; on the real fleet home, with a landing running beside it, 10.5 s before and about 6 s after.
+
+The tests count git starts and plan reads, never seconds: `bun test test/review-hold-back.test.ts test/plan-share.test.ts test/reported-decisions.test.ts`.
+
 ## Security tab: show and copy a secret (task P10.SS1.SH1.T66)
 
 `mods/fleet-view/secretreveal.js` holds what the Security tab shows. `readSecretValue(name, fleet)` in `mods/fleet-view/lib.js` runs `fleetctl [--fleet <machine>] secret get <name>` straight through `execFleetctl`, not through `hp`, so the answer is never cached or shared with another caller. On a failure it returns a fixed sentence or fleetctl's own stderr and drops standard output. A store with no value answers `no value stored`.
@@ -4324,7 +4336,11 @@ Check: `bun test test/services-page.test.ts test/fleet-view-p27-services.test.ts
 - **Fleet scope and FLEET_HOME**: `set --scope fleet` finds FleetCommand's repo from the fleet home (`getFleetHome`), so it also works with `FLEET_HOME` set.
 - **Proof**: `bun dev/p27-templates-window.ts <out> [--wait <s>]` opens the real window on a throwaway fleet (a temporary FleetCommand repo, a fleet home of its own, a private core) and saves a frame of the list, one template open, a save for this project, a refused save and a save for every project, checking `template show` after each. On Windows it runs on a hidden desktop and needs the signed-in session (a scheduled task with `/it`); over plain ssh the window never starts. Use `--wait 40` there. Frames: `.fleet/shots/P27.SS3.SH1.T3/` (Mac) and `.../pc/` (PC).
 
-The check is `bun test test/fleet-view-p27-templates.test.ts test/agent-template-set.test.ts test/agent-templates.test.ts`.
+- **No project picked** (task P30.SS2.SH4.T3): the page shows the first project on this machine, else the first on another (`projectFor` in `templatesmodel.js`), so the list and New agent are there right after a start. The list's header names the project.
+- **Page names** (task P30.SS2.SH4.T3): `herdr-app do fleet-view.go:<page>[@<tab>]` takes names with a hyphen (`tasks-page`, `projects-page`). A page or command name nobody has is answered with a "No such page" or "No such command" notice; the pages `go:` knows are `PAGES` in `palette.js`, and a test keeps them equal to the pages `workspace.js` draws.
+- **Proof of both** (task P30.SS2.SH4.T3): `bun dev/p30-f3-window.ts <out> [fleet-view | fleet-view-lcars]` opens a hidden window on a throwaway fleet and checks page names, unknown names, Ctrl+K "tasks" and New agent, timed from the press.
+
+The check is `bun test test/fleet-view-p27-templates.test.ts test/agent-template-set.test.ts test/agent-templates.test.ts test/fleet-view-p30-f3.test.ts`.
 
 ### Agents > Templates > New agent (task P27.SS4.SH1.T3)
 
