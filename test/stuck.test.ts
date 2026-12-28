@@ -590,7 +590,11 @@ async function rig(
       return {};
     }) as never,
   };
-  const rt = createSupervisorRuntime(0);
+  let rt = createSupervisorRuntime(0);
+  /** The watcher is started again: only what is on disk is left. */
+  const boot = () => {
+    rt = createSupervisorRuntime(0);
+  };
   const wakes = wakeQueuePaths(s.home);
   const pass = (now: number, more: Partial<SupervisorPassOptions> = {}) =>
     runSupervisorPass(client, rt, {
@@ -632,7 +636,7 @@ async function rig(
     }
     return now;
   };
-  return { ...s, pass, stuckFrom, log, started, wakes };
+  return { ...s, pass, stuckFrom, boot, log, started, wakes };
 }
 
 describe("the rule", () => {
@@ -694,6 +698,33 @@ describe("the rule", () => {
     await r.stuckFrom(again + 100 * STUCK_MS);
     expect(holds(r.repo)).toHaveLength(1);
     expect(r.log.filter((x) => x === "ended")).toHaveLength(1);
+  });
+
+  // Task P30.SS2.SH5.T3: the spell is on disk.
+  test("a watcher restarted during the wait asks and tells nobody twice, and looks for the whole wait itself before it ends anything", async () => {
+    const r = await rig();
+    writeFileSync(join(r.berth, "half.ts"), "half done\n");
+    const told = STUCK_MS + STUCK_TELL_MS;
+    await r.pass(0);
+    for (const now of [1_000, STUCK_MS, told]) {
+      r.boot();
+      await r.pass(now);
+    }
+    expect(listPending(r.wakes)).toHaveLength(1);
+    // The watcher was away for hours: this is its first look.
+    const back = told + 20 * STUCK_END_MS;
+    r.boot();
+    await r.pass(back);
+    await r.pass(back + STUCK_END_MS - 1);
+    expect(r.log).toEqual(["asked"]);
+    expect(listPending(r.wakes)).toHaveLength(1);
+    await r.pass(back + STUCK_END_MS);
+    expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
+    // Its one restart is used up for the next watcher too.
+    r.boot();
+    await r.stuckFrom(back + 2 * STUCK_END_MS);
+    expect(r.log.filter((x) => x === "restarted")).toHaveLength(1);
+    expect(holds(r.repo)).toHaveLength(1);
   });
 
   test("an agent that ends while its Decisions item is open is not restarted", async () => {
