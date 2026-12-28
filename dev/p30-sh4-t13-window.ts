@@ -405,7 +405,7 @@ try {
 
   note("---- 4. the agent whose name differs by one digit");
   await openAgent(1);
-  await frames(2500);
+  await frames(5000);
   await shot(`6-${SHORT[1]?.replace(" ", "-")}`);
   type("light pier five{enter}");
   await arrives("light pier five", fifth);

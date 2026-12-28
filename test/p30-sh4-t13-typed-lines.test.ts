@@ -399,11 +399,21 @@ describe("a crew row opens the terminal of exactly that agent (P30.SS2.SH4.T13)"
       task: "P1.SS5.SH1.T2",
       p: { tasks: [{ id: "P1.SS5.SH1.T2", title: "Light the pier" }] },
     };
-    expect(tp.peekHead("my-mac/t5", row.name, null, [row])).toEqual({
+    expect(tp.peekHead("my-mac/t5", row.name, null, [row])).toMatchObject({
       short: "P1.5.1 T2",
       task: "P1.SS5.SH1.T2",
       title: "Light the pier",
     });
     expect(tp.peekHead("my-mac/t9", null, null, [row]).short).toBe("my-mac/t9");
+    // The agent's own machine sent no plan: another machine's copy of the same project has the title, no other project.
+    const bare = { ...row, p: { name: "Harbour", tasks: [] } };
+    const plan = (name: string, title: string) => ({
+      name,
+      planItems: [{ id: "P1.SS5.SH1.T2", title }],
+    });
+    const projects = [plan("Orchard", "Prune"), plan("harbour", "Light it")];
+    expect(
+      tp.peekHead("my-mac/t5", row.name, null, [bare], projects).title,
+    ).toBe("Light it");
   });
 });

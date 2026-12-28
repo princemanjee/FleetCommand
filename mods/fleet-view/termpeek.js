@@ -19,7 +19,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, hc, terminals, openOverlay, shared, setShared } from "herdr";
-import { iconEl, rememberFocus, machineChip, agentTags, tagChips, shortAgentName, crewNow, toast, OK, WARN, BAD } from "./lib.js";
+import { iconEl, rememberFocus, machineChip, agentTags, tagChips, shortAgentName, crewNow, crewProjects, liveListed, liveListReady, listAllProjects, loadProject, toast, OK, WARN, BAD } from "./lib.js";
 import { connectBridge, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
 import { pasteText, keyText, isPasteKey, typedRows, TypedLines, typedNotes, connectingNote } from "./bridgeclient.js";
 
@@ -103,12 +103,17 @@ export function liveNote(v, info) {
  * Whose terminal this is, for the head (task P30.SS2.SH4.T13: two agents whose names differ by one digit were mixed up):
  * the short name the crew list shows, and the title of its Task when the window knows it.
  */
-export function peekHead(addr, name, info, crew = null) {
+export function peekHead(addr, name, info, crew = null, projects = null) {
   const running = crew ?? (() => { try { return crewNow().running; } catch { return []; } })();
   const row = running.find((r) => String(r.address) === String(addr)) ?? null;
   const id = String(row?.task || info?.labels?.["fleet.task"] || "").replace(/@.*$/, "");
-  const task = id ? (row?.p?.tasks ?? []).find((x) => String(x?.id).toLowerCase() === id.toLowerCase()) : null;
-  return { short: shortAgentName(name ?? row?.name ?? info?.name ?? addr), task: id, title: task?.title ?? "" };
+  // The agent's project, then every copy of it on another machine: one of them has the plan.
+  const dock = String(row?.p?.name ?? info?.labels?.["fleet.spacedock"] ?? "").toLowerCase();
+  const all = (() => { try { return projects ?? crewProjects(); } catch { return []; } })();
+  const copies = [row?.p, ...all.filter((p) => dock && String(p?.name).toLowerCase() === dock)];
+  const isIt = (x) => x?.title && String(x.id).toLowerCase() === id.toLowerCase();
+  const task = id ? copies.flatMap((p) => [p?.tasks?.find?.(isIt), p?.planItems?.find?.(isIt)]).find(Boolean) : null;
+  return { short: shortAgentName(name ?? row?.name ?? info?.name ?? addr), task: id, dock, title: task?.title ?? "" };
 }
 
 /** What a view says of the typed lines, under its title: one line each, and what to do about those that did not go. */
@@ -219,6 +224,26 @@ export class TermPeek {
       });
     } catch {}
     cx.spawn((cx) => this.live(cx));
+    cx.spawn((cx) => this.findTitle(cx));
+  }
+
+  head(info = termInfo(this.addr)) {
+    return peekHead(this.addr, this.p.name, info, null, this.project ? [this.project] : null);
+  }
+  // The Task's title is in its project's plan, which this view may not hold yet: read once, after the bridge was asked for.
+  // Without the live store the list of projects has no plans, so the one project is read then.
+  async findTitle(cx) {
+    const missing = () => { const h = this.head(); return !this.closed && h.task !== "" && h.title === ""; };
+    try {
+      if (missing() && liveListed()) await liveListReady();
+      if (missing()) await listAllProjects();
+      if (missing()) {
+        const dock = this.head().dock;
+        const p = crewProjects().find((x) => dock && !x?.loose && String(x?.name).toLowerCase() === dock);
+        if (p) this.project = await loadProject(p.slug);
+      }
+    } catch {}
+    if (!this.closed) { try { cx.notify(); } catch {} }
   }
 
   get draft() { return this.typed.draft; }
@@ -377,7 +402,7 @@ export class TermPeek {
   render(_cx) {
     const t = theme();
     const info = termInfo(this.addr);
-    const head = peekHead(this.addr, this.p.name, info);
+    const head = this.head(info);
     const state = info?.status ?? info?.state ?? (info ? "" : "not listed");
     const btn = (id, label, icon, fn) => h_flex().id(id).flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
       .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
