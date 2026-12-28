@@ -91,6 +91,9 @@ export function setCall(slug, changes, { scope = "project", why = "", root = "" 
   return { positional: ["agent", "template", "set", slug], options };
 }
 
+// The same call, run on the machine that holds the project (`fleetctl --fleet <name> ...`); this computer's is left as it is.
+export const onMachine = (call, fleet) => (fleet && fleet !== "local" ? { ...call, positional: ["--fleet", String(fleet), ...call.positional] } : call);
+
 // What a refused save says: the reasons, one per line, without fleetctl's own prefix.
 export function refusalOf(err) {
   const lines = String(err ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)

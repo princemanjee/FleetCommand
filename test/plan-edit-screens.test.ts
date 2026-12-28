@@ -405,15 +405,10 @@ describe("a row dragged", () => {
     expect(p.ids()).toEqual(["P3", "P1", "P2"]);
     expect(texts(p.row("P3"))).toContain("Saved");
   });
-  test("a second line down stands at that row, on both pages", () => {
+  test("a second line down stands at that row", () => {
     const p = page(ITEMS.slice(0, 3));
     const line = children(drag(p, "P1", 99)).find((c) => arg(c, "h") === 2);
     expect(arg(line, "top") as number).toBeGreaterThan(50);
-    const src = require("node:fs").readFileSync(
-      join(import.meta.dir, "..", "mods", "fleet-view", "planview.js"),
-      "utf8",
-    );
-    expect(src).toContain("}), T.h.rowTall);"); // the Plan tab's rows give their height too
   });
 });
 

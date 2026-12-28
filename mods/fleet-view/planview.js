@@ -12,7 +12,7 @@ import { emptyLine } from "./ide.js";
 import { rolledUp, tallied, treeOf } from "./planmodel.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
-import { shared, setShared } from "herdr";
+import { settings, shared, setShared } from "herdr";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
@@ -22,7 +22,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -192,7 +192,7 @@ function treeView(o, t, p, s, reading) {
   // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a window. The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? every.findIndex((r) => r.item.id === sel) : -1;
   const most = Math.max(o.host.shortDraw ? TREE_LIGHT : s.rowsMost ?? ROWS, at + 5), rows = every.slice(0, most);
-  const tree = planRows(o, t, rows.map(({ item, depth }) => ({ id: item.id, parent: item.parent, depth })), rows.map(({ item, depth, counts, hasKids, open }) => {
+  const tree = planRows(o, t, rows.map(({ item, depth, counts, hasKids, open }) => {
     if (depth === 0) whole = countWhole(p, s, item, reading);
     const toggle = hasKids ? (cx) => {
       if (open) s.open.delete(item.id);
@@ -200,6 +200,8 @@ function treeView(o, t, p, s, reading) {
       else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
       cx.notify();
     } : null;
+    return { id: item.id, parent: item.parent, depth, item, toggle, open, counts, hasKids, whole };
+  }), ({ item, depth, counts, hasKids, open, toggle, whole }) => {
     const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
       .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
@@ -215,7 +217,8 @@ function treeView(o, t, p, s, reading) {
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
         group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
       ].filter(Boolean));
-  }), T.h.rowTall);
+  }, T.h.rowTall);
+  s.treeH = rows.length * T.h.rowTall; // where the board under it begins (boardNear)
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
 
@@ -253,11 +256,21 @@ function boardCols(s) {
   if (s.colsOf !== s.view || s.colsScope !== under) { s.cols = boardColumns(s.view, under); s.colsOf = s.view; s.colsScope = under; }
   return s.cols;
 }
+/**
+ * Whether the board, which stands under the tree, is near the part on screen (task P30.SS2.SH2.T3). While the reader is further up
+ * an empty room as high as it was last drawn is in its place. What stands between the two is not reckoned, so it comes early.
+ */
+const boardNear = (host, s) => { const part = drawnPart(host); return !part || ROWS_TOP + (s.treeH ?? 0) <= part.bottom; };
+const CARD_H = 130; // about how high a card is, for a board not drawn yet
 function board(o, host, t, p, s) {
   // A column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   const cols = boardCols(s), most = (st) => (host.shortDraw ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
-  return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
+  if (!boardNear(host, s)) {
+    for (const c of cols) for (const x of c.tasks.slice(0, most(c.status))) farCard(o, x, () => selectTask(p, s, x.id));
+    return div().id("mp-plan-board-room").h(s.boardH ?? Math.max(0, ...cols.map((c) => Math.min(c.tasks.length, most(c.status)))) * CARD_H);
+  }
+  return h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
     .children(c.tasks.slice(0, most(c.status)).map((x) => {

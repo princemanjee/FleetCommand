@@ -286,12 +286,13 @@ describe("each side-strip icon says whose it is (P10.SS1.SH1.T136)", () => {
     }
   });
 
-  it("the collapsed rail draws the same labels", () => {
+  // It is narrower: the Station and Ship have a line of their own, where "P16.1.1" was cut to "P16…" (P30.SS2.SH2.T3).
+  it("the collapsed rail draws the same labels, on three lines", () => {
     setRecordElements(true);
     try {
       const rail = chatWith().rail(T);
       expect(opsOf(rail, "child")).toEqual(
-        expect.arrayContaining(["P16.1.1", "P15.2.1", "T1"]),
+        expect.arrayContaining(["P16", "1.1", "P15", "2.1", "T1"]),
       );
     } finally {
       setRecordElements(false);

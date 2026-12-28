@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
-  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
+  pause, claimJob, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -274,6 +274,8 @@ export function stripLive(project, events, name) {
   const r = crewOfProject(project).running.find((x) => bare(x.name) === bare(name) || (task && bare(x.task) === task));
   return r ? { status: r.state } : null;
 }
+/** The label for the closed chat's strip, which is narrower: `P21` over `2.2` over `T1`, where `P21.2.2` was cut to "P21…" on every icon. */
+export const railLabel = ([top, ...rest]) => { const m = /^(P\d+)\.(\d+\.\d+)$/.exec(top ?? ""); return m ? [m[1], m[2], ...rest] : [top, ...rest]; };
 const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
   .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
 // The hover text of an agent's icon: its name, and its Task when it has one.
@@ -369,6 +371,31 @@ export function atListEnd(chat) {
   const now = scrollPlace(chat.scroll), was = chat.endWas;
   return !now || !was || nearEnd(now, 16) || Boolean(was.end && now.y >= was.y - 1);
 }
+// Task P30.SS2.SH2.T3: which lines of a page are drawn. 80 of them took up to 54 ms of a draw that may take 50, so only those near
+// the part on screen are made; in the place of each other one stands an empty room as high as it was when it was last drawn.
+// Each keeps its place among the list's children, for `scroll_to_item` counts them.
+const LINES_MORE_PX = 500; // drawn above and below the part on screen
+const LINES_LOOK_MS = 100; // how often the chat looks where its reader is
+const LINES_BATCH = 12; // lines never drawn before that one draw makes only to learn their height, while the reader is at the end
+const LINE_GUESS = 70;
+const lineKey = (e, prev) => `${e.id ?? ""}|${e.ts}|${e.type}|${String(e.text ?? "").length}|${prev?.id ?? prev?.ts ?? ""}`;
+/**
+ * For each line of `list` null when it is to be drawn, else the height of its room. `known`: heights by lineKey; `at`: scrollPlace();
+ * `end`: whether the reader is at the end, where the newest lines are first and the others are learned in batches; `keep(e, i)`: one
+ * that is drawn wherever it is. `top`: where the reader stands; `more`: some are not learned yet; `fresh`: some are drawn for the first time.
+ */
+export function lineRooms(list, known, at, end, keep) {
+  const keys = list.map((e, i) => lineKey(e, list[i - 1])), hs = keys.map((k) => known.get(k) ?? LINE_GUESS);
+  const seen = at.seen || 1200, top = end ? Math.max(0, hs.reduce((n, h) => n + h, 0) - seen) : at.y;
+  const rooms = Array(list.length).fill(null);
+  let y = 0, more = false, fresh = false, batch = LINES_BATCH;
+  const far = hs.map((h) => { const from = y; y += h; return y < top - LINES_MORE_PX || from > top + seen + LINES_MORE_PX; });
+  for (let i = list.length - 1; i >= 0; i--) {
+    const old = known.has(keys[i]);
+    if (far[i] && !keep(list[i], i) && (old || (end && batch-- <= 0))) { rooms[i] = hs[i]; more ||= !old; } else fresh ||= !old;
+  }
+  return { rooms, keys, hs, top, more, fresh };
+}
 /** Shows the end of the list, and again when the lines turn out higher than they were (stayAtEnd). */
 export function toEnd(chat, lines = Chat.prototype.visible.call(chat).length) {
   chat.scroll.scroll_to_item(lines);
@@ -447,6 +474,14 @@ export class Chat {
     this.hoverMsg = null;
     this.replyTo = null; // event being answered (task id carried along)
     this.scroll = ScrollHandle.new();
+    this.linesFollowed = true; // a chat kept over a reload of this file has no such look, and draws every line
+    repeat(cx, LINES_LOOK_MS, (cx) => {
+      const y = this.linesTop == null ? null : scrollPlace(this.scroll)?.y;
+      // Once for each place: a room that is not as high as its line must not have it drawn again and again.
+      if (y == null || Math.abs(y - this.linesTop) <= 200 || y === this.linesAsked) return;
+      this.linesAsked = y;
+      cx.notify();
+    }, claimJob("chat.lines"));
     // Two composers: the team's, and the First Mate's while its pill is on (`input` picks the one shown). A placeholder
     // is fixed when the input is made, so the First Mate's has its own (task P8.SS1.SH1.T41: it said "Message the team").
     this.teamInput = InputState.new({ placeholder: "Message the team… or @name" });
@@ -1153,6 +1188,31 @@ export class Chat {
     const page = chatPage(list, this.back, size);
     this.page = page;
     return page.lines;
+  }
+  // The lines of `list` as the list's children: those near the part on screen drawn, a room for each other one (lineRooms).
+  lineEls(t, cx, list, read) {
+    const draw = (e, i) => read(this.item(t, e, i, list[i - 1], list)), at = this.linesFollowed ? scrollPlace(this.scroll) : null;
+    if (!at) return list.map(draw);
+    const now = Date.now(), zoom = settings().zoom || 1, sign = `${this.w}|${Boolean(this.fullOn)}|${zoom}|${t.background}`;
+    if (sign !== this.linesSign) { this.linesSign = sign; this.lineH = new Map(); this.linesWas = null; }
+    // The heights the last draw's lines came to. A place whose height did not change says nothing, so it is read from the place.
+    const was = this.linesWas, placeH = (this.linePlaceH ??= []);
+    if (was && now - was.at > 30) was.keys.forEach((k, i) => { if (was.rooms[i] == null && placeH[i] > 0) this.lineH.set(k, placeH[i]); });
+    const picked = globalThis.__fvSelect, end = !this.back && atListEnd(this);
+    const keep = (e, i) => { const id = `mp-c-md-${e.id ?? e.ts}`; return this.hoverMsg === i || this.selMsg === i || picked?.sel?.has(id) || picked?.menu?.id === id; };
+    const { rooms, keys, hs, top, more, fresh } = lineRooms(list, this.lineH, at, end, keep);
+    const since = new Map(keys.flatMap((k, i) => (rooms[i] == null ? [[k, was?.since.get(k) ?? now]] : [])));
+    this.linesWas = { at: now, keys, rooms, since };
+    this.linesTop = top;
+    // Lines learned above the newest ones push them down: the end is asked for in the same draw, so it does not move.
+    if (end && (fresh || more)) this.scroll.scroll_to_item(list.length);
+    if (more && !this.linesMore) { this.linesMore = true; cx.timer?.after?.(60, (cx) => { this.linesMore = false; cx.notify(); }); }
+    const sized = (el, i) => el.on_size_change((size) => { placeH[i] = size.height / (settings().zoom || 1); });
+    return list.map((e, i) => {
+      if (rooms[i] != null) return sized(div().id(`mp-c-room-${i}`).flex_none().w_full().h(rooms[i]), i);
+      // An answer drawn again gets its text's height a moment later: until then it keeps the one it had.
+      return sized(draw(e, i).when(this.lineH.has(keys[i]) && now - since.get(keys[i]) < 1000, (el) => el.min_h(hs[i])), i);
+    });
   }
   // A short draw (drawpace.js) that ends brings earlier lines in above, which pushed the newest out of view.
   stayNewest(list) {
@@ -1875,15 +1935,16 @@ export class Chat {
       .child(v_flex().flex_1().min_w(0).gap(2)
         .when(!grouped, (el) => el.child(h_flex().h(20).gap(6).items_center()
           .child(mine ? div().text_size(T.text.xs).font_semibold().child("You")
-            : div().id(`mp-c-who-${i}`).text_size(T.text.xs).font_semibold().cursor_pointer().hover((s) => s.text_color(t.accent))
-              .tooltip(`Show only ${e.from}`).on_click((_e, cx) => this.filterTo(e.from, cx)).child(e.from))
-          .when(direct, (el) => el.child(div().id(`mp-c-pair-${i}`).cursor_pointer().text_size(T.text.xs).text_color(t.dim)
+            : div().id(`mp-c-who-${i}`).min_w(0).truncate().text_size(T.text.xs).font_semibold().cursor_pointer().hover((s) => s.text_color(t.accent))
+              .tooltip(`Show only ${e.from}`).on_click((_e, cx) => this.filterTo(e.from, cx)).child(direct && e.to !== "ty" ? shortAgentName(e.from) : e.from))
+          .when(direct, (el) => el.child(div().id(`mp-c-pair-${i}`).flex_shrink_1().min_w(0).truncate().cursor_pointer().text_size(T.text.xs).text_color(t.dim)
             .hover((s) => s.text_color(t.accent))
             .on_click((_e, cx) => { this.pair = [e.from, e.to]; this.filter = null; toEnd(this); cx.notify(); })
-            .tooltip("Show only this conversation")
-            .child(`→ ${e.to === "ty" ? "you" : e.to}`)))
-          .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
-          .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
+            .tooltip(`To ${e.to === "ty" ? "you" : e.to}. Click to show only this conversation`)
+            .child(`→ ${e.to === "ty" ? "you" : shortAgentName(e.to)}`)))
+          // The Task is named once: an agent's own name has it already, and said twice it ran under the agents' strip.
+          .when(Boolean(e.task) && ![e.from, e.to].some((n) => sameName(String(n ?? "").replace(/@.*$/, ""), `cmd-${e.task}`)), (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
+          .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })))))
         // An agent's words with lines, lists, bold, code or a table: drawn as in its terminal (task P30.SS2.SH4.T10).
         .when(Boolean(att.text) && !plain, (el) => el.child(answerView(t, `mp-c-md-${e.id ?? e.ts}`, att.text, {
           cols: answerCols(this.w, this.fullOn), size: T.text.xs, line: T.lh.sm, root: p?.path ?? p?.dir ?? "", fleet: p?.fleet ?? "local" })))
@@ -2027,7 +2088,7 @@ export class Chat {
       .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? NONE : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name, cx); this.unread = 0; openChat(cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
-          .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`)))))))
+          .when(!p.loose, (el) => el.child(labelLines(t, false, railLabel(shortLabel(p, this.events, name)), `mp-cr-label-${name}`)))))))
       .children(projects.map((x) => own(div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
         .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 })))));
@@ -2108,6 +2169,7 @@ export class Chat {
   render(cx) {
     if (this.wantDraw) { this.wantDraw = false; cx.timer.after(1, (cx) => cx.notify()); }
     const t0 = Date.now();
+    this.linesTop = null; // set by a draw that has the lines (lineEls)
     const el = this.draw(cx);
     traceShown(this.drawn ?? [], Date.now() - t0);
     traceFirstLines(this.drawn, this.asOf ? "saved" : this.project ? "conversation" : "chat file");
@@ -2347,7 +2409,7 @@ export class Chat {
         .when(list.length === 0 && Boolean(empty), (el) => el.child(div().id("mp-chat-empty").w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(empty)))
         .when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(this.picker(t)))
-        .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))
+        .children(this.lineEls(t, cx, list, read))
         .child(div().id("mp-chat-end").flex_none().w_full().h(END_MARK_PX))))
       .when(Boolean(p) || Boolean(this.fmTo) || Boolean(to), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)

@@ -203,13 +203,19 @@ export function plainError(err) {
 
 /** The words shown on a line the owner sent that has not reached its reader yet. */
 export const RETRYING = "Not yet delivered, retrying";
-/** One line for an input's state: null once delivered and kept three times. */
+/**
+ * Whether an input has no copy on a second machine only because none is set: what `fleetctl owner-inputs keep` answers for
+ * the copy then (src/owner-inputs.ts). Nothing is being sent, so no page says that something is (tasks P30.SS2.SH4.T11 and
+ * P30.SS2.SH2.T2).
+ */
+export const noSecondMachine = (s) => /^copy: no second machine\b/.test(s?.copyErr ?? "");
+/** One line for an input's state: null once delivered and kept three times, or twice where no second machine is set. */
 export function inputMark(s) {
   if (!s) return null;
   if (s.superseded) return `Kept, not delivered: ${s.superseded}`;
   if (!s.delivered) return s.err ? `${RETRYING} (${s.err})` : RETRYING;
   // A copy that failed (the ledger, the second machine) keeps the mark too, until it lands.
-  if (!s.kept && s.copyErr) return `${RETRYING} (${s.copyErr})`;
+  if (!s.kept && s.copyErr && !noSecondMachine(s)) return `${RETRYING} (${s.copyErr})`;
   return null;
 }
 

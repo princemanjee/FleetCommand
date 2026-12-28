@@ -122,8 +122,9 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
   });
 
   it("compacts hierarchical Commander names so sprint ships stay distinguishable while plain names stay whole", () => {
-    expect(map.mapShipName("cmd-p1.ss2.sh1.t16")).toBe("cmd-p1…t16");
-    expect(map.mapShipName("cmd-p1.ss2.sh1.t10")).toBe("cmd-p1…t10");
+    expect(map.mapShipName("cmd-p1.ss2.sh1.t16")).toBe("P1.2.1 T16");
+    // Of another Space Station: another name (task P30.SS2.SH2.T3).
+    expect(map.mapShipName("cmd-p1.ss3.sh1.t16")).toBe("P1.3.1 T16");
     expect(map.mapShipName("first-mate")).toBe("first-mate");
     expect(map.mapShipName("fleet-watcher")).toBe("fleet-watcher");
   });
