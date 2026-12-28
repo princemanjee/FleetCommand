@@ -18,6 +18,7 @@
 // Pure: no fleetctl, no screen. lib.js reads the copies' records (loadConversation).
 import { projectKey } from "./planmodel.js";
 import { joinPieces } from "./answershape.js";
+import { asksSomething } from "./counts.js";
 
 /** lib.FIRST_MATE: the fleet's supervisor, whose lines go to the plan home. */
 export const FIRST_MATE_NAME = "first-mate";
@@ -120,6 +121,46 @@ export function routeSlug(events, to, sendSlug, thread = null) {
     }
   }
   return sendSlug;
+}
+
+// Task P30.SS2.SH4.T4: which lines have Approve, Reject and Wait. counts.asksSomething says whether a line asks the owner
+// anything, and NEED YOU counts those. A press on Approve sends "Approved. Go ahead.", so the buttons belong only under a line
+// that this answers: one that asks for a yes. On 27 Dec 2026 a status line that said what to type in an agent's terminal had
+// them, and the press settled nothing.
+// The rule: one of its sentences is a yes-or-no question, or asks for a word of the owner and names no choice to make. A
+// question that starts with what, which, where... needs words, not a yes. A request, not put as a question, is void when the
+// line says what to do by hand in a terminal: the yes is given there.
+const WORDS_WANTED = /^(?:(?:and|so|but|or|then|also|now|ok|okay)\b,? )*(?:(?:in|on|at|for|to|from|with|by) )?(?:what|which|who|whom|whose|when|where|why|how)\b/i;
+// "How about merging it?", "Why not merge it?" and "When it is through, shall I merge it?" are answered by a yes.
+const YES_ALL_THE_SAME = /^(?:\w+,? )?(?:how about|why not|what if (?:i|we))\b|, (?:shall|should|may|can|could|do|does|is|are|will|would|ok|okay) /i;
+const CHOICE = /\b(?:choose|pick|which|whether you)\b/i;
+const BY_HAND = /(?:^|[:;.!\n]\s*|\b(?:please|then|and|so|it,|yes,|you (?:must|have to|need to|should|can)) )(?:type|enter|paste|press|run|log ?in|sign ?in)\b/im;
+const IN_TERMINAL = /\b(?:terminal|prompt)\b/i;
+/** Whether a line asks the owner for a yes, so that Approve, Reject or Wait answers it. */
+export function asksForYes(e) {
+  if (!asksSomething(e)) return false;
+  if (e.type === "approval" || e.kind === "approval") return true;
+  const said = String(e.text ?? "");
+  // Kept by the text: every draw of the chat asks it of every question on show.
+  if (!FOR_YES.has(said)) {
+    if (FOR_YES.size >= 500) FOR_YES.clear();
+    FOR_YES.set(said, yesIn(said));
+  }
+  return FOR_YES.get(said);
+}
+const FOR_YES = new Map();
+function yesIn(said) {
+  const text = said.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "").replace(/`[^`\n]*`/g, "x");
+  const there = BY_HAND.test(text) && IN_TERMINAL.test(text);
+  const all = text.split("\n").flatMap((l) => l.split(/(?<=[.!?][)\]*_]*)\s+/)).map((s) => s.trim()).filter(Boolean);
+  return all.some((s, i) => {
+    // Read alone, with a word after it unless it is the last: a question told again ("You asked why?") is one only at the end.
+    if (!asksSomething({ type: "message", text: i === all.length - 1 ? s : `${s}\nSo it is.` })) return false;
+    if (!/\?[!)\]*_]*$/.test(s)) return !there && !CHOICE.test(s);
+    // What stands before a colon says whom or what it is about: "Open question, Fleet Admiral: where do I put it?"
+    const q = s.replace(/^[\s#>*_-]+/, "").replace(/^[^?]*:\s+/, "");
+    return !WORDS_WANTED.test(q) || YES_ALL_THE_SAME.test(q);
+  });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
