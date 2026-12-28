@@ -2076,14 +2076,20 @@ local_allowed = false
       runFaults.push(
         `the made-up fleet lost agents during the run: ${agents.length} of ${started} are left, so the counts of agents are not to be trusted`,
       );
+    const studies = json<{ stage: string; species: unknown[] }[]>(
+      ["assimilation", "list", "--json"],
+      [],
+    );
     const truth: Truth = {
       agents: agents.length,
       working: agents.filter((a) => a.status === "working").length,
       decisions: holds.length,
       bugs: count(json<unknown>(["bug", "list", "--json"], []), "bugs"),
       prs: count(json<unknown>(["pr", "list", "--json"], []), "prs"),
-      assimilations: json<unknown[]>(["assimilation", "list", "--json"], [])
+      assimilations: studies.length,
+      assimilationsScanning: studies.filter((a) => a.stage === "Scanning")
         .length,
+      assimilationSpecies: studies.reduce((n, a) => n + a.species.length, 0),
       secrets: count(
         json<unknown>(["secret", "list", "--json"], []),
         "secrets",

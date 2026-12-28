@@ -3536,6 +3536,30 @@ const ASSIMILATIONS: ButtonRule[] = [
     '"New Assimilation"',
     "The form for one.",
   ),
+  choice(
+    "assimilations",
+    "mp-as-row-0",
+    "The row of the Assimilation",
+    "Its own page: what to understand, and that it stops after the findings.",
+    {
+      page: "assimilations",
+      shows: ["What to understand", "None: it stops after the findings."],
+      at: "view",
+    },
+    { wait: 3 },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-row-0-s0",
+    "The Species on that row",
+    "The Assimilation's page at that Species: its program, and no report yet.",
+    {
+      page: "assimilations",
+      shows: ["Program", "No report yet: the Scan writes it"],
+      at: "view",
+    },
+    { wait: 3 },
+  ),
 ];
 
 const MACHINE: ButtonRule[] = [

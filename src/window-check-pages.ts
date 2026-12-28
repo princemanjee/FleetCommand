@@ -243,11 +243,32 @@ export function pagesFor(o: {
       readings: [
         {
           what: "Assimilations, in the page",
-          find: /^(\d+) Assimilations? on every machine$/,
+          find: /^(\d+) Assimilations? on (?:every machine|the machines read)$/,
           truth: ["assimilations"],
         },
+        {
+          what: "Assimilations, in the header",
+          in: "header",
+          find: /^(\d+) on (?:every machine|the machines read)$/,
+          truth: ["assimilations"],
+        },
+        {
+          what: "Assimilations that are scanning",
+          find: /^Scanning (\d+)$/,
+          truth: ["assimilationsScanning"],
+        },
+        {
+          what: "Species of the Assimilation",
+          find: /^sample-docs · This fleet · (\d+) Species$/,
+          truth: ["assimilationSpecies"],
+        },
       ],
-      none: [{ text: /^No Assimilation yet/, truth: "assimilations" }],
+      none: [
+        {
+          text: /^No Assimilation (?:yet|on the machines read)/,
+          truth: "assimilations",
+        },
+      ],
     },
     {
       id: "machines",
