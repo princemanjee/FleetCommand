@@ -28,6 +28,7 @@ import {
   recordOverride,
   recordProof,
   recordRefusal,
+  type WindowProof,
   WindowProofError,
   windowGate,
 } from "./window-proof.ts";
@@ -88,6 +89,14 @@ function takeFlag(
   return { value, rest };
 }
 
+/** One proof that counts; one from before a plain merge of the default branch says so (task P30.SS1.SH1.T88). */
+const seenLine = (p: WindowProof, head: string): string =>
+  `${p.pages.join(", ")} seen on ${p.machine} on ${p.commit.slice(0, 7)}${
+    p.commit === head
+      ? ""
+      : `, which still counts on ${head.slice(0, 7)}: only the default branch was merged since`
+  }`;
+
 /**
  * Run the gate for `task` before `command`. Returns null when the command may go on, else the
  * lines to print. `override` is the owner's words from `--owner-override`.
@@ -128,7 +137,7 @@ export async function passGate(
       ok: true,
       lines: [
         gate.via === "proof"
-          ? `window proof: ${gate.proof?.pages.join(", ")} seen on ${gate.proof?.machine} on ${gate.head.slice(0, 7)}`
+          ? `window proof: ${(gate.proofs ?? []).map((p) => seenLine(p, gate.head)).join("; ")}`
           : `window proof: passed on the owner's word on ${gate.head.slice(0, 7)}`,
       ],
     };

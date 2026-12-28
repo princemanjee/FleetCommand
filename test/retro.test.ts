@@ -3,11 +3,15 @@
 // lesson choice, a trial template and a follow-up Task. Nothing of it is committed.
 // The same command on macOS and Windows: bun test test/retro.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
+// @ts-expect-error the Decisions page is plain JavaScript
+import { UNTOLD_MS, waitsOnMe } from "../mods/fleet-view/decisionspec.js";
 import { loadTemplates } from "../src/agent-templates.ts";
+import { listSpacedocks } from "../src/fleet-home.ts";
 import { answerHold } from "../src/hold.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { holdRuleChanges } from "../src/lesson-scan.ts";
 import { mergePlans } from "../src/plan-merge.ts";
 import {
   addItem,
@@ -16,6 +20,7 @@ import {
   planPath,
   requirePlan,
 } from "../src/plan-store.ts";
+import { questionPass } from "../src/question-wakes.ts";
 import { report } from "../src/report.ts";
 import { claudeArgs, retroPass, runRetro } from "../src/retro.ts";
 import { runRetroCommand } from "../src/retro-cli.ts";
@@ -27,6 +32,7 @@ import {
   withDue,
   withRetro,
 } from "../src/retro-record.ts";
+import { wakeQueuePaths } from "../src/wake-queue.ts";
 import {
   base,
   done,
@@ -204,6 +210,55 @@ describe("the fixes", () => {
     expect(offered).toContain("Name the files you read.");
     expect(offered).not.toContain("Run the tests");
     expect(offered).not.toContain("Check T2 by hand.");
+  });
+
+  test("an agent's lessons are the First Mate's to choose, woken once, and never the owner's", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await runRetro(repo, "T1", {
+      ask: standIn(
+        reply({
+          fixes: [{ tag: "lesson", text: "Spend money on a paid plan first." }],
+        }),
+      ),
+    });
+    const item = choices(repo)[0];
+    const hold = item?.hold;
+    expect(hold?.with).toBe("orchestrator");
+    expect(hold?.category).toBe("routine");
+    const d = { with: hold?.with, since: hold?.asked, woken: hold?.woken };
+    expect(waitsOnMe(d, Date.now() + 3 * UNTOLD_MS)).toBe(false);
+
+    const wakes = () => {
+      const dir = wakeQueuePaths(fleetHome).pending;
+      return readdirSync(dir)
+        .map((f) => readFileSync(join(dir, f), "utf8"))
+        .filter(
+          (t) => t.includes(`${item?.id} in `) && t.includes(basename(repo)),
+        );
+    };
+    expect(wakes().length).toBe(1);
+    expect(wakes()[0]).toContain("--by first-mate");
+    const pass = await questionPass({
+      fleetHome,
+      spacedocks: listSpacedocks({ fleetHome }).filter((s) => s.path === repo),
+      terminals: [],
+      machines: [],
+    });
+    expect(pass).toEqual({ woken: [], moved: [], problems: [] });
+    expect(wakes().length).toBe(1);
+  });
+
+  test("an epic's proposed rule changes stay the owner's", async () => {
+    const { repo } = await sample();
+    await holdRuleChanges(
+      repo,
+      "P1",
+      [{ words: "Prove it first.", meaning: "Repeated." }],
+      "demo",
+      { fleetHome },
+    );
+    expect(choices(repo)[0]?.hold?.with).toBeUndefined();
   });
 
   test("what reads like an order, or widens a permission, is not acted on", async () => {

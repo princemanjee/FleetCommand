@@ -1,7 +1,14 @@
 // P1.SS2.SH1.T19: a line sent from the chat to a First Mate in its turn. hc send holds it until the turn ends
 // (about 20 minutes once), so the chat shows it at once marked waiting, then delivered; the composer is free
 // meanwhile, and a resend of the same line while it waits is not sent twice.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +27,12 @@ const home = mkdtempSync(join(tmpdir(), "fv-t19-"));
 const prevHome = process.env.FLEET_HOME;
 beforeAll(() => {
   process.env.FLEET_HOME = home;
+});
+// The mod remembers, for the whole process, each terminal where it last found no agent. Another test file that uses the
+// address t9 too and ends with its First Mate gone left this one's First Mate "away" (task P30.SS1.SH1.T88). Bun picks
+// the order of the files itself (on the Mac fleet-view-t96-kept-lines.test.ts ran first), so each test here starts clean.
+beforeEach(() => {
+  (globalThis as { __fvNoAgentAt?: Set<string> }).__fvNoAgentAt?.clear();
 });
 afterAll(() => {
   if (prevHome === undefined) delete process.env.FLEET_HOME;
