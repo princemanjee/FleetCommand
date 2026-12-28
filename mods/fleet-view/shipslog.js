@@ -46,11 +46,12 @@ const entryKey = (e) => `${e?.sourceKey ?? ""}:${e?.id ?? ""}`;
 const sameSource = (a, b) => (!a?.sourceKey && !b?.sourceKey) || a?.sourceKey === b?.sourceKey;
 const nodeOf = (log, id) => arr(log?.nodes).find((n) => n.id === id) ?? null;
 
-// "all" is who a line to the whole team is addressed to, not an agent of the chain (task P30.SS2.SH6.T2); the line
-// stays in the log. A First Mate that stood there for those lines alone goes with it.
+// "all" and "team" are who a line to the whole team is addressed to, not agents of the chain (task P30.SS2.SH6.T2);
+// the line stays in the log. A First Mate that stood there for those lines alone goes with them.
+const EVERYONE = new Set(["all", "team"]);
 function chainNodes(nodes) {
   const all = arr(nodes);
-  const list = all.filter((n) => n.id !== "all");
+  const list = all.filter((n) => !EVERYONE.has(n.id));
   if (list.length === all.length) return list;
   return list.filter((n) => n.id !== FIRST_MATE || n.count || list.some((k) => k.parent === n.id));
 }

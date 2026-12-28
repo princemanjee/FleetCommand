@@ -1048,6 +1048,19 @@ describe('Ship\'s Log: no "all" in the chain, a file is a chip (task P30.SS2.SH6
     }
   });
 
+  it("lists no agent called team either", () => {
+    const merged = m.mergeLogs([
+      {
+        sd,
+        log: {
+          nodes: [...team.nodes, node("team", "agent", "first-mate", 1)],
+          entries: team.entries,
+        },
+      },
+    ]);
+    expect(merged.nodes.map((n: { id: string }) => n.id)).not.toContain("team");
+  });
+
   it("leaves out a First Mate that was there only for all", () => {
     const only = {
       nodes: [
