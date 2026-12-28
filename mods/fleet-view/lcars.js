@@ -32,11 +32,11 @@ const up = (s) => String(s ?? "").toUpperCase();
 const two = (n) => String(n).padStart(2, "0");
 // The status line's counts. NEED YOU is lib.js needsYouNow (questions, approvals and open decisions), the number the
 // Dashboard's Needs you tile and the activity bar's badge show; it counted blocked and waiting agents, so at
-// 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Before the Mailbox is first
-// read, the agents stand in.
+// 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Null until it is read: the agents stood
+// in for it, and with one asking and two waiting for orders the line said 03 where nothing waited on the owner (P30.SS2.SH4.T6).
 export function statusCounts(F, crew, mailN) {
-  const byAgent = (s) => F ? ({ working: F.working, blocked: (F.asks ?? 0) + F.waiting, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
-  return { working: byAgent("working"), blocked: Number.isFinite(mailN) ? mailN : byAgent("blocked"), done: byAgent("done") };
+  const byAgent = (s) => F ? ({ working: F.working, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
+  return { working: byAgent("working"), blocked: Number.isFinite(mailN) ? mailN : null, done: byAgent("done") };
 }
 
 /** Map a platform string ("win32"|"windows"|"darwin"|"macos"|"linux") to hostOs() form. */
@@ -378,7 +378,7 @@ class LcarsPart {
     const count = (s) => N[s] ?? 0;
     // A count not read yet is a dash, never 00.
     const read = everyPageRead() && (Boolean(F) || !liveListed());
-    const shown = (s) => (read || (s === "working" && now.running.length > 0) || (s === "blocked" && Number.isFinite(needsYouNow())) ? two(count(s)) : "–");
+    const shown = (s) => ((s === "blocked" ? N.blocked !== null : read || (s === "working" && now.running.length > 0)) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
