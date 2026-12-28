@@ -63,6 +63,7 @@ const { desiredState } = await import("../src/livestore-rebuild.ts");
 const { fsIsFile, resolveProgram } = await import("../src/paths.ts");
 const { getVersion } = await import("../src/version.ts");
 const { FakeStore } = await import("../test/fake-live-store.ts");
+const { Summaries } = await import("../src/livestore-summary.ts");
 const { startCore } = await import("./dev-gate.ts");
 
 const root = resolve(import.meta.dir, "..");
@@ -126,6 +127,7 @@ const server = Bun.serve<{ s: ReturnType<typeof store.connect> }>({
     },
   },
 });
+const summaries = new Summaries();
 const given = new Map<string, string>();
 const put = (id: string, v: unknown) => {
   const text = JSON.stringify(v);
@@ -141,7 +143,19 @@ function pass() {
       { name: DOCK, path: repo },
     ]);
     for (const [id, v] of values) put(id, v);
-    for (const [key, v] of lines) store.log(key, v);
+    // As the watcher does: a page that does not list the Tasks follows the project's summary.
+    for (const [id, v] of values) {
+      const cut = id.indexOf("/");
+      summaries.note(id.slice(0, cut), id.slice(cut + 1), v);
+    }
+    for (const c of summaries.changes())
+      if (c.op === "put") put(`${c.bucket}/${c.key}`, c.value);
+    // Each line once: the log is only added to.
+    for (const [key, v] of lines)
+      if (!given.has(`log/${key}`)) {
+        given.set(`log/${key}`, "");
+        store.log(key, v);
+      }
   }
   for (const m of [HERE, AWAY])
     put(`fleet/${m}._.machine`, {
@@ -170,6 +184,7 @@ function pass() {
 let env: Record<string, string | undefined> = { ...process.env };
 let win: ProofWindow | undefined;
 let appHome = "";
+let openedAt = 0;
 const run = (...a: string[]) =>
   spawnSync(app, a, {
     env,
@@ -270,6 +285,7 @@ else {
     await sleep(500);
   }
   run("do", "layout.switch", "--name", look);
+  openedAt = Date.now();
 }
 /** Every window: a part that could not be drawn is a failed check, whichever page it was on. */
 const close = async () => {
@@ -468,6 +484,8 @@ try {
       );
       if (STEPS.includes("4")) {
         note("---- 4. the notice");
+        // A hidden window looks once a minute, the first time after a minute; that look only learns what is there already.
+        await sleep(Math.max(0, openedAt + 75_000 - Date.now()));
         const had = shared()["mp.notice"]?.at ?? 0;
         fc(
           "say",
@@ -485,6 +503,15 @@ try {
           true,
         );
         note(`the notice says: ${JSON.stringify(shared()["mp.notice"])}`);
+        if ((shared()["mp.notice"]?.at ?? 0) <= had)
+          note(
+            `no notice: the window's link ${JSON.stringify(shared()["mp.live"])}; told of ${JSON.stringify(store.notices.slice(-8))}; it waits for ${JSON.stringify(store.waitingDoors())}; the store has ${JSON.stringify(
+              store
+                .stream("tasks")
+                .msgs.filter((m) => m.data.includes('"blocked"'))
+                .map((m) => [m.seq, m.subject]),
+            )}; asked last ${JSON.stringify(store.asked.slice(-8))}`,
+          );
         await shot(`4-${tag}-notice`, 600);
       }
       if (tag === "plain") {
