@@ -334,6 +334,8 @@ export interface ShipClass {
   program: string;
   /** Arguments that always go first. */
   args: string[];
+  /** Arguments placed after `extraArgs` (and before any `messageFlag`), on every start of the class. */
+  tailArgs?: string[];
   /** The flag that picks a model, followed by the model name. */
   modelFlag: string;
   /** The cheapest model the harness offers: what proof runs use. */
@@ -935,6 +937,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     description: "OpenAI Codex CLI",
     program: "codex",
     args: [],
+    // Every start switches Codex's startup update check off (proved on 0.172: `-c
+    // check_for_update_on_startup=false`), so a key pressed during start can never pick "Update now".
+    // The Esc for "Skip until next version" stays below in case a version still shows that menu.
+    tailArgs: ["-c", "check_for_update_on_startup=false"],
     modelFlag: "--model",
     // The cheapest current model in Codex 0.172's own list (`codex debug models`): "Fast and
     // affordable model for easier tasks". gpt-5.1-codex-mini is gone from that list (task
@@ -1342,6 +1348,7 @@ export function buildArgv(
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
     ...oneAgentFlag(opts.extraArgs ?? []),
+    ...(cls.tailArgs ?? []),
     // An empty flag puts the brief in as the last argument by itself (`opencode run <brief>`).
     ...(cls.messageFlag !== undefined && opts.message !== undefined
       ? cls.messageFlag === ""
@@ -1349,6 +1356,36 @@ export function buildArgv(
         : [cls.messageFlag, opts.message]
       : []),
   ];
+}
+
+/**
+ * Windows CreateProcessW takes at most 32,767 UTF-16 code units on the whole command line; keep a
+ * margin for node, codex.js, flags and quoting when passing a brief as Codex's `[PROMPT]`.
+ */
+export const WIN_CODEX_PROMPT_MAX = 28_000;
+
+/**
+ * On Windows, dispatch starts Codex with its brief as its `[PROMPT]` argument (`messageFlag: ""`)
+ * whenever the brief fits on a Windows command line and does not look like a flag: pasting a long
+ * brief into Codex 0.172 over ConPTY leaves `[Pasted Content N chars]` unsent in its input box,
+ * and ConPTY drops the Kitty-protocol Enter that `terminal.keys` sends after it (task
+ * P30.SS1.SH1.T130).
+ */
+export function codexDispatchClass(
+  cls: ShipClass,
+  platform: string,
+  message: string | undefined,
+): ShipClass {
+  if (
+    cls.name !== "codex" ||
+    platform !== "win32" ||
+    message === undefined ||
+    message.trim() === "" ||
+    message.startsWith("-") ||
+    message.length > WIN_CODEX_PROMPT_MAX
+  )
+    return cls;
+  return { ...cls, messageFlag: "" };
 }
 
 /**
@@ -1889,13 +1926,19 @@ export async function launchAgent(
       opts = { ...opts, extraArgs: [...own, ...(opts.extraArgs ?? [])] };
   }
   let argv = buildArgv(cls, opts);
+  let shimPath: Record<string, string> = {};
   // A brief in the argument list cannot pass through a Windows batch file (an npm shim).
   if (
     (deps.platform ?? process.platform) === "win32" &&
     cls.messageFlag !== undefined &&
     opts.message !== undefined
   ) {
-    const found = (deps.which ?? ((p) => Bun.which(p)))(argv[0] as string);
+    let found = (deps.which ?? ((p) => Bun.which(p)))(argv[0] as string);
+    if (found === null && deps.which === undefined) {
+      const f = find(argv[0] as string);
+      found = f.path;
+      if (f.path !== null) shimPath = { PATH: f.pathEnv };
+    }
     const real =
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
@@ -1945,9 +1988,10 @@ export async function launchAgent(
     cls.env === undefined &&
     opts.env === undefined &&
     Object.keys(caEnv).length === 0 &&
+    shimPath.PATH === undefined &&
     hopPath.PATH === undefined
       ? undefined
-      : { ...caEnv, ...cls.env, ...hopPath, ...opts.env };
+      : { ...caEnv, ...cls.env, ...shimPath, ...hopPath, ...opts.env };
   const runParams = (env: Record<string, string> | undefined) => ({
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
@@ -2015,7 +2059,42 @@ export async function launchAgent(
       terminal = await client.call("terminal.get", { terminal: address });
       if (!behind) behind = goBehind(terminal.pid);
       state = agentState(terminal);
-      if (state === "idle") break;
+      if (state === "idle") {
+        // A class given its brief in `argv` (`messageFlag`) may report startup `idle` at turn 0 for
+        // a moment before its first turn begins (Codex 0.172 TUI mount). Wait until that turn starts
+        // (or already ended as `done` / `turn > 0`), and refuse if it never begins.
+        if (
+          !cls.runsToEnd &&
+          cls.messageFlag !== undefined &&
+          opts.message !== undefined &&
+          terminal.status?.app !== undefined &&
+          terminal.status.state !== "done" &&
+          (terminal.turn ?? 0) === 0
+        ) {
+          let began = false;
+          for (let i = 0; i < SUBMIT_CHECKS; i++) {
+            await sleep(SUBMIT_CHECK_MS);
+            terminal = await client.call("terminal.get", { terminal: address });
+            state = agentState(terminal);
+            if (state === "exited" || state === "error") break;
+            if (
+              state === "working" ||
+              state === "blocked" ||
+              terminal.status?.state === "done" ||
+              (terminal.turn ?? 0) > 0
+            ) {
+              began = true;
+              break;
+            }
+          }
+          if (began) break;
+          if (state !== "exited" && state !== "error")
+            throw new AdapterError(
+              "not_ready",
+              `${cls.name} did not start working: its brief was not sent`,
+            );
+        } else break;
+      }
       // A program that works the brief and ends reports no status: still running after the
       // settle time, or ended cleanly, is launched.
       if (cls.runsToEnd) {
@@ -2113,11 +2192,12 @@ export async function launchAgent(
   if (opts.message !== undefined && cls.messageFlag !== undefined)
     launched.message = { started: true };
   else if (opts.message !== undefined) {
+    const beforeTurn = terminal.turn ?? 0;
     const delivered = await sendFirstMessage(
       client,
       address,
       opts.message,
-      terminal.turn ?? 0,
+      beforeTurn,
       sleep,
     );
     if (delivered.landedLate || delivered.resent)
@@ -2129,13 +2209,24 @@ export async function launchAgent(
     let started = delivered.started;
     // Codex 0.172 on Windows shows a long brief as "[Pasted Content N chars]" and the Enter
     // after the paste did not submit it: the Commander sat idle with its brief unsent (plan
-    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would.
+    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would; if
+    // still no turn begins, close the agent and say plainly that the brief was not sent (task
+    // P30.SS1.SH1.T130).
     if (started !== true) {
       const working = async (): Promise<boolean> => {
         for (let i = 0; i < SUBMIT_CHECKS; i++) {
           await sleep(SUBMIT_CHECK_MS);
           const t = await client.call("terminal.get", { terminal: address });
-          if (agentState(t) !== "idle") return true;
+          const s = agentState(t);
+          if (s === "exited" || s === "error") {
+            await closeAgent(client, address).catch(() => undefined);
+            throw new AdapterError(
+              s,
+              `${cls.name} ${s === "exited" ? "ended" : "reported an error"} before starting on its brief`,
+            );
+          }
+          if (s === "working" || s === "blocked" || (t.turn ?? 0) > beforeTurn)
+            return true;
         }
         return false;
       };
@@ -2151,6 +2242,20 @@ export async function launchAgent(
           };
           return launched;
         }
+      }
+    }
+    if (started !== true) {
+      const unsent = await ops
+        .read(address)
+        .then((r) => r.text)
+        .catch(() => "");
+      const pasted = /\[Pasted Content \d+ chars\]/i.exec(unsent)?.[0];
+      if (started === false || pasted !== undefined) {
+        await closeAgent(client, address).catch(() => undefined);
+        throw new AdapterError(
+          "not_ready",
+          `${cls.name} did not start working: its brief was pasted${pasted === undefined ? "" : ` (${pasted})`} and not sent`,
+        );
       }
     }
     launched.message = { ...launched.message, started };

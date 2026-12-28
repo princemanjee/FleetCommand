@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   closeAgent,
+  codexDispatchClass,
   harnessLimits,
   type Launched,
   launchAgent,
@@ -1260,10 +1261,16 @@ export async function dispatchTask(
             : { temp: [process.env.TMPDIR] }),
         })
       : undefined;
+    const launchPlatform = sandbox === undefined ? platform : sandboxPlatform;
+    const launchClass = codexDispatchClass(
+      input.shipClass,
+      launchPlatform,
+      message,
+    );
     launchedAt = (deps.now ?? Date.now)();
     launched = await launchAgent(
       client,
-      input.shipClass,
+      launchClass,
       {
         cwd: berth.path,
         name,
@@ -1366,12 +1373,17 @@ export async function dispatchTask(
         ...(deps.local?.which === undefined ? {} : { which: deps.local.which }),
         ...(deps.probe === undefined ? {} : { probe: deps.probe }),
         warn: (line) => warnings.push(line),
-        ...(sandbox === undefined ? {} : { platform: sandboxPlatform }),
+        platform: launchPlatform,
         ...(deps.sandbox?.launch === undefined
           ? {}
           : { sandboxLaunch: deps.sandbox.launch }),
       },
     );
+    if (message !== undefined && launched.message?.started === false)
+      throw new DispatchError(
+        "launch",
+        `${input.shipClass.name} did not start working: its brief was not sent`,
+      );
   } catch (e) {
     return fail("launch", e);
   }
