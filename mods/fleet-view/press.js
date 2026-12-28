@@ -129,7 +129,7 @@ export function hookMakers({ Popover, Input, Textarea, InputState, TextareaState
 /** What stands on a control, in the order drawn. */
 function label(el, most = 120) {
   const out = [];
-  const walk = (x) => { if (typeof x === "string") out.push(x.trim()); else for (const k of x.__press?.kids ?? []) walk(k); };
+  const walk = function walk(x) { if (typeof x === "string") out.push(x.trim()); else for (const k of x.__press?.kids ?? []) walk(k); };
   walk(el);
   return out.filter(Boolean).join(" ").slice(0, most);
 }
@@ -137,7 +137,7 @@ function label(el, most = 120) {
 /** The colours of a control and of what stands on it. The check holds them against the same control before the press. */
 function look(el) {
   const out = [];
-  const walk = (x) => { if (!isEl(x)) return; const p = x.__press?.paint; if (p) out.push([p.bg, p.border, p.text].map((c) => c ?? "").join(",")); for (const k of x.__press?.kids ?? []) walk(k); };
+  const walk = function walk(x) { if (!isEl(x)) return; const p = x.__press?.paint; if (p) out.push([p.bg, p.border, p.text].map((c) => c ?? "").join(",")); for (const k of x.__press?.kids ?? []) walk(k); };
   walk(el);
   return out.join("|").slice(0, 400);
 }
