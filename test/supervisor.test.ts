@@ -31,6 +31,7 @@ import {
 import {
   readSpacedockRegistry,
   spacedockMirrorDir,
+  thisSector,
   writeSpacedockRegistry,
 } from "../src/fleet-home.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -1336,6 +1337,332 @@ describe("watcher supervisor rules (unit)", () => {
   });
 });
 
+// Task P30.SS2.SH5.T3 (cause G of the fix plan): each supervisor acts on its own machine's agents only, and
+// what it gave up on and already said is on disk, so a restarted watcher does not forget it.
+const commander = (
+  dock: string,
+  address: string,
+  task: string,
+  state = "idle",
+): Terminal =>
+  makeTerminal({
+    address,
+    labels: {
+      [LABEL_ROLE]: "commander",
+      [LABEL_SPACEDOCK]: dock,
+      [LABEL_TASK]: task,
+    },
+    status: { state } as never,
+  });
+
+describe("each supervisor looks after its own machine", () => {
+  const dockOf = (home: string) =>
+    readSpacedockRegistry(home)[0]?.name as string;
+  const dispatched = (repo: string, home: string, task: string, more = {}) =>
+    appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: { task, class: "claude-code", kind: "build", ...more },
+      },
+      { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) },
+    );
+
+  test("an idle agent of another machine gets no continue-working message; one here does", async () => {
+    const home = joinPath(PLAT, base, "m-idle");
+    const repo = await makeSpacedock("m-idle", home, [
+      { id: "T1", title: "Runs on the Mac", status: "doing" },
+      { id: "T2", title: "Runs here", status: "doing" },
+    ]);
+    const dock = dockOf(home);
+    const core = scriptedCore([
+      commander(dock, "mac/t1", "T1"),
+      commander(dock, "t2", "T2"),
+    ]);
+    const rt = createSupervisorRuntime(0);
+    for (const now of [1_000, 1_000 + IDLE_READY_MS, 30 * 60_000])
+      await runSupervisorPass(core.client, rt, { fleetHome: home, now });
+    expect(core.sent.map((s) => s.terminal)).toEqual(["t2"]);
+    expect(
+      readLedger(ledgerPath(repo)).records.filter(
+        (r) => r.kind === SUPERVISOR_NUDGE_KIND,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("a quiet working agent, an unblocked Task and an expired claim of another machine are left to it", async () => {
+    const home = joinPath(PLAT, base, "m-quiet");
+    const repo = await makeSpacedock("m-quiet", home, [
+      { id: "T1", title: "First", status: "doing" },
+      { id: "T2", title: "Waits", status: "todo", after: ["T1"] },
+      { id: "T3", title: "Long", status: "doing" },
+      { id: "T4", title: "Claimed", status: "doing" },
+    ]);
+    const dock = dockOf(home);
+    const lease = { T4: { by: "T4", until: new Date(5_000).toISOString() } };
+    writeFileSync(leasesFilePath(repo), JSON.stringify(lease));
+    const wakes = wakeQueuePaths(home);
+    const core = scriptedCore([
+      commander(dock, "mac/t2", "T2"),
+      commander(dock, "mac/t3", "T3", "working"),
+      commander(dock, "mac/t4", "T4"),
+    ]);
+    const rt = createSupervisorRuntime(0);
+    const pass = (now: number) =>
+      runSupervisorPass(core.client, rt, { fleetHome: home, wakes, now });
+    await pass(1_000);
+    await acceptItem(repo, "T1", "accepted for the test");
+    await setItem(repo, "T1", { status: "done" });
+    for (const now of [
+      31_000,
+      31_000 + STUCK_MS,
+      31_000 + STUCK_MS + STUCK_TELL_MS,
+    ])
+      expect(await pass(now)).toEqual([]);
+    expect(core.sent).toEqual([]);
+    expect(listPending(wakes)).toEqual([]);
+    expect(JSON.parse(readFileSync(leasesFilePath(repo), "utf8"))).toEqual(
+      lease,
+    );
+  });
+
+  test("a Task the plan has on another machine is not started here while that machine is out of reach", async () => {
+    const home = joinPath(PLAT, base, "m-away");
+    const repo = await makeSpacedock("m-away", home, [
+      { id: "T1", title: "Moved on", status: "doing" },
+      { id: "T2", title: "Teleported here", status: "doing" },
+      { id: "T3", title: "Here", status: "doing" },
+    ]);
+    await dispatched(repo, home, "T1");
+    await dispatched(repo, home, "T2", { teleported_from: "far-box" });
+    await dispatched(repo, home, "T3");
+    await setItem(repo, "T1", { machine: "far-box" });
+    // A teleport leaves the plan's machine as it was.
+    await setItem(repo, "T2", { machine: "far-box" });
+    await setItem(repo, "T3", { machine: thisSector({ fleetHome: home }) });
+    const launched: string[] = [];
+    await runSupervisorPass(
+      scriptedCore([]).client,
+      createSupervisorRuntime(0),
+      {
+        fleetHome: home,
+        now: 1_000,
+        resumeLaunch: async (_c, input) => {
+          launched.push(input.task);
+          return { how: "fresh", reason: null };
+        },
+      },
+    );
+    expect(launched).toEqual(["T2", "T3"]);
+  });
+
+  test("a finished terminal of the same Task on another machine is not removed at a restart", async () => {
+    const home = joinPath(PLAT, base, "m-finished");
+    const repo = await makeSpacedock("m-finished", home, [
+      { id: "T1", title: "Again", status: "doing" },
+    ]);
+    await dispatched(repo, home, "T1");
+    const dock = dockOf(home);
+    const core = scriptedCore([
+      { ...commander(dock, "mac/t1", "T1"), state: "finished" },
+      { ...commander(dock, "t9", "T1"), state: "finished" },
+    ]);
+    await runSupervisorPass(core.client, createSupervisorRuntime(0), {
+      fleetHome: home,
+      now: 1_000,
+      resumeLaunch: async () => ({ how: "fresh", reason: null }),
+    });
+    expect(core.removed).toEqual(["t9"]);
+  });
+});
+
+describe("a restarted watcher remembers", () => {
+  const LATER = 24 * 60 * 60_000;
+
+  /** A Task whose agent keeps stopping; `boot()` is the watcher started again. */
+  async function stopping(name: string) {
+    const home = joinPath(PLAT, base, name);
+    const repo = await makeSpacedock(name, home, [
+      { id: "T1", title: "Keeps stopping", status: "doing" },
+    ]);
+    const dispatch = () =>
+      appendEvent(repo, {
+        kind: DISPATCH_EVENT,
+        data: { task: "T1", class: "claude-code", kind: "build" },
+      });
+    await dispatch();
+    const key = `${readSpacedockRegistry(home)[0]?.name}/T1`;
+    const wakes = wakeQueuePaths(home);
+    const launched: number[] = [];
+    let rt = createSupervisorRuntime(0);
+    const pass = (now: number, left = 80) =>
+      runSupervisorPass(scriptedCore([]).client, rt, {
+        fleetHome: home,
+        wakes,
+        now,
+        getProviderLeftPct: () => left,
+        resumeLaunch: async () => {
+          launched.push(now);
+          return { how: "fresh", reason: null };
+        },
+      });
+    const boot = () => {
+      rt = createSupervisorRuntime(0);
+    };
+    const giveUp = async () => {
+      for (const now of [1_000, 31_000, 61_000, 91_000]) await pass(now);
+      expect(launched).toHaveLength(MAX_RESTARTS);
+      expect(listPending(wakes)).toHaveLength(1);
+    };
+    const file = joinPath(PLAT, home, "watcher", "supervisor-memory.json");
+    return { home, key, wakes, launched, pass, boot, giveUp, dispatch, file };
+  }
+
+  test("an agent it gave up on is not started again, and that is not told twice", async () => {
+    const s = await stopping("r-gave-up");
+    await s.giveUp();
+    s.boot();
+    expect(await s.pass(LATER)).toEqual([]);
+    expect(s.launched).toHaveLength(MAX_RESTARTS);
+    expect(listPending(s.wakes)).toHaveLength(1);
+    const state = readSupervisorState(s.home);
+    expect(Object.values(state.status)[0]?.T1?.gaveUp).toBe(true);
+    // What the screens show of what it did is still there too.
+    expect(state.actions.some((a) => a.kind === "gave_up")).toBe(true);
+  });
+
+  test("restarts before the watcher's own restart count in the same 15 minutes", async () => {
+    const s = await stopping("r-count");
+    for (const now of [1_000, 31_000, 61_000, 91_000, 121_000]) {
+      s.boot();
+      await s.pass(now);
+    }
+    expect(s.launched).toEqual([1_000, 31_000, 61_000]);
+    expect(listPending(s.wakes)).toHaveLength(1);
+  });
+
+  test("a manual start or a new dispatch ends the giving up; an older manual start does not", async () => {
+    const s = await stopping("r-reset");
+    await resetRestarts(s.key, s.home, 500);
+    await s.giveUp();
+    s.boot();
+    await s.pass(LATER);
+    expect(s.launched).toHaveLength(3);
+    await resetRestarts(s.key, s.home, LATER + 1);
+    s.boot();
+    await s.pass(LATER + 2);
+    expect(s.launched).toHaveLength(4);
+    for (const i of [1, 2, 3]) await s.pass(LATER + 2 + i * 1_000);
+    expect(s.launched).toHaveLength(6);
+    await s.dispatch();
+    s.boot();
+    await s.pass(2 * LATER);
+    expect(s.launched).toHaveLength(7);
+  });
+
+  test("a low limit is warned about once per 30 min across a restart", async () => {
+    const s = await stopping("r-limit");
+    expect((await s.pass(1_000, 5)).map((a) => a.kind)).toEqual(["limit_hold"]);
+    s.boot();
+    expect(await s.pass(31_000, 5)).toEqual([]);
+  });
+
+  test("a kept file that is missing, broken or of another shape stops nothing", async () => {
+    const s = await stopping("r-broken");
+    await s.giveUp();
+    for (const text of [
+      "{ not json",
+      "null",
+      "[]",
+      '{"version":99,"gaveUp":[1],"restarts":{"a":"b","c":[null,"x"]},"readyNudged":{"a":null},"activity":3,"stuck":{"a":{"asked":"yes"}}}',
+    ]) {
+      writeFileSync(s.file, text);
+      s.boot();
+      await s.pass(LATER);
+      // The state file the screens read says it gave up, so that is not lost either.
+      expect(s.launched).toHaveLength(MAX_RESTARTS);
+    }
+    // From before this build there is no kept file at all.
+    rmSync(s.file);
+    s.boot();
+    await s.pass(LATER + 1);
+    expect(s.launched).toHaveLength(MAX_RESTARTS);
+    // With both unusable it starts from nothing.
+    rmSync(s.file);
+    writeFileSync(
+      joinPath(PLAT, s.home, "watcher", "supervisor-state.json"),
+      '{"status":{"x":null,"y":{"z":null}},"actions":[null,1]}',
+    );
+    s.boot();
+    await s.pass(LATER + 2);
+    expect(s.launched).toHaveLength(MAX_RESTARTS + 1);
+  });
+
+  test("an idle or stuck agent is not told the same again, nor the First Mate about it", async () => {
+    const home = joinPath(PLAT, base, "r-said");
+    await makeSpacedock("r-said", home, [
+      { id: "T1", title: "Idle", status: "doing" },
+      { id: "T2", title: "Quiet", status: "doing" },
+    ]);
+    const dock = readSpacedockRegistry(home)[0]?.name as string;
+    const secret = "SCREEN-TEXT-9311";
+    const core = scriptedCore(
+      [commander(dock, "t1", "T1"), commander(dock, "t2", "T2", "working")],
+      { t2: `Running ${secret}` },
+    );
+    const wakes = wakeQueuePaths(home);
+    const asked = 2_000 + STUCK_MS;
+    // Each time a new watcher, with the two passes an idle agent's nudge takes.
+    for (const at of [
+      1_000,
+      60_000,
+      asked,
+      asked + 60_000,
+      asked + STUCK_TELL_MS,
+      asked + STUCK_TELL_MS + 60_000,
+    ]) {
+      const rt = createSupervisorRuntime(0);
+      for (const now of [at, at + 1])
+        await runSupervisorPass(core.client, rt, {
+          fleetHome: home,
+          wakes,
+          now,
+          thresholds: { idleReadyMs: 0 },
+        });
+    }
+    expect(core.sent.map((s) => s.terminal)).toEqual(["t1", "t2"]);
+    expect(listPending(wakes)).toHaveLength(1);
+    // What an agent's screen says is not kept.
+    expect(
+      readFileSync(
+        joinPath(PLAT, home, "watcher", "supervisor-memory.json"),
+        "utf8",
+      ),
+    ).not.toContain(secret);
+  });
+
+  test("an agent that takes a dead one's place is told about its work again", async () => {
+    const home = joinPath(PLAT, base, "r-next");
+    await makeSpacedock("r-next", home, [
+      { id: "T1", title: "Idle", status: "doing" },
+    ]);
+    const dock = readSpacedockRegistry(home)[0]?.name as string;
+    const sent: string[] = [];
+    for (const address of ["t1", "t1", "t5"]) {
+      const core = scriptedCore([commander(dock, address, "T1")]);
+      const rt = createSupervisorRuntime(0);
+      for (const now of [1_000, 1_001])
+        await runSupervisorPass(core.client, rt, {
+          fleetHome: home,
+          now,
+          thresholds: { idleReadyMs: 0 },
+        });
+      sent.push(...core.sent.map((s) => s.terminal));
+    }
+    expect(sent).toEqual(["t1", "t5"]);
+  });
+});
+
 describe("screens have no supervisor or nudge timers", () => {
   const modDir = joinPath(PLAT, import.meta.dir, "..", "mods", "fleet-view");
 
@@ -1478,5 +1805,152 @@ describe.skipIf(hc === undefined)(
         session.close();
       }
     }, 300_000);
+
+    // Task P30.SS2.SH5.T3, its try-it steps with two real cores: "mac" is reached from this one as a machine.
+    test.skipIf(process.platform === "win32")(
+      "an idle agent on another machine's core is left alone, and a restarted watcher starts and tells nothing again",
+      async () => {
+        const mac = startPrivateCore(hc as string);
+        const home = joinPath(PLAT, base, "home-two-machines");
+        mkdirSync(home, { recursive: true });
+        const repo = await makeSpacedock("two-dock", home, [
+          { id: "T11", title: "Runs on the mac", status: "doing" },
+          { id: "T12", title: "Runs here", status: "doing" },
+          { id: "T13", title: "Keeps stopping", status: "doing" },
+        ]);
+        const dock = readSpacedockRegistry(home)[0]?.name as string;
+        await appendEvent(repo, {
+          kind: DISPATCH_EVENT,
+          data: { task: "T13", class: "claude-code", kind: "build" },
+        });
+        const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+        const via = joinPath(PLAT, base, "via-mac");
+        writeFileSync(
+          via,
+          [
+            "#!/bin/sh",
+            "unset HC_SOCKET HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE",
+            `export HC_SESSION=${quote(mac.session)} XDG_STATE_HOME=${quote(mac.stateRoot)} FLEET_HOME=${quote(home)}`,
+            'exec sh -c "$1"',
+            "",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
+        const wakes = wakeQueuePaths(home);
+        const launched: string[] = [];
+        const said: string[] = [];
+        /** A watcher over the made-up home, until `done` holds or the time is up; then `rest` ms more. */
+        const watch = async (done: () => Promise<boolean>, rest: number) => {
+          const stopIt = new AbortController();
+          stop = stopIt;
+          const watching = runWatcher({
+            fleetHome: home,
+            pollMs: 100,
+            connect: { env: core.env },
+            supervisorMs: 250,
+            supervisorInitialDelayMs: 50,
+            supervisor: { idleReadyMs: 400 },
+            supervisorDeps: {
+              resumeLaunch: async (_c, input) => {
+                launched.push(input.task);
+                return { how: "fresh", reason: null };
+              },
+            },
+            log: (l) => {
+              if (l.startsWith("supervisor [")) said.push(l);
+            },
+            signal: stopIt.signal,
+          });
+          try {
+            const deadline = Date.now() + 60_000;
+            while (!(await done()) && Date.now() < deadline) await sleep(100);
+            await sleep(rest);
+          } finally {
+            stopIt.abort();
+            await watching;
+          }
+        };
+        const start = async (at: PrivateCore, task: string) => {
+          const session = await at.connect(60_000);
+          const client = createHcClient(session);
+          await client.hello();
+          const agent = await launchAgent(client, fakeClass, {
+            name: `cmd-${task.toLowerCase()}-two`,
+            labels: {
+              [LABEL_ROLE]: "commander",
+              [LABEL_SPACEDOCK]: dock,
+              [LABEL_TASK]: task,
+            },
+            readyTimeoutMs: 40_000,
+          });
+          return {
+            client,
+            turn: async (): Promise<number> =>
+              (await client.call("terminal.get", { terminal: agent.address }))
+                .turn ?? 0,
+            close: () => session.close(),
+          };
+        };
+        const open: Array<{ close: () => void }> = [];
+        try {
+          const there = await start(mac, "T11");
+          open.push(there);
+          const here = await start(core, "T12");
+          open.push(here);
+          const add = spawnSync(
+            hc as string,
+            [
+              "machine",
+              "add",
+              "--via",
+              via,
+              "--name",
+              "mac",
+              "--session",
+              mac.session,
+            ],
+            { env: core.env as NodeJS.ProcessEnv, encoding: "utf8" },
+          );
+          expect({ code: add.status, err: add.stderr }).toMatchObject({
+            code: 0,
+          });
+          // The watcher sees the mac's agent, idle, by its address.
+          let seen: Terminal | undefined;
+          for (let i = 0; i < 200 && seen?.status?.state !== "idle"; i++) {
+            await sleep(100);
+            seen = (await here.client.call("terminal.list", {})).terminals.find(
+              (x) => x.labels?.[LABEL_TASK] === "T11",
+            );
+          }
+          expect(seen?.address).toStartWith("mac/");
+          expect(seen?.status?.state).toBe("idle");
+
+          const gaveUp = () => said.some((l) => l.includes("[gave_up]"));
+          await watch(async () => gaveUp() && (await here.turn()) === 1, 2_000);
+          expect(gaveUp()).toBe(true);
+          expect(await here.turn()).toBe(1);
+          expect(await there.turn()).toBe(0);
+          expect(launched).toEqual(["T13", "T13", "T13"]);
+          const told = listPending(wakes).map((w) => w.id);
+          expect(told).toHaveLength(1);
+
+          // The watcher again, for many passes.
+          said.length = 0;
+          await watch(async () => true, 4_000);
+          expect(said).toEqual([]);
+          expect(launched).toHaveLength(3);
+          expect(listPending(wakes).map((w) => w.id)).toEqual(told);
+          expect(await here.turn()).toBe(1);
+          expect(await there.turn()).toBe(0);
+          expect(readSupervisorState(home).status[dock]?.T13?.gaveUp).toBe(
+            true,
+          );
+        } finally {
+          for (const o of open) o.close();
+          mac.stop();
+        }
+      },
+      300_000,
+    );
   },
 );

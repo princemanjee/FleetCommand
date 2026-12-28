@@ -107,6 +107,7 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
+  setLandsWith,
   settleStatuses,
   statusWords,
   syncPlan,
@@ -399,6 +400,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   delegate: ["agent", "class", "model"],
   prepare: ["agent", "model"],
   handoff: ["to", "note", "by", "input"],
+  "lands-with": [],
   rm: [],
   import: [],
   export: [],
@@ -431,6 +433,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   list: ["json"],
   init: [],
   assign: ["clear"],
+  "lands-with": ["clear"],
   note: ["no-send"],
   comments: ["json", "counts"],
   sync: ["json", "home"],
@@ -467,6 +470,7 @@ export const PLAN_USAGE = [
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
+  "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
   '       fleetctl task prepare <id> --agent <template> [--model <m>] [--target "<text>"]... [--read <path>]... --try "<step>"...   (what its agent is built from, its work items, what it reads first and the steps that show it works; for its Captain or a level above, never its own agent. The Director starts by itself only prepared Tasks. Preparing it again replaces all but the work items, which are only added to)',
@@ -756,6 +760,8 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
     lines.push(
       `after: ${item.after && item.after.length > 0 ? item.after.join(", ") : "none"}`,
     );
+    if (item.lands_with !== undefined)
+      lines.push(`lands with: ${item.lands_with}`);
   }
   if (item.verification !== undefined) {
     lines.push(
@@ -1103,6 +1109,7 @@ export async function runPlanCommand(
     "assign",
     "delegate",
     "handoff",
+    "lands-with",
     "prepare",
     "authorize",
     "accept",
@@ -2013,6 +2020,28 @@ export async function runPlanCommand(
           throw new PlanError("assign needs --for <agent> or --clear");
         await assignItem(root, p.positional[0] as string, agent ?? null, so);
         o.out("ok");
+        return 0;
+      }
+      case "lands-with": {
+        const clear = p.flags.get("clear") === true;
+        expectPositional(p, verb, clear ? 1 : 2);
+        // A Task tied to one that is done closes: that is an accept, and no agent's.
+        await refuseAgent("says which Task carries another", {
+          ...o,
+          cwd,
+          platform,
+        });
+        const [id, carrier] = p.positional as [string, string | undefined];
+        const r = await setLandsWith(root, id, carrier ?? null, so);
+        o.out(
+          clear
+            ? r.changed
+              ? `${id} lands with no other Task now`
+              : `no change: ${id} lands with no other Task`
+            : r.changed
+              ? `${id} lands with ${carrier}: it closes by itself once ${carrier} is merged and done`
+              : `no change: ${id} lands with ${carrier} already`,
+        );
         return 0;
       }
       case "delegate": {

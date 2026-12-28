@@ -25,10 +25,34 @@ export interface RetroFix {
   offered?: true;
 }
 
+/** Follow-up work a retro proposes; the First Mate makes it a Task or turns it down (src/retro-proposals.ts). */
+export interface Proposal {
+  n: number;
+  text: string;
+  /** Of an epic retro: the first item whose retro names it; its Task goes to that item's Ship. */
+  from?: string;
+  task?: string;
+  dropped?: true;
+}
+
+export interface Proposals {
+  /** The highest number given so far. */
+  last: number;
+  list: Proposal[];
+  /** The First Mate has the message about those that wait. */
+  told?: true;
+}
+
+/** Those neither made a Task nor turned down. */
+export const openProposals = (p: Proposals | undefined): Proposal[] =>
+  (p?.list ?? []).filter((x) => x.task === undefined && !x.dropped);
+
 export interface RetroDefect {
   text: string;
   fix?: string;
   followUp?: string;
+  /** The number of the proposal that repairs it. */
+  proposal?: number;
 }
 
 export interface RetroRecord {
@@ -44,6 +68,7 @@ export interface RetroRecord {
   causes: string[];
   fixes: RetroFix[];
   defects: RetroDefect[];
+  proposals?: Proposals;
 }
 
 export function dueOf(item: PlanItem): Due | undefined {
@@ -89,6 +114,15 @@ export const withDue = (item: PlanItem, due: Due): PlanItem =>
 
 const bytes = (r: RetroRecord) => Buffer.byteLength(JSON.stringify(r));
 
+/** Proposals that wait are never dropped; of the decided ones the oldest go first. */
+function cutDecided(p: Proposals | undefined, tooBig: () => boolean): void {
+  while (p !== undefined && tooBig()) {
+    const i = p.list.findIndex((x) => x.task !== undefined || x.dropped);
+    if (i < 0) return;
+    p.list.splice(i, 1);
+  }
+}
+
 /**
  * The record cut to its limit: texts get shorter first, then what went wrong, why and the fixes go, last first.
  * A defect is never dropped, since it blocks the accept.
@@ -107,6 +141,7 @@ export function fitRecord(record: RetroRecord): RetroRecord {
   }
   for (const list of [r.wrong, r.causes, r.fixes])
     while (bytes(r) > MAX_RECORD && list.length > 0) list.pop();
+  cutDecided(r.proposals, () => bytes(r) > MAX_RECORD);
   return r;
 }
 
@@ -152,13 +187,36 @@ export function retroRefusal(
     ];
   const open = retro.defects.flatMap((d, i) =>
     unsettled(plan, task, d)
-      ? [`the retro of ${task} names a defect, ${i + 1}: ${d.text}`]
+      ? [
+          `the retro of ${task} names a defect, ${i + 1}: ${d.text}`,
+          ...(openProposals(retro.proposals).some((p) => p.n === d.proposal)
+            ? [
+                `make its proposed fix a Task with: fleetctl retro make ${task} ${d.proposal}`,
+              ]
+            : []),
+        ]
       : [],
   );
   if (open.length === 0) return undefined;
   return [
     ...open,
     `settle each with: fleetctl retro settle ${task} <number> --fix <commit> | --follow-up <task>`,
+  ];
+}
+
+function renderProposals(id: string, p: Proposals | undefined): string[] {
+  if (p === undefined || p.list.length === 0) return [];
+  return [
+    "## Proposed follow-up work",
+    ...p.list.flatMap((x) => [
+      `${x.n}. ${x.text}`,
+      x.task !== undefined
+        ? `   Task ${x.task}`
+        : x.dropped
+          ? "   turned down"
+          : `   waits for the First Mate: fleetctl retro make ${id} ${x.n}, or fleetctl retro drop ${id} ${x.n}`,
+    ]),
+    "",
   ];
 }
 
@@ -195,8 +253,12 @@ export function renderRetro(task: string, r: RetroRecord): string {
           `${i + 1}. ${d.text}`,
           ...(d.fix ? [`   fix: ${d.fix}`] : []),
           ...(d.followUp ? [`   follow-up: ${d.followUp}`] : []),
+          ...(d.proposal && !d.fix && !d.followUp
+            ? [`   proposal: ${d.proposal}`]
+            : []),
         ])),
     "",
+    ...renderProposals(task, r.proposals),
   ].join("\n");
 }
 
@@ -225,6 +287,7 @@ export interface EpicRecord {
   mistakes: EpicMistake[];
   /** Mistakes left out to stay within {@link MAX_RECORD}. */
   more?: number;
+  proposals?: Proposals;
 }
 
 export function epicRetroOf(item: PlanItem): EpicRecord | undefined {
@@ -258,6 +321,7 @@ export function fitEpicRecord(record: EpicRecord): EpicRecord {
     r.mistakes.pop();
     r.more = (r.more ?? 0) + 1;
   }
+  cutDecided(r.proposals, () => size() > MAX_RECORD);
   return r;
 }
 
@@ -293,5 +357,6 @@ export function renderEpicRetro(planet: string, r: EpicRecord): string {
     ]),
     ...(r.more ? [`And ${r.more} more, not kept.`] : []),
     "",
+    ...renderProposals(planet, r.proposals),
   ].join("\n");
 }

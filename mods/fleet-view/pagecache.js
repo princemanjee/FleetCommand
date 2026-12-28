@@ -88,9 +88,32 @@ export const BASE_SAVE_EVERY_MS = 60000;
 export function createPages({ values, cursors, view, project, panel = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
-  // The plans whose store read ended since the window started, or that a saved copy complete with it brought (T230): a page's
-  // own records read from this machine (ownRead) says nothing about the store's plan, so it does not count here.
-  const planRead = new Set();
+  // The plans that are whole here, by the filter of their read ("<machine>.<project>.>"), whichever page asked: read from the
+  // store, brought by a saved copy, or given by this machine's own records (ownRead).
+  // Each with the count of task changes at that moment (values.revOf): rows built from values older than that are a part of the
+  // plan, however well the read went (task P30.SS1.SH1.T60). The first moment stays: later changes come to a whole plan. So
+  // does a store that was started again: the rows it lacks stay (livestore.js `refill`), and the plan on show is the last
+  // whole one, with its age (`planOld`), until that store is proven whole.
+  const planRead = new Map();
+  const planSeen = new Map(); // filter -> when the plan was last known to be whole and new (ms)
+  let baseSeen = 0; // the same for the projects' lists and summaries
+  const refilling = (id) => Boolean(values.refill?.has(id));
+  const baseRefills = () => [...(values.refill?.keys() ?? [])].some((id) => id.startsWith("spacedocks|"));
+  const markPlanRead = (filter, at = now()) => {
+    if (refilling(`tasks|${filter}`)) return;
+    const g = values.progress?.get(`tasks|${filter}`);
+    if (!planRead.has(filter)) planRead.set(filter, g?.fresh && g.done ? g.at ?? 0 : values.revOf?.("tasks") ?? 0);
+    planSeen.set(filter, at);
+  };
+  const planAt = (filter) => planRead.get(filter) ?? null;
+  const planOldAt = (copy) => {
+    for (const f of [`${copy}.>`, `*.${String(copy).split(".")[1]}.>`]) if (refilling(`tasks|${f}`) && planRead.has(f)) return planSeen.get(f) ?? 0;
+    const sums = values.refill?.get("spacedocks|*.*.summary");
+    return sums && (!sums.kept || sums.kept.has(`${copy}.summary`)) ? baseSeen : null;
+  };
+  const planFilter = (p) => planReadsOf(p).at(-1)?.filter ?? null;
+  const planInView = () => { const f = planFilter(inView()); return f ? planAt(f) : null; };
+  let planNews = 0;
   // Task P10.SS1.SH1.T230: Planets the owner has opened (or expanded) while a plan is read, as `project NUL id`; their tasks
   // are read ahead of the rest (`urgent` in plan()).
   const wantedPlanets = new Set();
@@ -137,8 +160,9 @@ export function createPages({ values, cursors, view, project, panel = () => null
   // stood still: after 13 minutes live a restarted window said "as of 17:53" at 18:06. What every page shares moves at every
   // read, so its cache tells these times (task P30.SS1.SH1.T64).
   const readAt = new Map();
-  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets };
-  for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k]) { if (to instanceof Map) to.set(...x); else to.add(x); }
+  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets, planSeen };
+  // Kept by a window of an older build, some of these are of another kind, or not there: they are found out again.
+  for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k] ?? []) { if (to instanceof Map && !Array.isArray(x)) break; if (to instanceof Map) to.set(...x); else to.add(x); }
   for (const name of was?.loaded ?? []) opened.set(name, Promise.resolve(true));
   const unsub = values.onChange((bucket, key) => {
     if (putting) return;
@@ -214,7 +238,9 @@ export function createPages({ values, cursors, view, project, panel = () => null
     if (!good) dirty.add(texts ? name.slice(0, -"--text".length) : name === OLDER_NAME ? BASE_NAME : name); // saved again after the whole read
     if (name === BASE_NAME) for (const [k, v] of values.entries("spend")) savedValue("spend", k, v); // the totals it was saved with
     ready.add(name);
-    if (good) planRead.add(name);
+    // The plans it holds: those with a place in it, since a plan's place is saved only once it was read whole.
+    if (good) for (const [id] of [...whole, ...part]) { const plan = /^tasks\|([^.|]+\.[^.|]+\.>)$/.exec(id); if (plan) markPlanRead(plan[1], m.saved ?? 0); }
+    if (name === BASE_NAME) baseSeen = m.saved ?? 0;
     savedAt.set(name, good ? m.saved ?? 0 : 0);
     return r.meta;
   }
@@ -322,13 +348,15 @@ export function createPages({ values, cursors, view, project, panel = () => null
       const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.summary"));
       const rest = BASE.filter((r) => !listing.includes(r));
       const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks") : ownNow;
-      // The plan's reads as they run: the Planets' own reads are named while the poll runs, so `own` (what the cache saves
-      // cursors for) is set when the read ends, from the reads that ran (a restored page asks for the same cursors).
-      const planRs = planned ? planReadsOf(p, values) : [];
-      const planetsOf = planRs.find((r) => typeof r === "function");
-      let planets = [];
-      const planetsRead = planetsOf ? () => (planets = planetsOf()) : null;
-      let own = ownNow;
+      const planetsIn = () => { planNews++; return []; };
+      // The Planets by themselves only the first time: once the whole plan was read, its own read brings what changed.
+      const [planAll, ...before] = planned ? planReadsOf(p).reverse() : [];
+      const planRs = !planned ? [] : cursors.has(`tasks|${planAll.filter}`) ? [planAll] : [...before, planetsIn, planAll];
+      // What the cache keeps, with how far each read had come: a restored page asks for the same reads.
+      const own = planned ? [...ownRest, planAll] : ownRest;
+      // The plan is in once its own reads ended. The page's decisions, bugs and money, read after it, took another 5 s for
+      // FleetCommand's plan, and the page said it was reading the plan all that time (task P30.SS1.SH1.T60).
+      const planIn = () => { markPlanRead(planAll.filter); planNews++; return []; };
       reading = name;
       return {
         name,
@@ -341,20 +369,22 @@ export function createPages({ values, cursors, view, project, panel = () => null
             wantedPlanets.delete(k);
             got.push(...planetReadsOf(p, k.slice(p.project.length + 1)));
           }
-          return got.length ? got : null;
+          return got.length ? [...got, () => { planNews++; }] : null;
         },
-        reads: [...listing, ...planRs.slice(0, 1), ...(planetsRead ? [planetsRead] : []), ...rest, () => openReads(decisionsNamed(values)),
+        reads: [...listing, ...planRs, ...(planned ? [planIn] : []), ...rest, () => openReads(decisionsNamed(values)),
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
           // After the listings: they say which other machines hold the project (task P30.SS1.SH1.T96).
           () => (talk = chats()).flatMap(chatReads)],
         async done({ save: keep = true } = {}) {
           const first = !ready.has(name);
-          own = planned ? [...ownRest, ...planRs.slice(0, 1), ...planets] : ownRest;
-          ready.add(BASE_NAME); ready.add(name); planRead.add(name);
+          ready.add(BASE_NAME); ready.add(name);
           savedAt.delete(name);
           reading = null;
           for (const n of [name, OLDER_NAME, ...talk.map(chatCache)]) if (values.asOf != null) readAt.set(n, values.asOf);
+          // Rows kept for a store that is not whole yet are not saved: with its new place they would never go again.
+          const oldBase = baseRefills();
+          if (!oldBase) baseSeen = now();
           const toSave = talk.filter((x) => due(chatCache(x)) || !ready.has(chatCache(x)));
           for (const x of talk) { ready.add(chatCache(x)); chatsRead.add(chatCache(x)); }
           if (!keep) { // the next read's save has it
@@ -362,8 +392,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
             for (const x of toSave) unsaved.add(chatCache(x));
             return;
           }
-          if (due(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
-          if (own.length && (due(name) || first)) await saveOwn(name, own);
+          if (!oldBase && due(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
+          if (own.length && (due(name) || first)) { if (planned && refilling(`tasks|${planAll.filter}`)) dirty.add(name); else await saveOwn(name, own); }
           for (const x of toSave) await save(chatCache(x), chatReads(x));
         },
       };
@@ -371,10 +401,13 @@ export function createPages({ values, cursors, view, project, panel = () => null
     /**
      * This machine's own records were read (task P30.SS1.SH1.T32), with the tasks and agents of project `asked`: what every page
      * shares is here, and the page on screen where it needs nothing more; nothing else would say so while the store is away.
+     * `whole`: they gave the plan of `asked`, all of it, so that plan is here too, and a page does not say it is being read
+     * for as long as the store is away (task P30.SS1.SH1.T60).
      */
-    ownRead(asked, here) {
+    ownRead(asked, here, whole = false) {
       const v = view(), p = inView();
       ready.add(BASE_NAME);
+      if (asked && whole) markPlanRead(`${token(here)}.${token(asked)}.>`);
       // With a project's tasks and agents its log came too. A page that reads no project needs neither.
       const given = Boolean(asked && p.project) && token(p.project) === token(asked) && (p.machine == null || p.machine === here);
       if (given) ready.add(chatCache(p));
@@ -400,7 +433,19 @@ export function createPages({ values, cursors, view, project, panel = () => null
     /** Whether the store was read for them since the window started (task P30.SS1.SH1.T26). */
     chatRead: (name) => chatsRead.has(chatCache({ project: name })),
     /** Whether the page on screen's plan is in: read from the store, or a saved copy complete with it (T230). */
-    planRead: () => planRead.has(current()),
+    planRead: () => planInView() != null,
+    /** The count of task changes the values had when it came in, or null: what is drawn must be built from no less. */
+    planReadAt: planInView,
+    /** The same for any copy of a project, "<machine>.<project>": every screen that counts a plan asks this (lib.js planHolds). */
+    planAt: (copy) => planAt(`${copy}.>`) ?? planAt(`*.${String(copy).split(".")[1]}.>`),
+    /** Rows of a copy's plan went away with no word from the store: it is whole again after its next whole read. */
+    planDropped: (copy) => { planRead.delete(`${copy}.>`); },
+    /** When the plan (or summary) of a copy was last whole, while the store it came from is filled again; else null. */
+    planOld: planOldAt,
+    /** Whether the page on screen shows a plan that is not in yet, or is read whole again. */
+    planReading: () => (planInView() == null || values.refill?.get(`tasks|${planFilter(inView())}`)?.kept === null) && Boolean(inView().project) && readsOf(view(), inView()).some((r) => r.bucket === "tasks"),
+    /** Moves when a plan being read has something new to draw: its Planets are in, an opened one is whole, all of it is in. */
+    planNews: () => planNews,
     /** A Planet was opened or expanded: its tasks are read next, ahead of the rest of the plan. */
     prioritize(project, id) {
       if (project && id) wantedPlanets.add(`${project}\u0000${id}`);

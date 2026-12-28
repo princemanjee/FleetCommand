@@ -37,7 +37,13 @@ import {
   type AnswerSeen,
   answerWakePass,
 } from "./answer-wakes.ts";
-import { autoUnblockPass, realDeps, unprovenLine } from "./auto-unblock.ts";
+import {
+  autoUnblockPass,
+  looksDoneLine,
+  looksKey,
+  realDeps,
+  unprovenLine,
+} from "./auto-unblock.ts";
 import {
   autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
@@ -2408,6 +2414,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
                 tell(
                   `no-proof-${Bun.hash(tasks.join()).toString(36)}`,
                   unprovenLine(tasks),
+                ),
+              looksDone: (l, title) =>
+                tell(
+                  `looks-done-${looksKey(l).replaceAll(" ", "-")}`,
+                  looksDoneLine(l, title),
                 ),
             }).catch((e) =>
               log(

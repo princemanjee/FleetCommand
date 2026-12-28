@@ -1,11 +1,13 @@
-// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts. `retro epic
-// <planet>` (task P29.SS3.SH1.T3) is src/retro-epic.ts.
+// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2) and `retro make|drop` (task P29.SS3.SH1.T6); the retro
+// itself is src/retro.ts. `retro epic <planet>` (task P29.SS3.SH1.T3) is src/retro-epic.ts.
+import { refuseAgent } from "./agent-guard.ts";
 import type { Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import {
   type AskRetro,
+  decideProposal,
   RetroError,
   retroFile,
   runRetro,
@@ -17,6 +19,7 @@ import { runEpicRetro } from "./retro-epic.ts";
 export const RETRO_USAGE = [
   "Usage: fleetctl retro run|show <item> [--root <path>]",
   "       fleetctl retro epic <planet> [--root <path>]",
+  "       fleetctl retro make|drop <item> <number> [--root <path>]   (the First Mate makes proposed work a Task, or turns it down)",
   "       fleetctl retro settle <item> <number> (--fix <commit> | --follow-up <task>) [--root <path>]",
 ].join("\n");
 
@@ -27,6 +30,9 @@ export interface RetroIo {
   platform?: Platform;
   home?: string;
   ask?: AskRetro;
+  /** Who calls, as src/agent-guard.ts takes it. Tests pass stand-ins. */
+  env?: Record<string, string | undefined>;
+  callerRole?: () => Promise<string | undefined>;
 }
 
 export async function runRetroCommand(
@@ -44,11 +50,16 @@ export async function runRetroCommand(
   const [verb, id, number] = rest;
   const fix = flags.get("--fix");
   const followUp = flags.get("--follow-up");
+  const numbered = rest.length === 3 && /^[1-9]\d*$/.test(number ?? "");
   const settling =
     verb === "settle" &&
-    rest.length === 3 &&
-    /^[1-9]\d*$/.test(number ?? "") &&
+    numbered &&
     (fix === undefined) !== (followUp === undefined);
+  const deciding =
+    (verb === "make" || verb === "drop") &&
+    numbered &&
+    fix === undefined &&
+    followUp === undefined;
   const reading =
     (verb === "run" || verb === "show" || verb === "epic") &&
     rest.length === 2 &&
@@ -56,7 +67,7 @@ export async function runRetroCommand(
     followUp === undefined;
   if (
     id === undefined ||
-    !(settling || reading) ||
+    !(settling || deciding || reading) ||
     [...flags.values()].includes("")
   ) {
     io.err(RETRO_USAGE);
@@ -64,6 +75,8 @@ export async function runRetroCommand(
   }
   const o = { platform: io.platform, home: io.home };
   try {
+    if (deciding)
+      await refuseAgent("makes a retro's proposal a Task or turns it down", io);
     const rootArg = flags.get("--root");
     const root =
       rootArg !== undefined
@@ -92,6 +105,16 @@ export async function runRetroCommand(
         io.out(
           "the proposed rule changes wait their turn: one retro choice is open at a time",
         );
+      return 0;
+    }
+    if (verb === "make" || verb === "drop") {
+      const n = Number(number);
+      const { text, task } = await decideProposal(root, id, n, verb, o);
+      io.out(
+        task === undefined
+          ? `proposal ${n} of ${id} turned down: ${text}`
+          : `proposal ${n} of ${id} is Task ${task} now: ${text}`,
+      );
       return 0;
     }
     if (verb === "settle") {
