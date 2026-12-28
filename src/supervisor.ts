@@ -2697,7 +2697,7 @@ const chatFile = (fleetHome: string) =>
 /** A kept waiting nudge, or undefined when the entry is of another shape. */
 function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
   const t = fieldsOf(v);
-  const { dockName, dockPath, agent, why, since, team, id, ts } = t;
+  const { dockName, dockPath, agent, why, team, id, ts } = t;
   const strings = (x: unknown) =>
     Array.isArray(x) && x.every((s) => typeof s === "string")
       ? (x as string[])
@@ -2706,9 +2706,7 @@ function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
     typeof dockName !== "string" ||
     typeof dockPath !== "string" ||
     typeof agent !== "string" ||
-    (why !== "direct" && why !== "mention" && why !== "lead") ||
-    typeof since !== "number" ||
-    !Number.isFinite(since)
+    (why !== "direct" && why !== "mention" && why !== "lead")
   )
     return undefined;
   return {
@@ -2716,7 +2714,8 @@ function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
     dockPath,
     agent,
     why,
-    since: Math.min(since, now),
+    // The wait before a drop counts only while a watcher runs: it starts again here.
+    since: now,
     text: strings(t.text),
     direct: strings(t.direct),
     team: team === "mention" || team === "lead" ? team : undefined,
@@ -2913,8 +2912,7 @@ function collectPendingChatTargets(
             : [...(had?.text ?? []), ...(w.text ?? [])],
         direct: [...(had?.direct ?? []), ...(w.direct ?? [])],
         team: w.team ?? had?.team,
-        // Said while no watcher ran: it has waited since it was written.
-        since: had?.since ?? Math.min(now, Date.parse(w.ts) || now),
+        since: had?.since ?? now,
         id: w.id,
         ts: w.ts,
       });
@@ -3013,8 +3011,12 @@ export async function scanChatNudges(
   );
   // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
-    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE)
+    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE) {
       runtime.chatPending.delete(key);
+      o.log?.(
+        `chat nudges: dropped the line for ${target.agent} in ${target.dockName}: it waited more than 30 minutes`,
+      );
+    }
   dropRead(runtime);
   keep();
   const targets = [...runtime.chatPending.entries()].filter(

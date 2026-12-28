@@ -1430,7 +1430,7 @@ async function chatNudgePass(
     });
     for (const a of actions) o.log?.(`supervisor [${a.kind}]: ${a.detail}`);
   } catch (e) {
-    o.log?.(`chat nudges:${e instanceof Error ? e.message : String(e)}`);
+    o.log?.(`chat nudges: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
   }

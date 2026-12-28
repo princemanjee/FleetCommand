@@ -1385,6 +1385,28 @@ describe("watcher supervisor rules (unit)", () => {
       expect(await s.scan(2_000)).toHaveLength(1);
     });
 
+    test("after a watcher was away for 2 hours, the lines that wait and those said meanwhile are told once", async () => {
+      const s = await waiting("c-away");
+      await s.heldBack();
+      s.boot();
+      await s.tell("said while away");
+      const back = 3_000 + 2 * 60 * 60_000;
+      expect(await s.scan(back)).toHaveLength(1);
+      expect(s.core.sent).toHaveLength(2);
+      s.boot();
+      expect(await s.scan(back + CHAT_NUDGE_EVERY_MS)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(2);
+    });
+
+    test("a line dropped after 30 minutes of a running watcher is logged with its agent", async () => {
+      const s = await waiting("c-dropped");
+      await s.heldBack();
+      expect(await s.scan(3_000 + ASK_FRESH_MS + 1)).toHaveLength(0);
+      expect(s.core.sent).toHaveLength(1);
+      expect(s.logged).toHaveLength(1);
+      expect(s.logged[0]).toContain("bob");
+    });
+
     test("a message the agent has read in the meantime is not told", async () => {
       const s = await waiting("c-read");
       const second = await s.heldBack();
