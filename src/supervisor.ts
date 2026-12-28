@@ -372,6 +372,8 @@ export interface SupervisorRuntime {
   chatSeenCount: Map<string, number>;
   /** Chat nudges not delivered yet (recipient busy, gone or throttled), by `<spacedock>/<agent>`; retried each scan. */
   chatPending: Map<string, PendingChatTarget>;
+  /** What the log was last told about why a line waits, by the same key. */
+  chatWaitSaid: Map<string, string>;
   /** The fleet home whose kept chat nudges were read into this runtime, and the text last written there. */
   chatOf?: string;
   chatText?: string;
@@ -525,6 +527,7 @@ export function createSupervisorRuntime(
     chatNudgedAt: new Map(),
     chatSeenCount: new Map(),
     chatPending: new Map(),
+    chatWaitSaid: new Map(),
     actions: [],
     status: {},
   };
@@ -1025,6 +1028,24 @@ export function findFirstMateTerminal(
         t.name === agent ||
         t.labels?.[LABEL_AGENT] === agent ||
         tabLabel(t.labels) === agent),
+  );
+}
+
+/**
+ * The Orchestrator's terminal, for a chat message to it (task P30.SS2.SH5.T13): it serves the whole mesh from the
+ * First Mate's space, so `findLiveTerminal` never finds it. This machine's only, never one that has ended.
+ */
+function findOrchestratorTerminal(
+  terminals: readonly Terminal[],
+  agent: string,
+): Terminal | undefined {
+  if (agent !== "orchestrator") return undefined;
+  return terminals.find(
+    (t) =>
+      isHere(t) &&
+      t.state !== "finished" &&
+      !onlyShellIn(t) &&
+      t.labels?.[LABEL_ROLE] === "orchestrator",
   );
 }
 
@@ -3097,6 +3118,18 @@ export async function scanChatNudges(
   const ops = createTerminalOps(client);
   const paths = supervisorPaths(fleetHome);
 
+  for (const key of runtime.chatWaitSaid.keys())
+    if (!runtime.chatPending.has(key)) runtime.chatWaitSaid.delete(key);
+  // Once for each line and reason, not at every scan.
+  const waits = (key: string, target: PendingChatTarget, why: string) => {
+    const line = `chat nudges: the line for ${target.agent} in ${target.dockName} waits: ${why}`;
+    if (runtime.chatWaitSaid.get(key) === line) return;
+    runtime.chatWaitSaid.set(key, line);
+    o.log?.(line);
+  };
+  const failed = (e: unknown) =>
+    `typing into its terminal failed: ${e instanceof Error ? e.message : String(e)}`;
+
   for (const [key, target] of targets) {
     const lastChat = runtime.chatNudgedAt.get(key);
     const lastOwner = runtime.ownerNudgedAt.get(key);
@@ -3104,7 +3137,12 @@ export async function scanChatNudges(
     if (lastOwner !== undefined && now - lastOwner < throttleMs) continue;
     const live =
       findLiveTerminal(terminals, target.dockName, target.agent) ??
-      findFirstMateTerminal(terminals, target.agent);
+      findFirstMateTerminal(terminals, target.agent) ??
+      findOrchestratorTerminal(terminals, target.agent);
+    if (live === undefined) {
+      waits(key, target, "no terminal was found for it");
+      continue;
+    }
     // The First Mate is busy nearly all the time (it supervises, and waits in a loop while Commanders run). A Claude
     // Code terminal takes typed input mid-turn and shows it as a new message, so the line is typed at once, busy or
     // not (task P8.SS1.SH1.T38: on the wake queue alone, which its stop hook hands over only at a turn's end, the
@@ -3112,7 +3150,6 @@ export async function scanChatNudges(
     // The Orchestrator (decision D18) is as busy as a First Mate and takes a typed line the same way.
     if (
       (target.agent === FIRST_MATE_ROLE || target.agent === "orchestrator") &&
-      live !== undefined &&
       agentState(live) !== "idle"
     ) {
       runtime.chatNudgedAt.set(key, now);
@@ -3121,8 +3158,11 @@ export async function scanChatNudges(
       try {
         await ops.send(live.address, line);
         detail = `typed to ${target.agent} (${target.why} message; it is busy)`;
-      } catch {
-        if (target.id === undefined) continue; // no record id to name a wake by: retried next scan
+      } catch (e) {
+        if (target.id === undefined) {
+          waits(key, target, failed(e)); // no record id to name a wake by: retried next scan
+          continue;
+        }
         enqueueWake(wakeQueuePaths(fleetHome), {
           id: `chat-${target.id}`,
           ts: target.ts ?? isoNow,
@@ -3147,7 +3187,7 @@ export async function scanChatNudges(
       actions.push(act);
       continue;
     }
-    if (live === undefined || agentState(live) !== "idle") continue;
+    if (agentState(live) !== "idle") continue;
     runtime.chatNudgedAt.set(key, now);
     try {
       await ops.send(
@@ -3178,8 +3218,9 @@ export async function scanChatNudges(
         },
         fleetHome,
       );
-    } catch {
+    } catch (e) {
       // terminal busy or gone: the nudge stays queued for the next scan
+      waits(key, target, failed(e));
     }
   }
   keep();
