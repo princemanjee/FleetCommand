@@ -670,7 +670,7 @@ const wordOf = (value: string): string =>
 const ABOUT =
   /^(?:count|length|limit|size|type|types|name|names|usage|file|files|path|paths|stdin|prompt|policy|jar|format|code|board|ttl|kind|record|source|state|service|store)$/;
 const STRONG =
-  /^(?:pw|creds?|jwt|cookies?|passin|passout)$|(?:token|secret|password|passwd|passphrase|passcode|pwd|credential|apikey|secretkey|accesskey|privatekey)s?$|^password|^(?:pg|db|my|user|root|admin)pass$/;
+  /^(?:pw|creds?|jwt|cookies?|passin|passout)$|(?:token|secret|password|passwd|passphrase|passcode|pwd|credential|apikey|secretkey|accesskey|privatekey)s?$|^password|^token(?!iz)|^secret(?!ar)|^(?:pg|db|my|user|root|admin)pass$/;
 
 /**
  * Whether a setting, a flag or a field of this name holds a secret. `key` alone is also a word like any other, and
@@ -689,7 +689,17 @@ function secretName(name: string): "yes" | "some" | "key" | undefined {
   if (parts.some((x) => STRONG.test(x)) || parts.at(-1) === "pass")
     return "yes";
   const key = parts.indexOf("key");
-  if (key === -1) return undefined;
+  // `--authkey`, but not `hotkey`.
+  if (key === -1)
+    return parts.some(
+      (x) =>
+        x.endsWith("key") &&
+        !/^(?:hot|mon|tur|don|joc|hoc|whis|primary|foreign|sort|public)key$/.test(
+          x,
+        ),
+    )
+      ? "some"
+      : undefined;
   if (/^(?:primary|foreign|sort|public|partition)$/.test(parts[key - 1] ?? ""))
     return undefined;
   if (parts.length === 1) return "key";
@@ -782,8 +792,13 @@ const commandFrom = (text: string, at: number): string =>
 
 /** Where a command stops reading like one (`after login the app runs with`). */
 function proseAt(command: string): number {
-  for (const m of command.matchAll(/[^\s,]+/g))
-    if (m[0] === "run" || COMMON.has(m[0].toLowerCase())) return m.index;
+  let flag = false;
+  for (const m of command.matchAll(/[^\s,]+/g)) {
+    // `-u a`: what a flag is given is no word of a sentence.
+    if (!flag && (m[0] === "run" || COMMON.has(m[0].toLowerCase())))
+      return m.index;
+    flag = m[0].startsWith("-") && !m[0].includes("=");
+  }
   return command.length;
 }
 
@@ -950,7 +965,15 @@ function secretSpans(text: string, o: RuleOptions = {}): Span[] {
       continue;
     // These two are a list of fields.
     const list = /^(?:digest|aws4)/i.test(m[1] ?? "");
-    add(at, list ? at + (sticky(/[^\n]*/y, text, at) ?? "").length : v.span[1]);
+    if (list) add(at, at + (sticky(/[^\n]*/y, text, at) ?? "").length);
+    else {
+      add(...v.span);
+      // A scheme of another name, and what it is given.
+      if (m[1] === undefined && !v.quoted && text[v.span[1]] === " ") {
+        const next = valueAt(text, v.span[1] + 1);
+        if (next !== undefined) add(...next.span);
+      }
+    }
   }
   for (const m of text.matchAll(/\bbearer[ \t]+([^\s'"\\]{8,})/gi)) {
     const value = m[1] as string;
