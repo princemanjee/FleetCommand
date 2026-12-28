@@ -12,7 +12,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "./safefs.js";
-import { savedEditor } from "./editorpick.js";
+import { savedEditor, withLogin } from "./editorpick.js";
 import {
   moving, MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
   loadMachines, openSettings, cachedSpacedock, isLocalFleet, readHere,
@@ -73,7 +73,8 @@ async function locateUnix(names) {
 // this computer is edited in place, another Herdr machine over the SSH login Herdr itself uses (its "user@host").
 const REACH = new Map();
 async function learnReach(vm) {
-  const m = (await loadMachines().catch(() => [])).find((x) => x.name === vm);
+  // A row from the live store has no login; the terminal core's list does (task P30.SS2.SH6.T2).
+  const m = await withLogin((await loadMachines().catch(() => [])).find((x) => x.name === vm));
   const reach = reachFor(m);
   if (reach) REACH.set(vm, reach); else REACH.delete(vm);
   return m;

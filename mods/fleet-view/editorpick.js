@@ -7,7 +7,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, setShared, readTextFile } from "herdr";
+import { shared, setShared, readTextFile, hc } from "herdr";
 import { execFleetctl, parseJson, toast, card, tile, demo, sshAlias, fleetHome, iconButton, clear } from "./lib.js";
 import { cardHead } from "./ide.js";
 
@@ -19,6 +19,19 @@ export function editorLogin(m) {
     return target || null;
   }
   return sshAlias(m.name);
+}
+
+// Another machine than this one (a row the terminal core or the live store lists).
+const elsewhere = (m) => Boolean(!demo() && m?.herdr && !m.here && !m.local);
+
+// Task P30.SS2.SH6.T2: a row from the live store carries no SSH login, so every machine read as this computer and was
+// offered its editors. The terminal core keeps the login (`hc machine ls`).
+export async function withLogin(m) {
+  if (!elsewhere(m) || editorLogin(m)) return m;
+  const r = await hc(["machine", "ls", "--json"]).catch(() => null);
+  const hit = (parseJson(r?.stdout)?.machines ?? []).find((c) => c?.name === m.name);
+  // A machine reached through a relay, or a "target" that is a command, is no SSH login.
+  return hit?.target && !hit.via && !/\s/.test(hit.target) ? { ...m, target: hit.target } : m;
 }
 
 // The saved pick for a machine, read from the fleet home's settings.json (null = Automatic).
@@ -43,7 +56,13 @@ export async function loadEditorList(m, force = false) {
   if (cur && !force && !cur.error) return cur;
   if (cur?.loading) return cur;
   setList(m.name, { loading: true });
-  const login = editorLogin(m);
+  const login = editorLogin(await withLogin(m));
+  // With no login nothing is asked: the answer would be this computer's editors under another machine's name.
+  if (!login && elsewhere(m)) {
+    const v = { noLogin: true };
+    setList(m.name, v);
+    return v;
+  }
   const r = await execFleetctl(["screen", "editor", "list", m.name, ...(login ? ["--ssh", login] : [])], { timeout: 90000 })
     .catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
   const list = r.code === 0 ? parseJson(r.stdout) : null;
@@ -85,10 +104,11 @@ export function editorsCard(ws, t) {
     .tooltip("Coming soon: not available to pick yet").child(`${label} — Coming soon`);
   const row = (m) => {
     const l = lists()[m.name] ?? { loading: true };
+    const name = m.label ?? m.name; // the name every other page gives the machine
     const key = choiceKey(l.choice);
-    const pick = (p) => () => { chooseEditor(m.name, p).then((ok) => { if (ok) toast(`Editor for ${m.name} saved`, "It opens the next time the Editor tab starts.", "success"); }); };
-    const tipFor = (e) => (e.kind === "gui" ? `Opens as its own window on this computer${l.remote ? `, reaching ${m.name} over SSH` : ""}` : e.id === "neovim" ? `The IDE: runs here and edits ${m.name}${l.remote ? " over SSH" : ""}` : `Opens in a terminal pane on ${l.remote ? m.name : "this computer"}`);
-    const chips = l.loading || l.error ? [] : [
+    const pick = (p) => () => { chooseEditor(m.name, p).then((ok) => { if (ok) toast(`Editor for ${name} saved`, "It opens the next time the Editor tab starts.", "success"); }); };
+    const tipFor = (e) => (e.kind === "gui" ? `Opens as its own window on this computer${l.remote ? `, reaching ${name} over SSH` : ""}` : e.id === "neovim" ? `The IDE: runs here and edits ${name}${l.remote ? " over SSH" : ""}` : `Opens in a terminal pane on ${l.remote ? name : "this computer"}`);
+    const chips = l.loading || l.error || l.noLogin ? [] : [
       chip(`mp-set-ed-${m.name}-auto`, l.default === "neovim" ? "Automatic (Neovim)" : "Automatic", key === "auto", pick("auto"), AUTO_TIP),
       ...(l.editors ?? []).map((e) => comingSoon(e.id) ? soon(`mp-set-ed-${m.name}-${e.id}`, e.name) : chip(`mp-set-ed-${m.name}-${e.id}`, e.name, key === e.id, pick(e.id), tipFor(e))),
       // A pick that is no longer installed stays visible, so the owner sees why the tab says so.
@@ -100,13 +120,14 @@ export function editorsCard(ws, t) {
     return v_flex().id(`mp-set-ed-${m.name}`).px(12).py(8).gap(6).border_t_1().border_color(t.border)
       .child(h_flex().gap(8).items_center()
         .child(tile(m.name, { kind: "vm", size: 16, radius: 4 }))
-        .child(div().text_size(T.text.sm).font_medium().text_color(t.foreground).child(m.name))
+        .child(div().text_size(T.text.sm).font_medium().text_color(t.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(l.where ?? ""))
         .child(iconButton(t, `mp-set-ed-${m.name}-again`, "loader", () => loadEditorList(m, true), "Look again")))
       .when(Boolean(l.loading), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Looking for editors…")))
+      .when(Boolean(l.noLogin), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`No SSH login is known for ${name}, so its editors cannot be looked up.`)))
       .when(Boolean(l.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`Could not look for editors: ${l.error}`)))
       .when(!l.loading && Boolean(l.editors), (el) => el.child(h_flex().flex_wrap().gap(6).children(chips)))
-      .when(Boolean(l.error === undefined && l.editors && !l.loading && l.remote && l.editors.every((e) => e.here)), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`No terminal editor was found on ${m.name}.`)));
+      .when(Boolean(l.error === undefined && l.editors && !l.loading && l.remote && l.editors.every((e) => e.here)), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`No terminal editor was found on ${name}.`)));
   };
   return card(t, "mp-set-editor").child(cardHead(t, "Editor", null, "Which editor each machine's Editor tab opens"))
     .child(div().px(12).pb(8).text_size(T.text.xs).text_color(t.dim).whitespace_normal()
