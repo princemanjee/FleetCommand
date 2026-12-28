@@ -16,7 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
-  agentsText,
+  agentsText, planSlugOf,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -145,6 +145,8 @@ export function runCommand(c) {
     // A spacedock named without its fleet ("accept3" for "local:accept3") is the spacedock of that name, not a
     // blank page under a slug nothing has.
     if (kind === "project") gm[1] = cachedSpacedock(gm[1])?.slug ?? gm[1];
+    // The First Mate's plan is FleetCommand's (task P30.SS2.SH4.T12).
+    if (kind === "project" && (gm[4] === "plan" || gm[4] === "board")) gm[1] = planSlugOf(gm[1]) ?? gm[1];
     // A machine's Editor tab is the editor itself, opened as its sidebar link opens it (task 166: the page showed
     // the Overview under an "Editor" crumb).
     if (kind === "vm" && gm[4] === "editor") { modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(gm[2])).catch(() => {}); return; }
