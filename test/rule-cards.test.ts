@@ -44,6 +44,7 @@ import {
   taggedRules,
   unmarkedMustKeys,
   untaggedTextHeadings,
+  WORKER_NOTE,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -125,6 +126,8 @@ describe("the cards of a pack", () => {
     expect(lines.slice(2).join("\n")).toBe(
       [
         "# Rule card: Fighter",
+        "",
+        WORKER_NOTE,
         "",
         "## 1. Decisions and approvals",
         "",
@@ -314,14 +317,23 @@ describe("the cards of a pack", () => {
   });
 
   test("the whole pack as brief lines: every word, the tags taken out", () => {
-    const lines = fullPackLines(sample);
+    const lines = fullPackLines("captain", sample);
+    expect(lines.join("\n")).not.toContain(WORKER_NOTE);
+    for (const rank of ["commander", "fighter"] as const)
+      expect(fullPackLines(rank, sample)).toEqual([
+        lines[0] as string,
+        `  ${WORKER_NOTE}`,
+        ...lines.slice(1),
+      ]);
     expect(lines[0]).toStartWith("Rule pack (");
     expect(lines.join("\n")).not.toContain("<!--");
     expect(lines).toContain(
       "  - A rule with no tag stays in the pack and reaches no card.",
     );
     expect(lines).toContain("  - Keep one line of status for each fleet.");
-    expect(fullPackLines(sample.replace(/\n/g, "\r\n"))).toEqual(lines);
+    expect(fullPackLines("captain", sample.replace(/\n/g, "\r\n"))).toEqual(
+      lines,
+    );
   });
 
   test("cards longer than their line budget fail: every such level is named with how many lines it is over, by the command too", () => {
@@ -332,26 +344,26 @@ describe("the cards of a pack", () => {
       admiral: 200,
       commodore: 200,
       captain: 200,
-      commander: 140,
-      fighter: 120,
+      commander: 170,
+      fighter: 140,
     });
     const linesOf = (rank: string) => cardOf(rank).split("\n").length - 1;
     // Three lines go to the new heading; the rest are rules, up to 2 over for a Fighter.
     const more = RULE_CARD_LINE_BUDGET.fighter - linesOf("fighter") - 3 + 2;
-    const over = linesOf("commander") + 3 + more - 140;
+    const over = linesOf("commander") + 3 + more - 170;
     const pack = (n: number, ranks: string) =>
       `${sample}\n## More\n\n${Array.from(
         { length: n },
         (_, i) => `- rule ${i} <!-- ranks: ${ranks} -->`,
       ).join("\n")}\n`;
     const one =
-      "the fighter card is 122 lines, over its budget of 120 by 2; no card is made";
+      "the fighter card is 142 lines, over its budget of 140 by 2; no card is made";
     expect(() => ruleCards(pack(more, "fighter"))).toThrow(one);
     expect(() => ruleCards(pack(more - 2, "fighter"))).not.toThrow();
     // Two levels over: both are named.
     const extra = Math.max(0, 1 - over);
     expect(() => ruleCards(pack(more + extra, "commander, fighter"))).toThrow(
-      /the commander card is \d+ lines, over its budget of 140 by \d+; the fighter card is \d+ lines, over its budget of 120 by \d+; no card/,
+      /the commander card is \d+ lines, over its budget of 170 by \d+; the fighter card is \d+ lines, over its budget of 140 by \d+; no card/,
     );
     const out = join(fresh("over"), "cards");
     const r = script([packCopy(pack(more, "fighter")), "--out", out]);
@@ -438,6 +450,31 @@ describe("a card never says the opposite of its level's brief", () => {
     expect(commander).toContain("commit on your branch at each working step");
     expect(commander).toContain(ruleOf("push-at-once"));
     expect(commander).not.toContain("Do not run git");
+  });
+
+  test("the Commander's and the Fighter's card open with the sentence that leaves a step of a level above to that level; no other card has it", () => {
+    expect(WORKER_NOTE).toStartWith('"He" is the owner.');
+    for (const step of [
+      "merging",
+      "the full check",
+      "asking or answering him",
+      "starting agents",
+      "the Decisions page",
+      "writing the failure log",
+      "a repair outside your copy",
+    ])
+      expect(WORKER_NOTE).toContain(step);
+    expect(WORKER_NOTE).toContain("report it to the level above you");
+    const above = "- Merge the finished branch and tell him so yourself.";
+    const pack = `${sample}\n## 4. Landing\n\n${above} <!-- ranks: captain, commander -->\n`;
+    for (const [rank, card] of ruleCards(pack))
+      expect([rank, card.includes(WORKER_NOTE)]).toEqual([
+        rank,
+        rank === "commander" || rank === "fighter",
+      ]);
+    const lines = ruleCardLines("commander", cardOf("commander", pack));
+    expect(lines[1]).toBe(`  ${WORKER_NOTE}`);
+    expect(lines.indexOf(`  ${above}`)).toBeGreaterThan(1);
   });
 
   test("the card, AGENTS.md and the Commander's brief say the same about checks: the agent runs the tests that cover its change, the landing runs the full check once", () => {
@@ -598,8 +635,9 @@ describe("the card a launch gets", () => {
     const text = "## Rules\n\n- a rule <!-- ranks: ensign -->\n";
     const home = homeWith(packCopy(text));
     expect(launch("commander", home)).toBeNull();
-    expect(launchFullPack({ fleetHome: home })).toEqual([
+    expect(launchFullPack("commander", { fleetHome: home })).toEqual([
       expect.stringContaining("Rule pack ("),
+      `  ${WORKER_NOTE}`,
       "  Rules",
       "  - a rule",
     ]);
@@ -608,7 +646,7 @@ describe("the card a launch gets", () => {
       homeWith(join(base, "no-such-pack.md")),
       homeWith(packCopy("\n")),
     ])
-      expect(launchFullPack({ fleetHome: none })).toBeNull();
+      expect(launchFullPack("commander", { fleetHome: none })).toBeNull();
   });
 
   test("an old card whose pack can no longer be made into cards: no card, the whole pack is used", () => {

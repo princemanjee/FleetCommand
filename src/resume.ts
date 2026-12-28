@@ -512,7 +512,7 @@ export async function resumeTask(
     if (hadCard || templated) {
       rules = (deps.ruleCard ?? ((rank) => launchRuleCard(rank)))("commander");
       if (rules === null && templated)
-        rules = (deps.fullPack ?? launchFullPack)();
+        rules = (deps.fullPack ?? (() => launchFullPack("commander")))();
       cardLimits = limitsWith(true);
     }
     // A quiet resume types nothing, so rules the conversation has not had cannot be sent with it.

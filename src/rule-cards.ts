@@ -66,6 +66,16 @@ export const MUST_RULES: Readonly<Record<string, string>> = {
     "The final submit of a job application waits for the owner.",
 };
 
+/**
+ * The program's own sentence at the top of what the two working levels are given, a card or the whole
+ * pack in its place: it settles a rule that names a step their orders leave to a level above.
+ */
+export const WORKER_NOTE =
+  '"He" is the owner. Where a rule below asks for a step your orders leave to a level above you (merging, the full check, asking or answering him, starting agents, the Decisions page, writing the failure log, a repair outside your copy), do not do it: report it to the level above you, your own mistakes included.';
+
+/** The levels that get `WORKER_NOTE`. */
+export const WORKER_RANKS: readonly ChainRank[] = ["commander", "fighter"];
+
 /** The heading the program's own sentences stand under, last on a card. */
 export const OWN_SENTENCES_HEADING = "Rules every agent keeps";
 
@@ -93,8 +103,8 @@ export const RULE_CARD_LINE_BUDGET: Readonly<Record<ChainRank, number>> = {
   admiral: 200,
   commodore: 200,
   captain: 200,
-  commander: 140,
-  fighter: 120,
+  commander: 170,
+  fighter: 140,
 };
 
 /** A problem in the pack, with the line it is on (1-based; 0 when it is about the whole pack or a card). */
@@ -301,7 +311,7 @@ function sha256(text: string): string {
  */
 export function packHash(pack: string): string {
   return sha256(
-    `${pack.replace(/\r\n?/g, "\n")}\n${JSON.stringify([MUST_RULES, MUST_NOT_FOR])}`,
+    `${pack.replace(/\r\n?/g, "\n")}\n${JSON.stringify([MUST_RULES, MUST_NOT_FOR, WORKER_NOTE, WORKER_RANKS])}`,
   );
 }
 
@@ -387,6 +397,7 @@ export function renderRuleCard(
   from: { machine: string; pack: string },
 ): string {
   const out = [`# Rule card: ${RANKS[rank].title}`];
+  if (WORKER_RANKS.includes(rank)) out.push("", WORKER_NOTE);
   let shown: string[] | null = null;
   for (const rule of rules.filter((r) => ruleIsFor(r, rank))) {
     const prev: string[] = shown ?? [];
@@ -475,10 +486,11 @@ function briefLines(lines: string[]): string[] {
     .map((l) => `  ${l.replace(/^#+\s+/, "")}`);
 }
 
-/** The whole pack as a brief's block, with the tags taken out and every other word kept. */
-export function fullPackLines(pack: string): string[] {
+/** The whole pack as a brief's block for this rank, with the tags taken out and every other word kept. */
+export function fullPackLines(rank: ChainRank, pack: string): string[] {
   return [
     "Rule pack (the owner's standing rules in full: there is no rule card for this launch)",
+    ...(WORKER_RANKS.includes(rank) ? [`  ${WORKER_NOTE}`] : []),
     ...briefLines(
       pack
         .replace(/\r\n?/g, "\n")
@@ -584,14 +596,17 @@ export function launchRuleCard(
  * with his allow rules, stays out. Null when the pack cannot be read or is empty: only then does the
  * launch keep the user scope. Nothing of the pack is logged.
  */
-export function launchFullPack(o: LaunchCardOptions = {}): string[] | null {
+export function launchFullPack(
+  rank: ChainRank,
+  o: LaunchCardOptions = {},
+): string[] | null {
   try {
     const packFile = readFleetSettings(
       o.fleetHome ?? getFleetHome(),
     )?.rule_pack;
     if (packFile === undefined) return null;
-    const lines = fullPackLines(readFileSync(packFile, "utf8"));
-    return lines.length > 1 ? lines : null;
+    const pack = readFileSync(packFile, "utf8");
+    return pack.trim() === "" ? null : fullPackLines(rank, pack);
   } catch {
     return null;
   }

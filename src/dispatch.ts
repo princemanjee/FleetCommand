@@ -813,7 +813,9 @@ export async function dispatchTask(
       "commander",
     );
     if (cardLines === null && input.limits !== undefined)
-      cardLines = (deps.fullPack ?? (() => launchFullPack(rulesFrom)))();
+      cardLines = (
+        deps.fullPack ?? (() => launchFullPack("commander", rulesFrom))
+      )();
     message = renderBrief({
       ...(cardLines === null ? {} : { card: cardLines }),
       kind,

@@ -473,7 +473,9 @@ export async function launchFighter(
     deps.ruleCard ?? ((rank: ChainRank) => launchRuleCard(rank, rulesFrom))
   )("fighter");
   if (cardLines === null && input.template !== undefined)
-    cardLines = (deps.fullPack ?? (() => launchFullPack(rulesFrom)))();
+    cardLines = (
+      deps.fullPack ?? (() => launchFullPack("fighter", rulesFrom))
+    )();
   try {
     // The template's effort, tools and MCP servers, as dispatch gives them (same arguments).
     if (input.template !== undefined) {
