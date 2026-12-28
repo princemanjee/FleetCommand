@@ -1296,18 +1296,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "assimilations",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
     "page": "machines",
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: \"# working · sample-pc · core: connected\"",
@@ -2478,18 +2466,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "assimilations@plain",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations@plain",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
     "page": "machines@plain",
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: \"# working · sample-pc · core: connected\"",
@@ -3652,18 +3628,6 @@
     "part": "view bugs",
     "text": "a number in the page (bugs) with no expected value: \"sample-shop\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "assimilations@dark",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations@dark",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
   },
   {
     "page": "machines@dark",

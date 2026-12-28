@@ -1057,6 +1057,14 @@ Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's
 
 `bun dev/p30-t63-crew-window.ts <folder> fleet-view` (or `fleet-view-lcars`) opens the real window, hidden, on a throwaway fleet of two machines with made-up names. It has working, idle, sleeping and ended agents, one that asks a question and a blocked Task. It starts one, ends one, cuts one machine off and takes the pictures. It reads each picture with the Mac's own text recognition (`dev/read-picture.swift`, so it needs `swiftc`) and takes it again until the page has loaded and says the right numbers. It takes about 90 seconds; the first run on a computer can take some minutes more, while macOS prepares the text recognition.
 
+### One way to say what was read (task P30.SS2.SH2.T1)
+
+`readState({ done, n, err, old })` in `mods/fleet-view/readstate.js` gives one of five answers: `reading`, `failed` (with why), `last` (the last good read, with its time), `empty` and `here`. A page passes `done` only for a read that worked, never for one that only ended.
+
+`stateText` and `stateLine` give the words, `countOf` and `countText` the number: 0 and "none" come only from a read that worked. `feedState` says what a machine that sent no list means: still in its first pass after a start, an older build, or missing. A new list, tile or count uses these, and never catches an error without keeping it.
+
+Check it with `bun test test/p30-c1-readstate.test.ts`.
+
 ## Terminal operations
 
 `src/herdr/terminal.ts` wraps the `terminal.*` methods of the typed client: `run`, `send`, `read`, `wait`, `keys`, `kill`, `remove` (`terminal.rm`) and `label`, built with `createTerminalOps(client)` over any object that has the client's `call`. A program is always started from an argument list: `run(argv, options)` sends `argv` and never the core's `line` parameter, which would run text through that machine's shell. A string, an empty list, a non-string item or a `line` option is refused with `HcArgvError` before anything is sent. Note that the core treats an `argv[0]` that names a template as a template run. `wait` defaults to a 5 second check-in (`ended: false`, `reason: timeout`, the terminal keeps running); the session's request timeout must be longer than the wait you ask for.
