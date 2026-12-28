@@ -327,11 +327,15 @@ export const currentSlug = () => { const v = shared("mp.view"); return (v?.kind 
 // project: the next spacedock is picked only to have a page to show, and must not move the owner to its space
 // (task P8.SS1.SH1.T10: deleting a scratch project switched his active space to FleetCommand).
 export function selectProject(slug, tab, opts = {}) {
+  const planned = (k) => k === "plan" || k === "board";
+  // Task P30.SS2.SH4.T12: the First Mate's plan is FleetCommand's, so that page opens.
+  if (planned(tab) && !demo()) slug = planSlugOf(slug) ?? slug;
   setShared("mp.project", slug);
   const v = view();
   // The tab carries over to the next spacedock, except an agent's page: that agent is the last spacedock's
-  // (task 154: the header said "agent" over the new spacedock's Overview).
-  const kept = v.kind === "project" && v.tab !== "agent" ? v.tab : null;
+  // (task 154: the header said "agent" over the new spacedock's Overview). Nor does Plan to a space that has no plan of its own:
+  // the First Mate's, opened from a project's Plan, said "not inside a git repository: .".
+  const kept = v.kind === "project" && v.tab !== "agent" && !(planned(v.tab) && !demo() && planSlugOf(slug) !== slug) ? v.tab : null;
   setShared("mp.view", { kind: "project", slug, tab: tab ?? kept ?? "overview" });
   // The terminals always follow the selected project. Several places select a project without
   // switching the window to its space, which left the terminal area on the last space shown (for example

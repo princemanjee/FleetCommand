@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
-  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName,
+  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -543,7 +543,7 @@ export class Chat {
     cx.timer.after(1, (cx) => { if (this.fmTo === kept && (kept || shared("mp.fmTalk"))) setShared("mp.fmTalk", kept); if (home !== this.firstMateHome()) this.reload(cx); cx.notify(); });
   }
   terminalBox(to) {
-    const box = InputState.new({ placeholder: "Message the agent whose terminal is open…" });
+    const box = InputState.new({ placeholder: "Message this agent…" });
     this.bindBox(box);
     bindDraft(box, terminalDraft(to), (d) => { if (this.input === box) this.draft = d; });
     return box;
@@ -588,28 +588,37 @@ export class Chat {
     cx.notify();
     const drop = () => { this.termSent = this.termSent.filter((l) => l !== line); };
     const free = () => { try { return !String(box?.value() ?? "x").trim(); } catch { return false; } };
-    return cx.spawn(async (cx) => {
-      let input = null;
-      try {
-        input = await keepInput({ kind: "terminal", where: to.slug, to: to.name, machine: to.machine, terminal: to.address, text });
-      } catch (e) {
-        const again = free();
-        if (again) { drop(); set(typed); } else Object.assign(line, { saving: false, failed: "not saved on this computer, so not sent" });
-        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)})${again ? "; it is back in the box" : ""}.`, "error");
-        cx.notify();
-        return;
-      }
-      Object.assign(line, { input, saving: false, wait: "sending" });
-      clearDraft(terminalDraft(to), typed);
-      cx.notify();
-      const { err, queued } = await sendToFirstMate({ address: to.address, name: to.name, machine: to.machine }, text);
-      line.wait = null;
-      if (!err) { sentOk(input); Object.assign(line, { delivered: new Date().toISOString(), queued }); }
-      else if (free()) { drop(); set(typed); sentSuperseded(input, `not delivered (${err}); the words went back into the box`); } else { line.failed = err; sentFailed(input, err); }
-      if (err) toast(`Not delivered to ${to.name}`, `${err}. ${line.failed ? "It is marked in the chat" : "Your words are back in the box"}; it is not sent again by itself.`, "error");
-      if (atListEnd(this)) toEnd(this);
-      cx.notify();
+    // One line at a time: two programs that type at once come out in any order.
+    const before = this.termTurn;
+    let over = () => {};
+    this.termTurn = new Promise((r) => { over = r; });
+    cx.spawn(async (cx) => {
+      await before;
+      try { await this.typeTerminal(cx, { to, text, typed, line, set, drop, free }); } finally { over(); }
     });
+  }
+  async typeTerminal(cx, { to, text, typed, line, set, drop, free }) {
+    let input = null;
+    try {
+      input = await keepInput({ kind: "terminal", where: to.slug, to: to.name, machine: to.machine, terminal: to.address, text });
+    } catch (e) {
+      const again = free();
+      if (again) { drop(); set(typed); } else Object.assign(line, { saving: false, failed: "not saved on this computer, so not sent" });
+      toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)})${again ? "; it is back in the box" : ""}.`, "error");
+      cx.notify();
+      return;
+    }
+    Object.assign(line, { input, saving: false, wait: "sending" });
+    clearDraft(terminalDraft(to), typed);
+    cx.notify();
+    const { err, queued } = await sendToFirstMate({ address: to.address, name: to.name, machine: to.machine }, text);
+    line.wait = null;
+    if (!err) { sentOk(input); Object.assign(line, { delivered: new Date().toISOString(), queued }); }
+    else if (free()) { drop(); set(typed); sentSuperseded(input, `not delivered (${err}); the words went back into the box`); }
+    else { line.failed = err; sentFailed(input, err); }
+    if (err) toast(`Not delivered to ${to.name}`, `${err}. ${line.failed ? "It is marked in the chat" : "Your words are back in the box"}; it is not sent again by itself.`, "error");
+    if (atListEnd(this)) toEnd(this);
+    cx.notify();
   }
 
   // ------------------------------------------------------------ message list keys
@@ -1099,7 +1108,7 @@ export class Chat {
 
   visible() {
     // Another conversation, or a line just sent, goes back to the newest lines.
-    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.sent?.length ?? 0].join("|");
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.sent?.length ?? 0, this.termTo?.address, this.termSent?.at(-1)?.ts].join("|");
     if (k !== this.pageKey) { this.pageKey = k; this.back = 0; this.held = null; }
     const list = Chat.prototype.lines.call(this);
     // New lines take the oldest off the page, and what a reader who scrolled up reads would move: the page keeps its first
@@ -1300,7 +1309,7 @@ export class Chat {
     const on = this.termTo ? "terminal" : this.fmTo ? (this.fmTo.role === ORCHESTRATOR ? ORCHESTRATOR : FIRST_MATE) : "team";
     const chip = (id, label, lit, tip, go) => h_flex().id(`mp-chat-to-${id}`).flex_none().h(24).px(10).rounded(T.r.ctrl).items_center().cursor_pointer().border_1()
       .border_color(lit ? t.accent : t.border).when(lit, (el) => el.bg(`${t.accent}26`)).text_size(T.text.xs).font_medium().text_color(lit ? t.accent : t.muted)
-      .hover((s) => s.border_color(t.accent)).tooltip(tip).on_click((_e, cx) => go(cx)).child(label);
+      .hover((s) => s.border_color(t.accent)).tooltip(tip).on_click((_e, cx) => go(cx)).max_w(240).child(div().min_w(0).truncate().child(label));
     return h_flex().id("mp-chat-to").w_full().flex_wrap().gap(6).items_center()
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("To"))
       .when(Boolean(show), (el) => el.child(chip("terminal", `${shortAgentName(show.name)}${show.machine ? ` · ${show.machine}` : ""}`, on === "terminal", `The agent whose terminal is open: what you write goes into the terminal of ${show.name}`, (cx) => { this.takeTerminal(show, cx); try { this.input.focus(); } catch {} })))
@@ -2282,7 +2291,8 @@ export class Chat {
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo) && !to, (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         // Task P30.SS1.SH1.T91: with no project and no First Mate running, the header still names the conversation.
-        .when(!p && home && !this.fmTo, (el) => el.child(div().id("mp-chat-home").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child("· First Mate")))
+        // With an agent's terminal on show the box is that agent's, so the First Mate is not named over it (task P30.SS2.SH4.T12).
+        .when(!p && home && !this.fmTo && !to, (el) => el.child(div().id("mp-chat-home").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child("· First Mate")))
         // The First Mate's conversation is no agent's box: its own pill stands alone, for two of them ran on under the strip's
         // top icon (task P30.SS1.SH1.T63).
         .when(Boolean(p) && !home && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
