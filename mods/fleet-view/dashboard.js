@@ -1020,15 +1020,15 @@ function straysPanel(t) {
  * (or has not said), or the charts were made from that empty list (`of` projects). Its 0s are then not totals.
  */
 export const dashUnread = (mine, of = null) => liveUsable() && (mine.length ? of === 0 : !liveProjectsReady() || liveHasProjects());
-/** How long the grey lines stand alone; after that the page says what it waits for (task P30.SS2.SH2.T1). */
+/** How long the grey lines only say "Reading"; after that the page says what it waits for (task P30.SS2.SH2.T1). */
 export const GREY_SAID_MS = 5000;
 function greyLines(t, cx) {
   S.greyFrom ||= Date.now();
   const left = GREY_SAID_MS - (Date.now() - S.greyFrom);
   if (left > 0 && !S.greyAsked) { S.greyAsked = true; try { cx.timer.after(left + 1, (cx2) => { S.greyAsked = false; try { cx2.notify(); } catch {} }); } catch { S.greyAsked = false; } }
   const st = readState({ err: S.err });
-  const why = st.is === "failed" ? stateText(st, { what: "the projects" }) : left > 0 ? null : liveDown() ? `Reading the projects. ${pageWaitWhy()}` : "Reading the projects: `fleetctl` has not answered yet…";
-  return v_flex().w_full().pt(T.sp.lg).when(Boolean(why), (e) => e.child(emptyLine(t, "mp-dk-wait", why))).child(skeleton(t, 6));
+  const why = st.is === "failed" ? stateText(st, { what: "the projects" }) : left > 0 ? "Reading the projects…" : liveDown() ? `Reading the projects. ${pageWaitWhy()}` : "Reading the projects: `fleetctl` has not answered yet…";
+  return v_flex().w_full().pt(T.sp.lg).child(emptyLine(t, "mp-dk-wait", why)).child(skeleton(t, 6));
 }
 export function dashboardView(ws, t, cx) {
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge

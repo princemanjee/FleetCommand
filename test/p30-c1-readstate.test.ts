@@ -266,6 +266,28 @@ describe("the pages", () => {
       expect(now({ status: "working" })).toContain("No task in progress.");
       expect(now(null)).toContain("no task in progress.");
     });
+    it("its tokens are being read until the first round over the logs ended, whatever it found", () => {
+      const act = g.__fvActivity;
+      const was = { polls: act.polls, err: act.err };
+      const full = { ...p, agents: [a] };
+      const strip = () =>
+        said(() =>
+          Object.assign(new work.Workspace(), { machines: [] }).agentPage(
+            theme,
+            full,
+            "cmd-x",
+            cx,
+          ),
+        );
+      try {
+        Object.assign(act, { polls: 0, err: null });
+        expect(strip()).toContain("Tokens today · 7d | …");
+        act.polls = 1;
+        expect(strip()).toContain("Tokens today · 7d | –");
+      } finally {
+        Object.assign(act, was);
+      }
+    });
     it("names the Task its own record names, when the plan here does not hold it", () => {
       const s = now({ status: "working" }, { ...a, task: "P1.SS1.SH1.T9" });
       expect(s).toContain("P1.SS1.SH1.T9");
@@ -378,6 +400,12 @@ describe("the pages", () => {
     it("the Decisions header reads before it says nothing waits", () => {
       lib.setLivePending(true);
       expect(decisions.decisionsHeader()).not.toContain("Nothing waiting");
+    });
+    it("the Dashboard's grey lines say what is read from the first moment", () => {
+      const quiet = { ...cx, spawn: () => {}, notify: () => {} };
+      expect(said(() => dash.dashboardView({}, theme, quiet))).toContain(
+        "Reading the projects…",
+      );
     });
     it("no machine in the list is a dash, never 0", () => {
       const t = dash.machinesTile([], theme);

@@ -373,7 +373,7 @@ function listView(t) {
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
       .child(button(t, "mp-as-new", "New Assimilation", () => modOf("form", () => import("./form.js")).then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
-    .when(Boolean(unsent), (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(`Not known for ${unsent}: a machine that has any does not send them yet. Open this page there to see them.`)))
+    .when(Boolean(unsent), (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(`Not known for ${unsent}: machines do not send their Assimilations to each other yet. Open this page there to see them.`)))
     .child(st.is === "reading"
       ? skeleton(t, 4)
       : st.is === "failed" ? div() // the banner above says why
