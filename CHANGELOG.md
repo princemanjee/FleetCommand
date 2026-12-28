@@ -9,6 +9,7 @@ What changed in each FleetCommand release. The newest release comes first.
 - Assimilations: this machine's own are listed also while the live store is used, and the machines that send none are named (P30.SS2.SH2.T1).
 - Projects: a project held only by a test container or a machine that is away is no longer called "No plan yet" with "0 of 0 done". Its card says it is reading until every copy has answered (P30.SS2.SH2.T1).
 - The chat and the side list no longer stop halfway when they slide open or shut (P30.SS2.SH2.T1).
+- Agents > Limits and a machine's Settings no longer break off with a red bar after the look is switched, and what was typed in their boxes stays (P30.SS2.SH2.T1).
 - The Map shows the whole name of an Assimilation (P30.SS2.SH2.T1).
 - A Merge press in the Task panel on a busy Mac is no longer stopped at 30 s and shown as "Refused" (P30.SS2.SH5.T14). It gets the 90 s the panel asks for. A press stopped by its time limit says it is not known whether the merge went through, and shows the Task's state now: merged, landing or not begun.
 - A chat line or report to the Orchestrator reaches its terminal. The watcher did not find that terminal, so the line waited 30 minutes and was dropped. When a line stays waiting because no terminal was found or typing failed, the watcher's log now says why.

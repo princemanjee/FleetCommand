@@ -40,11 +40,23 @@ async function makeInputs(keys) {
   await null;
   for (const [k, placeholder] of keys) {
     S.inputs[k] = liveHandle(S.inputs[k]);
-    if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } }
+    if (S.inputs[k]) continue;
+    try {
+      const inp = InputState.new({ value: TYPED[k] ?? "", placeholder });
+      inp.on("change", () => { TYPED[k] = String(inp.value() ?? ""); });
+      S.inputs[k] = inp;
+    } catch { S.ask = 0; }
   }
 }
+// What stands in each box, kept beside it: a box made again after a look was switched shows it again (task P30.SS2.SH2.T1).
+const TYPED = (S.typed ??= {});
+/** The boxes a draw needs. One that Herdr released (liveHandle) is left out of this draw, which it broke off, and made again. */
+function askInputs(keys, cx) {
+  for (const [k] of keys) S.inputs[k] = liveHandle(S.inputs[k]);
+  if (keys.some(([k]) => !S.inputs[k])) cx.spawn(async (cx) => { await makeInputs(keys); cx.notify(); });
+}
 const val = (k) => { try { return String(S.inputs[k]?.value() ?? ""); } catch { return ""; } };
-const setVal = (k, v) => { try { S.inputs[k]?.set_value(String(v ?? "")); } catch {} };
+const setVal = (k, v) => { TYPED[k] = String(v ?? ""); try { S.inputs[k]?.set_value(TYPED[k]); } catch {} };
 // A box shows the charter's value until the person types: when the charter's value changes (a change from here, or fleetctl) it is shown again.
 const seedBox = (k, v) => { const s = String(v ?? ""); if (S.seed[k] !== s && S.inputs[k]) { S.seed[k] = s; setVal(k, s); } };
 
@@ -122,7 +134,7 @@ const mdraft = (name, m) => (S.machine[name] ??= { from: JSON.stringify(m), d: M
 export function machineLimitsCard(t, name, cx) {
   want(cx);
   const inputKeys = ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"].map((f) => [`m:${name}:${f}`, ""]);
-  if (inputKeys.some(([k]) => !S.inputs[k])) cx.spawn(async (cx) => { await makeInputs(inputKeys); cx.notify(); });
+  askInputs(inputKeys, cx);
   const head = (sub) => cardHeader(t, "Agents on this machine", null, sub);
   const wrap = card(t, "mp-vm-limits");
   if (S.err && !S.show) return wrap.child(head(null)).child(div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the agent limits: ${S.err}`));
@@ -203,7 +215,7 @@ export function limitsView(ws, t, cx) {
   const now = Date.now();
   if (S.show) {
     const need = [...capKeys().map((c) => [`cap:${c.key}`, ""]), ["ov:value", "number"], ["ov:why", "Why (kept in the charter)"]];
-    if (need.some(([k]) => !S.inputs[k])) cx.spawn(async (cx) => { await makeInputs(need); cx.notify(); });
+    askInputs(need, cx);
     for (const c of capKeys()) seedBox(`cap:${c.key}`, c.cap);
   }
   if (S.err && !S.show) return card(t, "mp-lim-err").child(div().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the agent limits: ${S.err}`));
