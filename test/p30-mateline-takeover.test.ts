@@ -18,6 +18,7 @@ import {
   keepModState,
   resetHcHandler,
   setExecHandler,
+  setTerminalsList,
 } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
@@ -28,12 +29,14 @@ const load = (f: string): Promise<Any> =>
     pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", f))
       .href
   );
-const putBack = keepModState();
 const core = await load("ownerinputs.js");
 const keep = await load("ownerkeep.js");
 const lib = await load("lib.js");
 const mate = await load("mateline.js");
 const G = globalThis as Any;
+// Taken once the mod is loaded: Bun 1.4.2 shares the modules between files, and a global first made after this is removed at
+// the end, so the next file would clear another object than the one the modules hold.
+const putBack = keepModState();
 const timerBefore = G.__fvTimer;
 const CHATS = ["fm:first-mate", "fm:orchestrator"];
 const chatsBefore = CHATS.map((k) => G.__fvLocalChat[k]);
@@ -154,6 +157,7 @@ const waitingTexts = () => mate.mateLines().map((s: Any) => s.input.text);
 
 beforeEach(() => {
   empty();
+  setTerminalsList([]); // what an earlier test file left running is no agent of these tests
   files = new Map();
   stuck = "";
   answerWrite = null;
@@ -189,8 +193,9 @@ describe("lines to the First Mate after a layout switch", () => {
     expect(keep.inputState(b).delivered).toBeTruthy();
     // Whether the first arrived is not known: said to the owner, and never typed twice.
     expect(chatLine(a, "first-mate").wait).toBe(null);
-    expect(says(a)).toContain("look in its terminal");
-    expect(says(a)).not.toContain("retrying");
+    expect(says(a)).toBe(
+      "May have arrived: the window changed while it was typed. Look in its terminal; it is not typed again.",
+    );
     await switchLook();
     mate.giveMateLines(null, send);
     await tick();
@@ -204,7 +209,7 @@ describe("lines to the First Mate after a layout switch", () => {
     await tick();
     await switchLook();
     expect(waitingTexts()).toEqual([]); // the chat's look every 3 s
-    expect(says(a)).toContain("look in its terminal");
+    expect(says(a)).toContain("Look in its terminal");
     await tick();
     const all = written()
       .split("\n")
@@ -215,7 +220,7 @@ describe("lines to the First Mate after a layout switch", () => {
       all.filter((x: Any) => x.receipt),
     );
     expect(again).toHaveLength(1);
-    expect(again[0].superseded).toContain("look in its terminal");
+    expect(again[0].superseded).toContain("Look in its terminal");
   });
 
   it("the lines behind it go out in order, each once", async () => {
@@ -241,12 +246,12 @@ describe("lines to the First Mate after a layout switch", () => {
     await tick();
     await pass(mate.HOLD_MS);
     await run;
-    expect(says(a)).not.toContain("look in its terminal"); // these views still wait for it
+    expect(says(a)).not.toContain("Look in its terminal"); // these views still wait for it
     await switchLook();
     await write("two");
     await give(null);
     expect(typed).toEqual(["one", "two"]);
-    expect(says(a)).toContain("look in its terminal");
+    expect(says(a)).toContain("Look in its terminal");
   });
 
   it("a line that was only looked at, and not typed, goes out after the switch", async () => {
@@ -314,7 +319,7 @@ describe("lines to the First Mate after a layout switch", () => {
     mate.giveMateLines(null, send);
     await tick();
     expect(typed).toEqual(["two"]);
-    expect(says(a)).toContain("look in its terminal");
+    expect(says(a)).toContain("Look in its terminal");
   });
 });
 
@@ -435,6 +440,6 @@ describe("the First Mate and the Orchestrator", () => {
       "two",
       "again to the bridge",
     ]);
-    expect(says(o, "orchestrator")).toContain("look in its terminal");
+    expect(says(o, "orchestrator")).toContain("Look in its terminal");
   });
 });

@@ -4298,8 +4298,15 @@ export function firstMateBusy(address) {
 }
 /** A line that no terminal has taken for this long is said to be not delivered yet. */
 export const SEND_LIMIT_MS = 30000;
+/**
+ * Why a line is marked whose views went while it was typed into a terminal (mateline.js, ownerkeep.js takeOver). Nobody knows
+ * whether it arrived, so it is never called "not delivered".
+ */
+export const UNSURE = "the window changed while it was typed. Look in its terminal; it is not typed again.";
+export const unsureText = `May have arrived: ${UNSURE}`;
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
 export function sentLineState(e, now = Date.now(), busy = true) {
+  if (e?.failed === UNSURE) return { kind: "failed", text: unsureText };
   // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
   // until it lands.
   if (e?.saving) return { kind: "waiting", text: "Saving…" };

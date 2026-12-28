@@ -29,11 +29,13 @@ const load = (f: string): Promise<Any> =>
     pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", f))
       .href
   );
-const putBack = keepModState();
 const core = await load("ownerinputs.js");
 const keep = await load("ownerkeep.js");
 const lib = await load("lib.js");
 const G = globalThis as Any;
+// Taken once the mod is loaded: Bun 1.4.2 shares the modules between files, and a global first made after this is removed at
+// the end, so the next file would clear another object than the one the modules hold.
+const putBack = keepModState();
 
 afterAll(() => {
   setSystemTime();
@@ -296,9 +298,15 @@ describe("a line typed into an agent's terminal", () => {
     openWindow();
     await keep.startOwnerInputs();
     await tick();
-    expect(keep.markOf(a)).toContain("look in its terminal");
+    // The same words in a Task's chat and in the team chat; it is neither "not delivered" nor sent again.
+    const may =
+      "May have arrived: the window changed while it was typed. Look in its terminal; it is not typed again.";
+    expect(keep.markOf(a)).toBe(may);
+    const [shown] = keep.typedLines("local:demo");
+    expect(lib.sentLineState(shown).text).toBe(may);
+    expect(keep.markOf(b)).toStartWith(keep.RETRYING);
     await pass(keep.RETRY_MS);
-    expect(keep.markOf(a)).toContain("look in its terminal");
+    expect(keep.markOf(a)).toContain("Look in its terminal");
     // Its send answers after all that it failed: it goes again.
     keep.sentFailed(a, "the terminal refused it");
     await pass(keep.RETRY_MS);

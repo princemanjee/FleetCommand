@@ -6,7 +6,7 @@
 // after the other, oldest first, when the First Mate is back. A line is never sent beside another one: two programs
 // that type at the same time come out in any order.
 import { keepInput, waitingInputs, inputState, sentSuperseded } from "./ownerkeep.js";
-import { later, localLine, FIRST_MATE } from "./lib.js";
+import { later, localLine, FIRST_MATE, UNSURE } from "./lib.js";
 
 /** How a line kept for a First Mate is sent again: by the chat, into its terminal (ownerkeep.js leaves these alone). */
 export const MATE_ACT = "first-mate";
@@ -20,7 +20,6 @@ const Q = (globalThis.__fvMateLines ??= { keeping: new Set(), running: new Map()
  * line carry the views they are of; once other views are there, those take over (takeOver, giveMateLines).
  */
 const views = () => globalThis.__fvTimer ?? null;
-const LOST = "it is not known whether it arrived, because the window changed while it was typed: look in its terminal. It is not typed again";
 /**
  * Whose queue a line is in: the machine of the First Mate it is for (null: this one), or the Orchestrator's own (task
  * P30.SS2.SH4.T7): a line for the one never waits behind a line for the other.
@@ -53,8 +52,8 @@ function takeOver() {
     s.busy = false;
     const line = localLine(`fm:${s.input.to ?? FIRST_MATE}`, s.input.id);
     if (line?.wait === "away") continue;
-    if (line) Object.assign(line, { wait: null, failed: LOST, once: true });
-    sentSuperseded(s.input.id, LOST);
+    if (line) Object.assign(line, { wait: null, failed: UNSURE, once: true });
+    sentSuperseded(s.input.id, UNSURE);
   }
 }
 

@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -208,7 +208,10 @@ export async function sentSuperseded(id, why) {
 }
 
 export const inputState = (id) => S.states.get(id) ?? null;
-export const markOf = (id) => inputMark(S.states.get(id));
+export const markOf = (id) => {
+  const s = S.states.get(id);
+  return s && !s.delivered && (s.superseded ?? s.err) === UNSURE ? unsureText : inputMark(s);
+};
 /** Inputs not yet delivered or not yet kept three times, oldest first; `pred` picks some (by kind, where). */
 export function waitingInputs(pred = () => true) {
   return [...S.states.values()].filter((s) => !s.superseded && (!s.delivered || (!s.kept && s.copyErr)) && pred(s.input)).sort((a, b) => a.input.at.localeCompare(b.input.at));
@@ -269,7 +272,7 @@ function takeOver() {
     if (how !== "terminal") s.busy = false;
     else if (s.busy || !(s.err || s.restored)) {
       s.busy = LOST;
-      s.err = "the window changed while it was typed; look in its terminal whether it arrived";
+      s.err = UNSURE;
     }
   }
   // Task P30.SS1.SH1.T133: a line whose write had not ended was in no state, so it waited for the next start of the app. It

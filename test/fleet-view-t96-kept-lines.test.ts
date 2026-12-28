@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
+  keepModState,
   resetHcHandler,
   setExecHandler,
   setHcHandler,
@@ -29,6 +30,12 @@ let lib: Any;
 let chat: Any;
 let keep: Any;
 let mate: Any;
+// The files of one Bun process share the mod: the lines this file writes stood in the chat of the next one, and
+// fleet-view-first-mate.test.ts failed after it.
+const FM_CHAT = "fm:first-mate";
+const chats = (): Any => (globalThis as Any).__fvLocalChat;
+let putBack = () => {};
+let chatBefore: Any;
 
 /** What stands in the First Mate's terminal: the agent, or the shell it was started in, with the status it left. */
 let inside: "agent" | "shell" | "bare" = "agent";
@@ -52,6 +59,10 @@ beforeAll(async () => {
   chat = await load("chat.js");
   keep = await load("ownerkeep.js");
   mate = await load("mateline.js");
+  // Once the mod is loaded, so that what it made itself stays (Bun 1.4.2 shares the modules between files).
+  putBack = keepModState();
+  chatBefore = chats()[FM_CHAT];
+  delete chats()[FM_CHAT];
   setExecHandler(async (_program, args = []) =>
     args.includes("agent-here") && !untold
       ? {
@@ -70,6 +81,10 @@ beforeAll(async () => {
   );
 });
 afterAll(() => {
+  delete chats()[FM_CHAT];
+  if (chatBefore) chats()[FM_CHAT] = chatBefore;
+  keep.setBackupForTest(null);
+  putBack();
   if (prevHome === undefined) delete process.env.FLEET_HOME;
   else process.env.FLEET_HOME = prevHome;
   rmSync(home, { recursive: true, force: true });

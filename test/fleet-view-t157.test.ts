@@ -494,6 +494,13 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     Main = (await import(`${MAIN}?t157`)).default;
     // Once the mod is loaded (on the real clock) and before anything of it runs.
     putBack = keepModState();
+    // A line an earlier test file left undelivered is sent and copied again on the timer lent here, and each try is a start.
+    const keep = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "ownerkeep.js"),
+      ).href
+    );
+    keep.setBackupForTest(null);
     setHomes({ home: base, appHome });
     setReadTextFileHandler(async () => null);
     setNextCommand(() => new Promise(() => {})); // no command comes while the screens run
