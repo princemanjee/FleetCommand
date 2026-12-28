@@ -276,7 +276,8 @@ try {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1200] }),
+    // Tall enough that the Save box is in the picture in the LCARS look too.
+    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1500] }),
   );
   // Opened twice: Herdr shows its "Updated to" notice for a new home's whole first launch.
   for (const launch of [1, 2]) {
