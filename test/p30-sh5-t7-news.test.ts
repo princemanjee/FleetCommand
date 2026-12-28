@@ -238,11 +238,13 @@ describe("the team chat is told", () => {
     });
     await f.look();
     await f.look(Date.now() + 119 * MIN);
-    expect(f.chat()).toEqual([]);
+    // Two hours on may be past 20:00, when the evening summary comes too: only the stuck lines are looked at.
+    const stuck = () => f.chat().filter((l) => l.startsWith("Stuck"));
+    expect(stuck()).toEqual([]);
     await f.look(Date.now() + 121 * MIN);
     f.restart();
     await f.look(Date.now() + 122 * MIN);
-    expect(f.chat().sort()).toEqual([
+    expect(stuck().sort()).toEqual([
       "Stuck for 2 hours: Lines are kept. It could not be landed; the First Mate has to clear it.",
       "Stuck for 2 hours: The menu opens. It needs you: it is on the Decisions page.",
     ]);
