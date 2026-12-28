@@ -8,7 +8,7 @@
 // 2. The made-up secrets go to a plain file in the run's own folder (FLEET_WINDOW_CHECK_SECRETS), and the system's
 //    secret store is never read or written: the product's own store object is given the file store's functions.
 // 3. The processor, the memory and the disk are made up too, and the same in every run (MACHINE).
-import fs from "node:fs";
+import fs, { statfsSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os, { hostname } from "node:os";
 import { fileValueStore } from "../src/linux-secrets.ts";
@@ -24,6 +24,18 @@ function renewOs(name: string): void {
   const { mock } = require("bun:test") as typeof import("bun:test");
   for (const id of ["node:os", "os"])
     mock.module(id, () => ({ ...os, default: os }));
+}
+
+/**
+ * The same for `import { statfsSync } from "node:fs"`, which src/stats.ts reads the disk with. Windows needs it: with Bun
+ * 1.4.2 there syncBuiltinESMExports does nothing, and the made-up machines got the real disk of the computer.
+ */
+function renewFs(): void {
+  syncBuiltinESMExports();
+  if (statfsSync === fs.statfsSync) return;
+  const { mock } = require("bun:test") as typeof import("bun:test");
+  for (const id of ["node:fs", "fs"])
+    mock.module(id, () => ({ ...fs, default: fs }));
 }
 
 /**
@@ -105,10 +117,12 @@ export function standIn(
     os.hostname = () => name;
     // Every `import { hostname } from "node:os"` gives the stand-in too, once the module's exports are renewed.
     renewOs(name);
+    renewFs();
     undo.push(() => {
       os.hostname = was;
       backs();
       renewOs(was());
+      renewFs();
     });
   }
   const file = env.FLEET_WINDOW_CHECK_SECRETS;
