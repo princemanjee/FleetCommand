@@ -24,3 +24,6 @@ docs/manuals/site/
 
 # The savings estimates are written into the publish copy, never committed (task P24.SS2.SH1.T7)
 /_data/savings.yml
+
+# What Python keeps of the scripts it ran
+__pycache__/
