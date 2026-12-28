@@ -1365,6 +1365,7 @@ export async function dispatchTask(
         now: deps.now,
         ...(deps.local?.which === undefined ? {} : { which: deps.local.which }),
         ...(deps.probe === undefined ? {} : { probe: deps.probe }),
+        warn: (line) => warnings.push(line),
         ...(sandbox === undefined ? {} : { platform: sandboxPlatform }),
         ...(deps.sandbox?.launch === undefined
           ? {}

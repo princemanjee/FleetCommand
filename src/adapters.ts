@@ -38,6 +38,7 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
+import { getFleetHome, thisSector } from "./fleet-home.ts";
 import {
   agyLimits,
   claudeLimits,
@@ -307,6 +308,19 @@ export interface AcpFlavour {
   };
 }
 
+/** How a program's own sign-in is billed; "unknown" when its words do not say. */
+export type SignIn = "plan" | "key" | "unknown";
+
+/**
+ * What `codex login status` says (the words of Codex 0.172). With a key it prints a masked copy
+ * of it too, so only the word returned here is ever kept (task P30.SS1.SH1.T131).
+ */
+export function codexSignIn(said: string): SignIn {
+  if (/logged in using (an |amazon bedrock )+(api key|aws access)/i.test(said))
+    return "key";
+  return /logged in using chatgpt/i.test(said) ? "plan" : "unknown";
+}
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -355,6 +369,11 @@ export interface ShipClass {
    * the program by hand.
    */
   signinCommand?: string;
+  /**
+   * How to ask the program how it is signed in: its arguments, and the reading of its answer.
+   * A sign-in billed by use (a paid key) is refused unless the fleet settings allow it.
+   */
+  signIn?: { args: string[]; read: (said: string) => SignIn };
   /** Report a program that is not on PATH as a blocker, before anything is started. */
   requireProgram?: boolean;
   /** Doctor runs `<program> --version` and prints it (only for a program that answers it without side effects). */
@@ -939,6 +958,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         select: { choice: "Continue without trusting", key: "down" },
       },
     ],
+    signIn: { args: ["login", "status"], read: codexSignIn },
     routing: codexRouting,
     mcpServer: codexMcp,
     limits: codexLimits,
@@ -1518,6 +1538,82 @@ export interface LaunchDeps {
    * Default: `lowerTreePriority` (src/work-priority.ts).
    */
   lowerPriority?: (pid: number) => void;
+  /** Says a line about a start that goes on. Default: standard error. */
+  warn?: (line: string) => void;
+}
+
+/** How long `codex login status` may take to answer. */
+const SIGN_IN_TIMEOUT_MS = 10_000;
+
+/** The owner allows paid keys with `"paid_keys": "allow"` in the fleet home's settings.json. */
+function paidKeysAllowed(): boolean {
+  try {
+    const file = join(getFleetHome(), "settings.json");
+    return JSON.parse(readFileSync(file, "utf8")).paid_keys === "allow";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuse to start a program signed in with a paid key (task P30.SS1.SH1.T131). The program is
+ * asked itself, with the environment it will be started with; what it prints is read and
+ * dropped. A launch pointed at another model provider (StarFleet Command, a local model) does
+ * not use the program's sign-in, so it is not asked.
+ */
+function checkSignIn(
+  cls: ShipClass,
+  opts: LaunchOptions,
+  deps: LaunchDeps,
+  find: (program: string) => FoundProgram,
+): void {
+  if (cls.signIn === undefined) return;
+  if (process.env.FLEETCTL_NO_SIGNIN_CHECK === "1") return;
+  if (opts.extraArgs?.some((a) => /^model_provider=(?!"?openai"?$)/.test(a)))
+    return;
+  if (paidKeysAllowed()) return;
+  const program = opts.program ?? cls.program;
+  const env: NodeJS.ProcessEnv = { ...process.env, ...cls.env, ...opts.env };
+  // Bun.which reads the PATH this process started with, so the launch's own is passed.
+  let path =
+    deps.which !== undefined
+      ? deps.which(program)
+      : Bun.which(program, { PATH: env.PATH ?? env.Path ?? "" });
+  let foundOn: Record<string, string> = {};
+  if (path === null && deps.which === undefined) {
+    const found = find(program);
+    path = found.path;
+    if (found.path !== null) foundOn = { PATH: found.pathEnv };
+  }
+  let signIn: SignIn = "unknown";
+  if (path !== null) {
+    const real = unwrapNpmShim(path) ?? [path];
+    const r = spawnSync(
+      real[0] as string,
+      [...real.slice(1), ...cls.signIn.args],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: SIGN_IN_TIMEOUT_MS,
+        env: { ...env, ...foundOn },
+      },
+    );
+    if (!r.error) signIn = cls.signIn.read(`${r.stdout}${r.stderr}`);
+  }
+  if (signIn === "plan") return;
+  const asked = `\`${cls.program} ${cls.signIn.args.join(" ")}\``;
+  if (signIn === "unknown") {
+    const say = deps.warn ?? ((l: string) => process.stderr.write(`${l}\n`));
+    say(
+      `could not tell how ${cls.description} is signed in on ${thisSector()} (${asked} did not say), so it was not checked for a paid key; starting it`,
+    );
+    return;
+  }
+  throw new AdapterError(
+    "blocked",
+    `${cls.description} was not started: on ${thisSector()} it is signed in with a paid API key, which is billed by use. Sign it in with your plan (\`${cls.program} login\`), or allow paid keys with "paid_keys": "allow" in ${join(getFleetHome(), "settings.json")} (no other class was tried)`,
+  );
 }
 
 const probed = new Map<string, string | null>();
@@ -1772,6 +1868,8 @@ export async function launchAgent(
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
   }
+  // Every start passes here: dispatch, `agent launch`, a resume and the watcher's restart.
+  checkSignIn(cls, opts, deps, find);
   if (opts.mcpServers !== undefined && opts.mcpServers.length > 0) {
     const args = [...(opts.extraArgs ?? [])];
     let env = { ...opts.env };
