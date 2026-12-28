@@ -940,15 +940,32 @@ export const withoutFigures = (open: string): string =>
   open.startsWith('the row "')
     ? open
     : open.replace(/(?<![A-Za-z\d.])\d[\d.,:]*/g, "#");
-const eachText = (list: string[], say: (w: string) => string): Said[] =>
-  [...new Set(list.map(short))].sort().map((w) => ({ text: say(w) }));
-/** One finding for each text whose beginning only is in the picture: a line for one text excuses no other. */
-export const sayCut = (cut: string[]): Said[] =>
-  eachText(
-    cut,
-    (w) =>
-      `a text is cut off in the picture, only its beginning is shown: "${w}"`,
-  );
+/** `how`: the text as the picture shows it, where that was read. A count in it is in the detail, not in the sentence. */
+const eachText = (
+  list: string[],
+  say: (w: string) => string,
+  how: (w: string) => string | undefined = () => undefined,
+): Said[] => {
+  const by = new Map<string, Said>();
+  for (const w of [...new Set(list)].sort()) {
+    const named = short(withoutFigures(w));
+    const text = say(named);
+    if (by.has(text)) continue;
+    const detail = [
+      ...(named === short(w) ? [] : [`"${short(w)}"`]),
+      ...[how(w)].filter((s) => s !== undefined),
+    ].join("; ");
+    by.set(text, { text, ...(detail ? { detail } : {}) });
+  }
+  return [...by.values()];
+};
+/**
+ * One finding for each text whose beginning only is in the picture: a line for one text excuses no other. Whether the
+ * reader saw the dots behind it is chance (they are three pixels), so that is in the detail.
+ */
+const cutOff = (w: string) =>
+  `a text is cut off in the picture, only its beginning is shown: "${w}"`;
+export const sayCut = (cut: string[]): Said[] => eachText(cut, cutOff);
 /** One finding for each text whose end is in the picture and whose beginning is under something else. */
 export const sayCovered = (covered: string[]): Said[] =>
   eachText(
@@ -963,12 +980,11 @@ export const sayDotted = (dotted: string[]): Said[] => {
     const m = /^([\s\S]*) \(of "([\s\S]*)"\)$/.exec(d);
     by.set(m?.[2] ?? d, m?.[1] ?? d);
   }
-  return [...by]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([of, read]) => ({
-      text: `a text is cut off in the picture, with dots, that the window handed over whole: "${of}"`,
-      detail: `the picture reads "${read}"`,
-    }));
+  return eachText(
+    [...by.keys()],
+    cutOff,
+    (of) => `the picture reads "${by.get(of)}"`,
+  );
 };
 /** The one finding for texts that are not in the picture at all: which they are differs with the height of a list. */
 export const sayUnseen = (unseen: string[]): Said[] =>

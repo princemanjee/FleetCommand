@@ -868,14 +868,18 @@ export function provePage(
         "interrupted",
         c,
         part,
-        `a draw of the ${partName(part)} was cut off; ${
-          bar.length
-            ? `the bar in the picture says: ${bar
-                .slice(0, 2)
-                .map((t) => `"${t}"`)
-                .join(" ")}`
-            : "no bar's text was read in the page's pictures"
-        }`,
+        // A field that is used after the runtime let it go is a fault of its own kind; the rest of the bar's words are
+        // read from the picture, letter by letter, and differ from run to run.
+        bar.some((t) => /can no longer be rendered/i.test(t))
+          ? `a draw of the ${partName(part)} was cut off: it uses a field that was released, and a red bar says so`
+          : `a draw of the ${partName(part)} was cut off`,
+        "",
+        bar.length
+          ? `the bar in the picture says: ${bar
+              .slice(0, 2)
+              .map((t) => `"${t}"`)
+              .join(" ")}`
+          : "no bar's text was read in the page's pictures",
       );
     }
     for (const p of c.parts) {
@@ -1133,7 +1137,10 @@ export function provePage(
         "wrong page",
         c,
         "view",
-        `the page asked for is ${spec.view}, and the window shows ${page.part.replace(/^view ?/, "") || "a page without a name"}`,
+        // Which one it is depends on the page visited before it.
+        `the page asked for is ${spec.view}, and the window shows another`,
+        "",
+        `it shows ${page.part.replace(/^view ?/, "") || "a page without a name"}`,
       );
     else if (page !== undefined) proven.push(`the page is ${spec.view}`);
     if (spec.head !== undefined && header !== undefined) {
@@ -1330,6 +1337,26 @@ export function provePage(
       part: "view",
       text: `the page was not recorded at ${LIMITS.complete} seconds`,
     });
+  // Where the page asked for never came, the window goes on showing the one before it, or none. What is right or wrong
+  // on that one is said in its own row; here it would name whatever happened to be open.
+  const last = captures.at(-1);
+  const stood = last && partOf(last, "view");
+  if (
+    spec.view !== undefined &&
+    stood !== undefined &&
+    stood.part !== `view ${spec.view}`
+  )
+    return {
+      findings: out.filter(
+        (f) =>
+          !f.part.startsWith("view") ||
+          f.part === `view ${spec.view}` ||
+          f.rule === "wrong page" ||
+          f.rule === "private" ||
+          f.rule === "missing",
+      ),
+      proven: [],
+    };
   return { findings: out, proven };
 }
 

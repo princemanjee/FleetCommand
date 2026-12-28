@@ -2,9 +2,11 @@
 // side. Nothing may be lost by it: every page, every button of the frame and every fault put in is in one share, and
 // the records put together are judged as one window's would be.
 import { afterAll, describe, expect, test } from "bun:test";
+import type { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openProofWindow, WINDOW_MARK } from "../dev/proof-window.ts";
 import {
   frameRules,
   joinRecords,
@@ -88,6 +90,38 @@ describe("window check --split: the shares", () => {
     const shares = shareOut(8, ["bugs", "map"], { press: "page", faults: [] });
     expect(shares.length).toBe(2);
     expect(shares.every((s) => s.frame[0] === s.frame[1])).toBe(true);
+  });
+});
+
+describe("window check --split: windows side by side", () => {
+  test("a hidden Mac window knows its own program among those opened in the same second, and never another", () => {
+    const APP = "/x/Herdr.app/Contents/MacOS/herdr-app";
+    // Each `open` starts one program, and somebody else's (41) starts in the same moment.
+    const open = (mine: boolean) => {
+      let env = "";
+      const run = (cmd: string, args: string[]) => {
+        let stdout = "";
+        if (cmd === "open")
+          env = args.find((a) => a.startsWith(`${WINDOW_MARK}=`)) ?? "";
+        else if (cmd === "ps" && args.includes("-axo"))
+          stdout = env ? `41 ${APP}\n42 ${APP}\n` : "";
+        else if (cmd === "ps")
+          stdout =
+            args.at(-1) === "42" && mine
+              ? `${APP} HOME=/x ${env}`
+              : `${APP} HOME=/x ${WINDOW_MARK}=another`;
+        return { status: 0, stdout, stderr: "" };
+      };
+      return openProofWindow({
+        app: APP,
+        env: {},
+        name: "wc",
+        platform: "darwin",
+        spawnSync: run as unknown as typeof spawnSync,
+      });
+    };
+    expect(open(true).pid).toBe(42);
+    expect(open(false).pid).toBeUndefined();
   });
 });
 

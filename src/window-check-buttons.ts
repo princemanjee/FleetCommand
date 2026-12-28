@@ -2744,6 +2744,12 @@ const dialog = (
   more: More = {},
 ) => on(page)("view", name, what, see, { opens: "form" }, more);
 
+/** The form of a secret there is, opened from its row: "Edit" is drawn under the pointer only. */
+const editSecret = [
+  at("view", "mp-sec-sample-courier-token", { hover: true }),
+  at("view", "mp-sec-edit-sample-courier-token"),
+];
+
 const DASHBOARD: ButtonRule[] = [
   opensPage(
     "dashboard",
@@ -4569,7 +4575,8 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"End now" on an override',
     "The override is off the list.",
     {},
-    { wait: 20 },
+    // After "Add override": before it there is none.
+    { wait: 20, late: 1 },
   ),
   choice(
     "project-activity",
@@ -4695,8 +4702,9 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "view",
     "mp-sec-copy-*",
     '"Copy the value" of a secret',
-    "The value is handed to the clipboard.",
-    { out: "" },
+    // The value is read first, so it is handed over after the window answered the press: the notice says that it was.
+    "The value is handed to the clipboard and a notice says so.",
+    { at: "toast", shows: ["Copied"] },
     { wait: 10 },
   ),
   dialog(
@@ -4705,6 +4713,37 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Edit" of a secret',
     "The form with what is known of it.",
     { first: [at("view", "mp-sec-sample-courier-token", { hover: true })] },
+  ),
+  ...(
+    [
+      [
+        "field:TOKEN",
+        "The name of the variable that holds a token",
+        "SAMPLE_TOKEN",
+      ],
+      [
+        "field:https://… or a note",
+        "What a token is used for",
+        "the sample courier",
+      ],
+    ] as const
+  ).map(([name, what, text]) =>
+    on("tokens")(
+      "form",
+      name,
+      what,
+      "The words stand in the field.",
+      { opens: "form" },
+      { first: editSecret, text },
+    ),
+  ),
+  on("tokens")(
+    "form",
+    "mp-sw-eye",
+    '"Show the value" in the form of a secret',
+    "What is typed can be read, and the button now hides it.",
+    { changes: "form" },
+    { first: editSecret },
   ),
   on("tokens")(
     "view",
@@ -4744,6 +4783,9 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-sec-*",
     "A secret in the list",
     "The mark goes to its row.",
+    {},
+    // Another one first: the page opens with the mark on the first.
+    { first: [at("view", "mp-sec-sample-staging-ssh")], late: -1 },
   ),
   // ---- the settings
   choice(
@@ -5256,7 +5298,12 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "It opens beside the list.",
     {},
     // Before the others: the last of them leave the page on the form for a new agent, which has no list.
-    { label: "Built in", late: -1 },
+    // Another one is opened first: the first of the list is open already.
+    {
+      label: "Built in",
+      late: -1,
+      first: [at("view", "mp-tpl-code-search")],
+    },
   ),
 ];
 

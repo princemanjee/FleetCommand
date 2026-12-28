@@ -597,6 +597,11 @@ async function storeProgram(): Promise<number> {
   // How the store answers, set by the bad days (--bad-days) at /mood: at once, each answer 4 s late, or not at all.
   let mood = "normal";
   const sockets = new Set<{ close: () => void }>();
+  // Said at /named once the machines' settings hold this store's address as their router.
+  let isNamed = () => {};
+  const named = new Promise<void>((done) => {
+    isNamed = done;
+  });
   const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
     hostname: "127.0.0.1",
     port: 0,
@@ -606,6 +611,10 @@ async function storeProgram(): Promise<number> {
         mood = u.searchParams.get("to") ?? "normal";
         if (mood === "silent") for (const s of [...sockets]) s.close();
         return new Response(mood);
+      }
+      if (u.pathname === "/named") {
+        isNamed();
+        return new Response("ok");
       }
       // What the store holds, by kind, for the report.
       if (u.pathname === "/stats")
@@ -721,9 +730,10 @@ async function storeProgram(): Promise<number> {
             spendPass: () => {
               if (!held || Date.now() - spendAt > 50_000) {
                 spendAt = Date.now();
-                held = readSpendValues(
-                  (args) => runAsync(args, env),
-                  new Date(),
+                // Not before the router's address is written: a read from before it says "no router", and its
+                // figures then stood on every page for the first minute.
+                held = named.then(() =>
+                  readSpendValues((args) => runAsync(args, env), new Date()),
                 );
               }
               return held;
@@ -1380,6 +1390,7 @@ local_allowed = false
       });
     nameMachine(env1, HERE, { starfleet_command: storeUrl });
     nameMachine(env2, AWAY, { starfleet_command: storeUrl });
+    await fetch(`${storeUrl}/named`);
     // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
     writeFileSync(
       join(fleetHome, "services.json"),
@@ -1576,6 +1587,9 @@ local_allowed = false
         note(`the window did not say its words within 3 s (asked ${ask}x)`);
       }
       wordsAt = undefined;
+      // A window that is gone answers nothing for the rest of the run: that is no check, and it ends here.
+      if (sh(app, ["status"]).status !== 0)
+        throw new Error("the window is gone: it ended while it was checked");
       runFaults.push("the window did not say its words, asked four times");
       return [];
     };

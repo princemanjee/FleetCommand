@@ -605,6 +605,19 @@ describe("window check: green only when everything was proven", () => {
     const other = proven();
     (other.parts[6] as Part).part = "view spend";
     expect(red(other)).toEqual(["wrong page"]);
+    // What is wrong on that other page is its own row's, and which page it is does not change the finding's words.
+    const bad = (view: string) => {
+      const c = proven([...good, "TypeError: undefined is not an object"]);
+      (c.parts[6] as Part).part = view;
+      return row(c)
+        .flatMap((r) => r.findings)
+        .filter((f) => f.level !== "unproven")
+        .map((f) => f.text);
+    };
+    expect(bad("view spend")).toEqual([
+      "the page asked for is bugs, and the window shows another",
+    ]);
+    expect(bad("view map")).toEqual(bad("view spend"));
     // grey bars for ever: no words, or the skeleton's mark, or a loading line
     expect(red(proven([]))).toContain("missing");
     const bars = proven();

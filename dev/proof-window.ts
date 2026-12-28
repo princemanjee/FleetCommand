@@ -12,6 +12,7 @@
 // a dev script or test starts herdr-app's window any other way.
 
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -22,6 +23,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+
+/** In a hidden Mac window's environment: which window it is, so that it is never taken for another. */
+export const WINDOW_MARK = "HERDR_PROOF_WINDOW";
 
 export interface ProofWindowOptions {
   /** The herdr-app program. */
@@ -230,13 +234,25 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
       exe = realpathSync(o.app);
     } catch {}
     const before = pidsOf(exe, run);
-    const r = run("open", macOpenArgs(bundle, env, o.log), {
-      encoding: "utf8",
-    });
+    // `open` does not say which program it started. "The one that was not there before" may be another window opened
+    // in the same second, and close() then ended that one (28 Dec 2026, two checks side by side). So the window
+    // carries a mark of its own; where no program carries it, no pid is known and close() only asks it to quit.
+    const mark = `${o.name}-${randomUUID()}`;
+    const r = run(
+      "open",
+      macOpenArgs(bundle, { ...env, [WINDOW_MARK]: mark }, o.log),
+      { encoding: "utf8" },
+    );
     if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
+    const marked = (p: number) =>
+      String(
+        run("ps", ["-E", "-ww", "-o", "command=", "-p", String(p)], {
+          encoding: "utf8",
+        }).stdout ?? "",
+      ).includes(`${WINDOW_MARK}=${mark}`);
     let pid: number | undefined;
     for (let i = 0; i < 40 && pid === undefined; i++) {
-      pid = [...pidsOf(exe, run)].find((p) => !before.has(p));
+      pid = [...pidsOf(exe, run)].find((p) => !before.has(p) && marked(p));
       if (pid === undefined) run("sleep", ["0.25"]);
     }
     return {
