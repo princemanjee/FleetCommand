@@ -233,11 +233,11 @@ export function bugsView(ws, t, cx, openForm) {
         .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().text_color(b.state === "closed" ? t.muted : t.foreground).child(b.title))
         .child(badge(SEVERITIES.find(([k]) => k === b.severity)?.[1] ?? b.severity, SEV_COLOR[b.severity] ?? INFO)))
       .child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(b.happens))
-      .child(h_flex().gap(T.sp.md).items_center().text_size(T.text.xs).text_color(t.dim)
-        .child(div().child(`${b.project}${twoMachines ? ` · ${b.fleetLabel}` : ""}`))
-        .child(div().child("·"))
-        .child(div().child(`reported ${String(b.created ?? "").slice(0, 10)}`))
-        .when(Boolean(b.closed), (el) => el.child(div().child("·")).child(div().child(`closed ${String(b.closed).slice(0, 10)}`)))))
+      // One text, so a narrow page wraps it: as separate parts it ran over the Task's state and out of the card.
+      .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child([
+        b.project, ...(twoMachines ? [b.fleetLabel] : []), `reported ${String(b.created ?? "").slice(0, 10)}`,
+        ...(b.closed ? [`closed ${String(b.closed).slice(0, 10)}`] : []),
+      ].join(" · "))))
     .child(v_flex().flex_none().items_end().gap(T.sp.xs)
       .child(badge(STATES.find(([k]) => k === b.state)?.[1] ?? b.state, STATE_COLOR[b.state] ?? INFO))
       .child(h_flex().id(`mp-bug-t-${safe(b.key)}`).gap(T.sp.sm).items_center()
