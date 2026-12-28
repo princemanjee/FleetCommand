@@ -234,3 +234,41 @@ describe("Settings › Editor", () => {
     ).not.toThrow();
   });
 });
+
+// Task P30.SS2.SH6.T2: a row from the live store carries no SSH login, and every machine was "this computer".
+describe("Settings › Editor: rows without a login (task P30.SS2.SH6.T2)", () => {
+  const live = (name: string) => ({ name, host: name, user: "", herdr: true });
+
+  it("takes the login from the terminal core and lists that machine's editors", async () => {
+    setHcHandler(async (args) => ({
+      code: 0,
+      stdout:
+        args[0] === "machine"
+          ? '{"machines":[{"name":"mac","target":"o@mac.local"}]}'
+          : "",
+      stderr: "",
+    }));
+    const pick = await load("editorpick.js");
+    await pick.loadEditorList(live("mac"), true);
+    const list = calls.find((a) => a.includes("list") && a.includes("mac"));
+    expect(list?.slice(list.indexOf("--ssh"))).toEqual([
+      "--ssh",
+      "o@mac.local",
+    ]);
+  });
+
+  it("never lists this computer's editors for another machine with no login", async () => {
+    const pick = await load("editorpick.js");
+    const l = await pick.loadEditorList(live("box"), true);
+    expect(l.noLogin).toBe(true);
+    expect(calls.some((a) => a.includes("list"))).toBe(false);
+  });
+
+  it("still lists this computer for this computer", async () => {
+    const pick = await load("editorpick.js");
+    await pick.loadEditorList({ ...live("pc"), here: true, local: true }, true);
+    const list = calls.find((a) => a.includes("list") && a.includes("pc"));
+    expect(list).toBeDefined();
+    expect(list).not.toContain("--ssh");
+  });
+});

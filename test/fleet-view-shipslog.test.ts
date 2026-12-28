@@ -1004,3 +1004,101 @@ describe("fleet-view: Ship's Log shows the whole fleet and names every scope hon
     expect(texts).toContain("auto");
   });
 });
+
+describe('Ship\'s Log: no "all" in the chain, a file is a chip (task P30.SS2.SH6.T2)', () => {
+  let m: Mod;
+  beforeAll(async () => {
+    m = await import(pathToFileURL(joinPath(p, modDir, "shipslog.js")).href);
+  });
+  const sd = { name: "demo", path: "demo", fleet: "local" };
+  const team = {
+    nodes: [
+      node("admiral", "fleet-admiral", null, 1),
+      node("first-mate", "first-mate", "admiral", 0),
+      node("all", "agent", "first-mate", 2),
+      node("P1.SS1.SH1.T1", "commander", "first-mate", 1),
+    ],
+    entries: [
+      {
+        id: "a",
+        ts: "2026-12-01T08:00:00Z",
+        kind: "say",
+        from: "P1.SS1.SH1.T1",
+        to: "all",
+        text: "to the team",
+      },
+    ],
+  };
+
+  it("lists no agent called all, in one spacedock or several, and keeps the line", () => {
+    for (const sources of [
+      [{ sd, log: team }],
+      [
+        { sd, log: team },
+        { sd: { ...sd, name: "other", path: "other" }, log: team },
+      ],
+    ]) {
+      const merged = m.mergeLogs(sources);
+      const ids = merged.nodes.map(
+        (n: { agentId?: string; id: string }) => n.agentId ?? n.id,
+      );
+      expect(ids).not.toContain("all");
+      expect(ids).toContain("P1.SS1.SH1.T1");
+      expect(m.conversation(merged, "admiral")).toHaveLength(sources.length);
+    }
+  });
+
+  it("leaves out a First Mate that was there only for all", () => {
+    const only = {
+      nodes: [
+        node("admiral", "fleet-admiral", null, 1),
+        node("first-mate", "first-mate", "admiral", 0),
+        node("all", "agent", "first-mate", 1),
+      ],
+      entries: [],
+    };
+    expect(
+      m.mergeLogs([{ sd, log: only }]).nodes.map((n: { id: string }) => n.id),
+    ).toEqual(["admiral"]);
+  });
+
+  it("draws an attached file as its name and size, never its path", () => {
+    const t = new Proxy({}, { get: () => "#000000" });
+    const text =
+      "see this [attached] notes.txt (17 B): /tmp/fleet/chat-files/ab12/notes.txt";
+    setRecordElements(true);
+    let tree: unknown;
+    try {
+      tree = m.line(
+        t,
+        { id: "x", from: "a", to: "b", kind: "say", text },
+        0,
+        new Set(),
+        false,
+      );
+    } finally {
+      setRecordElements(false);
+    }
+    const shown: string[] = [];
+    const tips: string[] = [];
+    const walk = (n: unknown) => {
+      if (typeof n === "string") shown.push(n);
+      else if (Array.isArray(n)) for (const x of n) walk(x);
+      else if (n && (typeof n === "object" || typeof n === "function")) {
+        for (const [name, args] of (n as { __ops?: [string, unknown[]][] })
+          .__ops ?? []) {
+          if (name === "child" || name === "children") walk(args);
+          if (name === "tooltip") tips.push(String(args[0]));
+        }
+      }
+    };
+    walk(tree);
+    expect(shown).toContain("see this");
+    expect(shown).toContain("notes.txt");
+    expect(shown).toContain("17 B");
+    expect(shown.join(" ")).not.toContain("chat-files");
+    expect(shown.join(" ")).not.toContain("[attached]");
+    // The path stays one hover away, as in the chat.
+    expect(tips).toContain("/tmp/fleet/chat-files/ab12/notes.txt");
+  });
+});

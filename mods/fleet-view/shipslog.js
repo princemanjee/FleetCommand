@@ -21,6 +21,7 @@ import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBa
 import { relTime, emptyLine, skeleton } from "./ide.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
+import { splitAttachments } from "./attachments.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -45,11 +46,20 @@ const entryKey = (e) => `${e?.sourceKey ?? ""}:${e?.id ?? ""}`;
 const sameSource = (a, b) => (!a?.sourceKey && !b?.sourceKey) || a?.sourceKey === b?.sourceKey;
 const nodeOf = (log, id) => arr(log?.nodes).find((n) => n.id === id) ?? null;
 
+// "all" is who a line to the whole team is addressed to, not an agent of the chain (task P30.SS2.SH6.T2); the line
+// stays in the log. A First Mate that stood there for those lines alone goes with it.
+function chainNodes(nodes) {
+  const all = arr(nodes);
+  const list = all.filter((n) => n.id !== "all");
+  if (list.length === all.length) return list;
+  return list.filter((n) => n.id !== FIRST_MATE || n.count || list.some((k) => k.parent === n.id));
+}
+
 // Combine one or more spacedocks' logs (`[{ sd, log }]`) into a single log document.
 // One spacedock keeps its flat rank tree; multiple spacedocks group each active spacedock under the Fleet
 // Admiral so identically named tasks across spacedocks or machines stay distinct and replies route accurately.
 export function mergeLogs(sources) {
-  const list = arr(sources).filter((s) => s?.sd);
+  const list = arr(sources).filter((s) => s?.sd).map((s) => ({ ...s, log: { ...s.log, nodes: chainNodes(s.log?.nodes) } }));
   if (list.length === 0) {
     return {
       nodes: [{ id: OWNER, rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: 0 }],
@@ -653,12 +663,23 @@ function treeColumn(t) {
     }))));
 }
 
-function line(t, e, i, waitingSet, showSource) {
+// A file named in a line: its name and size, the whole path one hover away (the chat's chip, without its picture).
+function fileChip(t, id, f) {
+  return h_flex().id(id).flex_none().max_w(260).gap(6).px(6).py(2).items_center().rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background)
+    .tooltip(f.path)
+    .child(iconEl(f.image ? "eye" : "file-text", t.dim, 12))
+    .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(f.name))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(f.size));
+}
+
+export function line(t, e, i, waitingSet, showSource) {
   const mine = e.from === OWNER;
   const sup = e.kind === "supervisor";
   const waiting = waitingSet.has(entryKey(e));
   const target = e.to === OWNER ? "you" : e.to;
-  const body = sup ? (e.why || e.text) : e.text;
+  const body = splitAttachments(sup ? (e.why || e.text) : e.text);
+  const sent = sup && e.sent ? splitAttachments(e.sent) : null;
+  const files = [...body.files, ...(sent?.files ?? [])];
   return v_flex().id(`mp-sl-l-${i}`).px(16).py(6).gap(2).border_b_1().border_color(t.border)
     .child(h_flex().gap(6).items_center()
       .child(div().text_size(T.text.xs).font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "You" : e.from))
@@ -675,8 +696,9 @@ function line(t, e, i, waitingSet, showSource) {
       .child(div().flex_1())
       .when(Boolean(showSource && e.spacedock), (el) => el.child(div().flex_none().max_w(220).truncate().text_size(T.text.xs).text_color(t.dim).child(spacedockTitle(e.sd ?? e))))
       .child(relTime(t, `mp-sl-ts-${i}`, e.ts)))
-    .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(body))
-    .when(Boolean(sup && e.sent), (el) => el.child(div().text_size(T.text.xs).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.muted).child(`Sent: ${e.sent}`)));
+    .when(Boolean(body.text), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(body.text)))
+    .when(Boolean(sent?.text), (el) => el.child(div().text_size(T.text.xs).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.muted).child(`Sent: ${sent.text}`)))
+    .when(files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2).children(files.map((f, k) => fileChip(t, `mp-sl-f-${i}-${k}`, f)))));
 }
 
 function conversationColumn(t, cx, own) {
