@@ -150,6 +150,17 @@ export async function findViaHc(addr, lookOnly, deps = {}) {
   return { port: f.port, token: b.token, path: PATH_HC };
 }
 
+let lastLogged = "";
+/**
+ * A program's own words about a failure go to the log, never into the view (task P30.SS2.SH4.T13). The same words again (a
+ * retry every second) are not logged again, and a bridge's token is taken out. Returns the words.
+ */
+export function logWhy(e) {
+  const said = String(e?.message ?? e).replace(/(token(?:=|\s+|":\s*"))[^&\s"]+/gi, "$1…");
+  if (said !== lastLogged) { lastLogged = said; console.warn("terminal view:", said); }
+  return said;
+}
+
 // Connects a viewer: the herdr API first, then the hc fallback. Resolves { ws, port, token, path, failed } where
 // `failed` says why the API path did not connect (null when it did); throws when both fail, with both reasons.
 // deps (tests): { connect, api, hc } plus what findViaApi / findViaHc take.
@@ -157,7 +168,13 @@ export async function connectBridge(addr, lookOnly, deps = {}) {
   const connect = deps.connect ?? ((url) => WebSocket.connect(url));
   const tryPath = async (find) => {
     const b = await find(addr, lookOnly, deps);
-    const ws = await connect(bridgeUrl(b.port, b.token, deps.offset));
+    // Another bridge (its token is its own) counts its output from its own start, so the offset is asked per bridge.
+    const offset = typeof deps.offset === "function" ? deps.offset(b.token) : deps.offset;
+    let ws;
+    try { ws = await connect(bridgeUrl(b.port, b.token, offset)); } catch (e) {
+      logWhy(e);
+      throw new Error("the bridge did not take the connection"); // a view shows this one
+    }
     return { ...b, ws };
   };
   let failed = null;

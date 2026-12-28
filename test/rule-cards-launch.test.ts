@@ -223,8 +223,22 @@ describe("a launch with global instructions off", () => {
       "/stand-in/home/.claude/CLAUDE.md",
       "/stand-in/home/.claude/rules/**",
     ]);
-    const without = harnessLimits(cls, { effort: "low" }, ctx);
-    expect(settingsOf(without.extraArgs).claudeMdExcludes).toBeUndefined();
+    // Neither a card nor the pack: his user scope stays, and his global rules with it, whatever
+    // folder it starts in.
+    const without = harnessLimits(
+      cls,
+      { effort: "low" },
+      { ...ctx, ruleCard: false },
+    );
+    expect(without.extraArgs).not.toContain("--setting-sources");
+    expect(without.applied.join(" ")).toContain("the owner's full rules");
+    // His hooks come from his own file, once; his plugins stay off, and no co-author line.
+    expect(settingsOf(without.extraArgs)).toEqual({
+      attribution: { commit: "", pr: "" },
+      includeCoAuthoredBy: false,
+      enabledPlugins: { "x@y": false },
+    });
+    expect(without.extraArgs).toContain("--disable-slash-commands");
     // Strict: his hooks, his deny rules and the servers he denied; no allow rule, plugin or model.
     expect(claudeKeptSettings(ctx)).toEqual({
       attribution: { commit: "", pr: "" },
