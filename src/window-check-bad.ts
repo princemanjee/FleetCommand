@@ -84,6 +84,23 @@ const like = (w: string) => w.trim().toLowerCase().replace(/\d+/g, "#");
 const content = (words: string[]) =>
   words.filter((w) => w.trim() && !ABOUT_STORE.test(w) && !isLoading(w));
 
+const greyBars = (parts: Part[]) =>
+  parts.some(
+    (p) => p.part.split(" ")[0] === "view" && p.marks?.includes("skeleton"),
+  );
+
+/** Whether the page has drawn: words on it and no grey bars in place of them. */
+export const settled = (parts: Part[]): boolean =>
+  !greyBars(parts) && content(wordsOf(parts, "view") ?? []).length > 0;
+
+/** A chat that can be read and written in; folded to its strip of agents it has no box to write in. */
+const chatOpen = (parts: Part[]) =>
+  parts.some(
+    (p) =>
+      p.part.split(" ")[0] === "chat" &&
+      p.controls?.some((c) => c.name.startsWith("field:")),
+  );
+
 /** What is wrong with the window on one day, held against the same page on a good day. */
 export function judgeBad(day: PlayId, base: Part[], now: Part[]): BadFinding[] {
   const out: BadFinding[] = [];
@@ -91,11 +108,14 @@ export function judgeBad(day: PlayId, base: Part[], now: Part[]): BadFinding[] {
     out.push({ rule, part, text });
   const away = AWAY_DAYS.includes(day);
   const heading = wordsOf(now, "header") ?? [];
+  if (greyBars(now))
+    say("empty", "view", "the view shows grey bars in place of its content");
   for (const role of ["view", "chat"]) {
     const before = wordsOf(base, role);
     const after = wordsOf(now, role);
-    // A part the page's layout does not have is not judged.
-    if (before === undefined) continue;
+    // A part the page's layout does not have, or has folded away, is not judged.
+    if (before === undefined || (role === "chat" && !chatOpen(base))) continue;
+    if (role === "view" && greyBars(now)) continue;
     const words = after ?? [];
     const cut = words.find((w) => /\binterrupted\b/i.test(w));
     if (cut) say("interrupted", role, `the ${role} says "${cut}"`);

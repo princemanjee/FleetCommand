@@ -17,6 +17,7 @@ import {
   PLAYS,
   type PlayId,
   renderBadReport,
+  settled,
 } from "../src/window-check-bad.ts";
 import { findAll, type Step } from "../src/window-check-buttons.ts";
 
@@ -55,8 +56,14 @@ export interface BadDays {
   commit: string;
 }
 
-/** Seconds after a page was opened at which it is looked at: the good day's, and every other day's. */
+/**
+ * Seconds after a page was opened at which it is looked at; a page still grey is looked at again until the check's
+ * limit for a complete page. The good day, which every other day is held against, is waited for longer: a slow page is
+ * the good-day check's finding, not this one's.
+ */
 const LOOK_AT = 4;
+const AT_MOST = 10;
+const GOOD_DAY_AT_MOST = 45;
 /** A message to an idle agent must arrive within this. */
 const ARRIVE_MS = 60_000;
 const IDLE_ROW = "message to an idle agent";
@@ -94,6 +101,19 @@ export async function playBadDays(
     return ok();
   };
 
+  /** The page after it was opened: at 4 s, or as soon after as it has drawn, up to `atMost` seconds. */
+  const look = async (picture: string, atMost: number): Promise<Capture> => {
+    const from = Date.now();
+    b.run(["shot", join(b.tree, "first-draw.png")]);
+    await sleep(LOOK_AT * 1000);
+    for (;;) {
+      const second = Math.round((Date.now() - from) / 1000);
+      const shot = await b.take(second, picture);
+      if (settled(shot.parts) || second >= atMost) return shot;
+      await sleep(2000);
+    }
+  };
+
   const walk = async (day: PlayId) => {
     const n = PLAYS.findIndex((p) => p.id === day);
     for (const [i, spec] of b.pages.entries()) {
@@ -102,9 +122,10 @@ export async function playBadDays(
         await sleep(1500);
       }
       b.run(["do", spec.go]);
-      b.run(["shot", join(b.tree, "first-draw.png")]);
-      await sleep(LOOK_AT * 1000);
-      const shot = await b.take(LOOK_AT, `bad-${day}-${spec.id}.png`);
+      const shot = await look(
+        `bad-${day}-${spec.id}.png`,
+        day === "normal" ? GOOD_DAY_AT_MOST : AT_MOST,
+      );
       for (const undo of spec.after ?? []) b.run(["do", undo]);
       if (day === "normal") base[i] = shot.parts;
       const before = base[i];
@@ -160,7 +181,7 @@ export async function playBadDays(
   const lineToFirstMate = async () => {
     const line = "Is the delivery date on the order page?";
     b.run(["do", "fleet-view.go:project:sample-shop@overview"]);
-    await sleep(3000);
+    await look("bad-busy-before-line.png", GOOD_DAY_AT_MOST);
     let wrong =
       (await press({ part: "chat", name: "mp-chat-fm" })) ??
       (await press({ part: "chat", name: "field:*", text: line })) ??

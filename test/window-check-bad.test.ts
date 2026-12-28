@@ -9,12 +9,17 @@ import {
   judgeBad,
   PLAYS,
   renderBadReport,
+  settled,
 } from "../src/window-check-bad.ts";
 
+// The chat of these pictures is open: it has its box to write in.
 const part = (name: string, words: string[]) => ({
   part: name,
   words,
   drawing: false,
+  ...(name === "chat" && words.length > 2
+    ? { controls: [{ kind: "field", name: "field:Message the team" }] }
+    : {}),
 });
 const PAGE = [
   "Decisions",
@@ -85,6 +90,27 @@ describe("while the store is away", () => {
   test("a status bar that still says Live is red", () => {
     const now = shot([BANNER, ...PAGE], [BANNER, ...CHAT], LIVE);
     expect(rules("restart-silent", now)).toEqual(["still live"]);
+  });
+  test("grey bars in place of the page are an empty page, also on the good day", () => {
+    const grey = [
+      { ...part("view decisions", []), marks: ["skeleton"] },
+      BASE[1],
+      BASE[2],
+    ] as typeof BASE;
+    expect(judgeBad("normal", grey, grey).map((f) => f.rule)).toEqual([
+      "empty",
+    ]);
+    expect(settled(grey)).toBe(false);
+    expect(settled(BASE)).toBe(true);
+  });
+  test("a chat folded to its strip of agents, with no box to write in, is not judged", () => {
+    const strip = [
+      BASE[0],
+      part("chat", ["P1", "team"]),
+      BASE[2],
+    ] as typeof BASE;
+    const now = shot([BANNER, ...PAGE], ["team"], AWAY);
+    expect(judgeBad("silent", strip, now)).toEqual([]);
   });
   test("a chat the page's layout hides is not judged", () => {
     const now = [
