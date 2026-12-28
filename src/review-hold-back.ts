@@ -4,14 +4,16 @@
 // Task in review is left for the owner, or nothing when the standing order may settle it:
 //
 //   * its desc, or the ticket it names, asks for the owner's sign-off, play, approval or check-in;
-//   * a decision on it is open, or was answered by the owner (not by the standing order);
+//   * a decision on it is open, or was answered by the owner (not by the standing order or a level below);
 //   * its branch carries commits of another Task that is not done (a stacked branch lands that work too);
 //   * its desc says never land on main (integration-branch work).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+import { RANKS } from "./chain.ts";
 import { runGitHidden } from "./git-run.ts";
-import type { Plan, PlanItem } from "./plan-store.ts";
+import { ownersOnly } from "./hold-fields.ts";
+import type { Hold, Plan, PlanItem } from "./plan-store.ts";
 
 /** Words that ask for the owner's own sign-off, play, approval or check-in. */
 const OWNER_GATE = [
@@ -225,18 +227,44 @@ export function ownerWait(o: OwnerWaitInput): string | undefined {
   const holds = plan.items.filter((i) => i.hold?.origin === t.id);
   if (holds.some((h) => h.hold?.state !== "answered"))
     return "a decision on it is open";
-  if (
-    holds.some(
-      (h) =>
-        h.hold?.answer !== undefined && !o.isAutomatic(h.hold.answer.words),
-    )
-  )
+  const answered = holds
+    .map((h) => h.hold as Hold)
+    .filter((h) => h.answer !== undefined && !o.isAutomatic(h.answer.words));
+  if (answered.some((h) => ownersWord(plan, h)))
     return "the owner answered a decision on it";
-  if (saysNeverMain(t.desc)) return "it never lands on main";
+  if (answered.some((h) => ownersOnly(h)))
+    return "a decision on it that only the owner answers was answered by another";
+  // A level below holds nothing back; where something else does, it is named.
+  const levels = [...new Set(answered.map(levelName))];
+  const said =
+    levels.length === 0
+      ? ""
+      : `; ${levels.join(" and ")} answered a decision on it`;
+  if (saysNeverMain(t.desc)) return `it never lands on main${said}`;
   const other = stackedOn(root, plan, t, o.bases);
   if (other !== undefined)
-    return `its branch carries ${other}, which is not done`;
+    return `its branch carries ${other}, which is not done${said}`;
   return undefined;
+}
+
+/**
+ * Whether an answered hold carries the owner's own word: by them, from before `by` was recorded, or their words
+ * recorded by another (`quoted`). A copy (`copyOf`) is signed by the First Mate, so its original says whose it is;
+ * with the original not here, it is taken for the owner's. A proof window's answer is no level's, so it counts too.
+ */
+function ownersWord(plan: Plan, h: Hold): boolean {
+  if (h.answer?.by !== "first-mate" || h.answer.quoted === true) return true;
+  if (h.copyOf === undefined) return false;
+  const from = plan.items.find((i) => i.id === h.copyOf)?.hold;
+  return from?.answer === undefined || ownersWord(plan, from);
+}
+
+/** The level below the owner that answered: the one that held the question, else the First Mate. */
+function levelName(h: Hold): string {
+  const at = h.with;
+  return at === undefined || at === "owner" || at === "orchestrator"
+    ? "the First Mate"
+    : `the ${RANKS[at].title}`;
 }
 
 function tidy(phrase: string): string {

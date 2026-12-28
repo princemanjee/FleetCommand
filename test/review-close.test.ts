@@ -640,6 +640,7 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
       "1",
       "--words",
       "blue, then show me",
+      "--owner-words",
     );
     delete process.env.FLEETCTL_NO_AUTO_APPROVE;
     await leftForOwner(pc, /owner answered a decision/);
