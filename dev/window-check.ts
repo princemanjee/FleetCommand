@@ -81,6 +81,7 @@ import {
   sameTwice,
   stoppedShort,
   type Truth,
+  waitingValues,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -1723,7 +1724,13 @@ local_allowed = false
           );
         // Windows side by side share the computer: a page that is there before 3 seconds in a check of one window or
         // two was now and then there just after them in one of six. It has a second and a half more, and the notes say so.
-        if (share !== undefined && second === LIMITS.content && grey(shot)) {
+        // Not the Dashboard: it is late in a check of one window too, so that is its own fault and not the split's.
+        if (
+          share !== undefined &&
+          second === LIMITS.content &&
+          spec.id.split("@")[0] !== "dashboard" &&
+          grey(shot)
+        ) {
           const first = shot;
           while (grey(shot) && Date.now() - from < (second + 1.5) * 1000) {
             await sleep(200);
@@ -1739,6 +1746,18 @@ local_allowed = false
         while (late && grey(shot) && Date.now() - from < 40_000) {
           await sleep(1000);
           shot = await take(second, file, from);
+        }
+        // A value that still says "…" is waited for in the same way: whether it is there at second 10 or 11 is chance,
+        // and what the page says with it is what is held against the fleet.
+        let lateValue =
+          second >= LIMITS.complete ? waitingValues(shot.parts) : undefined;
+        if (lateValue !== undefined) {
+          while (waitingValues(shot.parts) && Date.now() - from < 40_000) {
+            await sleep(1000);
+            shot = await take(second, file, from);
+          }
+          // It never came: the page's words say so themselves.
+          if (waitingValues(shot.parts)) lateValue = undefined;
         }
         // After a draw that Herdr stopped, the page draws only its first rows for ten seconds (drawpace.js LIGHT_MS), then
         // all of them: judged is what it then shows.
@@ -1758,18 +1777,24 @@ local_allowed = false
           note(
             `${name}: the side list stopped at ${narrow} of ${SIDE_LIST.open}: folded and unfolded`,
           );
-          for (let i = 0; i < 2; i++) {
-            sh(app, ["do", "fleet-view.toggle-sidebar"]);
-            sh(app, ["shot", join(tree, "first-draw.png")]);
-            await sleep(1500);
+          // That slide may stop short as well: three times at most.
+          for (let t = 0; t < 3 && stoppedShort(leftWidth); t++) {
+            for (let i = 0; i < 2; i++) {
+              sh(app, ["do", "fleet-view.toggle-sidebar"]);
+              sh(app, ["shot", join(tree, "first-draw.png")]);
+              await sleep(1500);
+            }
+            shot = await take(second, file, from);
           }
-          shot = await take(second, file, from);
+          if (stoppedShort(leftWidth))
+            note(`${name}: the side list still stands at ${leftWidth}`);
         }
         const now = cuts();
         captures.push({
           ...shot,
           ...(late ? { late: true } : {}),
           ...(narrow === undefined ? {} : { narrow }),
+          ...(lateValue === undefined ? {} : { lateValue }),
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).

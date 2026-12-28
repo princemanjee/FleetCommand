@@ -37,6 +37,7 @@ import {
   tabsAgainstRows,
   totalsAgainstRows,
   twoStates,
+  waitingValues,
 } from "../src/window-check.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
 
@@ -615,18 +616,36 @@ describe("window check: green only when everything was proven", () => {
     );
     expect(f?.text).not.toMatch(/\d/);
     expect(f?.detail).toContain("155");
-    expect([48, 155, 254, 268, undefined].map(stoppedShort)).toEqual([
-      false,
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect(
+      [48, 49, 50, 155, 266, 267, 268, undefined].map(stoppedShort),
+    ).toEqual([false, false, true, true, true, false, false, false]);
     // The widths are FleetView's own.
     const bar = readFileSync("mods/fleet-view/toolbar.js", "utf8");
     expect(bar).toContain(
       `LEFT = { id: "mp-sidebar-col", open: ${SIDE_LIST.open}, rail: ${SIDE_LIST.folded},`,
     );
+  });
+
+  test("a value that came after ten seconds is a fault, and part of the page's slowness where that is said", () => {
+    const late = { lateValue: '"Wasted …"', at: 11.3 };
+    const only = row(proven(good, late))[1]?.findings;
+    expect(only?.map((f) => f.text)).toContain(
+      'the page (bugs) still says "Wasted …" after 10 seconds',
+    );
+    const slow = row(proven(good, { ...late, late: true }))[1]?.findings;
+    expect(slow?.map((f) => f.text)).not.toContain(
+      'the page (bugs) still says "Wasted …" after 10 seconds',
+    );
+    expect(
+      slow?.find((f) => f.text.startsWith("the page shows no words"))?.detail,
+    ).toContain('"Wasted …" came only at second 11.3');
+    const view = (words: string[]) => [
+      { part: "view bugs", words, drawing: false },
+    ];
+    expect(waitingValues(view(["Wasted", "…", "Spent", "$1"]))).toBe(
+      '"Wasted …"',
+    );
+    expect(waitingValues(view(["Wasted", "$1", "a cut t…"]))).toBeUndefined();
   });
 
   test("what goes by the clock is one finding for all looks; a look's own faults stay in its row", () => {

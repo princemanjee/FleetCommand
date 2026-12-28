@@ -78,6 +78,8 @@ export interface Capture {
   overlays?: string[];
   /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
   late?: boolean;
+  /** A value that was still "…" at the limit and came while it was waited for: its label and the dots. */
+  lateValue?: string;
   /** The side list had stopped at this width, short of its own; it was folded and unfolded before this picture. */
   narrow?: number;
   /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
@@ -214,8 +216,17 @@ export const SIDE_LIST = { folded: 48, open: 268 };
 /** Whether the side list stands between its two widths: a slide that did not reach its end. */
 export const stoppedShort = (width: number | undefined): boolean =>
   width !== undefined &&
-  width > SIDE_LIST.folded + 4 &&
-  width < SIDE_LIST.open - 4;
+  // Two pixels short is enough: every text beside it stands elsewhere, and the reader reads some of them otherwise.
+  width > SIDE_LIST.folded + 1 &&
+  width < SIDE_LIST.open - 1;
+/** The values of the page that still are "…": each label with the dots drawn after it, as a finding says them. */
+export const waitingValues = (parts: Part[]): string | undefined => {
+  const words = parts.find((p) => p.part.startsWith("view"))?.words ?? [];
+  const out = words.flatMap((w, i) =>
+    w.trim() === "…" ? [`"${(words[i - 1] ?? "").trim()} …"`] : [],
+  );
+  return out.length > 0 ? [...new Set(out)].join(", ") : undefined;
+};
 /** The seconds after opening a page at which the window is recorded. */
 export const SECONDS = [1, 3, 10];
 
@@ -1057,6 +1068,25 @@ export function provePage(
       const when = `it was still grey after ${c.second} seconds; the last picture is of second ${c.at ?? "?"}`;
       if (said) said.detail = when;
       else add("loading", c, page?.part ?? "view", slow, "", when);
+    }
+    // A value that came after the ten seconds: part of the page's being slow, where that is said; else a fault itself.
+    if (c.lateValue !== undefined) {
+      const slow = out.find(
+        (f) =>
+          f.rule === "loading" &&
+          f.text.startsWith("the page shows no words after"),
+      );
+      const when = `${c.lateValue} came only at second ${c.at ?? "?"}`;
+      if (slow) slow.detail = [slow.detail, when].filter(Boolean).join("; ");
+      else
+        add(
+          "loading",
+          c,
+          page?.part ?? "view",
+          `the ${partName(page?.part ?? "view")} still says ${c.lateValue} after ${c.second} seconds`,
+          "limit",
+          when,
+        );
     }
     for (const role of REQUIRED) {
       // The plain look has no LCARS frame: its bottom line is not there to be missing.
