@@ -3990,7 +3990,13 @@ The summaries are worked out in the read's own task, never in a draw. They are w
 
 The checks are `bun test test/projects-model.test.ts` (the rules and the counts) and `bun test test/projects-draws.test.ts`. The draws test has the center view draw the page from the screen check's fixed fleet (`test/projects-draws-child.ts`; the fixture answers `status`). It checks that the page names both projects and what waits on the owner, that a redraw works nothing out, and that a redraw takes under 50 ms.
 
-Found here, not fixed (not this task's): on the Mac every fleetctl call from the mod runs through `hc exec` (`coreExec`), and the mod's `hc()` takes no timeout, so Herdr stops it after its 30 s default whatever `--timeout` asks. The fleet-wide `screen fleet --snapshots` read takes 26 to 49 s on the Mac with the PC and six containers. In the private window it failed twice at 30.0 and 31.7 s, and the store then waits ten times that before trying again. Until it succeeds, every page that needs a project not on screen has no plan for it.
+### A call's time limit on a Mac (task P30.SS2.SH5.T14)
+
+The app's `hc()` takes no time limit and stops at 30 s. `coreExec` (`mods/fleet-view/lib.js`) uses it for calls of 30 s or less, and starts the `hc` program itself, with the caller's limit (at most 600 s), for longer ones. A Merge press stopped by that limit reads `worktree diff` again and reports merged, landing or not begun (`mods/fleet-view/taskpanel.js`); while the state is merged or landing, Merge does nothing.
+
+A stopped `berth merge` can leave a merge half done: the default branch moves before the Task is marked done and before the ledger records the merge, and running the merge again answers "up to date" without doing either.
+
+Check: `bun test test/p30-sh5-merge-press-time.test.ts`.
 
 ## Previews of dev servers on other machines (task P19.SS3.SH1.T2)
 
