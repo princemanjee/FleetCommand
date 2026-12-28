@@ -4511,8 +4511,8 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   // It only wakes this screen's own loop below: the reload runs in that loop's task. Run here, it ran with this view's cx
   // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
   // first copy said "Updating…" for good).
-  let poke = null, pending = false; // a wake before the loop waits is kept, not lost
-  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
+  let poke = null, pending = false, copied = false; // a wake before the loop waits is kept, not lost
+  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; copied = true; const p = poke; poke = null; if (p) p(); else pending = true; };
   COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
@@ -4530,8 +4530,11 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
         if (!alive()) return;
       }
       at = Date.now();
-      if (refreshPaused()) continue;
-      dropReads();
+      // Task P30.SS1.SH1.T74: the owner reads this window while he types in another. What came into the copy is in memory, so it
+      // is drawn then too; the answers of programs are kept, so none is started for it.
+      const paused = refreshPaused(), own = copied; copied = false;
+      if (paused && (!own || otherLayout())) continue;
+      if (!paused) dropReads();
       gate.woke();
       go(cx);
     }
