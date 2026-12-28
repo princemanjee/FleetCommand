@@ -7,12 +7,14 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
 import {
@@ -28,6 +30,7 @@ import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { SAY_KIND } from "../src/mailbox.ts";
 import { acceptItem, addItem, setItem } from "../src/plan-store.ts";
 import { runWatcher } from "../src/watcher.ts";
+import { checkBranch } from "./window-check-run.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-news-")));
@@ -44,6 +47,8 @@ let n = 0;
 async function fleet() {
   const root = join(base, `f${n++}`);
   const home = join(root, "home");
+  const appHome = join(root, "app");
+  mkdirSync(appHome, { recursive: true });
   const repo = join(root, "shop");
   mkdirSync(home, { recursive: true });
   mkdirSync(repo);
@@ -115,6 +120,7 @@ async function fleet() {
   let rt = createNewsRuntime();
   const f = {
     home,
+    appHome,
     repo,
     noon,
     restart: () => {
@@ -122,7 +128,7 @@ async function fleet() {
     },
     /** One look at `at` milliseconds. */
     look: (at: number = Date.now()) =>
-      newsPass(rt, { fleetHome: home, now: at }),
+      newsPass(rt, { fleetHome: home, now: at, appHome }),
     ledger: (kind: string, data: Record<string, unknown>) =>
       appendEvent(repo, { kind, data }),
     chat: () =>
@@ -144,6 +150,95 @@ async function started() {
   await f.look(Date.now() - MIN);
   return f;
 }
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
+    { cwd, encoding: "utf8" },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+/** The Task's branch changes `file`; the check's stand-in may run on it; then it is merged as a landing merges. */
+async function land(
+  f: Awaited<ReturnType<typeof fleet>>,
+  task: string,
+  file: string,
+  check?: { noPicture?: string[] },
+) {
+  const branch = `fleet/cmd/${task}`;
+  git(f.repo, "checkout", "-q", "-b", branch);
+  mkdirSync(dirname(join(f.repo, file)), { recursive: true });
+  writeFileSync(join(f.repo, file), "changed\n");
+  git(f.repo, "add", file);
+  git(f.repo, "commit", "-q", "-m", task);
+  git(f.repo, "checkout", "-q", "main");
+  if (check !== undefined) await checkBranch(f.repo, check, branch);
+  const from = git(f.repo, "rev-parse", "HEAD");
+  git(f.repo, "merge", "-q", "--no-ff", "-m", `Merge ${branch}`, branch);
+  const to = git(f.repo, "rev-parse", "HEAD");
+  await f.ledger("ship.merge", { task, branch, from, to });
+  await f.ledger("land.landed", { task });
+}
+
+describe("the line names the page and shows the check's picture", () => {
+  test("a fix of one page that landed carries the page's picture", async () => {
+    const f = await started();
+    await land(f, "T2", "mods/fleet-view/chat.js", {});
+    await f.look();
+    f.restart();
+    await f.look();
+    expect(f.chat().length).toBe(1);
+    const [words, picture] = (f.chat()[0] as string).split(" [attached] ");
+    expect(words).toBe("Landed: The menu opens, on the Team chat page.");
+    const at = /^chat-10s\.png \(\d+ B\): (.+)$/.exec(picture ?? "")?.[1];
+    expect(readFileSync(at as string, "utf8")).toBe("picture of chat");
+    const thumbs = join(f.appHome, "chat-thumbs");
+    expect(readdirSync(thumbs).length).toBe(1);
+  });
+
+  test("no picture when the check's result has none", async () => {
+    const f = await started();
+    await land(f, "T2", "mods/fleet-view/chat.js", { noPicture: ["chat"] });
+    await f.look();
+    expect(f.chat()).toEqual([
+      "Landed: The menu opens, on the Team chat page.",
+    ]);
+  });
+
+  test("a fix that changes no page has no picture and no page", async () => {
+    const f = await started();
+    await land(f, "T2", "docs/notes.md");
+    await f.look();
+    expect(f.chat()).toEqual(["Landed: The menu opens."]);
+  });
+
+  test("a start and a failed check name the page", async () => {
+    const f = await started();
+    await setItem(f.repo, "T2", {
+      desc: "Files: mods/fleet-view/bugsview.js, test/x.test.ts",
+    });
+    await f.ledger("ship.dispatch", { task: "T2", machine: "macos" });
+    await f.ledger("land.catchup", { task: "T2", why: "the check failed" });
+    await f.look();
+    expect(f.chat()).toEqual([
+      "Started: The menu opens, on the Bugs page. The Mac is working on it.",
+      "The menu opens failed its check on the Bugs page. An agent is fixing it, then it is checked again.",
+    ]);
+  });
+
+  test("a file many pages share means every page", async () => {
+    const f = await started();
+    await setItem(f.repo, "T2", { desc: "Files: mods/fleet-view/theme.js" });
+    await f.ledger("land.catchup", { task: "T2", why: "the check failed" });
+    await f.look();
+    expect(f.chat()[0]).toStartWith(
+      "The menu opens failed its check on every page.",
+    );
+  });
+});
 
 describe("the team chat is told", () => {
   test("a fix that starts and lands, once each, over restarts", async () => {
