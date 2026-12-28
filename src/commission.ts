@@ -14,6 +14,7 @@ import { dirname } from "node:path";
 import { homeElsewhere } from "./clones.ts";
 import {
   getFleetHome,
+  isTemporaryProject,
   readSpacedockRegistry,
   registerSpacedock,
   registryKey,
@@ -29,7 +30,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import { enclosingRepo } from "./scratch.ts";
-import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -148,23 +149,6 @@ function ensureFile(
   changes.push(`created ${label}`);
 }
 
-/**
- * True for a project in a temporary folder (or a test's scratch folder) seen from a fleet home that is not itself
- * temporary (task P30.SS2.SH5.T16). It asks nothing about HOME: a try-it script that set HOME to an empty folder kept
- * the real FLEET_HOME, and its made-up project got into the real fleet.
- */
-export function isTemporaryProject(
-  path: string,
-  fleetHome: string,
-  tempRoots?: string[],
-): boolean {
-  if (isInTempFolder(fleetHome, tempRoots)) return false;
-  return (
-    isInTempFolder(path, tempRoots) ||
-    /[\\/]\.fleet[\\/]test-scratch[\\/]/.test(path)
-  );
-}
-
 /** Takes temporary projects out of the registry (the folders stay); returns their entries. */
 export function dropTemporaryProjects(
   fleetHome: string,
@@ -266,14 +250,6 @@ export function commission(
   const opsBytes = readFileSync(opsFile); // ensured above
   const m = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(opsBytes.toString("utf8"));
   if (m?.[1]) name = m[1].trim();
-  const temporary =
-    !registered && isTemporaryProject(root, fleetHome, opts.tempRoots);
-  if (temporary) {
-    changes.push(
-      "not registered: a scratch repository under the temporary folder is never registered in the real fleet home (set FLEET_HOME to a temporary folder to register it)",
-    );
-    return { root, changes };
-  }
   const reg = registerSpacedock({
     platform,
     home: opts.home,

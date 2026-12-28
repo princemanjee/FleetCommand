@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import {
   readSpacedockRegistry,
+  registerSpacedock,
   writeSpacedockRegistry,
 } from "../src/fleet-home.ts";
 import { sweepTemporaryProjects } from "../src/watcher.ts";
@@ -48,6 +49,31 @@ test("commission does not register a temporary project when HOME is faked and FL
   });
   expect(r.changes.join("\n")).toContain("not registered");
   expect(readSpacedockRegistry(fleetHome)).toEqual([]);
+});
+
+test("a register that does not go through commission refuses it too, and a temporary home still takes it", () => {
+  const fleetHome = join(base, "real-c");
+  const fakeHome = join(temp, "empty-home-c");
+  mkdirSync(fakeHome, { recursive: true });
+  const root = repo(join(temp, "made-up-c"));
+  const register = (opts: {
+    env?: Record<string, string>;
+    fleetHome?: string;
+  }) =>
+    registerSpacedock({
+      spacedock: { name: "made-up-c", path: root },
+      home: fakeHome,
+      tempRoots,
+      ...opts,
+    });
+  const faked = { HOME: fakeHome, FLEET_HOME: fleetHome };
+  expect(register({ env: faked }).scratch).toBe(true);
+  expect(register({ fleetHome, env: {} }).scratch).toBe(true);
+  expect(readSpacedockRegistry(fleetHome)).toEqual([]);
+  const own = join(temp, "own-home-c");
+  expect(register({ env: { ...faked, FLEET_HOME: own } }).registered).toBe(
+    true,
+  );
 });
 
 describe("the watcher's sweep", () => {

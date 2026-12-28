@@ -63,7 +63,7 @@ import {
 } from "./change-check.ts";
 import { loadCharter } from "./charter.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
-import { dropTemporaryProjects, isTemporaryProject } from "./commission.ts";
+import { dropTemporaryProjects } from "./commission.ts";
 import {
   createDirectorRuntime,
   DIRECTOR_EVERY_MS,
@@ -84,7 +84,12 @@ import {
   bringFirstMateBack,
   FIRST_MATE_EVERY_MS,
 } from "./first-mate-back.ts";
-import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
+import {
+  getFleetHome,
+  isTemporaryProject,
+  listSpacedocks,
+  thisSector,
+} from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { createNewsRuntime, NEWS_EVERY_MS, newsPass } from "./fleet-news.ts";
 import {
