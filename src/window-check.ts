@@ -78,6 +78,8 @@ export interface Capture {
   overlays?: string[];
   /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
   late?: boolean;
+  /** The side list had stopped at this width, short of its own; it was folded and unfolded before this picture. */
+  narrow?: number;
   /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
   shown?: boolean;
 }
@@ -207,6 +209,13 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/** The side list's widths, folded and open (mods/fleet-view/toolbar.js LEFT). */
+export const SIDE_LIST = { folded: 48, open: 268 };
+/** Whether the side list stands between its two widths: a slide that did not reach its end. */
+export const stoppedShort = (width: number | undefined): boolean =>
+  width !== undefined &&
+  width > SIDE_LIST.folded + 4 &&
+  width < SIDE_LIST.open - 4;
 /** The seconds after opening a page at which the window is recorded. */
 export const SECONDS = [1, 3, 10];
 
@@ -783,16 +792,36 @@ export function asShown(spec: PageSpec, shots: Capture[]): Capture[] {
   );
 }
 
+/** The chat stands open beside the page: folded to its strip it has no title. */
+const chatOpen = (c: Capture): boolean =>
+  c.parts.some((p) => p.part === "chat" && p.words.includes("Chat"));
+
 /**
  * The lines of the picture a part can stand in: the status bar and the bottom line are at the foot of the window, the
- * header and the logo at its head. A cut "sample-sh…" in the middle of the page is not the status bar's.
+ * header and the logo at its head, the side list at its left and the chat at its right. A cut "sample-sh…" in the middle
+ * of the page is not the status bar's. A line the reader drew over two parts counts for both.
  */
-function bandOf(read: Read, part: string): Read {
-  const foot = part === "status" || part === "lcars-bottom";
-  const head = part === "header" || part === "lights";
-  if (!foot && !head) return read;
-  const inBand = (l: { y: number }) =>
-    foot ? l.y > 0.9 * read.height : l.y < 0.13 * read.height;
+function bandOf(read: Read, part: string, c: Capture, full = false): Read {
+  const chat = !full && chatOpen(c);
+  // The status bar's row: the frame of the LCARS look has a line of its own under it.
+  const foot = c.parts.some((p) => p.part === "lcars-bottom") ? 0.93 : 0.97;
+  const { width, height } = read;
+  const role = part.split(" ")[0] as string;
+  type Line = { x: number; y: number; w: number };
+  // The open chat has the last fifth of the window: neither the page nor the header reaches into it.
+  const beside = (l: Line) => !chat || l.x < 0.79 * width;
+  const IN: Record<string, (l: Line) => boolean> = {
+    status: (l) => l.y > 0.9 * height,
+    "lcars-bottom": (l) => l.y > 0.9 * height,
+    header: (l) => l.y < 0.13 * height && beside(l),
+    view: (l) => beside(l) && l.y < foot * height,
+    lights: (l) => l.y < 0.13 * height,
+    "lcars-top": (l) => l.y < 0.13 * height,
+    sidebar: (l) => l.x < 0.27 * width && l.y < foot * height,
+    chat: (l) => l.x + l.w > 0.78 * width && l.y < foot * height,
+  };
+  const inBand = IN[role];
+  if (inBand === undefined) return read;
   return {
     ...read,
     lines: read.lines.filter(inBand),
@@ -882,6 +911,16 @@ export function provePage(
     );
   for (const c of captures) {
     const atLimit = c.second >= LIMITS.complete;
+    // One fault of the frame, whichever page it met: where a slide stops goes by the clock.
+    if (c.narrow !== undefined)
+      add(
+        "picture",
+        c,
+        "lights",
+        "the side list opened and stopped before its full width, so its names were cut",
+        "narrow",
+        `it stopped at ${c.narrow} of ${SIDE_LIST.open}`,
+      );
     if (c.withheld !== undefined)
       out.push({
         rule: "private",
@@ -1363,6 +1402,7 @@ export function provePage(
         words: page?.words ?? [],
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
+        ...(c.read ? { place: bandOf(c.read, "view", c, spec.full) } : {}),
       });
       for (const w of pic.wrong)
         add("picture", c, "view", w, w, pic.details[w]);
@@ -1384,7 +1424,7 @@ export function provePage(
         for (const p of c.parts) {
           if (p === page || p.part.split(" ")[0] === "dialog") continue;
           const t = textsInPicture(
-            bandOf(c.read, p.part),
+            bandOf(c.read, p.part, c, spec.full),
             p.words,
             [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
             c.parts.flatMap((x) => x.words),

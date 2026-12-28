@@ -624,6 +624,8 @@ export function provePicture(
     all: string[];
     /** Texts the page hands over and does not draw: the choices of a list that is closed. */
     hidden?: string[];
+    /** The lines the page can stand in, where the chat is open beside it. Default: all of the picture. */
+    place?: Read;
   },
 ): PictureProof {
   const out: PictureProof = { wrong: [], open: [], proven: [], details: {} };
@@ -647,7 +649,7 @@ export function provePicture(
       .join(" "),
   );
   const { judged, cut, covered, dotted, unseen } = textsInPicture(
-    read,
+    o.place ?? read,
     o.words,
     o.hidden,
     o.all,
@@ -713,7 +715,17 @@ export function provePicture(
       if (pa.length < 4 || pb.length < 4) continue;
       if (nearIn(pa, pb) || nearIn(pb, pa)) continue;
       const at = drawnAt(a.text, b.text);
-      const text = `texts lie over each other in the picture${at === undefined ? "" : `, at "${short(withoutFigures(at))}"`}`;
+      // The rows of a list whose ids take two lines and touch the next row's: one fault of the list. In which rows the
+      // reader's boxes meet is chance.
+      const ends = (s: string) => /^(\S\s)?\s*\d\.\S{2}\.\S{3}$/.test(s.trim());
+      const begins = (s: string) => /^(\S\s)?\s*P\d+\.SS\d+\.SH\b/.test(s);
+      const wrapped =
+        ((ends(a.text) && begins(b.text)) ||
+          (ends(b.text) && begins(a.text))) &&
+        o.words.some((w) => /^P\d+\.SS\d+\.SH\d+\.T\d+\.TG\d+$/.test(w.trim()));
+      const text = wrapped
+        ? "texts lie over each other in the picture: the ids that take two lines, and the rows beside them"
+        : `texts lie over each other in the picture${at === undefined ? "" : `, at "${short(withoutFigures(at))}"`}`;
       over.set(text, [
         ...(over.get(text) ?? []),
         `"${a.text.trim()}" and "${b.text.trim()}"`,

@@ -30,7 +30,9 @@ import {
   type Part,
   renderReport,
   rowVerdict,
+  SIDE_LIST,
   sameTwice,
+  stoppedShort,
   tabsAgainstRows,
   totalsAgainstRows,
   twoStates,
@@ -604,6 +606,26 @@ describe("window check: green only when everything was proven", () => {
     expect(verdicts(proven(["Bugs"]), bare)).toEqual(["green", "not proven"]);
     const { read: _read, ...unread } = proven();
     expect(verdicts(unread as Capture)).toEqual(["green", "not proven"]);
+  });
+
+  test("a side list that stopped before its full width is one fault of the frame, with no width in its words", async () => {
+    const f = row(proven(good, { narrow: 155 }))[0]?.findings.find((x) =>
+      x.text.startsWith("the side list opened and stopped"),
+    );
+    expect(f?.text).not.toMatch(/\d/);
+    expect(f?.detail).toContain("155");
+    expect([48, 155, 254, 268, undefined].map(stoppedShort)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // The widths are FleetView's own.
+    const bar = readFileSync("mods/fleet-view/toolbar.js", "utf8");
+    expect(bar).toContain(
+      `LEFT = { id: "mp-sidebar-col", open: ${SIDE_LIST.open}, rail: ${SIDE_LIST.folded},`,
+    );
   });
 
   test("a draw that was stopped and drawn again is one fault of the frame; a page that stays broken keeps its own", () => {

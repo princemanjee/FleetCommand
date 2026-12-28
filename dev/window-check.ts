@@ -76,7 +76,9 @@ import {
   renderReport,
   rowVerdict,
   SECONDS,
+  SIDE_LIST,
   sameTwice,
+  stoppedShort,
   type Truth,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
@@ -1518,6 +1520,13 @@ local_allowed = false
       join(appHome, "update-notes.json"),
       JSON.stringify({ last_run: version, presented: [version] }),
     );
+    // FleetView's own word for the same (updatenote.js): without it the status bar left room for a note that never
+    // came, in the windows where Herdr knew its version early enough, and its texts were cut for want of that room.
+    mkdirSync(join(appHome, "mods", "fleet-view", ".gen"), { recursive: true });
+    writeFileSync(
+      join(appHome, "mods", "fleet-view", ".gen", "herdr-version.json"),
+      JSON.stringify({ version }),
+    );
     writeFileSync(
       join(appHome, "settings.json"),
       JSON.stringify({ sounds: { enabled: false } }),
@@ -1570,6 +1579,8 @@ local_allowed = false
     /** The app's own list of pages, as the window says it with its words (palette.js). */
     let appPages: AppPages | undefined;
     let wordsAt: number | undefined;
+    /** How wide the side list's column was at its last draw (words.js). */
+    let leftWidth: number | undefined;
     const words = async (): Promise<Part[]> => {
       // Asked up to four times: on a busy machine an answer was now and then not written within three seconds. The
       // last two times a picture is asked for first, which makes the hidden window run its waiting work.
@@ -1584,8 +1595,10 @@ local_allowed = false
               at?: number;
               parts?: Part[];
               pages?: AppPages;
+              left?: number;
             };
             if (w.tag === tag) {
+              leftWidth = w.left;
               wordsAt = w.at;
               appPages = w.pages ?? appPages;
               return w.parts ?? [];
@@ -1722,10 +1735,26 @@ local_allowed = false
           await sleep(11_000);
           shot = await take(second, file, from);
         }
+        // The side list slides open in ten timed steps, and on a busy machine it now and then stops before its full
+        // width (toolbar.js slidePx). That is said by itself; the page is judged with the list as wide as it should be.
+        let narrow: number | undefined;
+        if (second >= LIMITS.complete && stoppedShort(leftWidth)) {
+          narrow = leftWidth;
+          note(
+            `${name}: the side list stopped at ${narrow} of ${SIDE_LIST.open}: folded and unfolded`,
+          );
+          for (let i = 0; i < 2; i++) {
+            sh(app, ["do", "fleet-view.toggle-sidebar"]);
+            sh(app, ["shot", join(tree, "first-draw.png")]);
+            await sleep(1500);
+          }
+          shot = await take(second, file, from);
+        }
         const now = cuts();
         captures.push({
           ...shot,
           ...(late ? { late: true } : {}),
+          ...(narrow === undefined ? {} : { narrow }),
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).

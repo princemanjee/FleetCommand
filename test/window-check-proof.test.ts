@@ -537,6 +537,26 @@ describe("window check proofs: the picture is read", () => {
       "texts lie over each other in the picture",
     ]);
   });
+  test("a list whose ids take two lines and touch the next row is one finding; anything else over a row is its own", () => {
+    const at = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 302, 120)] },
+        {
+          ...o,
+          words: [...words, "P1.SS1.SH1.T1.TG1"],
+          all: [...words, "Build script for staging"],
+        },
+      ).wrong;
+    const ids =
+      "texts lie over each other in the picture: the ids that take two lines, and the rows beside them";
+    expect(at("P1.SS2.SH Build script for staging", "© 1.T1.T61")).toEqual([
+      ids,
+    ]);
+    expect(at("1.T3.TG1", "P1.SS1.SH")).toEqual([ids]);
+    expect(at("Build script for staging", "some other label")).toEqual([
+      'texts lie over each other in the picture, at "Build script for staging"',
+    ]);
+  });
   test("a line that ends in more of another text is not this one cut", () => {
     const ws = [...words, "sample-site"];
     const p = provePicture(
