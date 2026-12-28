@@ -89,6 +89,12 @@ const run = (...a: string[]) =>
   });
 const act = (cmd: string) => run("do", `fleet-view.${cmd}`);
 const shot = (name: string) => run("shot", join(out, `${name}.png`));
+/** A picture of what is there now: a window nobody sees draws when it is asked to, so the first one may be a draw late. */
+const settledShot = async (name: string) => {
+  shot(name);
+  await sleep(400);
+  shot(name);
+};
 // biome-ignore lint/suspicious/noExplicitAny: what the window saved, of any shape
 const shared = (): Record<string, any> => {
   try {
@@ -316,10 +322,10 @@ try {
     "live, one decision waits",
   );
   await sleep(2500);
-  shot("1-chat-column"); // read, in both: buttons under the last line alone
+  await settledShot("1-chat-column"); // read, in both: buttons under the last line alone
   act("chat-full");
   await sleep(1500);
-  shot("1-chat-wide");
+  await settledShot("1-chat-wide");
   act("chat-full");
 
   note("---- 2. agents that stopped on an error");
@@ -345,12 +351,12 @@ try {
   act("go:decisions");
   await until(() => open()?.n === 1, 10_000, "the one decision is counted");
   await sleep(1500);
-  shot("2-decision-waits");
+  await settledShot("2-decision-waits");
   const id = (JSON.parse(fc("hold", "list", "--json")) as { id: string }[])[0]
     ?.id as string;
   act(`decide:${id}`);
   await sleep(1500);
-  shot("3-dialog");
+  await settledShot("3-dialog");
   const pressed = Date.now();
   act("form-submit");
   note(`the press itself took ${Date.now() - pressed} ms`);
@@ -376,7 +382,7 @@ try {
   );
   await sleep(4000);
   check(open()?.n === 0, "it stays answered after the next reads");
-  shot("5-answered");
+  await settledShot("5-answered");
   const errors = run("status").stdout.match(/"errors": \[[^\]]*\]/)?.[0];
   check(errors === '"errors": []', `the window reports ${errors}`);
 } catch (e) {
