@@ -77,6 +77,8 @@ const PLAN = JSON.parse(
 const TASK = "P1.SS1.SH2.T1";
 const LEDGER = { home: base, mirrorDir: null };
 const noSleep = { sleep: async () => {}, now: (() => 0) as () => number };
+// A dispatch with platform win32 reads the temporary repository's path as Windows does: not a folder elsewhere.
+const notWindows = process.platform !== "win32";
 
 function git(cwd: string, ...args: string[]): void {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -188,238 +190,247 @@ describe("Codex on Windows gets its brief as [PROMPT] and waits for the turn to 
     ).toBeUndefined();
   });
 
-  test("on Windows, dispatchTask unwraps codex.cmd, passes the brief in argv, makes no terminal.send, and waits past startup idle until working", async () => {
-    const shimDir = join(base, "shim-bin");
-    mkdirSync(shimDir, { recursive: true });
-    const shimPath = join(shimDir, "codex.cmd");
-    writeFileSync(shimPath, CODEX_SHIM);
+  test.skipIf(notWindows)(
+    "on Windows, dispatchTask unwraps codex.cmd, passes the brief in argv, makes no terminal.send, and waits past startup idle until working",
+    async () => {
+      const shimDir = join(base, "shim-bin");
+      mkdirSync(shimDir, { recursive: true });
+      const shimPath = join(shimDir, "codex.cmd");
+      writeFileSync(shimPath, CODEX_SHIM);
 
-    const repo = await sampleRepo();
-    const calls: { method: string; params: Record<string, unknown> }[] = [];
-    let live: Terminal | undefined;
-    let gets = 0;
-    const client = {
-      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-      call: (async (method: string, params: any) => {
-        calls.push({ method, params });
-        if (method === "terminal.list")
-          return {
-            terminals:
-              live === undefined ||
-              Object.entries(params?.labels ?? {}).some(
-                ([k, v]) => live?.labels[k] !== v,
-              )
-                ? []
-                : [live],
-            hidden_finished: 0,
-            machines: [],
-          };
-        if (method === "terminal.run") {
-          // Simulates Codex briefly reporting startup `idle` at turn 0 before `working`.
-          live = term({
-            argv: params.argv,
-            cwd: params.cwd,
-            name: params.name,
-            labels: params.labels,
-            status: { app: "codex", state: "idle" },
-            turn: 0,
-          });
-          return { address: live.address };
-        }
-        if (method === "terminal.get") {
-          gets++;
-          if (live !== undefined && gets >= 3)
-            live = { ...live, status: { app: "codex", state: "working" } };
-          return live as Terminal;
-        }
-        if (method === "terminal.read") return { text: "OpenAI Codex" };
-        if (method === "terminal.send")
-          throw new Error(
-            "terminal.send must not be called for Windows Codex brief",
-          );
-        return {};
-      }) as never,
-    };
+      const repo = await sampleRepo();
+      const calls: { method: string; params: Record<string, unknown> }[] = [];
+      let live: Terminal | undefined;
+      let gets = 0;
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          calls.push({ method, params });
+          if (method === "terminal.list")
+            return {
+              terminals:
+                live === undefined ||
+                Object.entries(params?.labels ?? {}).some(
+                  ([k, v]) => live?.labels[k] !== v,
+                )
+                  ? []
+                  : [live],
+              hidden_finished: 0,
+              machines: [],
+            };
+          if (method === "terminal.run") {
+            // Simulates Codex briefly reporting startup `idle` at turn 0 before `working`.
+            live = term({
+              argv: params.argv,
+              cwd: params.cwd,
+              name: params.name,
+              labels: params.labels,
+              status: { app: "codex", state: "idle" },
+              turn: 0,
+            });
+            return { address: live.address };
+          }
+          if (method === "terminal.get") {
+            gets++;
+            if (live !== undefined && gets >= 3)
+              live = { ...live, status: { app: "codex", state: "working" } };
+            return live as Terminal;
+          }
+          if (method === "terminal.read") return { text: "OpenAI Codex" };
+          if (method === "terminal.send")
+            throw new Error(
+              "terminal.send must not be called for Windows Codex brief",
+            );
+          return {};
+        }) as never,
+      };
 
-    const r = await dispatchTask(
-      client,
-      {
-        task: TASK,
-        repo,
-        kind: "build",
-        shipClass: findShipClass("codex"),
-        model: "gpt-6-luna",
-      },
-      {
-        platform: "win32",
-        home: base,
-        ledger: LEDGER,
-        local: { which: (p) => (p === "codex" ? shimPath : null) },
-        findSession: async () => "sess-win-1",
-        ...noSleep,
-      },
-    );
-
-    expect(r.class).toBe("codex");
-    expect(calls.some((c) => c.method === "terminal.send")).toBe(false);
-    const argv = calls.find((c) => c.method === "terminal.run")?.params
-      .argv as string[];
-    expect(argv[0]).toBe("node");
-    expect(argv[1]).toContain("codex.js");
-    expect(argv).toContain("check_for_update_on_startup=false");
-    expect(argv.at(-1)).toContain(`Commander's brief: ${TASK}`);
-    expect(live?.status?.state).toBe("working");
-  });
-
-  test("on a busy PC, a Codex [PROMPT] turn that begins after 20 seconds of simulated time is not refused", async () => {
-    const shimDir = join(base, "shim-20s");
-    mkdirSync(shimDir, { recursive: true });
-    const shimPath = join(shimDir, "codex.cmd");
-    writeFileSync(shimPath, CODEX_SHIM);
-
-    const repo = await sampleRepo();
-    let clock = 0;
-    let live: Terminal | undefined;
-    const client = {
-      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-      call: (async (method: string, params: any) => {
-        if (method === "terminal.list")
-          return {
-            terminals:
-              live === undefined ||
-              Object.entries(params?.labels ?? {}).some(
-                ([k, v]) => live?.labels[k] !== v,
-              )
-                ? []
-                : [live],
-            hidden_finished: 0,
-            machines: [],
-          };
-        if (method === "terminal.run") {
-          live = term({
-            argv: params.argv,
-            cwd: params.cwd,
-            name: params.name,
-            labels: params.labels,
-            status: { app: "codex", state: "idle" },
-            turn: 0,
-          });
-          return { address: live.address };
-        }
-        if (method === "terminal.get") {
-          if (live !== undefined && clock >= 20_000)
-            live = { ...live, status: { app: "codex", state: "working" } };
-          return live as Terminal;
-        }
-        if (method === "terminal.read") return { text: "OpenAI Codex" };
-        return {};
-      }) as never,
-    };
-
-    const r = await dispatchTask(
-      client,
-      {
-        task: TASK,
-        repo,
-        kind: "build",
-        shipClass: findShipClass("codex"),
-        model: "gpt-6-luna",
-      },
-      {
-        platform: "win32",
-        home: base,
-        ledger: LEDGER,
-        local: { which: (p) => (p === "codex" ? shimPath : null) },
-        findSession: async () => "sess-win-20s",
-        sleep: async (ms) => {
-          clock += ms;
+      const r = await dispatchTask(
+        client,
+        {
+          task: TASK,
+          repo,
+          kind: "build",
+          shipClass: findShipClass("codex"),
+          model: "gpt-6-luna",
         },
-        now: () => clock,
-      },
-    );
+        {
+          platform: "win32",
+          home: base,
+          ledger: LEDGER,
+          local: { which: (p) => (p === "codex" ? shimPath : null) },
+          findSession: async () => "sess-win-1",
+          ...noSleep,
+        },
+      );
 
-    expect(r.class).toBe("codex");
-    expect(clock).toBeGreaterThanOrEqual(20_000);
-    expect(clock).toBeLessThan(30_000);
-    expect(live?.status?.state).toBe("working");
-  });
+      expect(r.class).toBe("codex");
+      expect(calls.some((c) => c.method === "terminal.send")).toBe(false);
+      const argv = calls.find((c) => c.method === "terminal.run")?.params
+        .argv as string[];
+      expect(argv[0]).toBe("node");
+      expect(argv[1]).toContain("codex.js");
+      expect(argv).toContain("check_for_update_on_startup=false");
+      expect(argv.at(-1)).toContain(`Commander's brief: ${TASK}`);
+      expect(live?.status?.state).toBe("working");
+    },
+  );
 
-  test("on Windows, if Codex with [PROMPT] stays at startup idle (turn 0) and never begins working, dispatch refuses and undoes the Berth", async () => {
-    const shimDir = join(base, "shim-stuck");
-    mkdirSync(shimDir, { recursive: true });
-    const shimPath = join(shimDir, "codex.cmd");
-    writeFileSync(shimPath, CODEX_SHIM);
+  test.skipIf(notWindows)(
+    "on a busy PC, a Codex [PROMPT] turn that begins after 20 seconds of simulated time is not refused",
+    async () => {
+      const shimDir = join(base, "shim-20s");
+      mkdirSync(shimDir, { recursive: true });
+      const shimPath = join(shimDir, "codex.cmd");
+      writeFileSync(shimPath, CODEX_SHIM);
 
-    const repo = await sampleRepo();
-    let live: Terminal | undefined;
-    const client = {
-      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-      call: (async (method: string, params: any) => {
-        if (method === "terminal.list")
-          return {
-            terminals:
-              live === undefined ||
-              live.state === "finished" ||
-              Object.entries(params?.labels ?? {}).some(
-                ([k, v]) => live?.labels[k] !== v,
-              )
-                ? []
-                : [live],
-            hidden_finished: 0,
-            machines: [],
-          };
-        if (method === "terminal.run") {
-          live = term({
-            argv: params.argv,
-            cwd: params.cwd,
-            name: params.name,
-            labels: params.labels,
-            status: { app: "codex", state: "idle" },
-            turn: 0,
-          });
-          return { address: live.address };
-        }
-        if (method === "terminal.get") return live as Terminal;
-        if (method === "terminal.read")
-          return { text: "OpenAI Codex\n› Ask Codex to do anything\n" };
-        if (method === "terminal.kill") {
-          if (live !== undefined) live = { ...live, state: "finished" };
-          return live as Terminal;
-        }
-        if (method === "terminal.rm") {
-          live = undefined;
-          return { removed: params.terminal };
-        }
-        return {};
-      }) as never,
-    };
+      const repo = await sampleRepo();
+      let clock = 0;
+      let live: Terminal | undefined;
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          if (method === "terminal.list")
+            return {
+              terminals:
+                live === undefined ||
+                Object.entries(params?.labels ?? {}).some(
+                  ([k, v]) => live?.labels[k] !== v,
+                )
+                  ? []
+                  : [live],
+              hidden_finished: 0,
+              machines: [],
+            };
+          if (method === "terminal.run") {
+            live = term({
+              argv: params.argv,
+              cwd: params.cwd,
+              name: params.name,
+              labels: params.labels,
+              status: { app: "codex", state: "idle" },
+              turn: 0,
+            });
+            return { address: live.address };
+          }
+          if (method === "terminal.get") {
+            if (live !== undefined && clock >= 20_000)
+              live = { ...live, status: { app: "codex", state: "working" } };
+            return live as Terminal;
+          }
+          if (method === "terminal.read") return { text: "OpenAI Codex" };
+          return {};
+        }) as never,
+      };
 
-    const err = await dispatchTask(
-      client,
-      { task: TASK, repo, kind: "build", shipClass: findShipClass("codex") },
-      {
-        platform: "win32",
-        home: base,
-        ledger: LEDGER,
-        local: { which: (p) => (p === "codex" ? shimPath : null) },
-        ...noSleep,
-      },
-    ).catch((e: unknown) => e);
+      const r = await dispatchTask(
+        client,
+        {
+          task: TASK,
+          repo,
+          kind: "build",
+          shipClass: findShipClass("codex"),
+          model: "gpt-6-luna",
+        },
+        {
+          platform: "win32",
+          home: base,
+          ledger: LEDGER,
+          local: { which: (p) => (p === "codex" ? shimPath : null) },
+          findSession: async () => "sess-win-20s",
+          sleep: async (ms) => {
+            clock += ms;
+          },
+          now: () => clock,
+        },
+      );
 
-    expect(err).toBeInstanceOf(DispatchError);
-    expect((err as DispatchError).kind).toBe("launch");
-    expect((err as DispatchError).message).toMatch(/brief was not sent/i);
-    expect(live).toBeUndefined();
-    expect(listBerths(repo, { home: base })).toEqual([]);
-    expect(findItem(requirePlan(repo, { home: base }), TASK).status).toBe(
-      "backlog",
-    );
-    const kinds = readLedger(ledgerPath(repo, LEDGER)).records.map(
-      (x) => x.kind,
-    );
-    expect(kinds).toContain(DISPATCH_FAILED_EVENT);
-    expect(kinds).not.toContain(DISPATCH_EVENT);
-  });
+      expect(r.class).toBe("codex");
+      expect(clock).toBeGreaterThanOrEqual(20_000);
+      expect(clock).toBeLessThan(30_000);
+      expect(live?.status?.state).toBe("working");
+    },
+  );
+
+  test.skipIf(notWindows)(
+    "on Windows, if Codex with [PROMPT] stays at startup idle (turn 0) and never begins working, dispatch refuses and undoes the Berth",
+    async () => {
+      const shimDir = join(base, "shim-stuck");
+      mkdirSync(shimDir, { recursive: true });
+      const shimPath = join(shimDir, "codex.cmd");
+      writeFileSync(shimPath, CODEX_SHIM);
+
+      const repo = await sampleRepo();
+      let live: Terminal | undefined;
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          if (method === "terminal.list")
+            return {
+              terminals:
+                live === undefined ||
+                live.state === "finished" ||
+                Object.entries(params?.labels ?? {}).some(
+                  ([k, v]) => live?.labels[k] !== v,
+                )
+                  ? []
+                  : [live],
+              hidden_finished: 0,
+              machines: [],
+            };
+          if (method === "terminal.run") {
+            live = term({
+              argv: params.argv,
+              cwd: params.cwd,
+              name: params.name,
+              labels: params.labels,
+              status: { app: "codex", state: "idle" },
+              turn: 0,
+            });
+            return { address: live.address };
+          }
+          if (method === "terminal.get") return live as Terminal;
+          if (method === "terminal.read")
+            return { text: "OpenAI Codex\n› Ask Codex to do anything\n" };
+          if (method === "terminal.kill") {
+            if (live !== undefined) live = { ...live, state: "finished" };
+            return live as Terminal;
+          }
+          if (method === "terminal.rm") {
+            live = undefined;
+            return { removed: params.terminal };
+          }
+          return {};
+        }) as never,
+      };
+
+      const err = await dispatchTask(
+        client,
+        { task: TASK, repo, kind: "build", shipClass: findShipClass("codex") },
+        {
+          platform: "win32",
+          home: base,
+          ledger: LEDGER,
+          local: { which: (p) => (p === "codex" ? shimPath : null) },
+          ...noSleep,
+        },
+      ).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(DispatchError);
+      expect((err as DispatchError).kind).toBe("launch");
+      expect((err as DispatchError).message).toMatch(/brief was not sent/i);
+      expect(live).toBeUndefined();
+      expect(listBerths(repo, { home: base })).toEqual([]);
+      expect(findItem(requirePlan(repo, { home: base }), TASK).status).toBe(
+        "backlog",
+      );
+      const kinds = readLedger(ledgerPath(repo, LEDGER)).records.map(
+        (x) => x.kind,
+      );
+      expect(kinds).toContain(DISPATCH_FAILED_EVENT);
+      expect(kinds).not.toContain(DISPATCH_EVENT);
+    },
+  );
 });
 
 describe("a pasted brief that does not start a turn (28 Dec 06:38 '[Pasted Content 19920 chars]')", () => {
@@ -549,209 +560,215 @@ describe("a pasted brief that does not start a turn (28 Dec 06:38 '[Pasted Conte
     expect(killed).toBe(true);
   });
 
-  test("dispatchTask undoes the terminal and Berth, so a queued supervisor order is never typed behind an unsent brief", async () => {
-    const repo = await sampleRepo();
-    let live: Terminal | undefined;
-    const typed: string[] = [];
-    const client = {
-      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-      call: (async (method: string, params: any) => {
-        if (method === "terminal.list")
-          return {
-            terminals:
-              live === undefined ||
-              live.state === "finished" ||
-              Object.entries(params?.labels ?? {}).some(
-                ([k, v]) => live?.labels[k] !== v,
-              )
-                ? []
-                : [live],
-            hidden_finished: 0,
-            machines: [],
-          };
-        if (method === "terminal.run") {
-          live = term({
-            argv: params.argv,
-            cwd: params.cwd,
-            name: params.name,
-            labels: params.labels,
-            status: { app: "codex", state: "idle" },
-            turn: 1,
-          });
-          return { address: live.address };
-        }
-        if (method === "terminal.get") return live as Terminal;
-        if (method === "terminal.send") {
-          typed.push(String(params.text));
-          return { started: false, turn: 1 };
-        }
-        if (method === "terminal.keys") return {};
-        if (method === "terminal.read")
-          return { text: "› [Pasted Content 19920 chars]\n" };
-        if (method === "terminal.kill") {
-          if (live !== undefined) live = { ...live, state: "finished" };
-          return live as Terminal;
-        }
-        if (method === "terminal.rm") {
-          live = undefined;
-          return { removed: params.terminal };
-        }
-        return {};
-      }) as never,
-    };
+  test.skipIf(notWindows)(
+    "dispatchTask undoes the terminal and Berth, so a queued supervisor order is never typed behind an unsent brief",
+    async () => {
+      const repo = await sampleRepo();
+      let live: Terminal | undefined;
+      const typed: string[] = [];
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          if (method === "terminal.list")
+            return {
+              terminals:
+                live === undefined ||
+                live.state === "finished" ||
+                Object.entries(params?.labels ?? {}).some(
+                  ([k, v]) => live?.labels[k] !== v,
+                )
+                  ? []
+                  : [live],
+              hidden_finished: 0,
+              machines: [],
+            };
+          if (method === "terminal.run") {
+            live = term({
+              argv: params.argv,
+              cwd: params.cwd,
+              name: params.name,
+              labels: params.labels,
+              status: { app: "codex", state: "idle" },
+              turn: 1,
+            });
+            return { address: live.address };
+          }
+          if (method === "terminal.get") return live as Terminal;
+          if (method === "terminal.send") {
+            typed.push(String(params.text));
+            return { started: false, turn: 1 };
+          }
+          if (method === "terminal.keys") return {};
+          if (method === "terminal.read")
+            return { text: "› [Pasted Content 19920 chars]\n" };
+          if (method === "terminal.kill") {
+            if (live !== undefined) live = { ...live, state: "finished" };
+            return live as Terminal;
+          }
+          if (method === "terminal.rm") {
+            live = undefined;
+            return { removed: params.terminal };
+          }
+          return {};
+        }) as never,
+      };
 
-    // Paste path (e.g. a brief above WIN_CODEX_PROMPT_MAX, or off Windows).
-    const hugeBrief = `Brief header\n${"x".repeat(WIN_CODEX_PROMPT_MAX + 500)}`;
-    const err = await dispatchTask(
-      client,
-      {
-        task: TASK,
+      // Paste path (e.g. a brief above WIN_CODEX_PROMPT_MAX, or off Windows).
+      const hugeBrief = `Brief header\n${"x".repeat(WIN_CODEX_PROMPT_MAX + 500)}`;
+      const err = await dispatchTask(
+        client,
+        {
+          task: TASK,
+          repo,
+          kind: "build",
+          shipClass: findShipClass("codex"),
+          brief: hugeBrief,
+        },
+        { platform: "win32", home: base, ledger: LEDGER, ...noSleep },
+      ).catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(DispatchError);
+      expect((err as DispatchError).kind).toBe("launch");
+      expect((err as DispatchError).message).toContain(
+        "[Pasted Content 19920 chars]",
+      );
+      expect(live).toBeUndefined();
+      expect(listBerths(repo, { home: base })).toEqual([]);
+
+      // An order sent right then finds no idle Commander with a pasted brief in its box.
+      await sendInbox(repo, TASK, "First supervisor order", { home: base });
+      const pass = await inboxPass(
         repo,
-        kind: "build",
-        shipClass: findShipClass("codex"),
-        brief: hugeBrief,
-      },
-      { platform: "win32", home: base, ledger: LEDGER, ...noSleep },
-    ).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(DispatchError);
-    expect((err as DispatchError).kind).toBe("launch");
-    expect((err as DispatchError).message).toContain(
-      "[Pasted Content 19920 chars]",
-    );
-    expect(live).toBeUndefined();
-    expect(listBerths(repo, { home: base })).toEqual([]);
-
-    // An order sent right then finds no idle Commander with a pasted brief in its box.
-    await sendInbox(repo, TASK, "First supervisor order", { home: base });
-    const pass = await inboxPass(
-      repo,
-      TASK,
-      live,
-      async (_addr, text) => {
-        typed.push(text);
-      },
-      newInboxTracker(),
-      { home: base },
-    );
-    expect(pass.delivered).toEqual([]);
-    expect(typed).toEqual([hugeBrief]);
-  });
+        TASK,
+        live,
+        async (_addr, text) => {
+          typed.push(text);
+        },
+        newInboxTracker(),
+        { home: base },
+      );
+      expect(pass.delivered).toEqual([]);
+      expect(typed).toEqual([hugeBrief]);
+    },
+  );
 });
 
 describe("an order sent at once comes after the brief, never inside it", () => {
-  test("on Windows Codex, dispatch returns with Turn 1 working and inboxPass holds the order until Turn 1 ends", async () => {
-    const shimDir = join(base, "shim-order");
-    mkdirSync(shimDir, { recursive: true });
-    const shimPath = join(shimDir, "codex.cmd");
-    writeFileSync(shimPath, CODEX_SHIM);
+  test.skipIf(notWindows)(
+    "on Windows Codex, dispatch returns with Turn 1 working and inboxPass holds the order until Turn 1 ends",
+    async () => {
+      const shimDir = join(base, "shim-order");
+      mkdirSync(shimDir, { recursive: true });
+      const shimPath = join(shimDir, "codex.cmd");
+      writeFileSync(shimPath, CODEX_SHIM);
 
-    const repo = await sampleRepo();
-    let live: Terminal | undefined;
-    let polls = 0;
-    const sentToTerminal: string[] = [];
-    const client = {
-      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-      call: (async (method: string, params: any) => {
-        if (method === "terminal.list")
-          return {
-            terminals:
-              live === undefined ||
-              Object.entries(params?.labels ?? {}).some(
-                ([k, v]) => live?.labels[k] !== v,
-              )
-                ? []
-                : [live],
-            hidden_finished: 0,
-            machines: [],
-          };
-        if (method === "terminal.run") {
-          live = term({
-            argv: params.argv,
-            cwd: params.cwd,
-            name: params.name,
-            labels: params.labels,
-            status: { app: "codex", state: "idle" },
-            turn: 0,
-          });
-          return { address: live.address };
-        }
-        if (method === "terminal.get") {
-          polls++;
-          if (live !== undefined && polls >= 2)
-            live = { ...live, status: { app: "codex", state: "working" } };
-          return live as Terminal;
-        }
-        if (method === "terminal.read")
-          return { text: "OpenAI Codex\n› Ask Codex to do anything\n" };
-        if (method === "terminal.send") {
-          sentToTerminal.push(String(params.text));
-          return { started: true, turn: 2 };
-        }
-        return {};
-      }) as never,
-    };
+      const repo = await sampleRepo();
+      let live: Terminal | undefined;
+      let polls = 0;
+      const sentToTerminal: string[] = [];
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          if (method === "terminal.list")
+            return {
+              terminals:
+                live === undefined ||
+                Object.entries(params?.labels ?? {}).some(
+                  ([k, v]) => live?.labels[k] !== v,
+                )
+                  ? []
+                  : [live],
+              hidden_finished: 0,
+              machines: [],
+            };
+          if (method === "terminal.run") {
+            live = term({
+              argv: params.argv,
+              cwd: params.cwd,
+              name: params.name,
+              labels: params.labels,
+              status: { app: "codex", state: "idle" },
+              turn: 0,
+            });
+            return { address: live.address };
+          }
+          if (method === "terminal.get") {
+            polls++;
+            if (live !== undefined && polls >= 2)
+              live = { ...live, status: { app: "codex", state: "working" } };
+            return live as Terminal;
+          }
+          if (method === "terminal.read")
+            return { text: "OpenAI Codex\n› Ask Codex to do anything\n" };
+          if (method === "terminal.send") {
+            sentToTerminal.push(String(params.text));
+            return { started: true, turn: 2 };
+          }
+          return {};
+        }) as never,
+      };
 
-    const dispatched = await dispatchTask(
-      client,
-      { task: TASK, repo, kind: "build", shipClass: findShipClass("codex") },
-      {
-        platform: "win32",
+      const dispatched = await dispatchTask(
+        client,
+        { task: TASK, repo, kind: "build", shipClass: findShipClass("codex") },
+        {
+          platform: "win32",
+          home: base,
+          ledger: LEDGER,
+          local: { which: (p) => (p === "codex" ? shimPath : null) },
+          findSession: async () => "sess-order-1",
+          ...noSleep,
+        },
+      );
+
+      // Send an order at once right as dispatch returns.
+      await sendInbox(repo, TASK, "Supervisor order right after dispatch", {
         home: base,
-        ledger: LEDGER,
-        local: { which: (p) => (p === "codex" ? shimPath : null) },
-        findSession: async () => "sess-order-1",
-        ...noSleep,
-      },
-    );
+      });
+      const tracker = newInboxTracker();
 
-    // Send an order at once right as dispatch returns.
-    await sendInbox(repo, TASK, "Supervisor order right after dispatch", {
-      home: base,
-    });
-    const tracker = newInboxTracker();
+      // Turn 1 (the brief, passed on argv) is working: nothing has been sent via terminal.send yet,
+      // and the first inbox pass waits for Turn 1 to finish.
+      expect(live?.status?.state).toBe("working");
+      expect(sentToTerminal).toEqual([]);
+      const whileWorking = await inboxPass(
+        repo,
+        TASK,
+        live,
+        async (_addr, text) => {
+          sentToTerminal.push(text);
+        },
+        tracker,
+        { home: base },
+      );
+      expect(whileWorking.delivered).toEqual([]);
+      expect(sentToTerminal).toEqual([]);
 
-    // Turn 1 (the brief, passed on argv) is working: nothing has been sent via terminal.send yet,
-    // and the first inbox pass waits for Turn 1 to finish.
-    expect(live?.status?.state).toBe("working");
-    expect(sentToTerminal).toEqual([]);
-    const whileWorking = await inboxPass(
-      repo,
-      TASK,
-      live,
-      async (_addr, text) => {
-        sentToTerminal.push(text);
-      },
-      tracker,
-      { home: base },
-    );
-    expect(whileWorking.delivered).toEqual([]);
-    expect(sentToTerminal).toEqual([]);
-
-    // Turn 1 completes -> inboxPass delivers the order as Turn 2, after the brief.
-    live = {
-      ...(live as Terminal),
-      status: { app: "codex", state: "done" },
-      turn: 1,
-    };
-    const afterBrief = await inboxPass(
-      repo,
-      TASK,
-      live,
-      async (addr, text) => {
-        expect(addr).toBe(dispatched.address);
-        sentToTerminal.push(text);
-      },
-      tracker,
-      { home: base },
-    );
-    expect(afterBrief.delivered).toEqual([1]);
-    expect(sentToTerminal).toHaveLength(1);
-    expect(sentToTerminal[0]).toContain(
-      "Supervisor order right after dispatch",
-    );
-    expect(sentToTerminal[0]).not.toContain(`Commander's brief: ${TASK}`);
-  });
+      // Turn 1 completes -> inboxPass delivers the order as Turn 2, after the brief.
+      live = {
+        ...(live as Terminal),
+        status: { app: "codex", state: "done" },
+        turn: 1,
+      };
+      const afterBrief = await inboxPass(
+        repo,
+        TASK,
+        live,
+        async (addr, text) => {
+          expect(addr).toBe(dispatched.address);
+          sentToTerminal.push(text);
+        },
+        tracker,
+        { home: base },
+      );
+      expect(afterBrief.delivered).toEqual([1]);
+      expect(sentToTerminal).toHaveLength(1);
+      expect(sentToTerminal[0]).toContain(
+        "Supervisor order right after dispatch",
+      );
+      expect(sentToTerminal[0]).not.toContain(`Commander's brief: ${TASK}`);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
