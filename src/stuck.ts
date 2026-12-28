@@ -821,6 +821,83 @@ const PROGRAMS: Array<{ name: RegExp; flag: string; joined?: boolean }> = [
   { name: /(?<![\w.-])curl\b/g, flag: "b" },
 ];
 
+/** The words of a Windows command from `at` to its end, each without the quotes round the whole of it. */
+function windowsWords(
+  text: string,
+  at: number,
+): Array<{ span: Span; word: string; quoted: boolean }> {
+  const out: Array<{ span: Span; word: string; quoted: boolean }> = [];
+  for (let from = at; ; ) {
+    // A line that ends with ` or ^ goes on in the next.
+    from += (sticky(/(?:[ \t]|[`^]\r?\n)*/y, text, from) ?? "").length;
+    if (text.startsWith(REMOVED, from) || /[&|;]/.test(text[from] ?? ""))
+      return out;
+    const all =
+      sticky(/(?:"[^"\n]*"|'[^'\n]*'|'(?=\S)|[^\s"'])+/y, text, from) ??
+      // A quote that never closes: the screen cut it.
+      sticky(/["'][^\n]+/y, text, from);
+    if (all === undefined) return out;
+    const open = /^["']/.test(all) ? (all[0] as string) : "";
+    const quoted = open !== "" && !all.slice(1, -1).includes(open);
+    const span: Span = quoted
+      ? [from + 1, from + all.length - (all.endsWith(open) ? 1 : 0)]
+      : [from, from + all.length];
+    out.push({ span, word: text.slice(...span), quoted });
+    from += all.length;
+  }
+}
+
+/** The passwords that stand in Windows commands by their place alone. */
+function windowsSpans(text: string): Span[] {
+  const out: Span[] = [];
+  type Word = ReturnType<typeof windowsWords>[number];
+  const add = (w: Word | undefined) => {
+    if (w !== undefined && (w.quoted || !COMMON.has(wordOf(w.word))))
+      out.push(w.span);
+  };
+  // `setx NAME value`, `setx /M NAME value`.
+  for (const m of text.matchAll(
+    /\bsetx(?:\.exe)?(?:[ \t]+\/(?:m|[sup][ \t]+\S+))*(?=[ \t])/gi,
+  )) {
+    const [name, value] = windowsWords(text, m.index + m[0].length);
+    if (name !== undefined && secretName(name.word) !== undefined) add(value);
+  }
+  // `net use z: \\host\share password /user:me`, the password before or after the user; `*` asks for it.
+  for (const m of text.matchAll(
+    /\bnet(?:\.exe)?[ \t]+(use|users?)(?=[ \t])/gi,
+  )) {
+    const plain = windowsWords(text, m.index + m[0].length).filter(
+      (w) => w.quoted || !w.word.startsWith("/"),
+    );
+    if (/^user/i.test(m[1] as string)) {
+      if (plain[1]?.word !== "*") add(plain[1]);
+      continue;
+    }
+    const place = (w: Word) => /^(?:[a-z]:|lpt\d:?|\\\\.*)$/i.test(w.word);
+    if (plain.some(place)) add(plain.find((w) => w.word !== "*" && !place(w)));
+  }
+  // `ConvertTo-SecureString "value" -AsPlainText`, `-String "value"`.
+  for (const m of text.matchAll(/\bConvertTo-SecureString(?=[ \t`])/gi)) {
+    const words = windowsWords(text, m.index + m[0].length);
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i] as Word;
+      const flag = w.quoted ? null : /^-([a-z]+)(:?)/i.exec(w.word);
+      if (flag !== null) {
+        const joined = flag[2] === ":" && w.word.length > flag[0].length;
+        if (/^st/i.test(flag[1] as string) && joined)
+          out.push([w.span[0] + flag[0].length, w.span[1]]);
+        // A key has a value of its own.
+        if (/^(?:k|se)/i.test(flag[1] as string) && !joined) i++;
+        continue;
+      }
+      // A variable or a call shows nothing.
+      if (w.quoted || !/^[$(]/.test(w.word)) add(w);
+      break;
+    }
+  }
+  return out;
+}
+
 interface RuleOptions {
   /** Told where the colon or equals sign of a normal text stands. */
   normal?: (at: number) => void;
@@ -869,9 +946,10 @@ function secretSpans(text: string, o: RuleOptions = {}): Span[] {
       ? false
       : NO_VALUE.has(word) ||
         (colon && COMMON.has(word) && /^\s+[A-Za-z]/.test(after)) ||
-        (/^\d+$/.test(word) &&
-          (/tokens$/i.test(name) ||
-            (name === "pass" && /\bfail/.test(line + after)))) ||
+        (/tokens$/i.test(name) && /^\d+(?:\.\d+)?%?$/.test(word)) ||
+        (name === "pass" &&
+          /^\d+$/.test(word) &&
+          /\bfail/.test(line + after)) ||
         (/^(?:OLD)?PWD$/.test(name) && /^(?:[/~]|[A-Za-z]:\\)/.test(value)) ||
         (o.file === "code" &&
           (colon || m[3] !== "" || m[5] !== "" || name !== name.toUpperCase()));
@@ -930,6 +1008,8 @@ function secretSpans(text: string, o: RuleOptions = {}): Span[] {
     if (/^\w+:\/\/|^\d+:\d+$/.test(value)) continue;
     add(v.span[0] + colon + 1, v.span[1]);
   }
+
+  for (const span of windowsSpans(text)) add(...span);
 
   for (const p of PROGRAMS)
     for (const m of text.matchAll(p.name)) {
