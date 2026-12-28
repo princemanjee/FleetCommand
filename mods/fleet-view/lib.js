@@ -557,7 +557,7 @@ export function buildEngineArgs(positional, options = {}) {
 // out of scope; the task verbs, berth diff, berth merge, attach / detach and Delete machine
 // (`sector rm`) have a command (toFleetctlCalls below names each one).
 const NO_ENGINE_COMMAND = new Set([
-  "lock", "unlock", "limits", "maintain", "install",
+  "lock", "unlock", "maintain", "install",
   "vm add", "vm set", "vm sudo", "vm password", "vm trust",
   "project docs",
   "worktree prune",

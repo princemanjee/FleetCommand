@@ -16,7 +16,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  demo, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber } from "./lib.js";
@@ -30,7 +30,9 @@ import { loadMailbox, publishCount } from "./mailbox.js";
 import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
-const LIMITS_EVERY = 3 * 60 * 1000;
+// Task P30.SS1.SH1.T120: a little over the minute `fleetctl limits` keeps a reading for, so each turn gets a new one. The
+// command reads once for every window on the machine.
+const LIMITS_EVERY = 65 * 1000;
 function until(ms) {
   if (!ms) return "";
   const m = Math.max(0, Math.round((ms - Date.now()) / 60000));
@@ -43,13 +45,13 @@ export function limitRows(now = Date.now()) {
   const L = shared("mp.limits");
   const row = (key, name, color, glyph) => {
     const e = L?.[key], w = limitWindows(key, e, L?.checked, now);
-    return { key, name, color, glyph, err: e && !e.ok ? e.err : !L ? "Checking…" : null, at: w.at, ended: w.ended, wins: w.wins.map((x) => [x.label, { pct: x.pct, reset: x.reset }]) };
+    return { key, name, color, glyph, err: e && !e.ok ? e.err : !L ? "Checking…" : null, signedOut: Boolean(e && !e.ok && e.signed_out), at: w.at, undated: w.undated, ended: w.ended, wins: w.wins.map((x) => [x.label, { pct: x.pct, reset: x.reset }]) };
   };
   return [row("claude", "Claude", "#c98a6c", "zap"), row("codex", "Codex", "#6aa58f", "terminal")];
 }
 // The limits are always shown (task P30.SS2.SH4.T5, message 17: the owner asked what the figures mean, not to remove
-// them). This version has no command that reads them again (lib.js NO_ENGINE_COMMAND "limits"), so a saved figure
-// says its age, and one whose window ended says "limit: not read" (limitstext.js limitFigure).
+// them). `fleetctl limits` reads them again (task P30.SS1.SH1.T120); a figure that could not be renewed says its age,
+// and one whose window ended says "limit: not read" (limitstext.js limitFigure).
 /** The status bar's words for one row: what the figure is of, and when it was read (limitstext.js limitFigure). */
 export const limitText = (r, now = Date.now()) => limitFigure({ ...r, wins: r.wins.map(([label, v]) => ({ label, ...v })) }, { now, canRead: engineHas("limits") });
 export const limitTip = (r) => r.err ?? r.wins.map(([l, v]) => `${l}: ${Math.round(v.pct)}% left${v.reset ? ` · resets in ${until(v.reset)}` : ""}`).join("\n");
@@ -336,11 +338,12 @@ export class Sidebar {
     });
   }
 
-  // Claude Code and Codex usage limits (hp limits). Stored shared so every copy sees them.
+  // Claude Code and Codex usage limits (fleetctl limits). Stored shared so every copy sees them. Demo data and a layout
+  // that is not FleetView's show no figure of this machine, so nothing is read for them.
   loadLimits(cx) {
-    if (!engineHas("limits")) return;
+    if (!engineHas("limits") || demo() || storePaused()) return;
     cx.spawn(async (cx) => {
-      const r = await hp(["limits"], {}, 30000);
+      const r = await hp(["limits"], { json: true }, 60000);
       try { if (r.ok) setSharedIf("mp.limits", { ...JSON.parse(r.out), checked: Date.now() }, ["checked"]); } catch {}
       cx.notify();
     });
@@ -905,7 +908,7 @@ export class Sidebar {
   limitsLine(t) {
     const warn = limitRows().map((r) => {
       const main = r.wins[0]?.[1];
-      const signedOut = Boolean(r.err) && r.err !== "Checking…";
+      const signedOut = r.signedOut;
       return signedOut ? { r, signedOut, text: `${r.name}: login needed` }
         : main && main.pct < 15 ? { r, main, text: `${r.name}: ${Math.round(main.pct)}% left${main.reset ? ` · resets in ${until(main.reset)}` : ""}` } : null;
     }).filter(Boolean);
