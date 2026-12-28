@@ -1275,7 +1275,7 @@ export class Form {
     return v_flex().id("mp-form").track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { this.close(); cx.stop_propagation(); } })
       .when(this.p.kind === "vm-import", (el) => el.on_drop((e, cx) => { const path = e.paths?.[0]; if (path) cx.spawn(async (cx) => this.loadFile(path, cx)); }))
-      .w_full().when(tall, (el) => el.h_full()).bg(t.popover).text_color(t.foreground)
+      .w_full().when(tall, (el) => el.h_full()).rounded(T.r.dialog).bg(t.popover).text_color(t.foreground)
       .child(h_flex().flex_none().px(24).pt(16).pb(4).gap(8).items_center()
         .child(div().flex_none().text_size(T.text.lg).font_semibold().child(compact && this.values.kind === "epic" && this.p.epic == null ? `New ${DEFAULT_LABELS.epic}` : compact && this.p.epic != null ? `New Task in ${DEFAULT_LABELS.epic}` : sp.title))
         .child(div().flex_1())
