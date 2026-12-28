@@ -1805,5 +1805,152 @@ describe.skipIf(hc === undefined)(
         session.close();
       }
     }, 300_000);
+
+    // Task P30.SS2.SH5.T3, its try-it steps with two real cores: "mac" is reached from this one as a machine.
+    test.skipIf(process.platform === "win32")(
+      "an idle agent on another machine's core is left alone, and a restarted watcher starts and tells nothing again",
+      async () => {
+        const mac = startPrivateCore(hc as string);
+        const home = joinPath(PLAT, base, "home-two-machines");
+        mkdirSync(home, { recursive: true });
+        const repo = await makeSpacedock("two-dock", home, [
+          { id: "T11", title: "Runs on the mac", status: "doing" },
+          { id: "T12", title: "Runs here", status: "doing" },
+          { id: "T13", title: "Keeps stopping", status: "doing" },
+        ]);
+        const dock = readSpacedockRegistry(home)[0]?.name as string;
+        await appendEvent(repo, {
+          kind: DISPATCH_EVENT,
+          data: { task: "T13", class: "claude-code", kind: "build" },
+        });
+        const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+        const via = joinPath(PLAT, base, "via-mac");
+        writeFileSync(
+          via,
+          [
+            "#!/bin/sh",
+            "unset HC_SOCKET HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE",
+            `export HC_SESSION=${quote(mac.session)} XDG_STATE_HOME=${quote(mac.stateRoot)} FLEET_HOME=${quote(home)}`,
+            'exec sh -c "$1"',
+            "",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
+        const wakes = wakeQueuePaths(home);
+        const launched: string[] = [];
+        const said: string[] = [];
+        /** A watcher over the made-up home, until `done` holds or the time is up; then `rest` ms more. */
+        const watch = async (done: () => Promise<boolean>, rest: number) => {
+          const stopIt = new AbortController();
+          stop = stopIt;
+          const watching = runWatcher({
+            fleetHome: home,
+            pollMs: 100,
+            connect: { env: core.env },
+            supervisorMs: 250,
+            supervisorInitialDelayMs: 50,
+            supervisor: { idleReadyMs: 400 },
+            supervisorDeps: {
+              resumeLaunch: async (_c, input) => {
+                launched.push(input.task);
+                return { how: "fresh", reason: null };
+              },
+            },
+            log: (l) => {
+              if (l.startsWith("supervisor [")) said.push(l);
+            },
+            signal: stopIt.signal,
+          });
+          try {
+            const deadline = Date.now() + 60_000;
+            while (!(await done()) && Date.now() < deadline) await sleep(100);
+            await sleep(rest);
+          } finally {
+            stopIt.abort();
+            await watching;
+          }
+        };
+        const start = async (at: PrivateCore, task: string) => {
+          const session = await at.connect(60_000);
+          const client = createHcClient(session);
+          await client.hello();
+          const agent = await launchAgent(client, fakeClass, {
+            name: `cmd-${task.toLowerCase()}-two`,
+            labels: {
+              [LABEL_ROLE]: "commander",
+              [LABEL_SPACEDOCK]: dock,
+              [LABEL_TASK]: task,
+            },
+            readyTimeoutMs: 40_000,
+          });
+          return {
+            client,
+            turn: async (): Promise<number> =>
+              (await client.call("terminal.get", { terminal: agent.address }))
+                .turn ?? 0,
+            close: () => session.close(),
+          };
+        };
+        const open: Array<{ close: () => void }> = [];
+        try {
+          const there = await start(mac, "T11");
+          open.push(there);
+          const here = await start(core, "T12");
+          open.push(here);
+          const add = spawnSync(
+            hc as string,
+            [
+              "machine",
+              "add",
+              "--via",
+              via,
+              "--name",
+              "mac",
+              "--session",
+              mac.session,
+            ],
+            { env: core.env as NodeJS.ProcessEnv, encoding: "utf8" },
+          );
+          expect({ code: add.status, err: add.stderr }).toMatchObject({
+            code: 0,
+          });
+          // The watcher sees the mac's agent, idle, by its address.
+          let seen: Terminal | undefined;
+          for (let i = 0; i < 200 && seen?.status?.state !== "idle"; i++) {
+            await sleep(100);
+            seen = (await here.client.call("terminal.list", {})).terminals.find(
+              (x) => x.labels?.[LABEL_TASK] === "T11",
+            );
+          }
+          expect(seen?.address).toStartWith("mac/");
+          expect(seen?.status?.state).toBe("idle");
+
+          const gaveUp = () => said.some((l) => l.includes("[gave_up]"));
+          await watch(async () => gaveUp() && (await here.turn()) === 1, 2_000);
+          expect(gaveUp()).toBe(true);
+          expect(await here.turn()).toBe(1);
+          expect(await there.turn()).toBe(0);
+          expect(launched).toEqual(["T13", "T13", "T13"]);
+          const told = listPending(wakes).map((w) => w.id);
+          expect(told).toHaveLength(1);
+
+          // The watcher again, for many passes.
+          said.length = 0;
+          await watch(async () => true, 4_000);
+          expect(said).toEqual([]);
+          expect(launched).toHaveLength(3);
+          expect(listPending(wakes).map((w) => w.id)).toEqual(told);
+          expect(await here.turn()).toBe(1);
+          expect(await there.turn()).toBe(0);
+          expect(readSupervisorState(home).status[dock]?.T13?.gaveUp).toBe(
+            true,
+          );
+        } finally {
+          for (const o of open) o.close();
+          mac.stop();
+        }
+      },
+      300_000,
+    );
   },
 );
