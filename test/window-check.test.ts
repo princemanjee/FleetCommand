@@ -717,8 +717,36 @@ describe("window check: the command", () => {
       expect(WINDOW_CHECK_SOURCE_ONLY).toContain("bun src/cli.ts window check");
       // the real driver is there in this checkout, and answers wrong usage without opening anything
       lines.length = 0;
-      expect(await runWindowCheckEntry(["--no-such-option"], io)).toBe(2);
+      const kept: unknown[] = [];
+      const record: Parameters<typeof runWindowCheckEntry>[3] = async (
+        input,
+        run,
+      ) => {
+        kept.push(input);
+        return { code: await run(), lines: ["kept"] };
+      };
+      const go = (args: string[]) =>
+        runWindowCheckEntry(args, io, undefined, record);
+      expect(await go(["--no-such-option", "--out", dir])).toBe(2);
       expect(lines.join("\n")).toContain("Usage: bun src/cli.ts window check");
+      // the first program's run is kept for the landing gate, with the folder its report goes into
+      expect(kept).toEqual([
+        {
+          checkout: join(import.meta.dir, ".."),
+          argv: ["--no-such-option", "--out", dir],
+          out: dir,
+        },
+      ]);
+      expect(lines.at(-1)).toBe("kept");
+      // not one that only asks for the usage, and not the programs the check itself starts
+      expect(await go(["--help"])).toBe(0);
+      process.env.FLEET_WINDOW_CHECK_TREE = dir;
+      try {
+        expect(await go(["--no-such-option"])).toBe(2);
+      } finally {
+        delete process.env.FLEET_WINDOW_CHECK_TREE;
+      }
+      expect(kept.length).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

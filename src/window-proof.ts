@@ -116,7 +116,7 @@ export const VIEW_PAGES: Record<string, readonly string[]> = {
   "planlast.js": ["project-plan"],
   "planview.js": ["project-plan"],
   "prdata.js": ["project-prs"],
-  "projectactivity.js": ["project-activity"],
+  "projectactivity.js": ["project-activity", "project-agents", "agent", "map"],
   "projectsview.js": ["projects"],
   "prs.js": ["project-prs"],
   "servicesview.js": ["services", ...MACHINE_PAGES],

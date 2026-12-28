@@ -19,6 +19,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -30,7 +31,13 @@ import type { Platform } from "./paths.ts";
 import { noteItem, type PlanItem, updatePlan } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
 import { copyState } from "./proof.ts";
-import { type KnownFault, LIMITS, LOOKS } from "./window-check.ts";
+import {
+  CLOSED,
+  faultKey,
+  type KnownFault,
+  LIMITS,
+  LOOKS,
+} from "./window-check.ts";
 import { type ButtonRule, RULES } from "./window-check-buttons.ts";
 import { PAGE_LINES } from "./window-check-list.ts";
 
@@ -359,6 +366,11 @@ export async function recordRun(
   const began = Date.now();
   const code = await run();
   const dir = resultsDir(start.root, start.head);
+  // Wrong usage (2): nothing was started, so there is no run to keep.
+  if (code === 2 && !existsSync(join(input.out, "report.json"))) {
+    rmSync(file, { force: true });
+    return { code, lines: [] };
+  }
   try {
     const end = copyState(input.checkout);
     const reportFile = join(input.out, "report.json");
@@ -544,22 +556,6 @@ export function knownFaultsAt(
   }
 }
 
-/** A Task in one of these states excuses nothing any more. */
-const CLOSED = ["done", "cancelled", "canceled", "closed", "dropped"];
-
-/**
- * A finding's words with what differs from one run to the next by itself taken out: a clock time, an age, a load of the
- * computer. The same three that the check leaves out when it holds two visits of a page against each other.
- */
-const steady = (text: string): string =>
-  text
-    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, "<time>")
-    .replace(/\b\d+\s?(s|sec|m|min|h|d)\b( ago)?/g, "<age>")
-    .replace(/\b\d+(\.\d+)?%/g, "<share>");
-
-const lineKey = (l: { page: string; part: string; text: string }): string =>
-  JSON.stringify([l.page, l.part, steady(l.text)]);
-
 // ---------------------------------------------------------------------------
 // The judgement
 
@@ -651,13 +647,13 @@ export function judgeRuns(
     if (
       [l?.page, l?.part, l?.text, l?.task].every((x) => typeof x === "string")
     )
-      lines.set(lineKey(l), [...(lines.get(lineKey(l)) ?? []), l]);
+      lines.set(faultKey(l), [...(lines.get(faultKey(l)) ?? []), l]);
   const fresh: Judged["fresh"] = [];
   const closed = new Map<string, { line: KnownFault; status: string }>();
   const seen = new Set<string>();
   for (const { row } of rows)
     for (const f of row.findings) {
-      const key = lineKey({ page: row.id, part: f.part, text: f.text });
+      const key = faultKey({ page: row.id, part: f.part, text: f.text });
       seen.add(key);
       // A fault of the run itself (a picture not taken, a true value not read) is never excused.
       const mine = f.part === "run" ? [] : (lines.get(key) ?? []);
@@ -679,7 +675,7 @@ export function judgeRuns(
   const visited = new Set(rows.map((x) => x.row.id));
   const gone = [...lines.values()]
     .flat()
-    .filter((l) => visited.has(l.page) && !seen.has(lineKey(l)));
+    .filter((l) => visited.has(l.page) && !seen.has(faultKey(l)));
   return {
     passes:
       good.length > 0 &&

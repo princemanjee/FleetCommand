@@ -2771,8 +2771,8 @@ local_allowed = false
       });
     // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
     const rowsOf = countRows(report.rows);
-    // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
-    // line whose fault is gone. With --page only some pages were visited, so no line is called gone.
+    // The known-faults file: a finding it lists stays as it is and does not fail the run; a new one fails it. A line
+    // whose fault is gone is named. With --page only some pages were visited, so no line is called gone.
     let listed: KnownFault[] = [];
     const listFile = join(import.meta.dir, "window-check-known-faults.json");
     try {
@@ -2789,12 +2789,7 @@ local_allowed = false
     }
     const held = holdKnown(report.rows, listed, readPlanTasks());
     if (only) held.gone = [];
-    failed = heldPasses(held)
-      ? 0
-      : held.fresh.length +
-        held.unproven.length +
-        held.gone.length +
-        held.bad.length;
+    failed = heldPasses(held) ? 0 : held.fresh.length + held.unproven.length;
     const clean = (s: string) => cleaned(s, tree, never);
     // The window's own log lies beside the report: the same goes for it.
     const logFile = join(out, "window-output.log");
@@ -2860,8 +2855,8 @@ local_allowed = false
     for (const b of held.bad) io.out(`BAD LINE in the known-faults file: ${b}`);
     io.out(
       heldPasses(held)
-        ? `the run passes: every fault is named in the known-faults file with an open Task, and nothing is unproven (${held.used.length} lines used)`
-        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven, ${held.gone.length} gone, ${held.bad.length} bad lines`,
+        ? `the run passes: every fault, and everything not proven, is named in the known-faults file with an open Task (${held.used.length} lines used, ${held.gone.length} gone, ${held.bad.length} bad lines)`
+        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven and not listed (${held.gone.length} lines gone, ${held.bad.length} bad lines)`,
     );
   } catch (e) {
     failed = failed || 1;

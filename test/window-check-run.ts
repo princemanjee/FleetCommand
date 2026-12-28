@@ -100,7 +100,7 @@ export async function checkIn(checkout: string, m: MadeRun = {}) {
     },
     async () => {
       m.during?.(checkout);
-      if (m.dies) return 1;
+      if (m.dies) return m.code ?? 1;
       writeReport(out, m);
       return m.code ?? 0;
     },

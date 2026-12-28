@@ -167,6 +167,10 @@ describe("what counts as a result", () => {
     const r = await checkBranch(repo, { ...BUGS, dies: true });
     expect(r.lines[0]).toContain("it ended without a report");
     expect(refusal(repo)).toContain("it ended without a report");
+    // A command line the check refuses is no run at all.
+    const wrong = await checkBranch(repo, { ...BUGS, dies: true, code: 2 });
+    expect(wrong).toEqual({ code: 2, lines: [] });
+    expect(readRuns(repo, head(repo)).length).toBe(1);
   });
 
   test("not one of a checkout with uncommitted work, or whose commit changed under it", async () => {
