@@ -30,7 +30,8 @@ export async function withLogin(m) {
   if (!elsewhere(m) || editorLogin(m)) return m;
   const r = await hc(["machine", "ls", "--json"]).catch(() => null);
   const hit = (parseJson(r?.stdout)?.machines ?? []).find((c) => c?.name === m.name);
-  return hit?.target ? { ...m, target: hit.target } : m;
+  // A machine reached through a relay, or a "target" that is a command, is no SSH login.
+  return hit?.target && !hit.via && !/\s/.test(hit.target) ? { ...m, target: hit.target } : m;
 }
 
 // The saved pick for a machine, read from the fleet home's settings.json (null = Automatic).

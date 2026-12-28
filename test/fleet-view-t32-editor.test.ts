@@ -257,6 +257,18 @@ describe("Settings › Editor: rows without a login (task P30.SS2.SH6.T2)", () =
     ]);
   });
 
+  it("takes no relay command for an SSH login", async () => {
+    setHcHandler(async () => ({
+      code: 0,
+      stdout:
+        '{"machines":[{"name":"box","target":"env A=1 sh -c"},{"name":"c1","target":"o@c1","via":"mac"}]}',
+      stderr: "",
+    }));
+    const pick = await load("editorpick.js");
+    for (const name of ["box", "c1"])
+      expect((await pick.loadEditorList(live(name), true)).noLogin).toBe(true);
+  });
+
   it("never lists this computer's editors for another machine with no login", async () => {
     const pick = await load("editorpick.js");
     const l = await pick.loadEditorList(live("box"), true);
