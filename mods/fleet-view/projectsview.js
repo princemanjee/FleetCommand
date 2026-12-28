@@ -145,7 +145,7 @@ async function dockOf(c) {
     plan: items ?? [],
     counts: plan?.counts ?? (own === "open" ? full?.counts ?? null : null),
     planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
-    part: !plan || plan.missing ? own === null : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
+    part: !plan || plan.missing ? own === null || Boolean(plan?.unread && !snapPlan) : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     ...(full ? crewOn(full) : { live: [], unheard: [] }),
     planAt: plan?.at ?? full?.planAt ?? null,
@@ -275,12 +275,16 @@ async function liveFill() {
   for (const [k, cs] of byKey) {
     await rest();
     const sources = planSources(cs, D.home, { hostedOf: (f) => hostedCopy({ fleet: f }), reachOf: (f) => (offlineFleet(f) ? "offline" : "online") });
-    let got = null;
-    for (const c of sources) {
+    // Task P30.SS2.SH2.T1: then the copies left out there, on a container or a machine away. Their values are in memory too, and
+    // a project only they hold was called "No plan yet" with nobody asked. None is said once every copy's values say so.
+    let got = null, unread = false;
+    for (const c of [...sources, ...cs.filter((x) => !sources.includes(x))]) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
       if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      if (!p || planHolds(p) === null) unread = true;
     }
-    D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
+    const from = sources[0]?.fleet ?? cs[0]?.fleet ?? null, at = new Date().toISOString();
+    D.plans.set(k, got ?? { items: [], missing: true, unread, from, at });
   }
   for (const { fleet, list } of liveStatusesNow()) { D.statuses.set(fleet, list); D.reach.set(fleet, { reach: "in" }); D.errors.delete(`status:${fleet}`); }
   for (const b of liveBearingsNow()) if (b.ok && b.json) { D.bearings.set(b.fleet, b.json); if (!D.reach.has(b.fleet)) D.reach.set(b.fleet, { reach: "in" }); }

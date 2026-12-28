@@ -38,6 +38,7 @@ const bugs = await load("bugsview.js");
 const assim = await load("assimilationsview.js");
 const decisions = await load("decisions.js");
 const dash = await load("dashboard.js");
+const projects = await load("projectsview.js");
 
 const WORDS = { what: "the plans", none: "No plans yet." };
 const words = (s: object) => rs.stateText(rs.readState(s), WORDS);
@@ -418,6 +419,111 @@ describe("the pages", () => {
       expect(assim.listState().is).toBe("failed");
       expect(page()).toMatch(/Could not read the Assimilations: .*locked/);
       expect(page()).not.toMatch(/No Assimilation|\b0 Assimilation/);
+    });
+  });
+
+  describe("the Map's Assimilations", () => {
+    const LONG = "How the old shop takes payments and sends the parcels";
+    const cells = (e: unknown, out: RecordedOp[][] = []): RecordedOp[][] => {
+      if (Array.isArray(e)) for (const x of e) cells(x, out);
+      const ops: RecordedOp[] = (e as RecordedElement)?.__ops ?? [];
+      if (ops.some(([n, a]) => n === "child" && a[0] === LONG)) out.push(ops);
+      for (const [n, a] of ops)
+        if (n === "child" || n === "children") cells(a[0], out);
+      return out;
+    };
+    it("a cube's name is drawn whole, however long, never cut with an ellipsis", () => {
+      const a = { id: "a1", title: LONG, project: "Demo", stage: "scanning" };
+      Object.assign(g.__fvAssim, { list: [{ ...a, species: [] }] });
+      Object.assign(g.__fvMap, { at: Date.now(), projects: [] });
+      sharedStore.set("mp.view", { kind: "map" });
+      const names = cells(map.mapView(ws, theme, cx));
+      expect(names.length).toBe(1);
+      const ops = (names[0] ?? []).map(([n]) => n);
+      expect(ops).not.toContain("truncate");
+      expect(ops).toContain("whitespace_normal");
+    });
+    it("its room grows with the name", () => {
+      const of = (title: string) => map.cubeName(180, [{ title }]);
+      expect(of(LONG).h).toBeGreaterThan(of("Short").h);
+      expect(of(LONG).w * (of(LONG).h / 14)).toBeGreaterThan(LONG.length * 6.5);
+    });
+  });
+
+  describe("Projects", () => {
+    const task = (id: string, status: string) => ({
+      id,
+      level: "task",
+      status,
+      title: id,
+      parent: null,
+    });
+    // The machine "pc" answers at an address of this computer, as a test container does: its plan was never looked for.
+    const joined = () => {
+      const v = lib.liveValues();
+      for (const m of ["mac", "pc"])
+        v.set("fleet", `${m}._.machine`, { reachable: true });
+      v.set("spacedocks", "pc.Site.listing", {
+        name: "Site",
+        path: "/work/site",
+        planAt: "2026-12-28T10:00:00Z",
+      });
+      lib.setLiveWho({ here: "mac" });
+      lib.setLiveState({ phase: "live" });
+      const p = projects.projectsPage();
+      for (const m of ["plans", "fulls", "machines", "reach", "statuses"])
+        p.data[m].clear();
+      p.data.machines.set("pc", { reach: "online", hosted: true, why: "" });
+      Object.assign(p, { at: 0, busy: 0, slowBusy: 0, rows: null });
+      p.data.listed = [];
+      return v;
+    };
+    const card = async () => {
+      await projects.loadProjectsPage(() => {});
+      return projects
+        .projectsPage()
+        .rows.find((r: { name: string }) => r.name === "Site");
+    };
+    it("a plan on a machine at this computer's own address is read, not called missing", async () => {
+      const v = joined();
+      v.set("tasks", "pc.Site.T1", task("T1", "todo"));
+      v.set("tasks", "pc.Site.T2", task("T2", "todo"));
+      await card();
+      const { data } = projects.projectsPage();
+      expect(data.plans.get("site").missing).toBeUndefined();
+      expect(data.plans.get("site").items.length).toBe(2);
+      expect((await card()).noPlan).toBe(false);
+    });
+    it("a machine whose values do not say yet is being read: no 'No plan yet', no 0 of 0", async () => {
+      joined();
+      // Its registry names a second project, and no value of that one is in yet.
+      projects
+        .projectsPage()
+        .data.remoteLists.set("pc", [{ name: "Later", path: "/work/later" }]);
+      const site = await card();
+      const row = projects
+        .projectsPage()
+        .rows.find((r: { name: string }) => r.name === "Later");
+      expect([row.noPlan, row.part]).toEqual([false, true]);
+      const s = said(() => projects.projectsView(ws, theme, cx));
+      expect(s).toContain("Reading its plan file…");
+      expect(s).toContain("counting…");
+      expect(site.name).toBe("Site");
+    });
+    it("'No plan yet' is said once the machine's values say there is none", async () => {
+      const v = joined();
+      v.set("spacedocks", "pc.Site.listing", {
+        name: "Site",
+        path: "/work/site",
+      });
+      const r = await card();
+      expect([r.noPlan, r.part]).toEqual([true, false]);
+    });
+    afterAll(() => {
+      const p = projects.projectsPage();
+      for (const m of Object.values(p.data)) if (m instanceof Map) m.clear();
+      p.data.listed = [];
+      Object.assign(p, { at: 0, busy: 0, slowBusy: 0, rows: null });
     });
   });
 

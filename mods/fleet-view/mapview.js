@@ -521,13 +521,21 @@ export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
 // (icons/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
 // while paused). A cube opens the Assimilation's page, a sphere its Species tab.
 export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "skipped", "paused", "failed", "declined", "blocked"].includes(st); };
+/** The room a cube's name gets in a cell `cw` wide: as wide as the cell allows, and high enough for the longest name whole. */
+export function cubeName(cw, list) {
+  const w = Math.round(Math.min(cw - 6, 260)), longest = Math.max(0, ...list.map((a) => String(a?.title ?? "").length));
+  // About 6.5 px a letter; words wrap early, so a name of several lines is given one more.
+  const lines = Math.ceil((longest * 6.5) / Math.max(1, w));
+  return { w, h: 14 * Math.max(1, lines > 1 ? lines + 1 : lines) };
+}
 function borgSector(t, G, list) {
   const [x0, y0, x1, y1] = ZONES.rea.rect;
   const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
   const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
   const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
   const cw = w / cols, ch = h / rows;
-  const s = Math.round(clamp(Math.min(cw * 0.5, (ch - 30) * 0.6), 20, 96));
+  const name = cubeName(cw, list);
+  const s = Math.round(clamp(Math.min(cw * 0.5, (ch - 16 - name.h) * 0.6), 20, 96));
   return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
     .children(list.map((a, i) => {
       const c = i % cols, r = Math.floor(i / cols), key = assimKey(a);
@@ -535,8 +543,8 @@ function borgSector(t, G, list) {
       const sp = arr(a.species);
       const bw = Math.min(cw - 6, 170);
       const ss = Math.round(clamp(Math.min((bw - 4) / Math.max(1, Math.min(sp.length, 5)) - 4, s * 0.6), 14, 48));
-      return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - bw) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - ss - 34) / 2)))
-        .w(bw).items_center().on_mouse_down("left", stopDown)
+      return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - name.w) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - ss - 20 - name.h) / 2)))
+        .w(name.w).items_center().on_mouse_down("left", stopDown)
         .child(div().id(`mp-map-cube-${i}-c`).relative().w(s).h(s).cursor_pointer().opacity(lit ? 1 : 0.35)
           .tooltip(`Assimilation: ${a.title}
 ${stageLabel(a.stage)} · ${a.project} · ${fleetLabel(a.fleet)}
@@ -556,7 +564,7 @@ Click to open it`)
             .when(paused, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_2().border_color("#e5484d")))
             .child(image(`mods/${MOD}/icons/borg-sphere.png`).w(ss).h(ss));
         })))
-        .child(div().max_w(bw).mt(2).truncate().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
+        .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
     }));
 }
 function reaSector(t, G) {
@@ -569,12 +577,12 @@ function reaSector(t, G) {
   if (list.length) {
     const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
     const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
-    const cw = w / cols, ch = h / rows, s = Math.round(clamp(Math.min(cw * 0.7, ch - 34), 24, 110));
+    const cw = w / cols, ch = h / rows, name = cubeName(cw, list), s = Math.round(clamp(Math.min(cw * 0.7, ch - 20 - name.h), 24, 110));
     return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
       .children(list.map((a, i) => {
         const c = i % cols, r = Math.floor(i / cols), sel = S.assimSel === cubeKey(a);
-        return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - Math.min(cw - 6, 150)) / 2)).top(Math.round(Tp + r * ch + (ch - s - 30) / 2))
-          .w(Math.min(cw - 6, 150)).items_center().cursor_pointer().on_mouse_down("left", stopDown)
+        return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - name.w) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - 16 - name.h) / 2)))
+          .w(name.w).items_center().cursor_pointer().on_mouse_down("left", stopDown)
           .tooltip(`Assimilation: ${a.title}
 ${a.state}${a.lit ? "" : " (dimmed)"}
 Click to open it`)
@@ -582,7 +590,7 @@ Click to open it`)
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
             .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
-          .child(div().max_w(Math.min(cw - 6, 150)).mt(2).truncate().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
+          .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
       }));
   }
   const s = Math.round(Math.min(w, h) * 0.85);

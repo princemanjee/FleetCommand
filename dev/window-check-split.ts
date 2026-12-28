@@ -70,6 +70,21 @@ const VISITS = 40;
 const PRESS = 4.5;
 const FAULT = 35;
 
+/** The page whose own buttons answer the made-up fleet's one question to the person at the window. */
+const ANSWERS = "mailbox";
+/** The buttons of the frame that need that question still open: the arrow up marks it, the others answer it. */
+const needsQuestion = (r: ButtonRule): boolean =>
+  r.name === "keys:HvChatList" || /^mp-c-q[arw]-\*$/.test(r.name);
+/** Whether a window answers the question on the Mailbox and then presses a button of the frame that needs it open. */
+export const answeredTooSoon = (shares: readonly Share[]): boolean =>
+  shares.some(
+    (s) =>
+      s.pages.includes(ANSWERS) &&
+      frameRules()
+        .slice(...s.frame)
+        .some(needsQuestion),
+  );
+
 /** Share the work out so that every share is about as long. The longest pages go first, each to the shortest share. */
 export function shareOut(
   n: number,
@@ -114,13 +129,33 @@ export function shareOut(
     const total = frameRules().length;
     const each =
       (all.reduce((sum, a) => sum + a.cost, 0) + total * PRESS) / count;
-    let from = 0;
-    all.forEach((a, i) => {
-      const room = Math.max(0, Math.round((each - a.cost) / PRESS));
-      const to = i === count - 1 ? total : Math.min(total, from + room);
-      a.share.frame = [from, to];
-      from = to;
-    });
+    const deal = () => {
+      let from = 0;
+      all.forEach((a, i) => {
+        const room = Math.max(0, Math.round((each - a.cost) / PRESS));
+        const to = i === count - 1 ? total : Math.min(total, from + room);
+        a.share.n = i + 1;
+        a.share.frame = [from, to];
+        from = to;
+      });
+    };
+    deal();
+    // The Mailbox's "Approve" answers the one question of the made-up fleet, before the frame's buttons are pressed. Its
+    // window gets a stretch without the buttons that need that question open: the shares change places until it does. In one
+    // window or two there is no such stretch.
+    for (
+      let i = 0;
+      i < count && answeredTooSoon(all.map((a) => a.share));
+      i++
+    ) {
+      const at = all.findIndex((a) => a.share.pages.includes(ANSWERS));
+      const to = at === count - 1 ? 0 : at + 1;
+      [all[at], all[to]] = [all[to], all[at]] as [
+        (typeof all)[number],
+        (typeof all)[number],
+      ];
+      deal();
+    }
   }
   return all.map((a) => a.share);
 }
