@@ -11,7 +11,7 @@ import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
+import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
 import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
 import { liveSync } from "./decisions.js";
@@ -25,6 +25,8 @@ export const SECRET_WINDOW = "livestore-window";
 export const SETTLE_EVERY_MS = 60000;
 /** The watchdog starts a stalled fill again at most this often. */
 export const RESTART_EVERY_MS = 60000;
+/** How often the projects are built, and the window drawn, while a plan is read and nothing new of it is whole (task P30.SS1.SH1.T60). */
+const READING_BUILD_MS = 2500;
 // Task P30.SS1.SH1.T32: how long a store that is back is asked often, until it holds what this machine's records say; after
 // that (this machine's watcher does not run) its records are read at the slow pace, and the store at its usual one.
 const CATCH_UP_FOR_MS = 180000;
@@ -233,9 +235,12 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
   setLiveStepper({ sleep });
+  const planComesIn = () => Boolean(liveState()?.polling && FILL.pages?.planReading?.());
+  const pace = buildPace({ reading: planComesIn, news: () => FILL.pages?.planNews?.() ?? 0, now: Date.now, every: READING_BUILD_MS });
   keepBuilding({
-    spawn, sleep, alive, wanted: projectsBuildWanted, lost: projectsBuildLost,
+    spawn, sleep, alive, wanted: () => projectsBuildWanted() && pace.due(), lost: projectsBuildLost,
     build: async (sleep) => {
+      pace.built();
       const built = await runProjectsBuild(sleep);
       noteLater("mp.projBuilt", liveProjectsBuilt());
       if (built) redraw.request();
@@ -362,6 +367,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         // Task P10.SS1.SH1.T230: when the store's values come back, its reads start over (the values this read dropped are
         // not in the incremental reads any more).
         resync: () => FILL.cursors?.clear(),
+        onDrop: (copy) => pages.planDropped(copy),
         values: liveValues(),
         run: (args) => fleetctlNow("local", args, {}, 20000),
         view: () => { const p = projectCopy(); return p?.name && readsProject(view(), { project: p.name, machine: p.machine }) ? p.name : null; },
@@ -381,7 +387,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
           const st = own.state();
           if (!alive()) return;
           setLiveOwn(st);
-          if (r.ok) pages.ownRead(st.view, join.machine);
+          if (r.ok) pages.ownRead(st.view, join.machine, own.whole());
           if (st.error !== trouble) { trouble = st.error; trace(trouble ? `this machine's records: ${trouble}` : "this machine's records read again"); }
           if (st.reads === 1 && r.ok) trace(`this machine's records: ${r.changed} values`);
           news(r, st, [seen, pages.ready(), ownCurrent()]);
@@ -435,7 +441,8 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         linked,
         probeEveryMs: probeMs,
         onState: (s) => { if (!alive()) return; setLiveState(s); news(s); }, // not one a newer start took over from
-        onBatch: () => redraw.request(),
+        // While a plan is read its builds draw (buildPace); a draw of the whole window for each batch only held the next one up.
+        onBatch: () => { if (planComesIn()) liveProjectsNow(); else redraw.request(); },
       });
       mine = client;
       const saves = createSaves({ now: Date.now, sleep, onError: (e) => trace(`the page's copy was not saved: ${String(e?.message ?? e).split(/\r?\n/)[0]}`) });
