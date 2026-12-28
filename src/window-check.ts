@@ -20,6 +20,7 @@
 import type { ButtonsRow, Control } from "./window-check-buttons.ts";
 import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
+  FEW_UNSEEN,
   isCutOff,
   isLoading,
   type Known,
@@ -783,6 +784,25 @@ export function asShown(spec: PageSpec, shots: Capture[]): Capture[] {
 }
 
 /**
+ * The lines of the picture a part can stand in: the status bar and the bottom line are at the foot of the window, the
+ * header and the logo at its head. A cut "sample-sh…" in the middle of the page is not the status bar's.
+ */
+function bandOf(read: Read, part: string): Read {
+  const foot = part === "status" || part === "lcars-bottom";
+  const head = part === "header" || part === "lights";
+  if (!foot && !head) return read;
+  const inBand = (l: { y: number }) =>
+    foot ? l.y > 0.9 * read.height : l.y < 0.13 * read.height;
+  return {
+    ...read,
+    lines: read.lines.filter(inBand),
+    ...(read.whole === undefined ? {} : { whole: read.whole.filter(inBand) }),
+    // What every reading found, wherever it stands: a text is not gone because one reading missed it.
+    texts: read.texts ?? read.lines.map((l) => l.text),
+  };
+}
+
+/**
  * Whether a part whose draw was stopped is whole in the last picture: it has words, no draw of it is open, no red bar was
  * read, and for a page the one that stands there is not another (then the page asked for never came).
  */
@@ -982,9 +1002,12 @@ export function provePage(
           "loading",
           c,
           page.part,
+          // Grey bars with a reading line over them or without one: it is the same page that is not there yet.
           rest === 0
-            ? `the page shows only "${l}" after ${c.second} seconds`
+            ? `the page shows no words after ${c.second} seconds (grey bars)`
             : `the page shows little but "${l}" after ${c.second} seconds`,
+          "",
+          `it says "${l}"`,
         );
     }
     if (!atLimit) continue;
@@ -1345,13 +1368,23 @@ export function provePage(
         add("picture", c, "view", w, w, pic.details[w]);
       for (const w of pic.open) open("picture", c, "view", w, pic.details[w]);
       proven.push(...pic.proven);
+      // One or two texts of a part that the reader did not find: one thing not proven, said in the frame's row.
+      const missed = (part: string, texts: string[]) =>
+        open(
+          "picture",
+          c,
+          "reader",
+          "the text reader did not find one or two texts of a part in the picture, so cut text is not checked for those",
+          `the ${partName(part)}: ${texts.map((w) => `"${w}"`).join(", ")}`,
+        );
+      if (pic.missed) missed("view", pic.missed);
       // The texts of every other part are looked for in the picture too: the header and the side list count against
       // the page, the chat, the status bar and the bottom line against the frame. At full width the chat is the page.
       if (c.read !== undefined)
         for (const p of c.parts) {
           if (p === page || p.part.split(" ")[0] === "dialog") continue;
           const t = textsInPicture(
-            c.read,
+            bandOf(c.read, p.part),
             p.words,
             [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
             c.parts.flatMap((x) => x.words),
@@ -1364,6 +1397,8 @@ export function provePage(
             add("picture", c, p.part, s.text, s.text, s.detail);
           for (const s of sayUnseen(t.unseen))
             open("picture", c, p.part, s.text, s.detail);
+          if (t.unseen.length > 0 && t.unseen.length <= FEW_UNSEEN)
+            missed(p.part, t.unseen);
         }
     } else if (c.withheld === undefined)
       open(
@@ -1436,8 +1471,9 @@ const FRAME = [
   "chat",
   "status",
   "lcars-bottom",
-  // No part of the window: the draws of all of them.
+  // No parts of the window: the draws of all of them, and the reading of their pictures.
   "draws",
+  "reader",
 ];
 /** The parts that change with the page but are drawn by the frame's code. */
 const SHARED = ["header", "sidebar"];

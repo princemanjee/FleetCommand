@@ -270,6 +270,8 @@ export function proveNumbers(
     const want = o.truth[key];
     if (want === undefined)
       out.open.push(`${what}: "${shown}" (no true value "${key}" was read)`);
+    // A Task is named by its number or by its id, as the page had it first: both are that Task.
+    else if (key === `ref:${shown}`) out.right++;
     else if (
       figure(shown) === figure(want) ||
       // the same number written with more places: "0.9600" for 0.96
@@ -603,6 +605,8 @@ export interface PictureProof {
    * of the letters), by that sentence. A known-faults line names the sentence, so nothing that changes may stand in it.
    */
   details: Record<string, string>;
+  /** One or two texts of the page that the reader did not find: not the page's finding (FEW_UNSEEN). */
+  missed?: string[];
 }
 
 /**
@@ -652,7 +656,10 @@ export function provePicture(
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
   // are in the picture the page is the right one, and the header may then have one wrong letter in every four.
   const itsTexts = judged.length >= 5 && gone / judged.length < 0.2;
-  if (!nearIn(top, plain(o.head), itsTexts ? { per: 4 } : {}))
+  const headed =
+    nearIn(top, plain(o.head)) ||
+    (itsTexts && nearIn(loose(top), loose(plain(o.head)), { per: 4 }));
+  if (!headed)
     out.wrong.push(
       `the picture's header does not say "${o.head}": the picture is of another page`,
     );
@@ -670,6 +677,7 @@ export function provePicture(
     if (cut.length) say("wrong", sayCut(cut));
     else out.proven.push("no text of the page is cut off in the picture");
     say("open", sayUnseen(unseen));
+    if (unseen.length > 0 && unseen.length <= FEW_UNSEEN) out.missed = unseen;
     if (judged.length >= 3)
       out.proven.push(
         `the picture shows ${judged.length - gone} of the page's ${judged.length} texts`,
@@ -818,6 +826,16 @@ export function textsInPicture(
   const drawn = [...new Set([...words, ...every].map(plain))].filter(
     (q) => q.length >= 5,
   );
+  // The reader takes 1, l and i for each other, and gives the dots behind a cut id as one ("cmd-pl.ss." for "cmd-p1.ss…").
+  const like = (s: string) => s.replace(/[il|]/g, "1").replace(/o/g, "0");
+  const cutId = (l: string) => {
+    const t = like(plain(l));
+    return (
+      /^\S*[a-z0-9]\.$/i.test(l.trim()) &&
+      t.length >= 5 &&
+      drawn.some((q) => q.length > t.length + 1 && like(q).startsWith(t))
+    );
+  };
   const endsInMoreOf = (lead: string, p: string, k: number) =>
     drawn.some((q) => {
       if (q === p) return false;
@@ -828,7 +846,7 @@ export function textsInPicture(
   const leads = lines.map((l) => {
     const lead = plain((l.text.split(/…|\.{2,}/)[0] as string).trim());
     return {
-      dots: /…|\.{2,}/.test(l.text),
+      dots: /…|\.{2,}/.test(l.text) || cutId(l.text),
       lead,
       are: drawn.filter((q) => fewApart(lead, q)),
     };
@@ -838,7 +856,7 @@ export function textsInPicture(
     return leads.some(({ dots, lead, are }) => {
       if (!dots && are.some((q) => q !== p)) return false;
       for (let k = Math.min(lead.length, p.length - 1); k >= 5; k--) {
-        if (!lead.endsWith(p.slice(0, k))) continue;
+        if (!like(lead).endsWith(like(p.slice(0, k)))) continue;
         // The line is the beginning of another text, and only its last word is this one's first.
         if (
           k < lead.length &&
@@ -1013,9 +1031,11 @@ export const sayDotted = (dotted: string[]): Said[] => {
     (of) => `the picture reads "${by.get(of)}"`,
   );
 };
+/** So few texts of one part are the reader's own misses (a small label over a line), and which they are is chance. */
+export const FEW_UNSEEN = 2;
 /** The one finding for texts that are not in the picture at all: which they are differs with the height of a list. */
 export const sayUnseen = (unseen: string[]): Said[] =>
-  unseen.length === 0
+  unseen.length <= FEW_UNSEEN
     ? []
     : [
         {

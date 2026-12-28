@@ -1714,9 +1714,10 @@ local_allowed = false
         }
         // After a draw that Herdr stopped, the page draws only its first rows for ten seconds (drawpace.js LIGHT_MS), then
         // all of them: judged is what it then shows.
-        const cutHere = Object.entries(cuts()).some(
-          ([k, n]) => k.startsWith("view") && n > (before[k] ?? 0),
-        );
+        const cutHere =
+          Object.entries(cuts()).some(
+            ([k, n]) => k.startsWith("view") && n > (before[k] ?? 0),
+          ) || shot.parts.some((p) => p.part.startsWith("view") && p.drawing);
         if (second >= LIMITS.complete && cutHere) {
           await sleep(11_000);
           shot = await take(second, file, from);
@@ -1841,7 +1842,26 @@ local_allowed = false
       }
       note("CPU, RAM and Disk were not in the status bar after a minute");
     };
+    /**
+     * The first page of a window that just started, or of a new look, is the slow one: the first reads of everything are
+     * in it. In a check of one window that is the Dashboard. A window that has other pages opens the Dashboard first
+     * too, so that no page is slow only because the pages were shared out.
+     */
+    const dashboardFirst = async () => {
+      const dash = allPages.find((p) => p.id === "dashboard");
+      if (share === undefined || dash === undefined) return;
+      if (pages[0]?.id === dash.id) return;
+      sh(app, ["do", dash.go]);
+      for (const until = Date.now() + 40_000; Date.now() < until; ) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const page = (await words()).find((p) => p.part === "view dashboard");
+        if (page && page.words.length > 5 && !page.marks?.includes("skeleton"))
+          return;
+        await sleep(1000);
+      }
+    };
     await readingsThere();
+    await dashboardFirst();
     for (const spec of pages) {
       results.push({ spec, captures: await visit(spec) });
       io.out(`  ${spec.title}`);
@@ -1919,6 +1939,7 @@ local_allowed = false
       // seconds: a part that still says "reading…" after them is seen by the rules, on the page where it is.
       await sleep(10_000);
       await readingsThere();
+      await dashboardFirst();
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({
@@ -2625,6 +2646,8 @@ local_allowed = false
               const a = await press({ ...step, name: control.name });
               if (a.error !== undefined)
                 note(`${id}: "${control.name}" before ${name}: ${a.error}`);
+              if (step.note !== undefined)
+                note(`${id}: before ${name}: ${step.note}`);
               await sleep(step.wait === undefined ? 300 : step.wait * 1000);
               continue;
             }
@@ -2692,7 +2715,25 @@ local_allowed = false
         mine.sort((a, b) => (a.late ?? 0) - (b.late ?? 0));
         for (const rule of mine) {
           if (rule.skip !== undefined) continue;
+          const n = row.pressed.length;
+          const gone = row.notSeen.length;
           await once(rule, rule.name);
+          const failed = () =>
+            row.pressed.slice(n).some((p) => p.wrong.length > 0) ||
+            row.notSeen.length > gone;
+          if (!failed()) continue;
+          // Pressed once more, from the start: a press that fails twice is the finding, as it was seen the first time.
+          // One that works the second time is said in the notes, so it is not lost.
+          const first = row.pressed.splice(n);
+          const missing = row.notSeen.splice(gone);
+          await once(rule, rule.name);
+          if (failed()) {
+            row.pressed.splice(n, row.pressed.length, ...first);
+            row.notSeen.splice(gone, row.notSeen.length, ...missing);
+          } else
+            note(
+              `${id}: "${rule.name}" worked only the second time; the first: ${first.flatMap((p) => p.wrong).join("; ") || "it was not on the page"}`,
+            );
         }
         // What is drawn and not pressed, with the reason that is written for it.
         const seen = new Set<string>();

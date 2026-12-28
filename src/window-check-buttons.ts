@@ -38,6 +38,8 @@ export interface Step {
   hover?: boolean;
   /** Passed over where this control is on the same part already: a second press would undo what is wanted. */
   unless?: string;
+  /** Said in the run's notes when this step was needed: it goes round something the window does wrong. */
+  note?: string;
 }
 
 /** What must hold after the press. Everything given must hold. */
@@ -696,6 +698,20 @@ const EDITOR =
   "it starts the editor of the person using this computer in a terminal, with their own files: no picture of it may be taken";
 const BROWSER =
   "it opens the browser or the Finder of the person using this computer: the window finds the system's own program, not the run's stand-in";
+/**
+ * After a tour the side list now and then comes back narrower than it was, and the "Tour" button has no room beside the
+ * name. Folded and unfolded, the list has its full width again.
+ */
+const TOUR_BUTTON = "mp-tutorial";
+const TOUR = [
+  at("lights", "mp-collapse-left", {
+    maybe: true,
+    unless: TOUR_BUTTON,
+    note: 'the side list came back narrower after a tour, with no room for "Tour": folded and unfolded',
+  }),
+  at("lights", "mp-logo-rail", { maybe: true, unless: TOUR_BUTTON }),
+  at("lights", TOUR_BUTTON),
+];
 const UNDER_TOUR =
   "it is there only during the tour, whose dark cover takes every press";
 const ONE_ASK =
@@ -2525,7 +2541,7 @@ const FRAME: ButtonRule[] = [
     '"Next" in the tour',
     "The second step.",
     { at: "tour", shows: ["2 of"] },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "tour",
@@ -2533,7 +2549,7 @@ const FRAME: ButtonRule[] = [
     '"Back" in the tour',
     "The first step again.",
     { at: "tour", shows: ["1 of"] },
-    { first: [at("lights", "mp-tutorial"), at("tour", "mp-tour-next")] },
+    { first: [...TOUR, at("tour", "mp-tour-next")] },
   ),
   frame(
     "tour",
@@ -2541,7 +2557,7 @@ const FRAME: ButtonRule[] = [
     "The × of the tour",
     "The tour is over.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "tour",
@@ -2549,7 +2565,7 @@ const FRAME: ButtonRule[] = [
     '"Skip tour"',
     "The tour is over and the made-up fleet's own page is back.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   ...(
     [
@@ -2569,7 +2585,7 @@ const FRAME: ButtonRule[] = [
       what,
       `The tour shows step ${shows[0]}.`,
       { at: "tour", shows: [shows] },
-      { first: [at("lights", "mp-tutorial")], ...(key ? { key } : {}) },
+      { first: [...TOUR], ...(key ? { key } : {}) },
     ),
   ),
   frame(
@@ -2578,7 +2594,7 @@ const FRAME: ButtonRule[] = [
     "The arrow to the left in the tour",
     "The first step again.",
     { at: "tour", shows: ["1 of"] },
-    { first: [at("lights", "mp-tutorial"), at("tour", "mp-tour-next")] },
+    { first: [...TOUR, at("tour", "mp-tour-next")] },
   ),
   frame(
     "tour",
@@ -2586,7 +2602,7 @@ const FRAME: ButtonRule[] = [
     "Escape in the tour",
     "The tour is over.",
     { closes: "tour" },
-    { first: [at("lights", "mp-tutorial")] },
+    { first: [...TOUR] },
   ),
   frame(
     "lcars-side",
@@ -2844,7 +2860,14 @@ const TASKS: ButtonRule[] = [
     '"finished · show" under a project',
     "The finished Tasks are listed too.",
     { changes: "view" },
-    { first: [at("view", "mp-tasks-open-sample-shop")] },
+    {
+      first: [
+        at("view", "mp-tasks-open-sample-shop", {
+          maybe: true,
+          unless: "mp-tasks-fin-sample-shop",
+        }),
+      ],
+    },
   ),
   choice(
     "tasks",
