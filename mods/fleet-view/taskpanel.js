@@ -321,6 +321,8 @@ function headerActions(host, t, p, x, w, ws, key) {
 }
 
 // ------------------------------------------------------------ Overview
+/** The note of a whole-app check in parts: what was checked, the result's file, the folder of its pictures. */
+export const checkLines = (text) => String(text ?? "").replace(/^Whole-app check:? ?/, "").split(/(?:\. |^)(?=(?:Result|Pictures): )/);
 function overviewTab(host, t, p, x, w, live, prioDd, act) {
   const row = (label, value) => h_flex().min_h(T.h.rowDense).gap(8).items_center()
     .child(div().w(84).flex_none().text_size(T.text.xs).text_color(t.muted).child(label))
@@ -338,6 +340,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : "(deleted)"}`));
   };
   const proof = proofWords(p.proofs?.[x.id]);
+  const checked = arr(x.notes).filter((n) => String(n.text).startsWith("Whole-app check")).at(-1);
   const after = arr(x.after);
   const blocks = p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
   return v_flex().gap(16)
@@ -359,6 +362,10 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(h_flex().id("mp-tp-proof").gap(8).items_start()
         .child(div().flex_none().mt(6).size(T.dot).rounded_full().bg(proof?.good === true ? OK : proof?.good === false ? BAD : INFO))
         .child(div().flex_1().min_w(0).text_size(T.text.sm).line_height(1.45).whitespace_normal().child(proof?.text ?? "")))))
+    // The whole-app check's own newest result: commit, counts, where the result and its pictures are (P30.SS2.SH1.T5).
+    .when(Boolean(checked), (el) => el.child(v_flex().gap(4)
+      .child(section("Whole-app check"))
+      .children(checkLines(checked?.text).map((l) => div().min_w(0).text_size(T.text.xs).line_height(1.45).whitespace_normal().child(l)))))
     .child(v_flex()
       .child(section("Details"))
       .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))

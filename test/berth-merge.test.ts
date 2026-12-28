@@ -433,6 +433,23 @@ describe("the screen's Merge control", () => {
     expect(tp).toMatch(
       /"mp-tp-refused"[\s\S]{0,300}whitespace_normal\(\)\.child\(`Refused: \$\{host\.tpRefused\.text\}`\)/,
     );
+    // The Overview shows the whole-app check's newest note in full, its parts on lines of their own.
+    expect(tp).toMatch(
+      /section\("Whole-app check"\)\)\s*\.children\(checkLines\(checked\?\.text\)/,
+    );
+    const body = tp.match(/export const checkLines = (.+);\n/)?.[1] as string;
+    const checkLines = new Function(`return ${body}`)() as (
+      t: string,
+    ) => string[];
+    expect(
+      checkLines(
+        "Whole-app check: commit abc on mac: 6 rows. Result: /a/b.json. Pictures: /a/b",
+      ),
+    ).toEqual([
+      "commit abc on mac: 6 rows",
+      "Result: /a/b.json",
+      "Pictures: /a/b",
+    ]);
     const acts = readFileSync(join(modDir, "actions.js"), "utf8");
     expect(acts).toContain('engineHas("worktree", "merge")');
     expect(acts).toContain('id: "merge", title: "Merge"');
