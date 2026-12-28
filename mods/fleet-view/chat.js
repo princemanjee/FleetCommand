@@ -821,6 +821,8 @@ export class Chat {
   // empty panel. `note`: what note() gave (a read that failed, a machine out of reach).
   emptyText(note = null) {
     const p = this.project;
+    // Task P30.SS2.SH4.T12: while the box writes to the agent whose terminal is open, no other is named as who gets the line.
+    if (this.termTo) return `No lines from you to ${this.termTo.name} yet. Write below: it is typed into its terminal, just as you write it, and kept here.`;
     if (this.firstMateHome()) {
       const h = this.homeChat, what = this.mateBox ? "These are the Orchestrator's own lines" : "This is your conversation with the First Mate";
       const send = Chat.prototype.mateAway.call(this) ? "" : this.fmTo ? ` Write below: it is typed into ${this.fmTo.role === ORCHESTRATOR ? "the Orchestrator" : "the First Mate"}'s terminal with the screen you are on, and kept here.`

@@ -224,6 +224,9 @@ describe("who the box writes to while an agent's terminal is on show", () => {
     expect(said(drawn(() => c.teamHint(T)))).toContain(
       `→ ${COMMANDER} on this machine`,
     );
+    // The empty chat over the box names the same one, and no other.
+    expect(c.emptyText()).toContain(`to ${COMMANDER} yet`);
+    expect(c.emptyText()).not.toContain("First Mate");
     open("mac/t6");
     expect(said(drawn(() => c.teamHint(T)))).toContain("on mac");
   });
