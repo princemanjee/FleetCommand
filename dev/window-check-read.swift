@@ -49,13 +49,36 @@ let BAND = 200
 let STEP = 140
 let LAP = 150
 
-for path in CommandLine.arguments.dropFirst() {
+// `--scale <k>` before the pictures reads each at k times its size (a second look: the reader makes the same mistake each
+// time in the same pixels). The boxes and the size given are then those of the larger picture.
+var paths = Array(CommandLine.arguments.dropFirst())
+var scale = 1.0
+if paths.count >= 2, paths[0] == "--scale", let k = Double(paths[1]) {
+  scale = k
+  paths.removeFirst(2)
+}
+
+func resized(_ cg: CGImage, _ k: Double) -> CGImage {
+  if k == 1 { return cg }
+  let w = Int(Double(cg.width) * k), h = Int(Double(cg.height) * k)
+  guard
+    let ctx = CGContext(
+      data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  else { return cg }
+  ctx.interpolationQuality = .high
+  ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+  return ctx.makeImage() ?? cg
+}
+
+for path in paths {
   guard let img = NSImage(contentsOfFile: path),
-    let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    let own = img.cgImage(forProposedRect: nil, context: nil, hints: nil)
   else {
     print("{\"file\":\"\(path)\",\"error\":\"not read\"}")
     continue
   }
+  let cg = resized(own, scale)
   var lines: [[String: Any]] = []
   read(cg, "whole", 0, 0, 1, &lines)
   var y = 0

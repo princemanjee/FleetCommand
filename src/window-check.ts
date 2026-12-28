@@ -33,6 +33,7 @@ import {
   sayCut,
   sayDotted,
   sayUnseen,
+  secondLook,
   staleBesideLive,
   type Truth,
   textsInPicture,
@@ -74,6 +75,8 @@ export interface Capture {
   truth?: Truth;
   /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
   read?: Read;
+  /** The same picture read at other sizes, where `read` shows a cut or covered text (needsSecondLook). */
+  again?: Read[];
   /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
   overlays?: string[];
   /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
@@ -865,8 +868,9 @@ export function provePage(
   shots: Capture[],
   truth: Truth,
   known?: Known,
-): { findings: Finding[]; proven: string[] } {
+): { findings: Finding[]; proven: string[]; once: string[] } {
   const captures = asShown(spec, shots);
+  const once: string[] = [];
   const out: Finding[] = [];
   const proven: string[] = [];
   const seen = new Set<string>();
@@ -1433,7 +1437,9 @@ export function provePage(
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
         ...(c.read ? { place: bandOf(c.read, "view", c, spec.full) } : {}),
+        again: (c.again ?? []).map((r) => bandOf(r, "view", c, spec.full)),
       });
+      once.push(...pic.once);
       for (const w of pic.wrong)
         add("picture", c, "view", w, w, pic.details[w]);
       for (const w of pic.open) open("picture", c, "view", w, pic.details[w]);
@@ -1453,16 +1459,28 @@ export function provePage(
       if (c.read !== undefined)
         for (const p of c.parts) {
           if (p === page || p.part.split(" ")[0] === "dialog") continue;
+          const hide = [...FRAME_HIDDEN, ...(spec.hidden ?? [])];
+          const every = c.parts.flatMap((x) => x.words);
           const t = textsInPicture(
             bandOf(c.read, p.part, c, spec.full),
             p.words,
-            [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
-            c.parts.flatMap((x) => x.words),
+            hide,
+            every,
+          );
+          const both = secondLook(
+            t,
+            p.words,
+            (c.again ?? []).map((r) => bandOf(r, p.part, c, spec.full)),
+            hide,
+            every,
+          );
+          once.push(
+            ...both.once.map((x) => `${x}, in the ${partName(p.part)}`),
           );
           for (const s of [
-            ...sayCut(t.cut),
-            ...sayDotted(t.dotted),
-            ...sayCovered(t.covered),
+            ...sayCut(both.cut),
+            ...sayDotted(both.dotted),
+            ...sayCovered(both.covered),
           ])
             add("picture", c, p.part, s.text, s.text, s.detail);
           for (const s of sayUnseen(t.unseen))
@@ -1504,8 +1522,26 @@ export function provePage(
           f.rule === "missing",
       ),
       proven: [],
+      once,
     };
-  return { findings: out, proven };
+  return { findings: out, proven, once };
+}
+
+/** Whether a picture shows a cut or covered text, which is then looked at again at other sizes before it is a finding. */
+export function needsSecondLook(spec: PageSpec, shot: Capture): boolean {
+  const c = asShown(spec, [shot])[0] as Capture;
+  const { read } = c;
+  if (read === undefined) return false;
+  const every = c.parts.flatMap((x) => x.words);
+  return c.parts.some((p) => {
+    const t = textsInPicture(
+      bandOf(read, p.part, c, spec.full),
+      p.words,
+      [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
+      every,
+    );
+    return t.cut.length + t.dotted.length + t.covered.length > 0;
+  });
 }
 
 export interface PageResult {
@@ -1518,6 +1554,8 @@ export interface PageResult {
   frameOpen?: number;
   /** What was proven on this page, in plain words. */
   proven?: string[];
+  /** Cut or covered texts that one reading of the picture showed and the readings at other sizes did not: no finding. */
+  once?: string[];
   /** What came of pressing its buttons. Left out: none was pressed. */
   buttons?: ButtonsRow;
 }
@@ -1639,6 +1677,7 @@ export function judgeRun(
       frame: n,
       frameOpen: open,
       proven: [...new Set(judged.proven)],
+      ...(judged.once.length ? { once: [...new Set(judged.once)] } : {}),
     });
   }
   // The header and the side list change with the page, so their faults are the page's. But one fault of theirs, in
@@ -2086,6 +2125,10 @@ export function renderReport(r: Report): string {
       const findings = `${wrong.length ? `<p class="head">Wrong:</p>${list(wrong, "wrong")}` : ""}${open.length ? `<p class="head">Not proven:</p>${list(open, "open")}` : ""}${
         p.proven?.length
           ? `<p class="head">Proven:</p><ul class="findings proven">${p.proven.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+          : ""
+      }${
+        p.once?.length
+          ? `<p class="head">Seen once, and whole when the picture was read again at two other sizes (no fault):</p><ul class="findings once">${p.once.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
           : ""
       }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}${p.buttons ? "" : `<p class="also">${NOT_PRESSED}</p>`}`;
       const frame =

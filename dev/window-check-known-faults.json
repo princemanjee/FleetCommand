@@ -13,12 +13,6 @@
   },
   {
     "page": "frame",
-    "part": "slides",
-    "text": "the side list's slide stopped before its end, between folded and open",
-    "task": "P30.SS2.SH4.T14"
-  },
-  {
-    "page": "frame",
     "part": "draws",
     "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
     "task": "P30.SS2.SH2.T5"
@@ -1104,18 +1098,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "limits",
-    "part": "view limits",
-    "text": "a number in the page (limits) with no expected value: \"# running of #\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "limits",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "map",
     "part": "header",
     "text": "a number in the header with no expected value: \"# working · # waiting for orders · # waiting on you\"",
@@ -1414,30 +1396,6 @@
     "part": "view",
     "text": "\"mp-vm-p-*\" (A project of the other machine) was pressed: nothing changed on the view",
     "task": "P30.SS2.SH4.T15"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# cloud agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# local agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# running now of #\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "spend",
@@ -2292,12 +2250,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "limits@plain",
-    "part": "view limits",
-    "text": "a number in the page (limits) with no expected value: \"# running of #\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
     "page": "map@plain",
     "part": "header",
     "text": "a number in the header with no expected value: \"# working · # waiting for orders · # waiting on you\"",
@@ -2571,24 +2523,6 @@
     "page": "machine-access@plain",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# cloud agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# local agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# running now of #\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -3450,18 +3384,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "limits@dark",
-    "part": "view limits",
-    "text": "a draw of the page (limits) was cut off: it uses a field that was released, and a red bar says so",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "limits@dark",
-    "part": "view",
-    "text": "the page asked for is limits, and the window shows another",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "map@dark",
     "part": "header",
     "text": "a number in the header with no expected value: \"# working · # waiting for orders · # waiting on you\"",
@@ -3736,18 +3658,6 @@
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@dark",
-    "part": "view vm/settings",
-    "text": "a draw of the page (vm/settings) was cut off: it uses a field that was released, and a red bar says so",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "machine-settings@dark",
-    "part": "view",
-    "text": "the page asked for is vm/settings, and the window shows another",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "spend@dark",

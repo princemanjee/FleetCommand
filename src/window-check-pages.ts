@@ -556,6 +556,19 @@ const FIXED_ON: Record<string, RegExp[]> = {
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  // The caps the driver wrote into the charter, and how many run by the list of agents.
+  limits: [
+    ["Claude Code", "{now:claude-code} running of {cap:claude-code}"],
+    ["opus", "{now:claude-code.opus} running of {cap:claude-code.opus}"],
+    ["sonnet", "{now:claude-code.sonnet} running of {cap:claude-code.sonnet}"],
+    ["Codex", "{now:codex} running of {cap:codex}"],
+    ["OpenCode", "{now:opencode} running of {cap:opencode}"],
+  ],
+  "machine-settings": [
+    ["{cloudHere} running now of {cloudMostHere}", "Cloud agents"],
+    ["{localHere} running now of {localMostHere}", "Local agents"],
+    ["{cloudHere} cloud agents", "{localHere} local agents"],
+  ],
   dashboard: [
     SINCE,
     [

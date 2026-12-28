@@ -47,6 +47,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
   type: "json",
 };
+import { modelCapKey } from "../src/director.ts";
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
@@ -55,6 +56,7 @@ import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
+import { localSectorName } from "../src/sector-names.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
@@ -71,6 +73,7 @@ import {
   LIMITS,
   LOOKS,
   machineRunOn,
+  needsSecondLook,
   type PageSpec,
   type Part,
   partName,
@@ -122,7 +125,7 @@ import {
   preloadOption,
   VM_STAT,
 } from "./window-check-preload.ts";
-import { pictureReader } from "./window-check-read.ts";
+import { LOOK_AGAIN, pictureReader } from "./window-check-read.ts";
 import {
   frameRules,
   joinRecords,
@@ -1122,7 +1125,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       join(shop, ".fleet", "ledger", "events.jsonl"),
       `${recs.map((e) => JSON.stringify({ ...e, ts: new Date(Date.parse(String(e.ts)) + shift).toISOString() })).join("\n")}\n`,
     );
-    // The caps the Limits page shows.
+    // The caps the Limits page shows. `core` is what fleetctl calls this computer ("macos" on a Mac): without it the
+    // Director finds no such machine, and counts no agent on it.
     writeFileSync(
       join(shop, ".fleet", "ops.toml"),
       `schema_version = 1
@@ -1140,6 +1144,7 @@ opencode = 2
 
 [[director.machines]]
 name = "${HERE}"
+core = "${localSectorName({ settings: { name: HERE } })}"
 max_cloud = 5
 max_local = 1
 
@@ -2035,6 +2040,8 @@ local_allowed = false
       status?: string;
       name?: string;
       cwd?: string;
+      class?: string;
+      model?: string;
     };
     const count = (v: unknown, key: string) =>
       Array.isArray(v)
@@ -2288,6 +2295,65 @@ local_allowed = false
       // terminal, so the list of agents does not hold it).
       agentsShopAll: inShop.length + 1,
       stoppedShop: 1,
+      // Limits and a machine's Settings: the caps by `director show`, and what runs on a machine by `director plan` (a dry run).
+      ...(() => {
+        const show = json<{
+          caps?: Record<string, number>;
+          model_caps?: Record<string, number>;
+          machines?: { name: string; max_cloud?: number; max_local?: number }[];
+        }>(["director", "show", "--json"], {});
+        const plan = json<{
+          machines?: {
+            def: { name: string };
+            running: { cloud: number; local: number };
+          }[];
+        }>(["director", "plan", "--json"], {});
+        const most = show.machines?.find((m) => m.name === HERE);
+        const now = plan.machines?.find((m) => m.def.name === HERE)?.running;
+        // Held against the list of agents, which the Director's count does not come from.
+        const here = agents.filter((a) => last(a.cwd ?? "") !== SITE).length;
+        if (now === undefined || now.cloud + now.local !== here)
+          runFaults.push(
+            `the Director counts ${now === undefined ? "no" : now.cloud + now.local} agents on ${HERE}, and ${here} run there`,
+          );
+        const under = (key: string, of: [string, number][]) =>
+          Object.fromEntries(of.map(([k, n]) => [`${key}:${k}`, n]));
+        return {
+          ...under("cap", [
+            ...Object.entries(show.caps ?? {}),
+            ...Object.entries(show.model_caps ?? {}),
+          ]),
+          // By the list of agents: `director plan` leaves these out where automatic starts are off, as they are here.
+          ...under("now", [
+            ...Object.keys(show.caps ?? {}).map((cls): [string, number] => [
+              cls,
+              agents.filter((a) => a.class === cls).length,
+            ]),
+            ...Object.keys(show.model_caps ?? {}).map(
+              (key): [string, number] => [
+                key,
+                agents.filter(
+                  (a) =>
+                    modelCapKey(
+                      { model_caps: show.model_caps ?? {} },
+                      a.class ?? "",
+                      a.model,
+                    ) === key,
+                ).length,
+              ],
+            ),
+          ]),
+          ...(most?.max_cloud === undefined
+            ? {}
+            : { cloudMostHere: most.max_cloud }),
+          ...(most?.max_local === undefined
+            ? {}
+            : { localMostHere: most.max_local }),
+          ...(now === undefined
+            ? {}
+            : { cloudHere: now.cloud, localHere: now.local }),
+        };
+      })(),
       blockedShop: state("blocked", inShop),
       // What the driver wrote none of, or one of: no snoozed or finished mail, no prompt, one question; one source
       // of session logs; no machine locked. Each agent runs on one machine.
@@ -2881,7 +2947,8 @@ local_allowed = false
     if ("none" in reader)
       note(`the pictures were not read: ${reader.none}. No page can be green.`);
     else {
-      const last = [...results, ...broken, ...inLooks.flat()].flatMap((r) =>
+      const visits = [...results, ...broken, ...inLooks.flat()];
+      const last = visits.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
       const read = await reader.read(last.map((c) => join(out, c.picture)));
@@ -2891,6 +2958,29 @@ local_allowed = false
         else runFaults.push(`${c.picture} could not be read`);
       }
       note(`the text reader read ${read.size} of ${last.length} pictures`);
+      // A cut or covered text is a finding only when the picture shows it at other sizes too: the reader makes the same
+      // mistake each time in the same pixels, so another picture of the same page would say nothing new.
+      const doubtful = visits.flatMap(({ spec, captures }) =>
+        spec === undefined
+          ? []
+          : captures.filter(
+              (c) => last.includes(c) && c.read && needsSecondLook(spec, c),
+            ),
+      );
+      const files = doubtful.map((c) => join(out, c.picture));
+      for (const scale of LOOK_AGAIN) {
+        const more = await reader.read(files, scale);
+        for (const c of doubtful) {
+          const r = more.get(join(out, c.picture));
+          if (r) c.again = [...(c.again ?? []), r];
+        }
+      }
+      // A size that could not be read leaves no second look, and every finding stands.
+      for (const c of doubtful)
+        if (c.again?.length !== LOOK_AGAIN.length) delete c.again;
+      note(
+        `${doubtful.length} pictures with a cut or covered text were read again at ${LOOK_AGAIN.join(" and ")} times their size`,
+      );
     }
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");

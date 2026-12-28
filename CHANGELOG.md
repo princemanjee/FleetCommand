@@ -11,6 +11,7 @@ What changed in each FleetCommand release. The newest release comes first.
 - The chat and the side list no longer stop halfway when they slide open or shut (P30.SS2.SH2.T1).
 - Agents > Limits and a machine's Settings no longer break off with a red bar after the look is switched, and what was typed in their boxes stays (P30.SS2.SH2.T1).
 - The Map shows the whole name of an Assimilation (P30.SS2.SH2.T1).
+- `fleetctl window check`: a cut or covered text is a finding only when the picture shows it at two other sizes too; what one reading alone shows is listed as seen once. The numbers of Limits and of a machine's Settings are held against the Director's own (P30.SS2.SH2.T1).
 - A Merge press in the Task panel on a busy Mac is no longer stopped at 30 s and shown as "Refused" (P30.SS2.SH5.T14). It gets the 90 s the panel asks for. A press stopped by its time limit says it is not known whether the merge went through, and shows the Task's state now: merged, landing or not begun.
 - A chat line or report to the Orchestrator reaches its terminal. The watcher did not find that terminal, so the line waited 30 minutes and was dropped. When a line stays waiting because no terminal was found or typing failed, the watcher's log now says why.
 - The team chat is told what is going on: a line when a fix starts, lands, fails its check or has been stuck for 2 hours, when a stage ends, and one summary at 20:00. The fleet setting `team_news: "off"` turns it off.
