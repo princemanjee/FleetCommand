@@ -179,7 +179,8 @@ export class FakeStore {
               const head = `NATS/1.0\r\nNats-Msg-Size: ${x.data.length}\r\n\r\n`;
               const n = enc.encode(head).length;
               push(
-                `HMSG ${cfg.deliver_subject} 9 $JS.ACK.${stream}.c.1.${x.seq}.1.0.0 ${n} ${n}\r\n${head}\r\n`,
+                // As the real server: under the value's own subject, by the number of the subscription.
+                `HMSG ${x.subject} ${door.sid} $JS.ACK.${stream}.c.1.${x.seq}.1.0.0 ${n} ${n}\r\n${head}\r\n`,
               );
             },
           };

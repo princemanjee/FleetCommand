@@ -646,7 +646,8 @@ export function createLiveClient(o) {
           if (hold) link.heard = now(); else heard = now();
           if (state.quiet && !(hold && state.polling)) setState({ quiet: false });
           for (const op of parser.push(data)) {
-            if (op.op === "MSG") waiting.get(op.subject)?.take(op);
+            // A notice comes under the subject of the value it tells of, so it is known by its subscription (askNotices).
+            if (op.op === "MSG") (waiting.get(`#${op.sid}`) ?? waiting.get(op.subject))?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
             else if (op.op === "PONG") waiting.get("PONG")?.take(op);
             else if (op.op === "INFO") gotInfo(op.info);
@@ -944,17 +945,17 @@ export function createLiveClient(o) {
         e.from = Math.min(e.from, from);
         e.filters.push(...(r.tail ? [">"] : r.keys ?? [r.filter]));
       }
-      for (const [b, d] of doors) if (!by.get(b)?.filters.length) { doors.delete(b); waiting.delete(d.to); await send(`UNSUB ${d.sid}\r\n`); }
+      for (const [b, d] of doors) if (!by.get(b)?.filters.length) { doors.delete(b); waiting.delete(`#${d.sid}`); await send(`UNSUB ${d.sid}\r\n`); }
       for (const [b, e] of by) {
         if (!e.filters.length) continue;
         const stream = b === "log" ? LOG_STREAM : `KV_${b}`, prefix = b === "log" ? "log." : `$KV.${b}.`;
         const filters = noticeFilters(e.filters), sig = `${e.st.created}|${filters.join(" ")}`, was = doors.get(b);
         if (was?.sig === sig) continue; // still waited for
         const sid = ++sids, to = `${inbox}.n.${sid}`;
-        if (was) waiting.delete(was.to);
-        doors.set(b, { sig, sid, to });
-        waiting.set(to, { reject() {}, take(m) {
-          waiting.delete(to);
+        if (was) waiting.delete(`#${was.sid}`);
+        doors.set(b, { sig, sid });
+        waiting.set(`#${sid}`, { reject() {}, take(m) {
+          waiting.delete(`#${sid}`);
           if (doors.get(b)?.sid === sid) doors.delete(b);
           rung.set(b, Math.max(rung.get(b) ?? 0, noticeSeq(m.reply)));
           link.wake?.();
