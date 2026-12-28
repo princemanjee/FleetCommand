@@ -1045,6 +1045,8 @@ A place with no running agent says "None running, 3 ended." when agents ran ther
 
 Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
 
+The status bar's own figures for this computer (`mods/fleet-view/status.js`, task P30.SS2.SH1.T9): the first read can be refused before the window knows whether it has a store. Until a figure comes, the bar looks at the fleet-wide answer again every 500 ms, 20 times at most, which starts no program of its own, also in a window without the focus. With a local copy, this machine's watcher figures stand in until the bar's own `fleetctl stats` answers. Check: `bun test test/p30-sh1-t9-status-figures.test.ts`.
+
 `fleetctl agent ls --json` keeps the terminal's own `state` word (`idle`, `blocked`), as programs read it.
 
 Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's number and names against the real `fleetctl agent ls`, and `bun test test/p30-t63-every-list.test.ts`, which holds the pages and lists beside them.
@@ -1169,6 +1171,8 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 - **In the real window.** `bun dev/p30-w5-stop-tree-window.ts <out folder>` opens the hidden window on a throwaway fleet with two agents, each with six programs under a shell, stops the first with the palette command `agent-stop:<project>/<agent>` and writes `result.txt` and pictures. `--old` ends the terminal the old way for comparison; `--look lcars` runs the same steps in the LCARS frame. On the PC on 25 Dec: old way 1 of 6 still running after 10 s; Stop none after 5.0 s (3 of them the time the programs are given to end by themselves), the other agent's six went on, and the window left the stopped agent's page by itself.
 
 The check (`test/adapters.test.ts`) runs the adapter against a scripted client, and in a private core (see Terminal operations) against a fake harness (`test/fixtures/fake-harness.mjs`) that reports `idle`, `working` and `done` the way a real one does; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/adapters.test.ts`. The proof with the real harnesses costs model tokens and is opt-in: `FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts` (or a comma list of class names) launches each installed harness in a private core with its cheapest model and the message "reply with the single word ready", watches `agent ls` go working and then idle, and closes it. Which combinations were proven is recorded in `docs/ship-classes.md`.
+
+**Paid keys.** A sprint class with `signIn` (`src/adapters.ts`; Codex) is asked how it is signed in before every start, inside `launchAgent`. A key sign-in is refused unless `settings.json` has `"paid_keys": "allow"`. What the program prints is read and dropped; the key is never kept. A launch pointed at another model provider (StarFleet Command, a local model) is not asked. Tests set `FLEETCTL_NO_SIGNIN_CHECK=1` (`test/preload.ts`), so the suite never runs the real Codex (the switch counts only in a test run or a program it started); a test of the check clears it and puts a stand-in on PATH.
 
 ## Event subscription
 
