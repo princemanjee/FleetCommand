@@ -4298,8 +4298,15 @@ export function firstMateBusy(address) {
 }
 /** A line that no terminal has taken for this long is said to be not delivered yet. */
 export const SEND_LIMIT_MS = 30000;
+/**
+ * Why a line is marked whose views went while it was typed into a terminal (mateline.js, ownerkeep.js takeOver). Nobody knows
+ * whether it arrived, so it is never called "not delivered".
+ */
+export const UNSURE = "the window changed while it was typed. Look in its terminal; it is not typed again.";
+export const unsureText = `May have arrived: ${UNSURE}`;
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
 export function sentLineState(e, now = Date.now(), busy = true) {
+  if (e?.failed === UNSURE) return { kind: "failed", text: unsureText };
   // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
   // until it lands.
   if (e?.saving) return { kind: "waiting", text: "Saving…" };
@@ -4369,6 +4376,7 @@ export function lendTimer(cx, alive) {
         const c = tcx && typeof tcx.spawn === "function" ? tcx : cx;
         while (queue.length) {
           const job = queue.shift();
+          if (job.started) continue; // freeTask's own time limit ran it while it moved here from a dropped view's queue
           job.started = true;
           c.spawn(async () => { try { job.resolve(await job.fn()); } catch (e) { job.reject(e); } }, { owner: null });
         }
@@ -4376,7 +4384,7 @@ export function lendTimer(cx, alive) {
       pumping = true;
     } catch {}
   }
-  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null };
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null, lentAt: Date.now() };
 }
 /**
  * Task P30.SS1.SH1.T13: runs `fn` as work of the long-lived view that lent its timer (lendTimer), and resolves with its
@@ -4386,9 +4394,11 @@ export function lendTimer(cx, alive) {
  */
 export function freeTask(fn) {
   const t = globalThis.__fvTimer;
-  // Queued only while the pump ticks (it ticks every 100 ms): before its first tick, or when its ticks stopped (a test's
-  // stand-in timer that never fires), the work runs as it is rather than wait for ever.
-  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
+  // Queued only while the pump ticks (it ticks every 100 ms): when its ticks stopped (a test's stand-in timer that never
+  // fires), the work runs as it is rather than wait for ever. Queued from the moment the timer is lent, before its first
+  // tick (task P30.SS1.SH1.T133): at a layout switch, work begun one step after the new views was still the dropped views'
+  // in the window, and no program or read it started was ever answered.
+  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? t.lentAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
   return new Promise((resolve, reject) => {
     const job = { fn, resolve, reject, started: false };
     t.queue.push(job);

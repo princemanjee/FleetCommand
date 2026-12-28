@@ -315,6 +315,13 @@ export interface FleetSettings {
   stuck_raise_minutes?: number;
   stuck_end_minutes?: number;
   /**
+   * Minutes a Task that reported done, blocked or failed may stay unhandled before the First Mate is told again, once
+   * (unset 30), and before it goes on the Decisions page and in the team chat (unset 120). Task P30.SS2.SH5.T1,
+   * src/unhandled-work.ts.
+   */
+  unhandled_tell_minutes?: number;
+  unhandled_raise_minutes?: number;
+  /**
    * Minutes a Commander may stay idle with uncommitted work before the watcher commits it as
    * "WIP: <task> autocommit" on its Task branch and pushes it (task P22.SS3.SH1.T1; src/berth-push.ts).
    * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
@@ -519,6 +526,16 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.stuck_end_minutes) &&
       parsed.stuck_end_minutes >= 0
         ? { stuck_end_minutes: parsed.stuck_end_minutes }
+        : {}),
+      ...(typeof parsed.unhandled_tell_minutes === "number" &&
+      Number.isFinite(parsed.unhandled_tell_minutes) &&
+      parsed.unhandled_tell_minutes > 0
+        ? { unhandled_tell_minutes: parsed.unhandled_tell_minutes }
+        : {}),
+      ...(typeof parsed.unhandled_raise_minutes === "number" &&
+      Number.isFinite(parsed.unhandled_raise_minutes) &&
+      parsed.unhandled_raise_minutes > 0
+        ? { unhandled_raise_minutes: parsed.unhandled_raise_minutes }
         : {}),
       ...(typeof parsed.autocommit_after_minutes === "number" &&
       Number.isFinite(parsed.autocommit_after_minutes) &&

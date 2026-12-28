@@ -101,6 +101,7 @@ import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
+import { REPORT_KIND } from "./report.ts";
 import {
   lastDispatch,
   type Resumed,
@@ -138,6 +139,7 @@ import {
   SUPERVISOR_RETRIED_KIND,
   SUPERVISOR_SKIPPED_KIND,
 } from "./supervisor-log.ts";
+import { TASK_REJECTED } from "./task-comments.ts";
 import {
   lastNotStarted,
   lastStatus,
@@ -145,6 +147,7 @@ import {
   taskHistory,
 } from "./teardown.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { markUndelivered } from "./unhandled-work.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -1076,6 +1079,30 @@ const waitsOnStuckHold = (
   stuckSoFar(records, task).decision !== null &&
   openStuckHold(plan, task) !== undefined;
 
+/**
+ * Whether the Task was reported done before its latest dispatch and not rejected since: that dispatch is a repair (after a
+ * refused merge, say), not the Task again.
+ */
+function sentForRepair(
+  records: readonly LedgerRecord[],
+  task: string,
+): boolean {
+  const last = lastDispatch(records, task, PLAT.platform);
+  if (last === null) return false;
+  const same = sameTaskOn(PLAT.platform);
+  for (let i = last.index - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (r.kind === TASK_REJECTED && same(r.data?.task, task)) return false;
+    if (
+      r.kind === REPORT_KIND &&
+      r.data?.state === "done" &&
+      same(r.actor, `cmd-${task}`)
+    )
+      return true;
+  }
+  return false;
+}
+
 /** The session file of a Task's agent, where its program keeps one. */
 function transcriptOf(
   records: readonly LedgerRecord[],
@@ -1909,12 +1936,26 @@ export async function runSupervisorPass(
       }
 
       // --- Rule C1 (new task nudge) & Rule C2 (idle with ready / assigned work nudge)
+      // A Task finished once is with its landing: the agent on it now was sent for a repair, and told what to repair. Told
+      // of the Task, it started the whole finished Task again (task P30.SS2.SH5.T1).
+      if (
+        taskId !== undefined &&
+        (assignedTask?.accepted !== undefined ||
+          landing.has(taskId) ||
+          sentForRepair(records, taskId))
+      ) {
+        runtime.knownTasks.set(key, new Set([taskId]));
+        continue;
+      }
       const ids = mine.map((x) => x.id);
       const known = runtime.knownTasks.get(key);
       if (known === undefined) {
         runtime.knownTasks.set(key, new Set(ids));
         continue;
       }
+      // A Task its agent reported on since it was sent is not new to it: one that waited for an answer and went on was
+      // told "New task for you" for its own Task (task P30.SS2.SH5.T1, 28 Dec).
+      if (taskId !== undefined && lastRep !== null) known.add(taskId);
       if (st === "idle") {
         const fresh = ids.filter((id) => !known.has(id));
         if (fresh.length > 0) {
@@ -3009,15 +3050,42 @@ export async function scanChatNudges(
       .filter((d) => d.status === "paused")
       .map((d) => d.name),
   );
+  // What was read meanwhile is not dropped unread below.
+  dropRead(runtime);
   // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
     if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE) {
+      // Somebody is told: a Task's agent has it on its Task, like finished work nobody looked at (task P30.SS2.SH5.T1);
+      // for any other agent the First Mate is woken once.
+      const id = target.id ?? target.direct?.at(-1);
+      try {
+        if (
+          id !== undefined &&
+          !(await markUndelivered(target.dockPath, target.agent, {
+            id,
+            at: new Date(target.since).toISOString(),
+          }))
+        )
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `chat-dropped-${id}`,
+            ts: isoNow,
+            spacedock: target.dockName,
+            actor: target.agent,
+            state: "blocked",
+            line: `a chat line for ${target.agent} waited more than 30 minutes and was not handed over${target.text === undefined ? "" : `: "${clip(target.text.join(" / "), 200)}"`}. Pass it on when ${target.agent} is free`,
+            reason: "chat-dropped",
+          });
+      } catch (e) {
+        o.log?.(
+          `chat nudges: the line for ${target.agent} waits on: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        continue; // tried again at the next scan
+      }
       runtime.chatPending.delete(key);
       o.log?.(
         `chat nudges: dropped the line for ${target.agent} in ${target.dockName}: it waited more than 30 minutes`,
       );
     }
-  dropRead(runtime);
   keep();
   const targets = [...runtime.chatPending.entries()].filter(
     ([, t]) => !paused.has(t.dockName),

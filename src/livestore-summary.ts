@@ -62,6 +62,7 @@ const TASK_FIELDS = [
   "woken",
   "after",
   "accepted",
+  "unhandled",
 ];
 
 /** A second ticket for the same work, closed as one (counts.js isClosedDuplicate). */

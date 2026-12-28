@@ -1,15 +1,26 @@
 // The First Mate in FleetView. `fleetctl hq` labels its terminal fleet.role=first-mate; FleetView shows it as
 // the First Mate (not as a Commander with no Task) and pins it at the top of the Agents tree and of the map.
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { setZoom } from "./herdr-mod-mock.ts";
+import { setExecHandler, setZoom } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
 // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
 const load = (f: string): Promise<any> =>
   import(pathToFileURL(joinPath(p, modDir, f)).href);
+
+// Task P30.SS1.SH1.T132: the files of one Bun process share the mod and the stand-in fleetctl. fleet-view-data.test.ts leaves
+// one that runs the real fleetctl and holds the whole process until it ends; the line sent below then waited in
+// "screen sleep 10000" again and again, no timer of Bun's could run, and the run never ended. So this file has a
+// stand-in of its own, and the line it sends is not kept for the next file.
+beforeAll(() => {
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+});
+afterAll(async () => {
+  (await load("ownerkeep.js")).setBackupForTest(null);
+});
 
 const terminal = (over: Record<string, unknown>) => ({
   address: "t1",
