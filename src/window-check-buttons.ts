@@ -3407,6 +3407,22 @@ const CLIPBOARD: ButtonRule[] = [
   on("clipboard")("view", "mp-clip-c*", "A snippet", "It is marked.", {
     page: "clipboard",
   }),
+  // These two are drawn on the marked snippet only.
+  dialog(
+    "clipboard",
+    "mp-clip-edit-*",
+    "The pencil of the marked snippet",
+    "The form with that snippet.",
+    { first: [at("view", "mp-clip-c*")] },
+  ),
+  choice(
+    "clipboard",
+    "mp-clip-rm-*",
+    "The cross of the marked snippet",
+    'It becomes "Are you sure?" for 3 seconds; nothing is deleted yet.',
+    { at: "view", shows: ["Are you sure?"] },
+    { first: [at("view", "mp-clip-c*")] },
+  ),
 ];
 
 const ASSIMILATIONS: ButtonRule[] = [

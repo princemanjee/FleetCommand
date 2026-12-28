@@ -324,10 +324,10 @@ export const BUTTON_LINES: ButtonLine[] = RULES.map((r) => ({
 // ---- the buttons the throwaway fleet never draws
 
 /**
- * Buttons of the code that are on no page of the throwaway fleet (a change to review, an agent's terminal, an
- * Assimilation at work), so the check has no line that presses them. Each sentence was read from the button's own code
+ * Buttons of the code that no line of the check presses (a change to review, an agent's terminal, an Assimilation
+ * at work). Each sentence was read from the button's own code
  * and has not been seen in a window. [file of mods/fleet-view, name with `*`, what it is, what you should see, true
- * value]. A button drawn on the throwaway fleet belongs in the check's lines, not here: the test says so.
+ * value]. A button that a run draws belongs in the check's lines, not here: the run names it as one with no written line.
  */
 export const UNDRAWN: [
   file: string,
@@ -464,12 +464,6 @@ export const UNDRAWN: [
     "A terminal opens that installs the key, or a notice says why not.",
   ],
   ["vmview", "mp-mo-add", '"Add Machine"', "The form for a new machine."],
-  [
-    "clipboard",
-    "mp-clip-edit-*",
-    "The pencil of a snippet",
-    "The form with that snippet.",
-  ],
   [
     "workspace",
     "mp-pm-new",
@@ -824,7 +818,7 @@ for (const [file, name, what, see, truth] of UNDRAWN)
     within: SETTLE,
     truth:
       truth ??
-      "none: the throwaway fleet does not draw it, so it is not pressed",
+      "none: no line of the check presses it, and it was not seen in a window",
   });
 
 // ---- what the audit could not check (Part 1 of the fix plan)
