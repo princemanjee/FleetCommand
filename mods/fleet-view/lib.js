@@ -1579,7 +1579,16 @@ const FROM_COPY = new Set([...STORE_PAGES, "artifacts", "limits"]);
  * Task P30.SS1.SH1.T19: nor before the window knows whether it has a copy, or before the projects are built from it. The first page
  * of a window was drawn in that moment, from an empty list ("No agent is running", "No repos are registered"), and kept it.
  */
-export function livePageWait() {
+export const livePageWait = () => (pageHasLast() ? null : livePageUnread());
+// Task P30.SS2.SH2.T4: a page that keeps its last figures is drawn from the first frame, with their time. After an update the
+// owner's window said "Reading this page…" for 33 s, while the projects were put together, with the Dashboard's figures at hand.
+const LAST_KEYS = { dashboard: "mp.dashLast", topology: "mp.topoLast", "projects-page": "mp.projectsLast" };
+function pageHasLast() {
+  if (demo()) return false;
+  try { return Boolean(shared(LAST_KEYS[view().kind] ?? "")); } catch { return false; }
+}
+/** What the page on screen still waits for, whether it has last figures to show or not: such a page starts no read before. */
+export function livePageUnread() {
   const kind = view().kind;
   if (demo() || !FROM_COPY.has(kind)) return null;
   if (liveWaiting()) return "reading";
@@ -1987,7 +1996,9 @@ export async function runProjectsBuild(sleep) {
       if (r.done) {
         await readyForDraws(r.value, sleep);
         LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
-      if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
+      // A short step: the next one in the same slice. It was 25 ms, and with a long step after it a slice took 73 ms on the
+      // owner's Mac: over the limit, which ends the build and costs 5 s before it goes on (task P30.SS2.SH2.T4).
+      if (Date.now() - sliceAt < READY_SLICE_MS) continue;
       slices++;
       await sleep(1);
       sliceAt = Date.now();

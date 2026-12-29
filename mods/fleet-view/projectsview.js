@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -635,8 +635,9 @@ export function projectsView(ws, t, cx) {
   const live = liveUsable();
   const due = live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
-  const waiting = liveWaiting();
-  if (waiting) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
+  // Nor before the projects are built from the copy: the saved cards stand meanwhile (task P30.SS2.SH2.T4).
+  const waiting = liveWaiting() || Boolean(livePageUnread());
+  if (waiting) { try { cx.timer.after(liveWaiting() ? 40 : 500, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
   // Who runs is known at once: the cards are worked out again from what is read, never after the slow reads below (task
   // P30.SS1.SH1.T63: a card said "Working on" a Task whose Commander had ended half a minute before).
   const sign = live && !waiting ? crewSign() : P.crew;

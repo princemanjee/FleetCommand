@@ -4,6 +4,8 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- **The Dashboard shows its figures within 3 seconds (P30.SS2.SH2.T4).** The last figures are drawn at once with their time, also right after an update, and each tile fills on its own: a slow read of the machines, landings or mailbox holds back nothing else. Projects and Topology show their last cards and tree the same way.
+- Dollars wasted: a failure whose heading gives its time in brackets or after a comma, such as "2026-12-29 (03:31 to 03:49)", is read with that time, so the newest failure named is the newest one (P30.SS2.SH2.T4).
 - **Pages no longer say "nothing" before they have read (P30.SS2.SH2.T1).** Artifacts and its Breakdown, the Map, an agent's page, Decisions, Bugs, Assimilations and the Dashboard say "Reading…" until a read worked, say why when one failed, and give the time of the last good read when it is old. "None" and 0 appear only after a read that worked.
 - Bugs: a machine that was just upgraded is being read, not "older than this page" (P30.SS2.SH2.T1).
 - Assimilations: this machine's own are listed also while the live store is used, and the machines that send none are named (P30.SS2.SH2.T1).
