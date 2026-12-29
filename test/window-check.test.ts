@@ -26,6 +26,7 @@ import {
   judgeRun,
   NOT_JUDGED,
   namesTwice,
+  needsSecondLook,
   type PageResult,
   type PageSpec,
   type Part,
@@ -33,6 +34,7 @@ import {
   rowVerdict,
   SIDE_LIST,
   sameTwice,
+  sampleLogTimes,
   stoppedShort,
   tabsAgainstRows,
   totalsAgainstRows,
@@ -40,6 +42,75 @@ import {
   waitingValues,
 } from "../src/window-check.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
+
+describe("a made-up page with a cut text (task P30.SS2.SH2.T1)", () => {
+  const title = "The staging certificate ends on Friday, renew it";
+  const texts = ["Settings", "Fleet name", "sample-mac", "Machines", "Editor"];
+  const read = (last: string) => ({
+    width: 1900,
+    height: 986,
+    lines: [...texts, last].map((text, i) => ({
+      text,
+      x: 300,
+      y: 82 + 40 * i,
+      w: 9 * text.length,
+      h: 14,
+      sure: 1,
+    })),
+  });
+  const spec: PageSpec = {
+    id: "settings",
+    title: "Settings",
+    go: "x",
+    view: "settings",
+    head: "Settings",
+  };
+  const cut = read("The staging certificate en…");
+  const shot = (again?: ReturnType<typeof read>[]): Capture => ({
+    second: 10,
+    picture: "settings-10s.png",
+    cut: [],
+    parts: [
+      { part: "header", words: ["Settings"], drawing: false },
+      { part: "view settings", words: [...texts, title], drawing: false },
+    ],
+    read: cut,
+    ...(again === undefined ? {} : { again }),
+  });
+  const judged = (c: Capture) => {
+    const { rows } = judgeRun([{ spec, captures: [c] }], {});
+    const row = rows.find((r) => r.spec.id === "settings") as PageResult;
+    return {
+      cut: row.findings.filter((f) => /cut off in the picture/.test(f.text)),
+      row,
+      rows,
+    };
+  };
+  test("it is looked at again, and is red when the other sizes show it too", () => {
+    expect(needsSecondLook(spec, shot())).toBe(true);
+    const { cut: found, row } = judged(shot([cut, cut]));
+    expect(found.length).toBe(1);
+    expect(rowVerdict(row)).toBe("red");
+    expect(row.once).toBeUndefined();
+  });
+  test("whole at both other sizes it is no finding, and the report says it was seen once", () => {
+    const { cut: found, row, rows } = judged(shot([read(title), read(title)]));
+    expect(found).toEqual([]);
+    expect(row.once).toEqual([`"${title}" was read as cut off`]);
+    const html = renderReport({
+      at: "2026-12-28T10:00:00.000Z",
+      machine: "sample-mac",
+      commit: "abc1234",
+      truth: {},
+      pages: rows,
+    });
+    expect(html).toContain("Seen once");
+    expect(html).toContain("was read as cut off");
+  });
+  test("a page with no cut text needs no second look", () => {
+    expect(needsSecondLook(spec, { ...shot(), read: read(title) })).toBe(false);
+  });
+});
 
 describe("a filter's count against the rows under it", () => {
   const page = (degraded: string) => [
@@ -1156,5 +1227,22 @@ describe("window check: the report", () => {
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");
+  });
+});
+
+describe("the sample session logs", () => {
+  test("have an entry for today and each of the six days before, at any hour", () => {
+    for (const [h, m] of [
+      [0, 0],
+      [0, 14],
+      [1, 5],
+      [12, 0],
+      [23, 59],
+    ] as const) {
+      const now = new Date(2026, 11, 29, h, m);
+      const at = sampleLogTimes(now);
+      expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
+      expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
+    }
   });
 });

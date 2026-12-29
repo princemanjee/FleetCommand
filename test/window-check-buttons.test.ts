@@ -558,6 +558,18 @@ describe("what a press must bring", () => {
     ]);
   });
 
+  it("a clock on the page that moved on is no change", () => {
+    const at = (time: string, ...more: string[]) =>
+      shot(drawn("view bugs", ["Bugs", `Mac ${time}`, ...more]));
+    const r = rule({ after: { changes: "view" } });
+    expect(judgePress(r, at("21:19:45"), at("21:19:49"))).toEqual([
+      "nothing changed on the view",
+    ]);
+    expect(
+      judgePress(r, at("21:19:45"), at("21:19:49", "Nothing is blocked")),
+    ).toEqual([]);
+  });
+
   it("a choice that only lights up has changed, and another control's colours do not count", () => {
     const lit = (mine: string, other: string) =>
       shot({
@@ -610,6 +622,25 @@ describe("the written lines themselves", () => {
   it("each says what it is, what to see and what is held against it", () => {
     expect(RULES.length).toBeGreaterThan(0);
     expect(badRules()).toEqual([]);
+  });
+
+  it("a choice of the new template's form is pressed after another one was chosen", () => {
+    // The first of each is the one a new form has: a press on it changes nothing, and passed only by a late draw.
+    for (const [name, other] of [
+      ["mp-bld-way-*", "mp-bld-way-describe"],
+      ["mp-bld-from-*", "mp-bld-from-builder"],
+      ["mp-bld-class-*", "mp-bld-class-codex"],
+      ["mp-bld-skill-*", "mp-bld-from-builder"],
+      ["mp-bld-tool-*", "mp-bld-from-builder"],
+      ["mp-bld-scope-*", "mp-bld-scope-fleet"],
+      ["mp-bld-reset", "mp-bld-from-builder"],
+    ]) {
+      const r = RULES.find((x) => x.page === "templates" && x.name === name);
+      expect(r?.first?.map((s) => s.name)).toEqual([
+        "mp-tpl-new",
+        other as string,
+      ]);
+    }
   });
 
   it("a line that would excuse any button, stands twice, or holds nothing is refused", () => {

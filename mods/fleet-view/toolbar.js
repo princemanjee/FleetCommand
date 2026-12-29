@@ -34,19 +34,45 @@ const ease = (x) => 1 - Math.pow(1 - x, 3);
 // Resizes in small steps (~180 ms) so the panel slides instead of jumping.
 // `start`: the panel's current width when it is not p.open (the chat can be full width).
 export function togglePanel(p, cx, start) {
+  endSlide(p.id); // its state is only true once its slide is over
   const collapse = !isCollapsed(p);
   const from = collapse ? start ?? p.open : p.rail, to = collapse ? p.rail : p.open;
   if (collapse) setShared(p.key, true); // switch content to the rail first
   slidePx(cx, p.id, from, to, () => { if (!collapse) setShared(p.key, false); });
 }
+// Task P30.SS2.SH2.T1: the slides under way, by panel: { to, done, at }. Each step is a timer of its own, and Herdr drops the
+// timers still waiting when the look is changed ("a reload stranded script tasks"): the panel then stood for good at the width
+// of its last step (108, 193, 241 of 268), and its state was never set. So a slide is kept here until it has reached its end,
+// a newer one ends it first, and the header ends one that is overdue. On globalThis: a reload keeps it.
+const SLIDES = (globalThis.__fvSlides ??= new Map());
+const SLIDE_STEP_MS = 18, SLIDE_STEPS = 10, SLIDE_LATE_MS = 400;
+/** Puts a panel under way at its end at once, with the state it was going to; nothing when none is under way. */
+export function endSlide(id) {
+  const s = SLIDES.get(id);
+  if (!s) return;
+  SLIDES.delete(id);
+  run("layout.resize", { id, px: s.to });
+  s.done?.();
+}
+/** Asked by each draw of the header: a slide whose last step does not come is ended by a timer of the header's own. */
+export function watchSlides(cx) {
+  for (const [id, s] of SLIDES) {
+    const wait = Math.max(1, s.at + SLIDE_LATE_MS - Date.now());
+    cx.timer.after(wait, () => { if (SLIDES.get(id) === s) endSlide(id); });
+  }
+}
 function slidePx(cx, id, from, to, done) {
-  const steps = 10;
-  for (let i = 1; i <= steps; i++) {
-    cx.timer.after(i * 18, () => {
-      run("layout.resize", { id, px: Math.round(from + (to - from) * ease(i / steps)) });
-      if (i === steps) done?.();
+  endSlide(id);
+  const mine = { to, done, at: Date.now() };
+  SLIDES.set(id, mine);
+  for (let i = 1; i <= SLIDE_STEPS; i++) {
+    cx.timer.after(i * SLIDE_STEP_MS, () => {
+      if (SLIDES.get(id) !== mine) return;
+      if (i === SLIDE_STEPS) endSlide(id);
+      else run("layout.resize", { id, px: Math.round(from + (to - from) * ease(i / SLIDE_STEPS)) });
     });
   }
+  watchSlides(cx);
 }
 
 // ------------------------------------------------------------ modes (activity bar)
@@ -102,6 +128,7 @@ export const chatHidden = () => Boolean(shared("mp.chatHidden"));
 export const chatState = () => (chatHidden() ? "hidden" : isCollapsed(RIGHT) ? "rail" : "open");
 // Shows the chat column open / as its rail, or hides it (slides to 0, then layout.hide). Animated like togglePanel.
 export function setChat(state, cx) {
+  endSlide(RIGHT.id);
   const cur = chatState();
   if (cur === state) return;
   const id = RIGHT.id;
@@ -182,6 +209,7 @@ export function wantedLayout(mode) { return fitPanels({ ...(MODES[mode] ?? MODES
 // `right` overrides the chat column (a task panel opened with the move needs it open).
 export function applyMode(mode, cx, right) {
   const want = wantedLayout(mode);
+  endSlide(LEFT.id);
   if ((want.left === "rail") !== isCollapsed(LEFT)) togglePanel(LEFT, cx);
   setChat(right ?? want.right, cx);
 }
@@ -197,6 +225,7 @@ export function layoutKey() {
 // shared state says, so the mode's panels are set outright, without a slide (task 154: on the map the LCARS
 // frame kept an empty explorer and an empty chat column open).
 export function forceMode(mode) {
+  SLIDES.clear(); // a slide still under way would move them on after this
   const want = wantedLayout(mode);
   const rail = want.left === "rail";
   setShared(LEFT.key, rail);
@@ -220,6 +249,7 @@ export function rememberLayout(part, state) {
   setShared("mp.modeLayout", { ...all, [mode]: { ...(all[mode] ?? {}), [part]: state } });
 }
 export function userToggleLeft(cx) {
+  endSlide(LEFT.id);
   rememberLayout("left", isCollapsed(LEFT) ? "open" : "rail");
   togglePanel(LEFT, cx);
 }
@@ -394,6 +424,7 @@ export class Header {
   // Resizes the header block to `px` when the view switches between tabbed and untabbed (and after a
   // layout reset): the running layout is re-checked at most every 2 s, the resize runs outside render.
   fit(cx, px) {
+    watchSlides(cx);
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
     this.fitPx = px;
     this.fitChk = Date.now();

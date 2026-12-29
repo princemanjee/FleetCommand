@@ -12,6 +12,7 @@ import {
   selectProject, showCenter, OK, WARN, BAD, INFO,
  fleetLabel, liveJoined, liveUsable, liveBugsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { feedState, readState } from "./readstate.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -30,6 +31,13 @@ export function rowsOf(doc, fleet, label) {
     fleetLabel: label ?? fleetLabel(fleet),
     key: `${isLocalFleet(fleet) ? "local" : fleet}:${b.project}:${b.id}`,
   }));
+}
+
+/** The day a time falls on for the person at this computer; its first ten letters are the UTC day, tomorrow's in the evening. */
+export function localDay(ts) {
+  const s = String(ts ?? ""), d = new Date(s);
+  if (s.length <= 10 || isNaN(d.getTime())) return s.slice(0, 10);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
 }
 
 // Every machine's bugs together, newest first (ties: the higher bug number first).
@@ -94,12 +102,18 @@ const SAMPLE = [
   { id: "B1", project: "FleetCommand", title: "Map labels overlap", happens: "Two labels sit on top of each other.", should: "Each label is readable.", steps: "", severity: "low", screenshot: "", task: "P1.SS1.SH1.T1", ship: "P1.SS1.SH1", task_status: "done", task_title: "Fix bug B1: Map labels overlap", state: "closed", closed: "2026-11-28T14:00:00.000Z", created: "2026-11-27T10:00:00.000Z" },
 ];
 
+/** The day of the first build whose watcher sends its bugs (task P30.SS2.SH2.T2). */
+export const BUGS_SINCE = "2026-12-28";
+
 // Asks every machine for its bugs; a machine whose fleetctl has no `bug` command yet is named, not hidden.
 export async function loadBugs() {
   if (B.busy) return;
   B.busy = true;
   B.reading = false;
   B.unsent = [];
+  B.waits = [];
+  B.late = [];
+  B.err = null;
   try {
     if (demo()) { B.rows = mergeBugs(rowsOf({ bugs: SAMPLE }, "local", "This machine")); B.missing = []; B.errors = []; return; }
     // Task P26.SS4.SH1.T3: with a store joined the bugs come from the live values: no program on any machine.
@@ -110,7 +124,9 @@ export async function loadBugs() {
         const label = fleetLabel(a.fleet);
         if (!a.ok) { errors.push(`${label}: ${a.err}`); continue; }
         rows.push(...rowsOf(a.json, a.fleet, label));
-        if (a.unsent) unsent.push(label);
+        // Just started, it has not sent them yet: it is being read, not "older" (task P30.SS2.SH2.T1).
+        const feed = feedState(a.self, { sent: !a.unsent, since: BUGS_SINCE });
+        if (feed !== "sent") (feed === "reading" ? B.waits : feed === "missing" ? B.late : unsent).push(label);
         for (const name of a.unread ?? []) errors.push(`${label}: the records of ${name} cannot be read there`);
       }
       B.rows = mergeBugs(rows); B.missing = []; B.errors = errors; B.unsent = unsent;
@@ -134,6 +150,8 @@ export async function loadBugs() {
     B.rows = mergeBugs(rows);
     B.missing = missing;
     B.errors = errors;
+  } catch (e) {
+    B.err = e; // the bugs of before stay
   } finally {
     B.busy = false;
     B.at = Date.now();
@@ -146,9 +164,9 @@ export async function loadBugs() {
  * from yet. null when there are bugs to list.
  */
 export function emptyMeans() {
-  if (B.rows.length) return null;
-  if (!B.at || B.reading) return "reading";
-  return B.errors.length || B.missing.length || B.unsent?.length ? "partly" : "none";
+  const some = B.errors.length || B.missing.length || B.unsent?.length || B.late?.length;
+  const st = readState({ done: Boolean(B.at) && !B.reading && !some && !B.waits?.length && !B.err, n: B.rows.length, err: some || B.err ? "not every machine" : null });
+  return B.rows.length ? null : { reading: "reading", failed: "partly", empty: "none" }[st.is];
 }
 const EMPTY_WORDS = {
   none: "No bugs reported yet.",
@@ -164,7 +182,7 @@ export function bugsHeader() {
   const means = emptyMeans();
   if (B.at && means && means !== "none") return { sub: means === "reading" ? "reading the list" : "not read" };
   const open = B.rows.filter((b) => b.state !== "closed").length;
-  return { sub: B.at ? `${open} open · ${B.rows.length} reported` : "Report a bug; its Intake is made at once" };
+  return { sub: B.at ? `${open} open · ${B.rows.length} reported${B.waits?.length ? ` · still reading ${B.waits.join(", ")}` : ""}` :"Report a bug; its Intake is made at once" };
 }
 
 // Opens the fix Task of a bug: its project's Tasks tab with the Task's panel.
@@ -200,6 +218,9 @@ export function bugsView(ws, t, cx, openForm) {
   const notes = [];
   if (B.missing.length) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`No bug command in fleetctl yet on ${B.missing.join(", ")}: upgrade fleetctl there to see its bugs.`));
   if (B.unsent?.length) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`The bugs of ${B.unsent.join(", ")} were not sent: FleetCommand there is older than this page. They show once it is upgraded.`));
+  if (B.waits?.length) notes.push(div().text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(`${B.waits.join(", ")}: its watcher has not sent its bugs since it started. Reading…`));
+  if (B.late?.length) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`The bugs of ${B.late.join(", ")} were not sent, though FleetCommand there can send them: see \`fleetctl doctor\` on that machine.`));
+  if (B.err) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`Could not read the bugs: ${String(B.err?.message ?? B.err)}`));
   for (const e of B.errors) notes.push(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`Could not read the bugs of ${e}`));
   if (demo()) notes.push(div().text_size(T.text.sm).text_color(t.dim).child("Demo mode: sample bugs; nothing is sent."));
 
@@ -235,8 +256,8 @@ export function bugsView(ws, t, cx, openForm) {
       .child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(b.happens))
       // One text, so a narrow page wraps it: as separate parts it ran over the Task's state and out of the card.
       .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child([
-        b.project, ...(twoMachines ? [b.fleetLabel] : []), `reported ${String(b.created ?? "").slice(0, 10)}`,
-        ...(b.closed ? [`closed ${String(b.closed).slice(0, 10)}`] : []),
+        b.project, ...(twoMachines ? [b.fleetLabel] : []), `reported ${localDay(b.created)}`,
+        ...(b.closed ? [`closed ${localDay(b.closed)}`] : []),
       ].join(" · "))))
     .child(v_flex().flex_none().items_end().gap(T.sp.xs)
       .child(badge(STATES.find(([k]) => k === b.state)?.[1] ?? b.state, STATE_COLOR[b.state] ?? INFO))

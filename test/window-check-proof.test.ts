@@ -769,6 +769,43 @@ describe("window check proofs: the picture is read", () => {
     expect(p.wrong).toEqual([]);
     expect(p.open).toEqual([]);
   });
+  // Task P30.SS2.SH2.T1: the reader makes the same mistake each time in the same pixels, so a cut or covered text is looked
+  // for in the same picture at two other sizes.
+  const long = "sample-mac · first in the spawn order of two";
+  const withLine = (text: string): Read => ({
+    ...good,
+    lines: [...good.lines, line(text, 300, 330, 300)],
+  });
+  const asked = { ...o, words: [...words, long], all: [...words, long] };
+  const cutLine = withLine("sample-mac · first in the sp…");
+  const covered = withLine("xqzv kwjy · first in the spawn order of two");
+  const whole = withLine(long);
+  test("a text that one reading alone shows cut or covered is no finding, and is named as seen once", () => {
+    for (const [read, how] of [
+      [cutLine, "cut off"],
+      [covered, "covered at its beginning"],
+    ] as const) {
+      expect(provePicture(read, asked).wrong.length).toBe(1);
+      const p = provePicture(read, { ...asked, again: [whole, whole] });
+      expect(p.wrong).toEqual([]);
+      expect(p.once).toEqual([`"${long}" was read as ${how}`]);
+    }
+  });
+  test("a really cut text is a finding: cut at the other sizes too, or at one of them, or not found there", () => {
+    const said = provePicture(cutLine, asked).wrong;
+    expect(said[0]).toContain("cut off in the picture");
+    for (const again of [
+      [cutLine, cutLine],
+      [whole, cutLine],
+      [cutLine, whole],
+      [whole, good],
+      [],
+    ]) {
+      const p = provePicture(cutLine, { ...asked, again });
+      expect(p.wrong).toEqual(said);
+      expect(p.once).toEqual([]);
+    }
+  });
   test("with no reader the picture proves nothing", () => {
     const p = provePicture(undefined, o);
     expect(p.wrong).toEqual([]);

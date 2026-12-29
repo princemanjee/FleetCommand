@@ -110,6 +110,7 @@ export function projectSummary(dock, now = Date.now()) {
   // Who is working: a live Commander on a Task that is not finished, waiting for sign-off or held up.
   const working = [];
   const other = [];
+  const held = [];
   for (const t of tasks) {
     const id = str(t.id);
     if (t.status === "done" || t.status === "review") continue;
@@ -136,7 +137,9 @@ export function projectSummary(dock, now = Date.now()) {
       continue;
     }
     if (c && t.status !== "blocked") { working.push({ id, title, who: str(c.name) }); continue; }
-    if (t.status !== "doing" || decided.has(id)) continue;
+    if (t.status !== "doing") continue;
+    // The decision is its reason. cardNow still has to know the Task, for when its Commander turns out to work.
+    if (decided.has(id)) { held.push({ id, title }); continue; }
     const last = lastOf(id);
     const said = last?.line ? ` Last it said: ${str(last.line)}` : "";
     // Its machine is not heard from: nothing says whether the Commander works (task P30.SS1.SH1.T63).
@@ -201,6 +204,7 @@ export function projectSummary(dock, now = Date.now()) {
     working,
     admiral,
     other,
+    held,
     next,
     blockedByOthers,
     changedAt,
@@ -243,7 +247,8 @@ export function cardNow(row, on, away = () => "") {
   for (const c of arr(on?.unheard)) lost.set(str(c.task), c);
   const works = (id) => { const c = live.get(str(id)); return c && (!c.state || c.state === "working") ? c : null; };
   const gone = arr(row.working).filter((w) => !works(w.id));
-  const back = arr(row.other).filter((o) => ["idle", "unstaffed", "unheard", "stopped"].includes(o.kind) && works(o.id));
+  const shown = new Set(arr(row.working).map((w) => str(w.id)));
+  const back = [...arr(row.other).filter((o) => ["idle", "unstaffed", "unheard", "stopped"].includes(o.kind)), ...arr(row.held).filter((h) => !shown.has(str(h.id)))].filter((o) => works(o.id));
   // One that was idle when its machine went, or whose machine is back: the reason moves too.
   const why = ({ id, title }) => {
     const c = live.get(str(id)), l = lost.get(str(id));

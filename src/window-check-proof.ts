@@ -607,6 +607,8 @@ export interface PictureProof {
   details: Record<string, string>;
   /** One or two texts of the page that the reader did not find: not the page's finding (FEW_UNSEEN). */
   missed?: string[];
+  /** Cut or covered texts that only one reading showed (secondLook): no finding, and said in the report. */
+  once: string[];
 }
 
 /**
@@ -626,9 +628,17 @@ export function provePicture(
     hidden?: string[];
     /** The lines the page can stand in, where the chat is open beside it. Default: all of the picture. */
     place?: Read;
+    /** The same picture read at other sizes, each the lines of `place`. */
+    again?: Read[];
   },
 ): PictureProof {
-  const out: PictureProof = { wrong: [], open: [], proven: [], details: {} };
+  const out: PictureProof = {
+    wrong: [],
+    open: [],
+    proven: [],
+    details: {},
+    once: [],
+  };
   const say = (to: "wrong" | "open", said: Said[]) => {
     for (const s of said) {
       out[to].push(s.text);
@@ -648,12 +658,16 @@ export function provePicture(
       .map((l) => l.text)
       .join(" "),
   );
-  const { judged, cut, covered, dotted, unseen } = textsInPicture(
-    o.place ?? read,
+  const first = textsInPicture(o.place ?? read, o.words, o.hidden, o.all);
+  const { judged, unseen } = first;
+  const { cut, covered, dotted, once } = secondLook(
+    first,
     o.words,
+    o.again ?? [],
     o.hidden,
     o.all,
   );
+  out.once = once;
   const gone = cut.length + covered.length + unseen.length;
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
   // are in the picture the page is the right one, and the header may then have one wrong letter in every four.
@@ -991,6 +1005,48 @@ export function textsInPicture(
     unseen: gone.filter(
       (w) => !cut.includes(w) && !cutAsRead.includes(w) && !covered.includes(w),
     ),
+  };
+}
+
+/**
+ * The cut and covered texts of one reading, held against the same picture read again at other sizes (`again`). The reader
+ * makes the same mistake each time in the same pixels, and another size gives it other pixels: a text that is whole in
+ * EVERY one of them was read wrongly the first time, and is named in `once`. A text that is cut, covered or not found in any
+ * one of them stays a finding, and without a second look every one does.
+ */
+export function secondLook(
+  first: { cut: string[]; covered: string[]; dotted: string[] },
+  words: string[],
+  again: Read[],
+  hide: string[] = [],
+  every: string[] = words,
+): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
+  const once: string[] = [];
+  const wholeInAll = (w: string): boolean =>
+    again.length > 0 &&
+    again.every((r) => {
+      const t = textsInPicture(r, [w], hide, every);
+      return (
+        t.judged.length > 0 &&
+        t.cut.length + t.covered.length + t.dotted.length + t.unseen.length ===
+          0
+      );
+    });
+  const keep = (what: string) => (w: string) => {
+    if (!wholeInAll(w)) return true;
+    once.push(`"${short(w)}" was read as ${what}`);
+    return false;
+  };
+  const cutOnce = keep("cut off");
+  return {
+    cut: first.cut.filter(cutOnce),
+    covered: first.covered.filter(keep("covered at its beginning")),
+    dotted: first.dotted.filter((d) => {
+      const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];
+      const w = words.find((x) => short(x) === of);
+      return w === undefined || cutOnce(w);
+    }),
+    once,
   };
 }
 

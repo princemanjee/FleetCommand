@@ -19,7 +19,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, shared, setShared, openOverlay, closeOverlay, run, settings, layout } from "herdr";
-import { MOD, showCenter, button, iconButton, icon, tourSizes, rememberFocus } from "./lib.js";
+import { MOD, showCenter, button, iconButton, icon, tourSizes, rememberFocus, setDemo } from "./lib.js";
 import { LEFT, RIGHT } from "./toolbar.js";
 
 const BW = 340;          // bubble width
@@ -161,7 +161,7 @@ const openTourWindow = () => openOverlay({ mod: MOD, props: { role: "tour" }, ki
 
 export function startTour() {
   if (shared("mp.tourPrevDemo") == null) setShared("mp.tourPrevDemo", Boolean(shared("mp.demo")));
-  setShared("mp.demo", true);
+  setDemo(true);
   setShared("mp.folded", []);
   setShared("mp.explorer", null); // the tree shows every section (the tour points at Projects and Machines)
   setShared("mp.chatFull", false);
@@ -182,7 +182,7 @@ export function tourGo(n) { setShared("mp.tourJump", { n, at: Date.now() }); }
 function endTour(overlay) {
   const prev = shared("mp.tourPrevDemo");
   setShared("mp.tourPrevDemo", null);
-  setShared("mp.demo", Boolean(prev));
+  setDemo(prev);
   setShared("mp.taskPanel", null);
   setShared("mp.chatPick", { name: null, at: Date.now() });
   // Land on the Dashboard (a project view without a slug showed "No project yet." even with projects).

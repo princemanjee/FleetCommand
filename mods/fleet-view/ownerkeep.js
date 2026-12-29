@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, projectListed, isHerdrSlug, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -192,7 +192,10 @@ export async function sentOk(id) {
 export function sentFailed(id, err) {
   const s = S.states.get(id);
   if (!s) return;
-  if (s.busy === LOST) s.busy = false; // it did not arrive after all, so it goes again
+  if (s.busy === LOST) { // it did not arrive after all, so it goes again
+    s.busy = false;
+    if (s.superseded === UNSURE) s.superseded = null; // takeOver's mark
+  }
   s.err = plainError(err || "not sent");
   if (!s.busy) trace(`send ${id} (${s.input.kind}): not delivered: ${s.err}`);
   changed();
@@ -231,7 +234,9 @@ export function typedLines(wheres) {
   let proofWindow = false;
   try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
   const list = [...S.states.values()]
-    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
+    // Task P30.SS2.SH1.T13: "*" is every project: the First Mate's conversation lists the lines typed into any agent's terminal.
+    // A plain Herdr space has a chat of its own, and its lines are no part of that conversation (task P30.SS1.SH1.T91).
+    .filter((s) => s.input?.kind === "terminal" && ((set.has("*") && !isHerdrSlug(s.input.where)) || set.has(String(s.input.where))) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
   TYPED.key = key;
@@ -242,11 +247,11 @@ const typedLine = (s) => ({ type: "message", from: "ty", to: String(s.input.to ?
   // One for the agent on show (chat.js sendTerminal) is typed once and never again by itself (task P30.SS2.SH4.T12).
   ...(s.input.act ? {} : { once: true }),
   // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
-  ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) });
+  ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err || s.superseded ? { failed: s.err ?? s.superseded } : { wait: "sending" }) });
 /** The owner's lines typed from the chat into the terminal of the agent `to` ({ address, name }), oldest first (task P30.SS2.SH4.T12). */
 export function terminalLines(to) {
   return [...S.states.values()]
-    .filter((s) => s.input?.kind === "terminal" && s.input.terminal === to.address && s.input.to === to.name && !s.superseded)
+    .filter((s) => s.input?.kind === "terminal" && s.input.terminal === to.address && s.input.to === to.name && (!s.superseded || s.superseded === UNSURE))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
 }
@@ -273,6 +278,9 @@ function takeOver() {
     else if (s.busy || !(s.err || s.restored)) {
       s.busy = LOST;
       s.err = UNSURE;
+      // Task P30.SS2.SH1.T13: marked in the backup too, as mateline.js does: kept in memory only, the line was typed again
+      // after a restart of the app. The line stays in the chat (typedLine says it may have arrived).
+      sentSuperseded(s.input.id, UNSURE).catch(() => {});
     }
   }
   // Task P30.SS1.SH1.T133: a line whose write had not ended was in no state, so it waited for the next start of the app. It
@@ -391,6 +399,20 @@ function backUp() {
 }
 
 // ---- sending again until it lands
+/**
+ * Why no try can ever deliver this answer: its project is a test project or no machine lists it any more. "" while one still can,
+ * and while the lists are not known (task P30.SS2.SH2.T1: an answer to a made-up project that was gone stood in red for good).
+ * The answer itself stays in the backup and the ledger.
+ */
+async function projectGone(input) {
+  const d = input.act?.decision ?? {}, name = d.spacedock ?? d.project ?? input.project;
+  let proofWindow = true;
+  try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
+  // In a proof window every project is a test project, and each answer counts.
+  if (!proofWindow && temporaryFolder(d.path)) return `${name || "its project"} is a test project in a temporary folder`;
+  if (!name) return "";
+  return (await projectListed(d.fleet ?? input.fleet ?? "local", name).catch(() => null)) === false ? `the project ${name} is no longer listed on any machine` : "";
+}
 async function resend(s) {
   const a = s.input.act;
   if (!a) return;
@@ -413,7 +435,10 @@ async function resend(s) {
       trace(`send again ${id} (decision ${a.decision?.id ?? ""}): ${err ? `not delivered: ${err}` : "delivered"}`);
       if (!err) await sentOk(id);
       else if (/already answered/i.test(err)) await sentSuperseded(id, "the decision was already answered");
-      else sentFailed(id, err);
+      else {
+        const why = await projectGone(s.input);
+        if (why) { trace(`send again ${id}: no more tries: ${why}`); await sentSuperseded(id, why); } else sentFailed(id, err);
+      }
     }
   } catch (e) {
     trace(`send again ${id}: ${String(e?.message ?? e)}`);

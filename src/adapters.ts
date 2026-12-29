@@ -1822,6 +1822,17 @@ async function selectChoice(
 }
 
 /**
+ * The one switch for Codex on Windows, off since task P30.SS1.SH1.T134: before each command its
+ * sandbox gives its own accounts read access to the owner's user folder, and the owner answered:
+ * no Codex on this PC until it works without that. Set `allowed` to true to start it again.
+ * Reading its limits and its sign-in is not a start, and stays.
+ */
+export const codexOnWindows = { allowed: false };
+
+export const CODEX_WINDOWS_REFUSAL =
+  "FleetCommand starts no Codex on Windows, because Codex there opens the user folder to its own accounts.";
+
+/**
  * Start the class in a new terminal and wait until the core reports it idle,
  * answering its trust prompts on the way; then send the first message, if any.
  * The agent keeps running: close it with closeAgent.
@@ -1832,6 +1843,14 @@ export async function launchAgent(
   opts: LaunchOptions = {},
   deps: LaunchDeps = {},
 ): Promise<Launched> {
+  // Every start passes here (dispatch, `agent launch`, a resume, a sub-agent, the watcher).
+  if (
+    !codexOnWindows.allowed &&
+    (deps.platform ?? process.platform) === "win32" &&
+    (cls.name === "codex" ||
+      /(^|[\\/])codex(\.cmd|\.exe)?$/i.test(opts.program ?? cls.program))
+  )
+    throw new AdapterError("blocked", CODEX_WINDOWS_REFUSAL);
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
   const ops = createTerminalOps(client);

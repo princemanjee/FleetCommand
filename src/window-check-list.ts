@@ -337,6 +337,12 @@ export const UNDRAWN: [
   truth?: string,
 ][] = [
   [
+    "sidebar",
+    "mp-tr-fl:*:listerr",
+    "The line that says a list could not be read, there only when a read failed",
+    "Nothing: it is a message.",
+  ],
+  [
     "decisions",
     "mp-dec-pb-*",
     '"Open task" on a planned decision',
@@ -541,20 +547,6 @@ export const UNDRAWN: [
     'It says "Click again to drop"; the second press drops the ticket.',
   ],
   [
-    "assimilationsview",
-    "mp-as-build",
-    '"Build"',
-    'The build starts, or a notice says it is "Not ready to build".',
-    "fleetctl assimilation list --json",
-  ],
-  [
-    "assimilationsview",
-    "mp-as-stop",
-    '"Stop" of an Assimilation',
-    'It says "Click again to stop"; the second press stops it.',
-    "fleetctl assimilation list --json",
-  ],
-  [
     "artifacts",
     "mp-art-convert",
     '"Convert to epics and tasks"',
@@ -747,12 +739,6 @@ export const UNDRAWN: [
     "mp-map-more-x",
     "Close the list of more on the map",
     "The list is gone.",
-  ],
-  [
-    "mapview",
-    "mp-map-blocked-x",
-    "Hide the list of the blocked on the map",
-    "The list is gone; the objects stay.",
   ],
   [
     "mapview",

@@ -18,7 +18,8 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
+import { readState, stateText as readText } from "./readstate.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -30,7 +31,7 @@ import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.j
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
-import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
+import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
@@ -44,7 +45,7 @@ import { projectsView, planGateLine } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
-import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens } from "./activity.js";
+import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
 import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
@@ -87,6 +88,20 @@ function clamp2(text, cpl) {
 // Keyboard state lives outside the instance (focus handles and row closures can't be carried over by
 // Herdr's in-place reload, which keeps instance fields): one entry per copy, rebuilt lazily.
 const KBS = new WeakMap();
+// What an agent's page says of its agent (task P30.SS2.SH2.T1): "Stopped", "Ended" and "No task in progress" only once the crew and its
+// project's plan were read; a page opened before said them of an agent at work.
+const READING_AGENT = "Reading what this agent does…";
+const agentsRead = () => demo() || everyPageRead();
+const agentWord = (p, a, live) => (live || agentsRead() ? stateText(p, a, live) : "Reading…");
+/**
+ * Whether a round over this computer's session logs ended (activity.js), whatever it found. A change of look clears the
+ * round's error and the next round comes a minute later, so a round that began and is not running counts too.
+ */
+const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err || (x?.startAt && !x.busy)); };
+/** Why the session logs are not known, or "" once a round worked. */
+const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
+/** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
+const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
 
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
@@ -212,10 +227,18 @@ export class Workspace {
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
       if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      if (v.kind === "assimilations") cx.spawn((cx) => primeAssimilations(cx));
       // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
       await livePageRead(cx);
       if (gone()) return;
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
+      // Assimilations needs neither the machines nor the projects: it is drawn before their programs answer, says itself
+      // that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
+      if (v.kind === "assimilations") {
+        if (liveUsable()) await loadAssimilations(); // memory only
+        this.loadedKey = key;
+        cx.notify();
+      }
+      const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
@@ -281,7 +304,10 @@ export class Workspace {
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
       if (v.kind === "shipslog") await loadShipsLog();
-      if (v.kind === "assimilations") { await loadAssimilations(); if (v.id) await loadAssimilation(v.id); }
+      if (v.kind === "assimilations") {
+        await loadAssimilations();
+        if (v.id) await loadAssimilation(v.id);
+      }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
       if (v.kind === "bugs") await loadBugs();
       if (gone()) return;
@@ -810,6 +836,7 @@ export class Workspace {
   // full-width sections on one left edge: Now (task, action, queue), Machine access, Recent activity (runs).
   agentPage(t, p, name, cx) {
     const a = p.agents.find((x) => x.name === name);
+    if (!a && !agentsRead()) return emptyLine(t, "mp-ag-reading", READING_AGENT);
     if (!a) return emptyLine(t, "mp-ag-gone", `${name} is not in ${p.name} any more.`, ["Open Agents", () => setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" })]);
     const f = agentFacts(this, p, a);
     const live = f.live;
@@ -891,7 +918,7 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(pill(t, stateText(p, a, live), live ? statusColor(t, live.status) : t.dim))
+            .child(pill(t, agentWord(p, a, live), live ? statusColor(t, live.status) : t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
@@ -903,8 +930,8 @@ export class Workspace {
       .child(actions);
 
     // ---- property strip: every cell the same height, label above value.
-    const tk = actTokens(p.slug, name);
-    const sum = (v) => v[0] + v[1] + v[2] + v[3];
+    const tk = actTokens(p.slug, name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    const sum =(v) => v[0] + v[1] + v[2] + v[3];
     const autoOn = p.loose ? a.autorestart === true : a.autorestart !== false;
     const cell = (id, label, content, tip, grow = true) => {
       let el = v_flex().id(id).min_w(0).h(60).px(T.pad.card).justify_center().gap(T.sp.xs)
@@ -933,8 +960,8 @@ export class Workspace {
       cell("mp-ag-p-model", "Model", f.model || f.engine, `${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${!p.loose && f.allMachines ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : "–",
-        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : "No sessions recorded yet"),
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "–" : "…",
+        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
       cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
     const per = W >= 1000 ? 6 : 3;
@@ -974,11 +1001,12 @@ export class Workspace {
         .child(div().flex_none().w(120).child(meter(t, f.cur.progress ?? 0, null, 4)))
         .child(div().flex_none().w(36).text_right().text_size(T.text.xs).text_color(t.muted).child(`${f.cur.progress ?? 0}%`))
       : h_flex().w_full().h(T.h.rowTall).px(T.pad.card).items_center().text_size(T.text.sm).text_color(t.dim)
-        .child(p.loose ? (live ? "Talking with you in the chat." : `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.`) : live ? f.task || "No task in progress." : `${stateText(p, { ...f.a, name }, live)} · no task in progress.`);
+        .child(p.loose ? (live ? "Talking with you in the chat." : agentsRead() ? `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.` : READING_AGENT)
+          : live ? f.task || agentNoTask(p, a) : agentsRead() ? `${stateText(p, { ...f.a, name }, live)} · no task in progress.` : READING_AGENT);
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : stateText(p, { ...f.a, name }, live)))
+        .child(f.now ? f.now.text : agentWord(p, { ...f.a, name }, live)))
       .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
@@ -1030,7 +1058,7 @@ export class Workspace {
         right: runs.length ? h_flex().id("mp-ag-runs-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openProjectActivity(this, p.slug, { agent: name }); cx.notify(); })
           .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).child("All runs")).child(iconEl("chevron-right", t.accent, 11)) : null }))
       .child(card(t, "mp-ag-runs").p(T.sp.xs)
-        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", "No activity yet.")))
+        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", this.eventsOf !== p.slug && !demo() ? "Reading the activity…" : chatUnread(p.slug) ?? "No activity yet.")))
         .children(runList(this, t, p, runs.slice(0, 5), { showAgent: false, idp: "mp-ag-run" })));
   }
 

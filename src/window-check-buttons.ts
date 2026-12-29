@@ -219,6 +219,8 @@ const wordsIn = (c: Capture, role?: string) =>
         !c.hidden?.includes(roleOf(p.part)),
     )
     .flatMap((p) => p.words);
+// The times of day a page shows move on by themselves: a button that did nothing passed when one did ("Mac 21:19:45").
+const CLOCK = /\b\d{1,2}:\d\d(?::\d\d)?\b/g;
 const look = (c: Capture, role: string) =>
   JSON.stringify(
     c.parts
@@ -229,7 +231,7 @@ const look = (c: Capture, role: string) =>
         p.marks ?? [],
         (p.controls ?? []).map(({ look: _colours, ...c }) => c),
       ]),
-  );
+  ).replace(CLOCK, "#");
 const pageOf = (c: Capture) =>
   c.parts.find((p) => p.part.startsWith("view "))?.part.slice(5);
 const holds = (words: string[], text: string) =>
@@ -2644,16 +2646,6 @@ const FRAME: ButtonRule[] = [
     {},
     { skip: UNDER_TOUR },
   ),
-  frame(
-    "sidebar",
-    "mp-tr-fl:*:listerr",
-    "The line that says a list could not be read",
-    "Nothing: it is a message.",
-    {},
-    {
-      skip: "it is there only when a read failed, and does nothing when pressed",
-    },
-  ),
   // ---- the notice
   frame(
     "toast",
@@ -2777,6 +2769,20 @@ const editSecret = [
   at("view", "mp-sec-edit-sample-courier-token"),
 ];
 
+/**
+ * What is chosen in a new template's form before a control in it is pressed. The first of each choice is the one a new form
+ * has, and a press on it rightly changes nothing: such a press passed only where the form was still drawn short before it.
+ */
+export const BUILDER_FIRST: Record<string, Step[]> = {
+  "mp-bld-way-*": [at("view", "mp-bld-way-describe")],
+  "mp-bld-from-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-class-*": [at("view", "mp-bld-class-codex")],
+  "mp-bld-skill-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-tool-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-scope-*": [at("view", "mp-bld-scope-fleet")],
+  "mp-bld-reset": [at("view", "mp-bld-from-builder", { wait: 3 })],
+};
+
 const DASHBOARD: ButtonRule[] = [
   opensPage(
     "dashboard",
@@ -2855,7 +2861,6 @@ const DASHBOARD: ButtonRule[] = [
     '"more" under a column of the board',
     "The Tasks of that project.",
     "project/tasks",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -2863,11 +2868,8 @@ const DASHBOARD: ButtonRule[] = [
     '"View all" over the machines',
     "The page of all machines.",
     "machines",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
-  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm", {
-    first: [at("view", "mp-dk-half", { maybe: true })],
-  }),
+  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm"),
 ];
 
 const TASKS: ButtonRule[] = [
@@ -3529,12 +3531,97 @@ const CLIPBOARD: ButtonRule[] = [
   ),
 ];
 
+const oneAssimilation = at("view", "mp-as-row-0", { wait: 3 });
 const ASSIMILATIONS: ButtonRule[] = [
   dialog(
     "assimilations",
     "mp-as-new",
     '"New Assimilation"',
     "The form for one.",
+  ),
+  choice(
+    "assimilations",
+    "mp-as-row-0",
+    "The row of the Assimilation",
+    "Its own page: what to understand, and that it stops after the findings.",
+    {
+      page: "assimilations",
+      shows: ["What to understand", "None: it stops after the findings."],
+      at: "view",
+    },
+    { wait: 3 },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-row-0-s0",
+    "The Species on that row",
+    "The Assimilation's page at that Species: its program, and no report yet.",
+    {
+      page: "assimilations",
+      shows: ["Program", "No report yet: the Scan writes it"],
+      at: "view",
+    },
+    { wait: 3 },
+  ),
+  // The page of that Assimilation, opened from its row.
+  on("assimilations")(
+    "view",
+    "mp-as-build",
+    '"Build" while its Scan runs',
+    'A notice says "Not ready to build"; nothing starts.',
+    { shows: ["Not ready to build"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-stop",
+    '"Stop" of the Assimilation',
+    'It becomes "Click again to stop"; nothing is stopped yet.',
+    {
+      at: "view",
+      shows: ["Click again to stop"],
+      fleetctl: {
+        args: ["assimilation", "list", "--json"],
+        has: '"Scanning"',
+      },
+    },
+    { first: [oneAssimilation] },
+  ),
+  on("assimilations")(
+    "view",
+    "mp-as-tab-species:old-shop",
+    "The tab of the Species, which is open already",
+    "It stays: the program, and no report yet.",
+    {
+      page: "assimilations/species:old-shop",
+      at: "view",
+      shows: ["No report yet: the Scan writes it"],
+    },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-grilling",
+    'The tab "Grilling"',
+    "It says when the grilling starts, or that there is none.",
+    { at: "view", shows: ["Grilling starts once every Scan's findings"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-spec",
+    'The tab "Spec"',
+    "It says that there is no spec yet.",
+    { at: "view", shows: ["No spec yet"] },
+    { first: [oneAssimilation] },
+  ),
+  choice(
+    "assimilations",
+    "mp-as-tab-tickets",
+    'The tab "Tickets"',
+    "It says that there are no tickets yet.",
+    { at: "view", shows: ["No tickets yet"] },
+    { first: [oneAssimilation] },
   ),
 ];
 
@@ -4126,6 +4213,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
       { page: "map" },
     ],
     [
+      "mp-map-blocked-x",
+      "The × of the blocked Tasks, or of the line that nothing is blocked",
+      "The list, or the line, is gone.",
+      // A second press on the nebula would close what the first one opened.
+      [at("view", "Ion Nebula: task blocked*", { unless: "mp-map-blocked-x" })],
+    ],
+    [
       "mp-map-legend-x",
       "The × of the legend",
       "The legend is folded.",
@@ -4411,7 +4505,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A Task on the board",
     "Its project's Tasks open, with the Task beside them.",
     { page: "project" },
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -4419,7 +4512,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A machine in the list",
     "Its own page.",
     "vm",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   choice(
     "dashboard",
@@ -4428,12 +4520,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "Everything is listed again.",
     { at: "view", shows: [ASK_STAGING] },
     { first: [at("view", "mp-dk-c-done")] },
-  ),
-  choice(
-    "dashboard",
-    "mp-dk-half",
-    '"Show the rest of this page"',
-    "The lower half: the board and the machines.",
   ),
   on("tasks")(
     "view",
@@ -4987,6 +5073,39 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The page of the Assimilations.",
     { page: "assimilations" },
   ),
+  // The Map reads no Assimilation itself: its cube is there once their page has read them.
+  on("map")(
+    "view",
+    "mp-map-cube-0-c",
+    "The cube of one Assimilation",
+    "That Assimilation's own page.",
+    { page: "assimilations", shows: ["What to understand"], at: "view" },
+    {
+      first: [
+        at("sidebar", "mp-act-assimilations", { wait: 5 }),
+        at("sidebar", "mp-act-map", { wait: 2 }),
+      ],
+      wait: 3,
+    },
+  ),
+  on("map")(
+    "view",
+    "mp-map-cube-0-s0",
+    "The sphere of its Species",
+    "The Assimilation's page at that Species.",
+    {
+      page: "assimilations",
+      shows: ["No report yet: the Scan writes it"],
+      at: "view",
+    },
+    {
+      first: [
+        at("sidebar", "mp-act-assimilations", { wait: 5 }),
+        at("sidebar", "mp-act-map", { wait: 2 }),
+      ],
+      wait: 3,
+    },
+  ),
   choice(
     "map",
     "Ion Nebula: task blocked*",
@@ -5294,7 +5413,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       what,
       see,
       {},
-      { first: [at("view", "mp-tpl-new")] },
+      { first: [at("view", "mp-tpl-new"), ...(BUILDER_FIRST[name] ?? [])] },
     ),
   ),
   ...many("templates", "view", [

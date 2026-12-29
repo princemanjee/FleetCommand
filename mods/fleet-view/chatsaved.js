@@ -38,7 +38,10 @@ export function sharedSaved(slug) {
     return null;
   }
 }
-const MAIN = new Set(["ty", "first-mate", "director", "orchestrator"]);
+const MAINSET = new Set(["ty", "first-mate", "director", "orchestrator"]);
+// Task P30.SS2.SH1.T13: a voice is the same whatever its case ("Orchestrator", as chat.js sameName reads it): its lines were
+// counted among the others' and the oldest of them dropped from the saved list first.
+const MAIN = { has: (from) => MAINSET.has(String(from ?? "").toLowerCase()) };
 const CHAT_TYPES =new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;

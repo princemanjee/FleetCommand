@@ -243,11 +243,32 @@ export function pagesFor(o: {
       readings: [
         {
           what: "Assimilations, in the page",
-          find: /^(\d+) Assimilations? on every machine$/,
+          find: /^(\d+) Assimilations? on (?:every machine|the machines read)$/,
           truth: ["assimilations"],
         },
+        {
+          what: "Assimilations, in the header",
+          in: "header",
+          find: /^(\d+) on (?:every machine|the machines read)$/,
+          truth: ["assimilations"],
+        },
+        {
+          what: "Assimilations that are scanning",
+          find: /^Scanning (\d+)$/,
+          truth: ["assimilationsScanning"],
+        },
+        {
+          what: "Species of the Assimilation",
+          find: /^sample-docs · This fleet · (\d+) Species$/,
+          truth: ["assimilationSpecies"],
+        },
       ],
-      none: [{ text: /^No Assimilation yet/, truth: "assimilations" }],
+      none: [
+        {
+          text: /^No Assimilation (?:yet|on the machines read)/,
+          truth: "assimilations",
+        },
+      ],
     },
     {
       id: "machines",
@@ -535,6 +556,19 @@ const FIXED_ON: Record<string, RegExp[]> = {
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  // The caps the driver wrote into the charter, and how many run by the list of agents.
+  limits: [
+    ["Claude Code", "{now:claude-code} running of {cap:claude-code}"],
+    ["opus", "{now:claude-code.opus} running of {cap:claude-code.opus}"],
+    ["sonnet", "{now:claude-code.sonnet} running of {cap:claude-code.sonnet}"],
+    ["Codex", "{now:codex} running of {cap:codex}"],
+    ["OpenCode", "{now:opencode} running of {cap:opencode}"],
+  ],
+  "machine-settings": [
+    ["{cloudHere} running now of {cloudMostHere}", "Cloud agents"],
+    ["{localHere} running now of {localMostHere}", "Local agents"],
+    ["{cloudHere} cloud agents", "{localHere} local agents"],
+  ],
   dashboard: [
     SINCE,
     [
@@ -563,7 +597,7 @@ const LINES: Record<string, string[][]> = {
     [
       "Open tasks",
       "{plan:open@all}",
-      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog · read {*}",
+      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog",
     ],
     ["To Do", "{status:todo@all}"],
     ["In Progress", "{status:doing@all}"],
@@ -667,7 +701,11 @@ const LINES: Record<string, string[][]> = {
     SINCE,
     ["session-log tokens", `~${usd("spendAll")}`],
     [`~${usd("spendAll")} · estimate at API list price, not what was paid`],
-    ["Spend today", "*", usd("routerToday")],
+    [
+      "Spend today",
+      "{routerDay} UTC · through StarFleet Command",
+      usd("routerToday"),
+    ],
     ["{routerRequests} requests · {routerIn} in · {routerOut} out"],
     ["P1.SS2.SH1", usd("router:P1.SS2.SH1")],
     ["P1.SS1.SH1", usd("router:P1.SS1.SH1")],

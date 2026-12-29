@@ -48,9 +48,13 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(spend.spendTile(st).value).toBe("$1.50");
     expect(spend.spendWeek(st)).toEqual({
       value: "$123",
-      sub: "2026-11-21 to 2026-11-27 · 40 requests",
+      // The gateway's days are UTC's, and in the evening here that is tomorrow: the line says so.
+      sub: "21–27 Nov UTC · 40 requests",
       tone: "ok",
     });
+    expect(spend.spendMonth(st).sub).toBe("1–27 Nov UTC · 90 requests");
+    expect(spend.utcSpan("2026-11-28", "2026-12-04")).toBe("28 Nov–4 Dec UTC");
+    expect(spend.utcSpan("2026-12-01", "2026-12-01")).toBe("1 Dec UTC");
     expect(spend.spendMonth(st).value).toBe("$457");
     expect(spend.moneyLine(st, { hist: null })).toBe(
       "$1.50 TODAY · $123 THIS WEEK · $457 THIS MONTH",

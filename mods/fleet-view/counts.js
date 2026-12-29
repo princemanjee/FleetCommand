@@ -414,11 +414,13 @@ export function placeOf(events, e) {
   return x.byId.get(e.id) ?? -1;
 }
 
+const doneIdsOf = (e) => [e.id, e.legacy, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
+/** Every mark that says event `e` is done: what isMarkedDone looks for. */
+export const markIds = (e, keys = []) => (e ? doneIdsOf(e).flatMap((id) => [id, ...keys.filter(Boolean).map((k) => `${k}:${id}`)]) : []);
 /** Whether a mailbox done Set marks event `e` done (by bare id, legacy id, thread, approvalId, hold, or `<key>:<id>`). */
 export function isMarkedDone(e, done, keys = []) {
   if (!e || !done || !done.size) return false;
-  const ids = [e.id, e.legacy, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
-  for (const id of ids) {
+  for (const id of doneIdsOf(e)) {
     if (done.has(id)) return true;
     for (const k of keys) {
       if (k && done.has(`${k}:${id}`)) return true;

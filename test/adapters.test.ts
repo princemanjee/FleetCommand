@@ -28,7 +28,10 @@ import { runAgentCommand } from "../src/agent-cli.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+
+allowCodexOnWindows();
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-harness.mjs");
 

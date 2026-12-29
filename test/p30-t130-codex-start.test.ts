@@ -29,8 +29,10 @@ import {
   AdapterError,
   buildArgv,
   CLASS_LABEL,
+  CODEX_WINDOWS_REFUSAL,
   closeAgent,
   codexDispatchClass,
+  codexOnWindows,
   findShipClass,
   launchAgent,
   type ShipClass,
@@ -59,7 +61,11 @@ import {
   requirePlan,
 } from "../src/plan-store.ts";
 import { teardownTask } from "../src/teardown.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+
+// What a start does once the switch is on again; the live proof below runs no Codex while it is off.
+allowCodexOnWindows();
 
 setDefaultTimeout(120_000);
 
@@ -767,6 +773,35 @@ describe("an order sent at once comes after the brief, never inside it", () => {
         "Supervisor order right after dispatch",
       );
       expect(sentToTerminal[0]).not.toContain(`Commander's brief: ${TASK}`);
+    },
+  );
+});
+
+describe("the switch off, as it ships (task P30.SS1.SH1.T134)", () => {
+  test.skipIf(notWindows)(
+    "dispatch of Codex on Windows is refused with the sentence, runs nothing and leaves no Berth",
+    async () => {
+      const repo = await sampleRepo();
+      const methods: string[] = [];
+      const client = {
+        call: (async (method: string) => {
+          methods.push(method);
+          return method === "terminal.list"
+            ? { terminals: [], hidden_finished: 0, machines: [] }
+            : {};
+        }) as never,
+      };
+      codexOnWindows.allowed = false;
+      const err = await dispatchTask(
+        client,
+        { task: TASK, repo, kind: "build", shipClass: findShipClass("codex") },
+        { platform: "win32", home: base, ledger: LEDGER, ...noSleep },
+      ).catch((e: unknown) => e);
+      codexOnWindows.allowed = true;
+
+      expect((err as DispatchError).message).toContain(CODEX_WINDOWS_REFUSAL);
+      expect(methods).not.toContain("terminal.run");
+      expect(listBerths(repo, { home: base })).toEqual([]);
     },
   );
 });

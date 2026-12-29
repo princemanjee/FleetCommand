@@ -17,7 +17,8 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
-import { pause, planHolds, planOld } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
+import { readState, stateLine } from "./readstate.js";
 
 const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -95,25 +96,27 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
 }
 async function spacedockPlans() {
   const out = [];
-  const sds = (await listProjects().catch(() => [])).filter((sd) => sd && !sd.loose && sd.path);
+  // A list that cannot be read fails the whole read (loadArtifacts says why): an empty one here said "No plans yet".
+  const sds = arr(await listProjects()).filter((sd) => sd && !sd.loose && sd.path);
   const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
   const home = (await fleetData().catch(() => null))?.planHome ?? null; // `plan home --json` (task P10.SS1.SH1.T83)
   for (const one of onePlanCopies(sds, { choices, home })) {
-    let used = one;
-    let plan = (await spacedockData(one.sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
+    let used = one, err = null; // why a copy could not be read, for a plan no copy gave
+    const planOf = async (sd) => { try { return (await spacedockData(sd))?.plan; } catch (e) { err ??= e; return null; } };
+    let plan = await planOf(one.sd); // the spacedock's snapshot (plan task 157)
     // Task P10.SS1.SH1.T92: every registered project is listed. When the home's copy has no plan (the PC's OmniRoute,
     // whose plan is the Mac's), the next real copy's plan is shown, in the same order on every machine; a project
     // with no plan anywhere is listed with none, never left out.
     if (!Array.isArray(plan))
       for (const a of one.alt ?? []) {
-        const p2 = (await spacedockData(a.sd).catch(() => null))?.plan;
+        const p2 = await planOf(a.sd);
         if (!Array.isArray(p2)) continue;
         plan = p2;
         used = { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] };
         break;
       }
     const kept = heldPlan(planCtx(used.sd)?.key, arr(plan));
-    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used, planHolds(used.sd, plan)), gone: kept.gone });
+    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used, planHolds(used.sd, plan)), gone: kept.gone, err: Array.isArray(plan) ? null : err });
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -146,8 +149,9 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
     // Laid out and counted here, a plan at a time, not in the first draw of one (task P30.SS1.SH1.T101).
     for (const a of plans) if (arr(a.body?.tree).length) { await pause(1); mapFacts(treeOf(a.ctx?.key ?? null, a.body.tree, planSort())); }
     A.list = [...plans, ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
+    A.err = null;
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
-  } catch {}
+  } catch (e) { A.err = e; } // the plans of before stay, and the page says why no newer ones are here
   // An early empty read (before spacedocks loaded) retries in 5 s instead of staying empty for a minute.
   A.at = A.list.length ? Date.now() : Date.now() - EVERY + 5000; A.busy = 0;
 }
@@ -209,7 +213,10 @@ export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function planGo(id, pick) {
   if (!A.at) await loadArtifacts();
   const want = String(id ?? "").trim();
-  const a = A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  const holder = () => A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  // "Not in any plan" only once the plans are read whole: while one is here in part it is waited for (task P30.SS2.SH2.T1).
+  for (const end = Date.now() + PICK_WAIT_MS; !holder() && !plansWhole() && Date.now() < end; ) { await pause(300); await loadArtifacts(true, 1000); }
+  const a = holder();
   if (!a) return false;
   const items = arr(a.body.tree);
   const byId = new Map(items.map((x) => [x.id, x]));
@@ -656,7 +663,15 @@ export function artifactSourceLabel(a, project, own) {
 }
 
 // Whether there is no plan to show: only once the plans were read.
-export const plansNone = () => !A.list.length && Boolean(A.at) && !A.unread && everyPageRead();
+export const plansNone = () => plansState().is === "empty";
+/** How far the list of plans is read. */
+export const plansState = () => readState({ done: Boolean(A.at) && !A.unread && everyPageRead() && !(A.err && !A.list.length), n: A.list.length, err: A.err });
+const PLANS = { what: "the plans", none: "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." };
+/** How long a pick waits for the plans that are here in part. */
+const PICK_WAIT_MS = 6000;
+const plansWhole = () => Boolean(A.at) && !A.unread && !A.list.some((x) => x.part);
+/** How far the breakdown of `a` is read, of which `n` rows are here. */
+const breakdownState = (a, body, n, part) => readState({ done: !part && !(body.loading && !body.at) && !body.err && !a.err, n, err: body.err ?? a.err });
 
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
@@ -664,7 +679,7 @@ export function artifactsView(ws, t, cx) {
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, plansNone() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
+  if (!list.length) return stateLine(t, plansState(), PLANS);
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);
@@ -682,7 +697,7 @@ export function artifactsView(ws, t, cx) {
     .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
     .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown"].filter(Boolean).join(" · ")));
+      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
@@ -694,7 +709,7 @@ export function artifactsView(ws, t, cx) {
   const file = short ? fullPlan(a.ctx.key) : null;
   const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
-  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : PART) : null;
+  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
   // Its text only for the Plan tab, the one that shows it.
   if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
   // In a narrow page (the LCARS look's always is) the list of plans stands over the plan, not beside it: the rows and the Map
@@ -705,7 +720,7 @@ export function artifactsView(ws, t, cx) {
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).held : [],
     readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
-  const n = tree.length;
+  const n = tree.length, st = breakdownState(a, body, n, part);
   const busy = A.converting === a.key;
   const doConvert = (_e, cx) => {
     if (busy) return;
@@ -718,7 +733,11 @@ export function artifactsView(ws, t, cx) {
   };
   const tab = (key, label) => div().id(`mp-art-tab-${key}`).px(T.sp.md).h(T.h.btnSm).rounded(T.r.ctrl).cursor_pointer().text_size(T.text.sm).font_medium()
     .when(A.tab === key, (el) => el.bg(t.hover).text_color(t.foreground)).when(A.tab !== key, (el) => el.text_color(t.muted))
-    .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => { A.tab = key; cx.notify(); });
+    .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => {
+      A.tab = key; A.vat = Date.now();
+      setShared("mp.view", { ...view(), tab: key, at: A.vat }); // a restart keeps the view: the page opened on Plan again
+      cx.notify();
+    });
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
@@ -732,16 +751,18 @@ export function artifactsView(ws, t, cx) {
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
         : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
-    .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
-    .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
+    .when(Boolean(A.err), (el) => el.child(empty(t, `The plans could not be read again: ${String(A.err?.message ?? A.err)}. These are the last ones read.`)))
+    .when(st.is === "failed" || (st.is === "reading" && !part), (el) => el.child(stateLine(t, st, { what: st.is === "failed" ? "this plan" : "this report" })))
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
-    .when(!body.err && !body.loading && n === 0 && !part, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
+    .when(!a.spacedock && st.is === "empty", (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
     .when(!body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
     .when(!body.err && A.tab === "map" && n > 0 && !part, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
     .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, words, edit)
-      : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
+    .when(A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
+    .when(A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(A.tab === "tree" && st.is === "empty", (el) => el.child(empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")))
+    .when(A.tab === "map" && Boolean(a.spacedock) && st.is === "empty" && !extra.held.length, (el) => el.child(empty(t, "This plan has no items yet, so there is no map.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item))
     .when(!wide, (el) => el.on_size_change((size, cx) => {
       const h = Math.round(size.height / (settings().zoom || 1)), moved = Math.abs(h - (A.sideH ?? 0)) > 100;
