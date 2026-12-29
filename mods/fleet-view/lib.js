@@ -2033,6 +2033,24 @@ export function projectsBuildLost() {
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
 /** Whether the store names any project, built into the list or not yet: an empty list is then not "none" (task P30.SS1.SH1.T60). */
 export const liveHasProjects = () => LIVE.values.keys("spacedocks").some((k) => k.endsWith(".listing"));
+/**
+ * Whether any machine lists a project of this name: true, false, or null while that is not known (task P30.SS2.SH2.T1). It is
+ * known only from lists that were read: the live values once they are in and `fleet`'s machine lists some project there, else
+ * every machine's own answer. A list that failed, is late or is empty says nothing.
+ */
+export async function projectListed(fleet, name) {
+  const same = (n) => String(n ?? "").trim().toLowerCase() === String(name ?? "").trim().toLowerCase();
+  if (!String(name ?? "").trim() || demo()) return null;
+  if (liveListed() || liveUsable()) {
+    const lists = LIVE.values.entries("spacedocks").map(([k, v]) => ({ at: liveSplitKey(k), v })).filter((x) => x.at?.id === "listing");
+    if (lists.some((x) => same(x.v?.name) || same(x.at.spacedock))) return true;
+    const m = isLocalFleet(fleet) ? LIVE.here : liveToken(String(fleet));
+    return LIVE.state?.phase === "live" && liveBaseReady() && lists.some((x) => x.at.machine === m) ? false : null;
+  }
+  const groups = arr(await listSpacedockGroups().catch(() => null));
+  if (groups.some((g) => arr(g.spacedocks).some((p) => same(p.name)))) return true;
+  return groups.length && groups.every((g) => g.ok) && groups.some((g) => (isLocalFleet(fleet) ? g.local : g.fleet === fleet) && arr(g.spacedocks).length) ? false : null;
+}
 /** How the last stepwise build went: { ms, slices, longest, at }. */
 export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
 /**

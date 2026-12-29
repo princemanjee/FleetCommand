@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
+import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, isMarkedDone, markIds, replyThread, provedForOwner } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { asksForYes } from "./onechat.js";
 import { T } from "./tokens.js";
@@ -239,14 +239,29 @@ export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp
 
 const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
 const itemKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
+// One set of all marks, made again only when a mark changed (task P30.SS2.SH2.T1): it was made for every item, several times a
+// draw, and with 771 marks Herdr cut the page off. Herdr hands out a new copy of a shared value at each read, so it is read
+// once a turn (`marksDue` ends that at the page's draw) and its words are compared.
+const MARKS = { own: null, words: null, set: null, fresh: false, made: 0 };
+const marksDue = () => { MARKS.fresh = false; };
+/** How often the set of marks was made (the test of its cost). */
+export const marksMade = () => MARKS.made;
 const doneSetNow = () => {
+  if (MARKS.fresh && MARKS.own === S.done) return MARKS.set;
   const s = shared("mp.mailboxDone");
-  return Array.isArray(s) && s.length ? new Set([...S.done, ...s]) : S.done;
+  const words = Array.isArray(s) ? s.join("\n") : "";
+  if (MARKS.own !== S.done || MARKS.words !== words) {
+    MARKS.own = S.done; MARKS.words = words; MARKS.made++;
+    MARKS.set = words ? new Set([...S.done, ...s]) : S.done;
+  }
+  MARKS.fresh = true;
+  Promise.resolve().then(marksDue);
+  return MARKS.set;
 };
 const isDone = (it) => it.auto || isMarkedDone(it, doneSetNow(), itemKeys(it));
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
-const countOpen = () => S.items.filter(isOpen).length;
+export const stateForTest = () => S;
 const isNeeded = (it) => isOpen(it) && waitsOnYou(it); // counts.js needsYouItems, on this page's own marks
 const countNeeds = () => S.items.filter(isNeeded).length;
 // Importance order (Linear groups / Superhuman split inbox): what blocks an agent first, FYI last.
@@ -271,7 +286,9 @@ const slimProj = (p) => p && {
 /** The saved form of a load's result (pure): { at, items, done, snooze }. */
 export function compactMailbox(r, at = new Date()) {
   const items = (r?.items ?? []).slice(0, SAVED_ITEMS).map((it) => ({ ...it, text: String(it.text ?? "").slice(0, SAVED_TEXT), proj: slimProj(it.proj) }));
-  const done = [...(r?.doneIds ?? [])].filter((id) => items.some((it) => isMarkedDone(it, new Set([id]), itemKeys(it))));
+  // Every mark that would say an item is done, once: each mark was held against each item, 600,000 looks for 3000 marks.
+  const saying = new Set(items.flatMap((it) => markIds(it, itemKeys(it))));
+  const done = [...(r?.doneIds ?? [])].filter((id) => saying.has(id));
   return { at: at.toISOString(), items, done, snooze: r?.snooze ?? {} };
 }
 /** The saved list as the page's state, or null. */
@@ -315,6 +332,7 @@ function refresh(cx) {
   });
 }
 function setDone(cx, it, on) {
+  S.done = new Set(S.done); // a new one: doneSetNow knows by it that a mark changed
   if (on) S.done.add(it.id); else S.done.delete(it.id);
   if (S.replyId === it.id) S.replyId = null;
   if (S.snoozeId === it.id) S.snoozeId = null;
@@ -589,12 +607,18 @@ export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
   if (!busy(S) && now() - S.at > 3000) refresh(cx);
-  const openN = countOpen(), needsN = countNeeds();
+  // Where each item stands, looked up once a draw: five counts each asked it again (task P30.SS2.SH2.T1).
+  marksDue();
+  const at = new Map(S.items.map((it) => {
+    const done = isDone(it), snoozed = !done && Boolean(snoozedUntil(it));
+    return [it, { done, snoozed, open: !done && !snoozed, needs: !done && !snoozed && waitsOnYou(it) }];
+  }));
+  const countOf = (k) => S.items.filter((it) => at.get(it)[k]).length;
+  const openN = countOf("open"), needsN = countOf("needs");
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
   if (S.at > 0 && !S.failed) publishCount(needsN);
   const decN = shared("mp.decisions")?.old ? 0 : shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
-  const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
-  const doneN = S.items.filter(isDone).length;
+  const snoozedN = countOf("snoozed"), doneN = countOf("done");
   // A nought is said only of what was read: until then, and when the read failed, a dash and no "nothing" (task P30.SS2.SH4.T6).
   const read = S.at > 0 && !S.failed, count = (n) => (read || n ? n : "–");
   const orNone = (n) => n || (read && needsYouNow() !== null ? 0 : "–");
@@ -603,7 +627,7 @@ export function mailboxView(ws, t, cx) {
   const withDecisions = (S.filter === "needs" || S.filter === "open") && decN > 0;
   const unread = S.failed ? `The mailbox could not be read, so what waits for you is not known. ${S.okAt ? `The last good read is ${asOfText(S.okAt)}.` : "No read has worked since this window opened."} The page tries again by itself.`
     : S.filter === "needs" && needsAll === "–" ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
-  const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
+  const match = (x) => at.get(x)[["needs", "open", "snoozed"].includes(S.filter) ? S.filter : "done"];
   const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
   const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
   if (groups.length) traceFirstMailbox(shown.length, S.asOf ? "saved" : "load");

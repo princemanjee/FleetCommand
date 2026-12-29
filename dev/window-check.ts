@@ -2231,6 +2231,8 @@ local_allowed = false
       workingShop: state("working", inShop),
       online: 2,
       needYou: holds.length + state("blocked"),
+      // All that is open for the owner: what needs them, and the one message that wants no answer ("The install notes …").
+      mailOpen: holds.length + state("blocked") + 1,
       // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
       unseen: [shop, docs, site]
         .flatMap((p) => readPlan(p)?.items ?? [])

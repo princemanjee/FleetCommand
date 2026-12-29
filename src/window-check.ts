@@ -691,7 +691,7 @@ export const UNDER: Record<string, string> = {
   "view machines:All": "machines",
   "view machines:Online": "online",
   "view project/machines:Machines": "machines",
-  "view mailbox:All open": "needYou",
+  "view mailbox:All open": "mailOpen",
   "view mailbox:Questions": "blocked",
   "view bugs:Fixing": "bugsFixing",
   "view bugs:Closed": "bugsClosed",

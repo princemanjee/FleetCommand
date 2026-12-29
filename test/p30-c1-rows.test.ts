@@ -106,6 +106,89 @@ describe("a row says what it is about", () => {
     sharedStore.delete("mp.decisions");
   });
 
+  // Herdr ends a draw after about 50 ms. With 771 marks the page was cut off, for each item made its own set of all marks.
+  describe("with 3000 marks and 1000 items", () => {
+    const proj = { slug: "local:Shop", name: "Shop", fleet: "local" };
+    const items = [...Array(1000).keys()].map((i) => ({
+      id: `local:Shop:r${i}`,
+      slug: proj.slug,
+      proj: { ...proj, local: true, agents: [], tasks: [] },
+      kind: "ask",
+      from: "first-mate",
+      text: `May I do step ${i}?`,
+      ts: "2026-12-28T10:00:00.000Z",
+    }));
+    // The first 990 items are done; the other marks are of messages long gone.
+    const marks = [...Array(3000).keys()].map((i) =>
+      i < 990 ? `local:Shop:r${i}` : `local:Shop:old${i}`,
+    );
+    const quickest = (f: () => void) => {
+      const took = [...Array(5)].map(() => {
+        const t0 = performance.now();
+        f();
+        return performance.now() - t0;
+      });
+      return Math.min(...took);
+    };
+
+    it("the page counts right, under 50 ms, and makes its set of marks once", () => {
+      const S = mailbox.stateForTest();
+      const was = { ...S };
+      Object.assign(S, {
+        items,
+        done: new Set(marks),
+        snooze: { [items[995]?.id as string]: "2099-01-01T00:00:00Z" },
+        at: Date.now(),
+        filter: "needs",
+        failed: false,
+      });
+      // The shared list holds the last 500.
+      sharedStore.set("mp.mailboxDone", marks.slice(-500));
+      const quiet = {
+        spawn: () => ({ is_done: () => false }),
+        notify: () => {},
+      };
+      let root: unknown;
+      const draw = () => {
+        root = mailbox.mailboxView(
+          { navMark: (e: unknown) => e },
+          theme,
+          quiet,
+        );
+      };
+      const made = mailbox.marksMade();
+      const ms = quickest(draw);
+      const chip = (id: string) =>
+        all(all(root).find((e) => arg(e, "id") === id)).map((e) =>
+          arg(e, "child"),
+        );
+      expect(chip("mp-mb-f-needs")).toContain("9");
+      expect(chip("mp-mb-f-snoozed")).toContain("1");
+      expect(chip("mp-mb-f-done")).toContain("990");
+      expect(ms).toBeLessThan(50);
+      expect(mailbox.marksMade() - made).toBe(1);
+      // A mark that comes is seen at the next draw.
+      sharedStore.set("mp.mailboxDone", [
+        ...marks.slice(-499),
+        items[999]?.id as string,
+      ]);
+      draw();
+      expect(chip("mp-mb-f-done")).toContain("991");
+      Object.assign(S, was);
+      sharedStore.delete("mp.mailboxDone");
+    });
+
+    it("its saved list is made under 50 ms and keeps the marks of its items", () => {
+      const r = { items, doneIds: new Set(marks), snooze: {} };
+      let c: Mod;
+      const ms = quickest(() => {
+        c = mailbox.compactMailbox(r, new Date());
+      });
+      expect(c.done).toEqual(marks.slice(0, 200));
+      expect(ms).toBeLessThan(50);
+    });
+  });
+
   it("the marked snippet shows its pencil and cross, and no other does", () => {
     const clip = (id: string) => ({ id, title: id, text: id, kind: "note" });
     const ws = {
