@@ -241,6 +241,37 @@ function measured(dir: string): void {
     ],
   ]);
 
+  // The Overview's sections and the Projects page's cards, each by itself.
+  change("views.js", [
+    [
+      "  drawTook(ms);",
+      "  drawTook(ms);\n  globalThis.__tm = (k, f) => { const a = Date.now(), r = f(); ((globalThis.__t3 ??= {})[k] ??= []).push(Date.now() - a); return r; };",
+    ],
+  ]);
+  const piece = (file: string, code: string, name: string) =>
+    change(file, [
+      [code, `(globalThis.__tm ?? ((_, f) => f()))("${name}", () => ${code})`],
+    ]);
+  for (const [code, name] of [
+    ['moneyStrip(t, "mp-ov-money", this.rcx)', "overview: money"],
+    ["this.kpis(t, p)", "overview: kpis"],
+    ["this.todayCard(t, p)", "overview: today"],
+    ["agentsSummary(this, t, p)", "overview: agents"],
+    ["activitySection(this, t, p)", "overview: activity"],
+  ] as const)
+    piece("workspace.js", code, name);
+  change("projectsview.js", [
+    [
+      "const cards = cardsNow();",
+      'const cards = (globalThis.__tm ?? ((_, f) => f()))("projects: work out", () => cardsNow());',
+    ],
+  ]);
+  piece(
+    "projectsview.js",
+    "cards.rows.map((r) => projectCard(t, r))",
+    "projects: cards",
+  );
+
   // What the Dashboard and its frame did, and when (--charts).
   const t5 = (what: string) =>
     `(globalThis.__t5 ??= []).push([Date.now() % 1000000, ${what}]);`;
