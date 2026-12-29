@@ -18,6 +18,8 @@ import {
   commandLinesProc,
   isDescendant,
   sampleParents,
+  type StartedOf,
+  startedOnSystem,
 } from "./process-tree.ts";
 
 /** What a test run gives the programs it starts: `<its process id>|<its test file>`. */
@@ -162,12 +164,20 @@ export function testAbove(
   pid: number = process.pid,
   parents: () => Map<number, number> | undefined = sampleParents,
   commands: (pids: number[]) => Map<number, string> = commandLines,
+  startedOf: StartedOf = startedOnSystem,
 ): string | null {
   const tree = parents();
   const pids: number[] = [];
+  let child = pid;
   let at = tree?.get(pid);
   while (at !== undefined && at > 0 && !pids.includes(at)) {
+    // A parent that started after its child is a reused number, not a parent (Windows keeps the number of an ended one).
+    const born = startedOf(child);
+    const parentBorn = startedOf(at);
+    if (born !== undefined && parentBorn !== undefined && parentBorn > born)
+      break;
     pids.push(at);
+    child = at;
     at = tree?.get(at);
   }
   if (pids.length === 0) return null;
