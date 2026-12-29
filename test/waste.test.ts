@@ -406,6 +406,34 @@ describe("day-first headings and the log's own total (P30.SS2.SH3.T4)", () => {
     });
   });
 
+  // Task P30.SS2.SH2.T4: a time in brackets or after a comma was not read, so an older failure of that day was the newest.
+  it("reads a time in brackets or after a comma, alone or from-to, and leaves it out of the project", () => {
+    for (const [heading, date] of [
+      ["2026-12-29 (03:31 to 03:49), Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 (3:31), Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29, 03:31, Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 03:31-03:49, Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026, 03:31 to 03:49, Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026 (03:31 to 03:49), Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026 03:31: Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 (third time), Harbor shop, late", "2026-12-29"],
+    ] as const) {
+      const r = parseWaste(
+        `# Part 1. Log\n\n## ${heading}\n- Est. cost: $4\n\n## 2026-12-29 02:33, Old, early\n- Est. cost: $2\n`,
+      );
+      const e = r.entries[0];
+      expect([heading, e?.date]).toEqual([heading, date]);
+      if (date.length > 10) {
+        expect([heading, r.newest?.title]).toEqual([heading, "late"]);
+        expect([heading, e?.project]).toEqual([heading, "Harbor shop"]);
+      }
+    }
+    expect(splitHeading("Harbor shop (2026-12-29 03:31), late")).toEqual({
+      project: "Harbor shop ()",
+      title: "late",
+    });
+  });
+
   it("the plain line prints the log's total first and names the sum of the entries", async () => {
     const base = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-waste2-")));
     try {

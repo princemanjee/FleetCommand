@@ -133,7 +133,9 @@ export function drawParts(host, cx, now = Date.now()) {
   let ms = 0;
   for (const p of [...host.queue].sort((a, b) => Number(b.frame) - Number(a.frame))) {
     if (p.notBefore > now) continue;
-    const cost = p.ms || 5;
+    // First pictures come in one frame, each in its own time: by eight a frame a page of twenty panels stood half empty for
+    // three frames, and a window nobody sees draws a frame only when a picture is asked for (task P30.SS2.SH2.T4).
+    const cost = p.ms || (p.front < 0 ? 1 : 5);
     if (ms > 0 && ms + cost > FRAME_MS) break;
     ms += cost;
     host.queue.delete(p);
