@@ -13,12 +13,6 @@
   },
   {
     "page": "frame",
-    "part": "draws",
-    "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
-    "task": "P30.SS2.SH2.T5"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-chat-to-terminal\" (The \"To\" button of the agent whose terminal is open) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -258,12 +252,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-overview",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "project-plan",
     "part": "view project/plan",
     "text": "a number in the page (project/plan) with no expected value: \"# columns, scroll sideways for all: Backlog # · To Do # · In Progress # · Review # · Blocked # · Done #\"",
@@ -333,12 +321,6 @@
     "page": "project-plan",
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "\"mp-plan-more-*\" (\"more\" under a column) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
   },
   {
@@ -675,12 +657,6 @@
     "page": "artifacts",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -1308,12 +1284,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-board@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "project-tasks@plain",
     "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
@@ -1402,12 +1372,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view project/agents",
-    "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "project-epics@plain",
@@ -1557,12 +1521,6 @@
     "page": "artifacts@plain",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts@plain",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -2178,12 +2136,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-board@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "project-tasks@dark",
     "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
@@ -2272,12 +2224,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view project/agents",
-    "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "project-epics@dark",
@@ -2427,12 +2373,6 @@
     "page": "artifacts@dark",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts@dark",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
