@@ -798,6 +798,7 @@ export function sharedReads() {
   return (SR.reads ??= createSharedReads({
     read: () => readTextFile(sharedReadsFile()),
     write: (text, expected) => writeTextFile(sharedReadsFile(), text, expected),
+    after: later, // a mod has no setTimeout
   }));
 }
 // An event says something changed: answers older than `minAge` ms are dropped (a burst of events does not

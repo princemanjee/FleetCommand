@@ -21,6 +21,10 @@ export const PENDING_MS = 20000;
 /** An answer larger than this is not shared (the app reads at most 1 MiB of a file). */
 export const SHARED_MAX_CHARS = 200000;
 export const SHARED_FILE = "screen-reads.json";
+/** A read or write of the file not back after this has failed: after a look switch the window's host call never returned. */
+export const FILE_WAIT_MS = 3000;
+/** After that the file is left alone this long, so no call waits for it again and again. */
+export const FILE_REST_MS = 60000;
 
 /** The interval a read is shared for, or 0 when it is not shared. `args` is the full argument list (`--fleet` first). */
 export function sharedTtl(args) {
@@ -41,21 +45,36 @@ const parse = (text) => {
 
 /**
  * `read()`: the file's text or null; `write(text, expected)`: replaces it only when it still reads `expected` (rejects
- * otherwise). `now`: the clock.
+ * otherwise). `now`: the clock. `after(ms, fn)`: runs `fn` later, false when it cannot (then nothing is timed).
  */
-export function createSharedReads({ read, write, now = Date.now }) {
+export function createSharedReads({ read, write, now = Date.now, after = (ms, fn) => { try { setTimeout(fn, ms); return true; } catch { return false; } } }) {
   let floor = 0; // answers that ended before this are not used (dropReads, resetReads)
+  let restUntil = 0; // the file did not answer: it is not touched before this
+  const resting = () => now() < restUntil;
+  // One call on the file, given up after FILE_WAIT_MS; what it answers later is ignored.
+  const bounded = (call) => new Promise((resolve, reject) => {
+    let over = false;
+    const end = (fn, v) => { if (!over) { over = true; fn(v); } };
+    call().then((v) => end(resolve, v), (e) => end(reject, e));
+    after(FILE_WAIT_MS, () => {
+      if (over) return;
+      restUntil = now() + FILE_REST_MS;
+      end(reject, new Error(`${SHARED_FILE} did not answer`));
+    });
+  });
   const load = async () => {
     let text = null;
-    try { text = await read(); } catch { text = null; }
+    if (!resting()) try { text = await bounded(async () => read()); } catch { text = null; }
     return { text: text ?? null, all: parse(text) };
   };
   const update = async (fn) => {
     for (let i = 0; i < 3; i++) {
       const { text, all } = await load();
+      if (resting()) return false; // nothing read is nothing to write over
       const next = fn(all);
       if (!next) return false;
-      try { await write(JSON.stringify(next), text); return true; } catch {}
+      try { await bounded(async () => write(JSON.stringify(next), text)); return true; } catch {}
+      if (resting()) return false;
     }
     return false;
   };
