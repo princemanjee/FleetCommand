@@ -750,24 +750,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "agent",
     "part": "view project/agent",
     "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
@@ -960,36 +942,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "plan-map",
     "part": "view artifacts/map",
     "text": "a number in the page (artifacts/map) with no expected value: \"Assimilation\" \"#/#\"",
@@ -1030,24 +982,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "templates",

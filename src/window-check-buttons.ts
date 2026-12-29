@@ -3251,14 +3251,18 @@ const treeOf = (page: string, ns: string): ButtonRule[] => [
     "The arrow before a line",
     "What is under it is shown or hidden.",
   ),
+];
+
+// The row's priority chip. Its name also fits the menu it opens, and the first line that fits a control has it, so
+// this one stands after the menu's own lines (planPanel).
+const rowPriority = (page: string, ns: string): ButtonRule =>
   choice(
     page,
     `mp-pe-${ns}-row-prio-*`,
     "The priority of a line",
     "A small menu with the four priorities.",
     { at: "view", shows: ["Urgent"] },
-  ),
-];
+  );
 
 const mailboxLine = on("mailbox");
 const MAILBOX: ButtonRule[] = [
@@ -3637,7 +3641,14 @@ const MACHINE: ButtonRule[] = [
 
 // ---- what the list of the drawn controls asked for beside the lines above
 /** What a line of a plan opens beside it. */
-const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
+// `move` opens a line that has another after it: the move buttons of an only or a last line are greyed out, and a
+// greyed button is no control.
+const planPanel = (
+  page: string,
+  ns: string,
+  open: Step[],
+  move: Step[] = open,
+): ButtonRule[] => [
   ...many(page, "view", [
     [
       `mp-pe-${ns}-panel-prio-*-menu`,
@@ -3717,19 +3728,19 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
       `mp-pe-${ns}-down`,
       '"Move down"',
       "The line moves one place down.",
-      [...open],
+      [...move],
     ],
     [
       `mp-pe-${ns}-up`,
       '"Move up"',
       "The line moves one place up.",
-      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
     ],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
-      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
     ],
     [
       `mp-pe-${ns}-close`,
@@ -3927,10 +3938,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     { skip: AGENT },
   ),
-  ...planPanel("project-epics", "p:local:sample-shop", [
-    at("view", "mp-pt-p:local:sample-shop-exp"),
-    at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T3"),
-  ]),
+  ...planPanel(
+    "project-epics",
+    "p:local:sample-shop",
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T3"),
+    ],
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
+    ],
+  ),
   ...many("project-epics", "view", [
     [
       "mp-pt-p:local:sample-shop-P*",
@@ -3938,16 +3957,21 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "It opens beside the plan.",
     ],
   ]),
-  ...planPanel("plan-tree", "a:*", [
-    at("view", "mp-pt-a:*-exp"),
-    at("view", "mp-pt-a:*-P1.SS1.SH1.T1"),
-  ]),
+  ...planPanel(
+    "plan-tree",
+    "a:*",
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
+  ),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],
   ]),
-  ...planPanel("plan-map", "m:*", [at("view", "mp-pm-m:*-t-*")]).filter(
-    (r) => !r.name.includes("-row-prio-"),
-  ),
+  ...planPanel(
+    "plan-map",
+    "m:*",
+    [at("view", "mp-pm-m:*-t-*")],
+    [at("view", "mp-pm-m:*-s-*")],
+  ).filter((r) => !r.name.includes("-row-prio-")),
   ...many("plan-map", "view", [
     [
       "mp-pm-m:*-up",
@@ -5548,6 +5572,8 @@ const PAGE_RULES: ButtonRule[] = [
   ...ASSIMILATIONS,
   ...MACHINE,
   ...MORE_OF_PAGES,
+  rowPriority("project-epics", "p:local:sample-shop"),
+  rowPriority("plan-tree", "a:*"),
 ];
 
 // The window's own buttons: MIN, MAX and CLOSE at the top right, and the three dots at the top left of a page. Each is
