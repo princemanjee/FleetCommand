@@ -134,6 +134,29 @@ describe("sync", () => {
     expect(await readSecret("window-pw", mine.o)).toBe("good");
   });
 
+  test("two test fleets still share between themselves", async () => {
+    const home = join(tmp, "check-b");
+    const record = {
+      name: "gone",
+      kind: "token",
+      owned_by: "fleet",
+      shared_with: [],
+      created_at: new Date(0).toISOString(),
+      set_ms: 1,
+    };
+    writeSecretRegistry(home, [record]);
+    // With no value to store, the product's own store is never touched by this merge.
+    const out = await mergePayload(
+      {
+        entries: [{ record: { ...record, shared_ms: 5 } }],
+        removed: {},
+        test: true,
+      },
+      { fleetHome: home },
+    );
+    expect(out.changed).toEqual(["gone"]);
+  });
+
   test("a fleet with the product's own store says it is a test fleet", async () => {
     const home = join(tmp, "product");
     writeSecretRegistry(home, []);

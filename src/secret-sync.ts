@@ -74,6 +74,13 @@ export interface MergeOutcome {
   failed: string[];
 }
 
+/**
+ * Whether this machine's own store belongs to a test fleet. A backend handed in stands for a real
+ * store; only with the product's own does the fleet home say what the fleet is.
+ */
+const ownTestFleet = (o: SecretOptions) =>
+  o.backend === undefined && isTestFleet(getFleetHome(o));
+
 function backendOf(o: SecretOptions) {
   return backendFor(o, getFleetHome(o));
 }
@@ -91,8 +98,7 @@ export async function collectPayload(
     } catch {}
     entries.push(value === undefined ? { record } : { record, value });
   }
-  // A backend handed in stands for a real store; only the product's own says what the fleet home is.
-  const test = o.backend === undefined && isTestFleet(homeDir);
+  const test = ownTestFleet(o);
   return {
     entries,
     removed: readSecretsSync(homeDir).removed ?? {},
@@ -164,7 +170,8 @@ export async function mergePayload(
   const conflicts = new Set<string>();
   const failed: string[] = [];
   const unrecorded = new Set<string>();
-  if (incoming.test === true)
+  // Two test fleets (a check's two made-up machines) still share between themselves.
+  if (incoming.test === true && !ownTestFleet(o))
     return { changed: [], conflicts: [], unrecorded: [], failed };
 
   for (const [name, ms] of Object.entries(incoming.removed)) {
@@ -370,7 +377,7 @@ export async function replicateSecrets(
           unreached.push({ name: m.name, reason: a.reason });
         continue;
       }
-      if (a.payload.test === true) {
+      if (a.payload.test === true && !ownTestFleet(o)) {
         if (!unreached.some((u) => u.name === m.name))
           unreached.push({ name: m.name, reason: "it is a test fleet" });
         continue;
@@ -489,7 +496,8 @@ export async function pullSecret(
     const a = await send(m.name, { entries: [], removed: {} }).catch(
       () => undefined,
     );
-    if (a === undefined || "reason" in a || a.payload.test === true) continue;
+    if (a === undefined || "reason" in a) continue;
+    if (a.payload.test === true && !ownTestFleet(o)) continue;
     const value = a.payload.entries.find((e) => e.record.name === name)?.value;
     if (value === undefined) continue;
     await backendOf(o).set(secretKey(name), value);
