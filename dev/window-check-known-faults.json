@@ -386,12 +386,6 @@
   {
     "page": "project-overview",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#-#-# to #-#-# · # requests\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"# requests · through StarFleet Command\"",
     "task": "P30.SS2.SH3.T3"
   },

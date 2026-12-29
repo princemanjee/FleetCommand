@@ -12,6 +12,7 @@ What changed in each FleetCommand release. The newest release comes first.
 - Mailbox: "All open" counts and lists the waiting decisions, as "Needs you" does, and a Commander's name has room for its Task's number (P30.SS2.SH2.T1).
 - **The Dashboard always shows every tile and panel (P30.SS2.SH2.T6).** After a few draws that Herdr stopped, it showed only half of the page for up to 30 minutes, with a link for the other half. Now each tile and panel is drawn by itself and only when what it shows changed. While a new picture is made the last one stays; a panel that has none yet shows its frame and its name. The link is gone. Until the panels have their places the page says "Reading…"; it is never empty (P30.SS2.SH2.T1).
 - Bugs: the day a bug was reported or closed is the day here; in the evening it was tomorrow's. Money spent through StarFleet Command is counted by UTC days, and its dates now say UTC (P30.SS2.SH2.T1).
+- Map: a press on the Ion Nebula with no blocked Task says "Nothing is blocked"; it did nothing. The money tiles give their days short ("23–29 Dec UTC"), so the line is whole beside the chat (P30.SS2.SH2.T1).
 - Dashboard: Activity counts this evening's records; where the evening is already the next day in UTC they were left out until midnight (P30.SS2.SH2.T1).
 - Dashboard: the line under "Open tasks" is no longer cut off; it leaves out the time of the read (P30.SS2.SH2.T1).
 - FleetCommand starts no Codex on Windows, on any route, and says why (P30.SS1.SH1.T134).

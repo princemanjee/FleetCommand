@@ -219,6 +219,8 @@ const wordsIn = (c: Capture, role?: string) =>
         !c.hidden?.includes(roleOf(p.part)),
     )
     .flatMap((p) => p.words);
+// The times of day a page shows move on by themselves: a button that did nothing passed when one did ("Mac 21:19:45").
+const CLOCK = /\b\d{1,2}:\d\d(?::\d\d)?\b/g;
 const look = (c: Capture, role: string) =>
   JSON.stringify(
     c.parts
@@ -229,7 +231,7 @@ const look = (c: Capture, role: string) =>
         p.marks ?? [],
         (p.controls ?? []).map(({ look: _colours, ...c }) => c),
       ]),
-  );
+  ).replace(CLOCK, "#");
 const pageOf = (c: Capture) =>
   c.parts.find((p) => p.part.startsWith("view "))?.part.slice(5);
 const holds = (words: string[], text: string) =>

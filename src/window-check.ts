@@ -651,7 +651,7 @@ export const READINGS: Reading[] = [
   },
   {
     what: "requests through the router in the last 7 days",
-    find: /^(?:\d{4}-\d\d-\d\d) to (?:\d{4}-\d\d-\d\d) UTC · (\d+) requests?$/,
+    find: /^(?:\d{1,2}(?: [A-Z][a-z]{2})?–)?\d{1,2} [A-Z][a-z]{2} UTC · (\d+) requests?$/,
     truth: ["routerWeekRequests"],
   },
 ];

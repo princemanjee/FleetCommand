@@ -558,6 +558,18 @@ describe("what a press must bring", () => {
     ]);
   });
 
+  it("a clock on the page that moved on is no change", () => {
+    const at = (time: string, ...more: string[]) =>
+      shot(drawn("view bugs", ["Bugs", `Mac ${time}`, ...more]));
+    const r = rule({ after: { changes: "view" } });
+    expect(judgePress(r, at("21:19:45"), at("21:19:49"))).toEqual([
+      "nothing changed on the view",
+    ]);
+    expect(
+      judgePress(r, at("21:19:45"), at("21:19:49", "Nothing is blocked")),
+    ).toEqual([]);
+  });
+
   it("a choice that only lights up has changed, and another control's colours do not count", () => {
     const lit = (mine: string, other: string) =>
       shot({
