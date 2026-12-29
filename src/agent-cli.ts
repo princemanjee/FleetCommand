@@ -240,7 +240,8 @@ function table(rows: ListedAgent[]): string[] {
     AGENT_WORDS[agentWord(r.agent_missing ? "lost" : r.state, r.task_status)],
     r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
-    String(r.turn),
+    // The turn it is on. The core counts a turn when it ends, so an agent read 0 for the whole of its first one (ticket D2).
+    String(r.turn + (r.state === "working" && !r.agent_missing ? 1 : 0)),
     r.cwd,
   ]);
   const widths = head.map((h, i) =>

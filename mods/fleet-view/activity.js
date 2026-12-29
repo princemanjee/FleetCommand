@@ -14,7 +14,7 @@
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "./safefs.js";
-import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, storePaused, windowHidden, BACKGROUND_FACTOR, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
+import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, isLocalFleet,storePaused, windowHidden, BACKGROUND_FACTOR, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
 import { demoActivity } from "./demo.js";
 import { briefOf, stripPasted } from "./counts.js";
 
@@ -180,6 +180,26 @@ function branchAgent(P, f, branch) {
     for (const it of P.items) if (it.s === f.sid && (it.a === old || it.a === "unknown")) it.a = m[1];
     if (P.sessions[f.sid]) P.sessions[f.sid].a = m[1];
   }
+}
+// The First Mate works in its own folder of the fleet home (`fleetctl hq`), and its prompt names no agent: a session of that
+// folder is its own, not one of "unknown" among a spacedock's many agents (ticket D2).
+export const MATE_AGENT = "first-mate";
+export const mateFolder = (home) => `${String(home).replace(/[\\/]+$/, "")}/${MATE_AGENT}`;
+const claudeKey = (x) => String(x ?? "").replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
+/** Names the sessions among a project's log files that are of the First Mate's folder, what was read of them before too; true when one changed. */
+export function adoptMate(P, dir) {
+  const key = claudeKey(dir);
+  let changed = false;
+  for (const [path, f] of Object.entries(P.files)) {
+    if (f.agent === MATE_AGENT || !path.split(/[\\/]/).slice(0, -1).some((s) => s.toLowerCase() === key)) continue;
+    const old = f.agent ?? "unknown";
+    f.agent = MATE_AGENT; f.agentBy = "mate"; changed = true;
+    if (!f.sid) continue;
+    for (const it of P.items) if (it.s === f.sid && (it.a === old || it.a === "unknown")) it.a = MATE_AGENT;
+    if (P.sessions[f.sid]) P.sessions[f.sid].a = MATE_AGENT;
+  }
+  if (changed) CHANGES.n++;
+  return changed;
 }
 function push(P, f, item) {
   item.a = agentOf(P, f);
@@ -428,7 +448,7 @@ const isHomeDir = (d) => /^(?:[a-zA-Z]:)?[\\/](?:users|home)[\\/][^\\/]+[\\/]?$/
 // The folders whose session logs belong to each project ({ reqProjects: [{ slug, dir }], wtAgent }).
 // A firstmate project's workers run in the project's own clone and in separate working copies,
 // so those folders are watched too and each worker's sessions are named after it.
-export function requestProjects(projects, fmLocal = []) {
+export function requestProjects(projects, fmLocal = [], mate = null) {
   const wtAgent = {};
   const reqProjects = projects.flatMap((p) => {
     // A loose terminal in a home folder (the fleet watcher: a new address, so a new slug, at each restart) is not
@@ -454,6 +474,10 @@ export function requestProjects(projects, fmLocal = []) {
     }
     return out;
   });
+  // The First Mate's folder, for the project of this computer that lists it: outside every spacedock it was never read.
+  const hasMate = (p) => (!p.fleet || isLocalFleet(p.fleet)) && !p.fmMachine && (p.agents ?? []).some((a) => a.firstMate || /^first[ -]mate$/i.test(String(a.name)));
+  const owner = mate ? projects.find((p) => !p.loose && hasMate(p)) ?? projects.find(hasMate) : null;
+  if (owner) reqProjects.push({ slug: owner.slug, dir: mate });
   return { reqProjects, wtAgent };
 }
 
@@ -462,6 +486,9 @@ async function poll(projects, full) {
   for (const p of projects) A.agents[p.slug] = (p.agents ?? []).map((a) => a.name);
   const Ps = {};
   for (const p of projects) Ps[p.slug] = await project(p.slug);
+  const mate = mateFolder(fleetHome());
+  // Sessions read before this rule, which have nothing new to bring it.
+  for (const [slug, P] of Object.entries(Ps)) if (adoptMate(P, mate)) { A.ver++; A.dirty[slug] = true; }
   const known = [];
   const recent = Date.now() - 3 * 86400000;
   for (const [slug, P] of Object.entries(Ps)) for (const [path, f] of Object.entries(P.files)) {
@@ -469,7 +496,7 @@ async function poll(projects, full) {
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
   const fmLocal = (await fmHomes().catch(() => [])).filter((h) => !h.machine).map((h) => h.home);
-  const { reqProjects, wtAgent } = requestProjects(projects, fmLocal);
+  const { reqProjects, wtAgent } = requestProjects(projects, fmLocal, mate);
   const esc = (x) => String(x ?? "").replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
   for (const r of (await readJson(`${fleetHome()}/fm-remote-workers.json`, [])) ?? []) {
     const p = projects.find((x) => x.fm && !x.fmMachine && String(x.dir ?? "").split("/").pop() === r.project);
@@ -509,6 +536,8 @@ async function poll(projects, full) {
           f = P.files[h.p] = { off: 0, prov: h.prov, slug: h.slug, sid: h.prov === "claude" && !parent ? String(h.p).split(/[\\/]/).pop().replace(/\.jsonl$/, "") : null, parent };
         }
         f.slug = h.slug;
+        // Before its first line is read: a brief the First Mate quotes must not name its session after that agent.
+        adoptMate({ files: { [h.p]: f }, items: P.items, sessions: P.sessions }, mate);
         if (!f.agent && !f.parent) { const dn = String(h.p).split(/[\\/]/).slice(-2, -1)[0]?.toLowerCase(); if (dn && wtAgent[dn]) { f.agent = wtAgent[dn]; f.agentBy = "wt"; } }
         if ((f.off ?? 0) !== h.off) continue;
         cur = { P, f, h };
