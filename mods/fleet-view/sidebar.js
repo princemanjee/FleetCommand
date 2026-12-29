@@ -343,7 +343,9 @@ export class Sidebar {
     cx.spawn(async (cx) => {
       // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
       const read = await everyPageReady(cx);
-      this.projects = await listAllProjects();
+      const made = demo(), list = await listAllProjects();
+      if (demo() !== made) return; // the tour began or ended meanwhile, and a read of its own is on its way (lib.js setDemo)
+      this.projects = list;
       // Whether this list can be a count (task P30.SS2.SH4.T5, message 6): one built before fleetctl first answered
       // is empty, not 0, and the header says "reading…" until the list is read again.
       this.listsCounted = listsKnown();

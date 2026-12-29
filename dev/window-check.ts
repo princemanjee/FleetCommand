@@ -82,6 +82,7 @@ import {
   SECONDS,
   SIDE_LIST,
   sameTwice,
+  sampleLogTimes,
   stoppedShort,
   type Truth,
   waitingValues,
@@ -1266,15 +1267,13 @@ local_allowed = false
     let mid = 0;
     for (const a of sample.agents.filter((x) => x.class === "claude-code")) {
       const lines: string[] = [];
-      for (let day = 6; day >= 0; day--) {
+      for (const at of sampleLogTimes(new Date())) {
         const share = Math.round(a.tokens / 7);
         lines.push(
           JSON.stringify({
             type: "assistant",
             cwd: shop,
-            timestamp: new Date(
-              Date.now() - day * 86_400_000 - 3_600_000,
-            ).toISOString(),
+            timestamp: at.toISOString(),
             message: {
               id: `sample-msg-${++mid}`,
               model: models[a.model] ?? a.model,
