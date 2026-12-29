@@ -4,7 +4,8 @@
 // folders. Nothing of the owner's is read, sent to or shown.
 //
 //   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
-//       [--every 4000] [--mod <another copy's mods/fleet-view>]
+//       [--every 4000] [--records] [--mod <another copy's mods/fleet-view>]
+// --records  the 26 other projects get agents, reports, talk and tokens too, not only their plans
 //
 // Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
 // state, its plan file is written again and the store gets the change and a log line, every --every ms), and reads the heap
@@ -13,20 +14,24 @@
 // The trials run --rounds times in the same order: a cause counts only when the memory comes with it and not without it.
 // Results go to <out>/heap.txt as they come.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { writeJoin } from "../src/livestore-health.ts";
-import { planChanges } from "../src/livestore-keys.ts";
+import { planChanges, recordChanges } from "../src/livestore-keys.ts";
 import { desiredState } from "../src/livestore-rebuild.ts";
 import { Summaries } from "../src/livestore-summary.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { startCore } from "./dev-gate.ts";
-import { madeUpPlan, madeUpRecords, writeMadeUpProject } from "./made-up-fleet.ts";
+import {
+  madeUpPlan,
+  madeUpRecords,
+  writeMadeUpProject,
+} from "./made-up-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { type HeapReader, mib, openHeap } from "./script-heap.ts";
 
@@ -43,6 +48,7 @@ const SECONDS = Number(flag("seconds") ?? 60);
 const ROUNDS = Number(flag("rounds") ?? 2);
 const EVERY = Number(flag("every") ?? 4000);
 const FAR = Number(flag("far") ?? 32);
+const RECORDS = process.argv.includes("--records");
 const HERE = "pc64";
 const AWAY = Array.from({ length: 9 }, (_, i) => `away${i + 1}`);
 const DOCK = "Harbour";
@@ -81,11 +87,13 @@ const PAGES: Record<string, string> = {
   spend: "go:spend",
 };
 const TRIALS = (
-  flag("trials") ?? "idle,work,plan,plan-work,artifacts-work,map-work,tasks-page-work"
+  flag("trials") ??
+  "idle,work,plan,plan-work,artifacts-work,map-work,tasks-page-work"
 ).split(",");
 const trialOf = (t: string) => {
   const work = t === "work" || t.endsWith("-work");
-  const page = t === "idle" || t === "work" ? "dashboard" : t.replace(/-work$/, "");
+  const page =
+    t === "idle" || t === "work" ? "dashboard" : t.replace(/-work$/, "");
   if (!PAGES[page]) throw new Error(`no such page: ${page}`);
   return { page, work };
 };
@@ -162,8 +170,17 @@ function fill(): void {
       name,
       path: `/far/away/${name}`,
     });
-    for (const c of planChanges({ machine: m, spacedock: name }, null, p))
+    const w = { machine: m, spacedock: name };
+    for (const c of planChanges(w, null, p))
       if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+    // Their agents, reports, talk and tokens as well, as the owner's other projects have.
+    if (RECORDS) {
+      const cur = (b: string, k: string) => values.get(`${b}/${k}`);
+      for (const r of madeUpRecords(p))
+        for (const c of recordChanges(w, r as never, cur as never))
+          if (c.op === "append") log.set(`log.${c.key}`, c.value);
+          else if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+    }
   }
   const sums = new Summaries(() => Date.now());
   for (const [id, v] of values) {
@@ -182,10 +199,10 @@ function fill(): void {
       del: false,
     });
   }
-  for (const [key, v] of log) store.log(key, v);
+  for (const [key, v] of log) store.log(key.replace(/^log\./, ""), v);
   beat();
   note(
-    `the store holds ${values.size} values and ${log.size} log lines; ${items} plan items in 27 projects on ${AWAY.length + 1} machines`,
+    `the store holds ${values.size} values (${mib([...values.values()].reduce((n: number, v) => n + JSON.stringify(v).length, 0))} as text) and ${log.size} log lines; ${items} plan items in 27 projects on ${AWAY.length + 1} machines`,
   );
 }
 
@@ -365,7 +382,9 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     if (i > 200) throw new Error("the window does not answer");
     await sleep(150);
   }
-  note(`window ${win.pid}; trials of ${SECONDS} s, ${ROUNDS} rounds: ${TRIALS.join(", ")}`);
+  note(
+    `window ${win.pid}; trials of ${SECONDS} s, ${ROUNDS} rounds: ${TRIALS.join(", ")}`,
+  );
   await trial("idle", Number(flag("settle") ?? 60)).catch((e) => {
     throw e;
   });
