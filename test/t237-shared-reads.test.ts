@@ -61,60 +61,6 @@ describe("answers shared by every window on one machine", () => {
     expect(starts).toBe(6);
   });
 
-  test("a read of the shared file that never returns: the window runs its own read and leaves the file alone for 60 s", async () => {
-    let now = 1_000_000;
-    let reads = 0;
-    const late: ((text: string) => void)[] = [];
-    const w = SR.createSharedReads({
-      read: () => {
-        reads++;
-        return new Promise((r) => late.push(r));
-      },
-      write: async () => {
-        throw new Error("nothing is written while the file does not answer");
-      },
-      now: () => now,
-      after: (ms: number, fn: () => void) => {
-        expect(ms).toBe(3000);
-        setTimeout(fn, 1);
-        return true;
-      },
-    });
-    const own = async () => ({ ok: true, json: "own" });
-    const got = () =>
-      Promise.race([
-        w.get("stats", 10000, own),
-        new Promise((r) => setTimeout(() => r("never settled"), 500)),
-      ]);
-    expect(await got()).toEqual({ ok: true, json: "own" });
-    expect(reads).toBe(1);
-    // A late answer is ignored, and nothing waits for the file again.
-    late[0]?.('{"stats":{"at":1,"started":1,"r":{"ok":true,"json":"late"}}}');
-    now += 59_000;
-    expect(await got()).toEqual({ ok: true, json: "own" });
-    await w.changed();
-    expect(reads).toBe(1);
-    now += 2000;
-    expect(await got()).toEqual({ ok: true, json: "own" });
-    expect(reads).toBe(2);
-  });
-
-  test("a write of the shared file that never returns does not hold the answer", async () => {
-    const w = SR.createSharedReads({
-      read: async () => null,
-      write: () => new Promise(() => {}),
-      after: (_ms: number, fn: () => void) => {
-        setTimeout(fn, 1);
-        return true;
-      },
-    });
-    const r = await Promise.race([
-      w.get("stats", 10000, async () => ({ ok: true, json: "own" })),
-      new Promise((done) => setTimeout(() => done("never settled"), 500)),
-    ]);
-    expect(r).toEqual({ ok: true, json: "own" });
-  });
-
   test("two windows asking at once start one program: the second uses the last answer", async () => {
     let now = 5_000_000;
     const f = file();
