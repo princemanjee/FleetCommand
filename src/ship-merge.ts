@@ -996,9 +996,7 @@ export async function mergeTask(
       try {
         addMergedTask(root, sprint, task, popts);
       } catch (e) {
-        result.warnings.push(
-          `bridge log not updated: ${(e as Error).message}`,
-        );
+        result.warnings.push(`bridge log not updated: ${(e as Error).message}`);
       }
     return result;
   }

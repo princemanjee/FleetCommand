@@ -123,7 +123,8 @@ function headingDate(text: string): string | null {
   }
   const f = DAY_FIRST.exec(text);
   if (f) {
-    const m = MONTHS.findIndex((x) => x.startsWith((f[2] ?? "").toLowerCase())) + 1;
+    const m =
+      MONTHS.findIndex((x) => x.startsWith((f[2] ?? "").toLowerCase())) + 1;
     return `${f[3]}-${String(m).padStart(2, "0")}-${String(f[1]).padStart(2, "0")}${f[4] ? ` ${f[4].padStart(5, "0")}` : ""}`;
   }
   return null;

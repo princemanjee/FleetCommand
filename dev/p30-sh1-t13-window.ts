@@ -69,19 +69,40 @@ const fc = (...args: string[]) => {
     encoding: "utf8",
     env: { ...process.env, FLEET_HOME: home },
   });
-  if (r.status !== 0) note(`fleetctl ${args.slice(0, 2).join(" ")}: ${r.stderr}`);
+  if (r.status !== 0)
+    note(`fleetctl ${args.slice(0, 2).join(" ")}: ${r.stderr}`);
 };
 const git = (...a: string[]) => spawnSync("git", a, { cwd: repo });
 git("init", "-q");
 git("remote", "add", "origin", "https://example.invalid/FleetCommand.git");
-git("-c", "user.name=proof", "-c", "user.email=proof@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+git(
+  "-c",
+  "user.name=proof",
+  "-c",
+  "user.email=proof@example.invalid",
+  "commit",
+  "-q",
+  "--allow-empty",
+  "-m",
+  "init",
+);
 fc("commission", ".");
 {
   const file = join(home, "settings.json");
-  const had = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { schema_version: 1 };
+  const had = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : { schema_version: 1 };
   const failures = join(tree, "failures.md");
   writeFileSync(failures, "# Failures\n");
-  writeFileSync(file, JSON.stringify({ ...had, fleet_name: "proof-one", name: "proof-one", failure_log: failures }));
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...had,
+      fleet_name: "proof-one",
+      name: "proof-one",
+      failure_log: failures,
+    }),
+  );
   writeFileSync(join(home, "fleet.name"), "proof-one\n");
 }
 /** The ledger lines `fleetctl say` writes: the Orchestrator's, the First Mate's, and the owner's. */
@@ -99,7 +120,12 @@ appendFileSync(
   `${[
     say("ty", "first-mate", "Is pier one lit yet?", 9),
     say("first-mate", "ty", "Pier one is lit, Fleet Admiral.", 8),
-    say("orchestrator", "ty", "Orchestrator here: the harbour lamps are all lit.", 5),
+    say(
+      "orchestrator",
+      "ty",
+      "Orchestrator here: the harbour lamps are all lit.",
+      5,
+    ),
   ].join("\n")}\n`,
 );
 
@@ -112,7 +138,8 @@ const env: Record<string, string | undefined> = {
   HERDR_APP_PATH: app,
   FLEET_HOME: home,
 };
-const run = (a: string[]) => spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
+const run = (a: string[]) =>
+  spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
 const doIt = (...a: string[]) => {
   const r = run(["do", ...a]);
   if (r.status !== 0) note(`do ${a.join(" ")}: ${r.stderr}${r.stdout}`);
@@ -139,16 +166,33 @@ async function until(f: () => boolean, what: string) {
 const AGENT = "cmd-p1.ss1.sh1.t1";
 const heard = (words: string) => {
   const f = join(got, AGENT);
-  return (existsSync(f) ? readFileSync(f, "utf8").split("\n") : []).filter((l) => l.includes(words)).length;
+  return (existsSync(f) ? readFileSync(f, "utf8").split("\n") : []).filter(
+    (l) => l.includes(words),
+  ).length;
 };
 function agent(name: string, labels: Record<string, string>) {
   const cwd = join(user, labels["herdr.space"] ?? "x");
   mkdirSync(cwd, { recursive: true });
   const r = spawnSync(
     hc,
-    ["run", "--cwd", cwd, "--bg", "--json", "--no-parent", "--name", name,
-      ...Object.entries({ "fleet.class": "claude-code", ...labels }).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-      "--", process.execPath, join(import.meta.dir, "p30-t96-fake-first-mate.ts"), join(got, name), join(tree, "end")],
+    [
+      "run",
+      "--cwd",
+      cwd,
+      "--bg",
+      "--json",
+      "--no-parent",
+      "--name",
+      name,
+      ...Object.entries({ "fleet.class": "claude-code", ...labels }).flatMap(
+        ([k, v]) => ["--label", `${k}=${v}`],
+      ),
+      "--",
+      process.execPath,
+      join(import.meta.dir, "p30-t96-fake-first-mate.ts"),
+      join(got, name),
+      join(tree, "end"),
+    ],
     { env: core.env, encoding: "utf8", timeout: 60_000 },
   );
   if (r.status !== 0) throw new Error(`run ${name}: ${r.stderr}`);
@@ -158,13 +202,25 @@ function agent(name: string, labels: Record<string, string>) {
 const backupDir = join(appHome, "mods", "fleet-view", ".gen", "owner-inputs");
 const backupLines = () =>
   existsSync(backupDir)
-    ? readdirSync(backupDir).filter((f) => f.endsWith(".jsonl")).flatMap((f) =>
-        readFileSync(join(backupDir, f), "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)))
+    ? readdirSync(backupDir)
+        .filter((f) => f.endsWith(".jsonl"))
+        .flatMap((f) =>
+          readFileSync(join(backupDir, f), "utf8")
+            .split("\n")
+            .filter((l) => l.trim())
+            .map((l) => JSON.parse(l)),
+        )
     : [];
 
 let win: ProofWindow | undefined;
 async function launch(n: number) {
-  win = openProofWindow({ app, env, appHome, name: `fc-proof-p30t13-${process.pid}-${n}`, log: join(tree, "window.log") });
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-p30t13-${process.pid}-${n}`,
+    log: join(tree, "window.log"),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 240) throw new Error("no window");
     await sleep(500);
@@ -177,16 +233,48 @@ async function stop() {
   for (let i = 0; i < 40 && run(["status"]).status === 0; i++) await sleep(250);
 }
 try {
-  const labelled = (space: string, tab: string, more = {}) => ({ "herdr.space": space, "herdr.tab": tab, ...more });
-  agent("first-mate", labelled("fleet-hq", "first-mate", { "fleet.role": "first-mate" }));
-  const mine = agent(AGENT, labelled("FleetCommand", "FleetCommand:P1.SS1.SH1.T1", {
-    "fleet.role": "commander", "fleet.task": "P1.SS1.SH1.T1", "fleet.spacedock": "FleetCommand" }));
+  const labelled = (space: string, tab: string, more = {}) => ({
+    "herdr.space": space,
+    "herdr.tab": tab,
+    ...more,
+  });
+  agent(
+    "first-mate",
+    labelled("fleet-hq", "first-mate", { "fleet.role": "first-mate" }),
+  );
+  const mine = agent(
+    AGENT,
+    labelled("FleetCommand", "FleetCommand:P1.SS1.SH1.T1", {
+      "fleet.role": "commander",
+      "fleet.task": "P1.SS1.SH1.T1",
+      "fleet.spacedock": "FleetCommand",
+    }),
+  );
   const said: string[] = [];
-  if (runInstallCommand(["ui"], { out: (l) => said.push(l), err: (l) => said.push(l), herdrHome: appHome, env,
-      srcDir: join(top, "src"), execPath: process.execPath, ask: () => false }) !== 0)
+  if (
+    runInstallCommand(["ui"], {
+      out: (l) => said.push(l),
+      err: (l) => said.push(l),
+      herdrHome: appHome,
+      env,
+      srcDir: join(top, "src"),
+      execPath: process.execPath,
+      ask: () => false,
+    }) !== 0
+  )
     throw new Error(`install ui: ${said.join("\n")}`);
-  writeFileSync(join(appHome, "shared.json"), JSON.stringify({ "frame.welcomed": "finished", "mp.chatHidden": false, layout: look }));
-  writeFileSync(join(appHome, "window.json"), JSON.stringify({ state: "windowed", bounds: [0, 0, 2000, 1200] }));
+  writeFileSync(
+    join(appHome, "shared.json"),
+    JSON.stringify({
+      "frame.welcomed": "finished",
+      "mp.chatHidden": false,
+      layout: look,
+    }),
+  );
+  writeFileSync(
+    join(appHome, "window.json"),
+    JSON.stringify({ state: "windowed", bounds: [0, 0, 2000, 1200] }),
+  );
   // Opened twice: Herdr shows its "Updated to" notice for a new home's whole first launch, over the corner of every picture.
   await launch(0);
   await stop();
@@ -204,16 +292,29 @@ try {
   doIt("fleet-view.chat-send:type-one for the pier");
   for (let i = 0; i < 40 && heard("type-one") === 0; i++) await frames(600);
   await frames(2000);
-  check(heard("type-one") === 1, `the agent got "type-one" ${heard("type-one")} time(s)`);
+  check(
+    heard("type-one") === 1,
+    `the agent got "type-one" ${heard("type-one")} time(s)`,
+  );
   shot("2a-typed-line-in-history");
   const first = backupLines().find((x) => x.text === "type-one for the pier");
   check(Boolean(first), "the typed line is in the owner-input backup");
   await stop();
 
-  note("---- 3. two lines the agent has not got, A marked May have arrived and B not; the window is started again");
-  const day = readdirSync(backupDir).find((f) => f.endsWith(".jsonl")) as string;
+  note(
+    "---- 3. two lines the agent has not got, A marked May have arrived and B not; the window is started again",
+  );
+  const day = readdirSync(backupDir).find((f) =>
+    f.endsWith(".jsonl"),
+  ) as string;
   // `act`: how a terminal line is sent again, as a line typed on an agent's page carries it (chat.js, the page's own box).
-  const seed = (id: string, text: string) => ({ ...first, id, text, at: new Date().toISOString(), act: { type: "terminal" } });
+  const seed = (id: string, text: string) => ({
+    ...first,
+    id,
+    text,
+    at: new Date().toISOString(),
+    act: { type: "terminal" },
+  });
   const A = seed("oi-20261228T120000001-aaaaaa", "seed-A may have arrived");
   const B = seed("oi-20261228T120000002-bbbbbb", "seed-B control");
   appendFileSync(
@@ -228,15 +329,27 @@ try {
   doIt("agent.focus", "--terminal", mine);
   for (let i = 0; i < 60 && heard("seed-B") === 0; i++) await frames(600);
   await frames(4000);
-  check(heard("seed-B") === 1, `the control line B was typed ${heard("seed-B")} time(s)`);
-  check(heard("seed-A") === 0, `the marked line A was typed ${heard("seed-A")} time(s) after the restart`);
-  check(heard("type-one") === 1, `"type-one" was typed ${heard("type-one")} time(s) in all`);
+  check(
+    heard("seed-B") === 1,
+    `the control line B was typed ${heard("seed-B")} time(s)`,
+  );
+  check(
+    heard("seed-A") === 0,
+    `the marked line A was typed ${heard("seed-A")} time(s) after the restart`,
+  );
+  check(
+    heard("type-one") === 1,
+    `"type-one" was typed ${heard("type-one")} time(s) in all`,
+  );
   shot("3a-after-restart");
   doIt("fleet-view.first-mate");
   await frames(4000);
   shot("3b-chat-after-restart");
 } catch (e) {
-  check(false, `the proof ran to its end (${String((e as Error)?.message ?? e)})`);
+  check(
+    false,
+    `the proof ran to its end (${String((e as Error)?.message ?? e)})`,
+  );
 } finally {
   win?.close();
   core.stop();

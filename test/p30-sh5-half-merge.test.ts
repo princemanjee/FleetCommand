@@ -136,7 +136,14 @@ async function stopAfterBranchMoved(repo: string): Promise<void> {
   });
   const child = spawn(
     process.execPath,
-    [join(import.meta.dir, "..", "src", "cli.ts"), "ship", "merge", "t1", "--repo", repo],
+    [
+      join(import.meta.dir, "..", "src", "cli.ts"),
+      "ship",
+      "merge",
+      "t1",
+      "--repo",
+      repo,
+    ],
     {
       stdio: ["ignore", openSync(log, "w"), openSync(log, "a")],
       windowsHide: true,

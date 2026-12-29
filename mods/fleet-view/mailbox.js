@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, isMarkedDone, markIds, replyThread, provedForOwner } from "./counts.js";
+import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, markIds, replyThread, provedForOwner } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { asksForYes } from "./onechat.js";
 import { T } from "./tokens.js";
@@ -258,11 +258,23 @@ const doneSetNow = () => {
   Promise.resolve().then(marksDue);
   return MARKS.set;
 };
-const isDone = (it) => it.auto || isMarkedDone(it, doneSetNow(), itemKeys(it));
+// What an item says by itself: the marks that would close it and whether it waits on the owner. Worked out once per item, by the
+// load and in slices (factsFor); in the draw it cost 28 ms of the 50 for 1000 items (task P30.SS2.SH2.T1).
+const FACTS = new WeakMap();
+const factsOf = (it) => {
+  let f = FACTS.get(it);
+  if (!f) FACTS.set(it, (f = { marks: [...new Set(markIds(it, itemKeys(it)))], asks: waitsOnYou(it) }));
+  return f;
+};
+async function factsFor(items) {
+  const slice = slicer(() => pause(1));
+  for (const it of items) { await slice(); factsOf(it); }
+}
+const isDone = (it) => { if (it.auto) return true; const set = doneSetNow(); return factsOf(it).marks.some((id) => set.has(id)); };
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 export const stateForTest = () => S;
-const isNeeded = (it) => isOpen(it) && waitsOnYou(it); // counts.js needsYouItems, on this page's own marks
+const isNeeded = (it) => isOpen(it) && factsOf(it).asks; // counts.js needsYouItems, on this page's own marks
 const countNeeds = () => S.items.filter(isNeeded).length;
 // Importance order (Linear groups / Superhuman split inbox): what blocks an agent first, FYI last.
 const GROUPS = [
@@ -320,6 +332,7 @@ function refresh(cx) {
   runRefresh(S, cx, async (cx) => {
     try {
       const r = await loadMailbox();
+      await factsFor(r.items);
       S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
       S.okAt = now();
       saveMailbox(r);
@@ -457,6 +470,7 @@ export function openMailboxItem(words) {
   if (!isOpen(it)) S.filter = isDone(it) ? "done" : "snoozed";
   else if (S.filter !== "needs" || !isNeeded(it)) S.filter = "open";
   if (S.openId !== it.id) toggleOpen(it);
+  S.pageOf = S.filter; S.turnTo = it.id; // the page of rows it is on
   return true;
 }
 // The whole message under its row. Its height is capped so a long one scrolls instead of pushing the list away.
@@ -516,6 +530,8 @@ const small = (t, id, label, color, onClick, key) => h_flex().id(id).flex_none()
 
 /** The sender's column. A letter of the row's size is about 7.2 wide. */
 export const FROM_W = 180;
+/** How many rows one draw makes: Herdr ends a draw after about 50 ms. */
+export const PAGE_ROWS = 50;
 function row(t, it, key) {
   const done = isDone(it);
   const until = snoozedUntil(it);
@@ -611,7 +627,7 @@ export function mailboxView(ws, t, cx) {
   marksDue();
   const at = new Map(S.items.map((it) => {
     const done = isDone(it), snoozed = !done && Boolean(snoozedUntil(it));
-    return [it, { done, snoozed, open: !done && !snoozed, needs: !done && !snoozed && waitsOnYou(it) }];
+    return [it, { done, snoozed, open: !done && !snoozed, needs: !done && !snoozed && factsOf(it).asks }];
   }));
   const countOf = (k) => S.items.filter((it) => at.get(it)[k]).length;
   const openN = countOf("open"), needsN = countOf("needs");
@@ -628,8 +644,16 @@ export function mailboxView(ws, t, cx) {
   const unread = S.failed ? `The mailbox could not be read, so what waits for you is not known. ${S.okAt ? `The last good read is ${asOfText(S.okAt)}.` : "No read has worked since this window opened."} The page tries again by itself.`
     : S.filter === "needs" && needsAll === "–" ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
   const match = (x) => at.get(x)[["needs", "open", "snoozed"].includes(S.filter) ? S.filter : "done"];
-  const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
-  const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
+  // A page of rows at a time, in the order of the groups (task P30.SS2.SH2.T1): 1000 rows in one draw were cut off by Herdr, and
+  // of the done ones only the first 150 could be reached. A group's number stays that of all its items.
+  const listed = GROUPS.map(([g, label, color]) => ({ g, label, color, all: S.items.filter((it) => match(it) && groupOf(it) === g) }));
+  const order = listed.flatMap((x) => x.all), last = Math.max(0, Math.ceil(order.length / PAGE_ROWS) - 1);
+  if (S.pageOf !== S.filter) { S.pageOf = S.filter; S.page = 0; }
+  if (S.turnTo) { const i = order.findIndex((it) => it.id === S.turnTo); if (i >= 0) S.page = Math.floor(i / PAGE_ROWS); S.turnTo = null; }
+  S.page = Math.min(S.page ?? 0, last);
+  const from = S.page * PAGE_ROWS, shown = order.slice(from, from + PAGE_ROWS), onPage = new Set(shown);
+  const groups = listed.map((x) => ({ ...x, items: x.all.filter((it) => onPage.has(it)) })).filter((x) => x.items.length);
+  const turn = (id, label, by) => small(t, id, label, t.muted, (cx) => { S.page += by; cx.notify(); });
   if (groups.length) traceFirstMailbox(shown.length, S.asOf ? "saved" : "load");
   const chip = (k, label, n) => h_flex().id(`mp-mb-f-${k}`).h(22).px(T.sp.md).gap(6).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.filter === k ? t.surface : clear).text_color(S.filter === k ? t.foreground : t.muted)
@@ -657,11 +681,15 @@ export function mailboxView(ws, t, cx) {
         .child(div().flex_none().text_size(T.text.xs).text_color(t.accent).child("Open Decisions")))))
     .when(groups.length === 0 && !S.at, (el) => el.child(skeleton(t, 6)))
     .when(groups.length === 0 && Boolean(S.at) && !withDecisions, (el) => el.child(unread ? div().id("mp-mb-unread").px(T.sp.md).py(T.sp.sm).whitespace_normal().text_size(T.text.sm).text_color(S.failed ? WARN : t.dim).child(unread) : emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
-    .children(groups.map(({ g, label, color, items }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
+    .when(last > 0, (el) => el.child(h_flex().id("mp-mb-pages").gap(8).items_center()
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(`${from + 1} to ${from + shown.length} of ${order.length}`))
+      .when(S.page > 0, (e) => e.child(turn("mp-mb-prev", "Previous", -1)))
+      .when(S.page < last, (e) => e.child(turn("mp-mb-next", "Next", 1)))))
+    .children(groups.map(({ g, label, color, items, all }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(color ?? (g === "review" ? TASK_COLOR.review : t.dim)))
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(label))
-        .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(items.length))))
+        .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(all.length))))
       .children(items.map((it, i) => ws.navMark(row(t, it, `${g}-${i}`), navItem(it))))));
 }
 

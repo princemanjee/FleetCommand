@@ -178,6 +178,54 @@ describe("a row says what it is about", () => {
       sharedStore.delete("mp.mailboxDone");
     });
 
+    it("1000 open items are drawn a page at a time, and each can be reached", () => {
+      const S = mailbox.stateForTest();
+      const was = { ...S };
+      Object.assign(S, {
+        items,
+        done: new Set(),
+        snooze: {},
+        at: Date.now(),
+        filter: "open",
+        failed: false,
+      });
+      const view = () =>
+        all(
+          mailbox.mailboxView({ navMark: (e: unknown) => e }, theme, {
+            spawn: () => ({ is_done: () => false }),
+            notify: () => {},
+          }),
+        );
+      const texts = (els: RecordedElement[]) =>
+        els.map((e) => String(arg(e, "child"))).filter(Boolean);
+      const rows = (els: RecordedElement[]) =>
+        texts(els).filter((x) => x.startsWith("May I do step")).length;
+      const press = (els: RecordedElement[], id: string) => {
+        const f = arg(
+          els.find((e) => arg(e, "id") === id) as RecordedElement,
+          "on_click",
+        ) as (...a: unknown[]) => void;
+        // A small button hands its handler the window only, or the event first.
+        f({}, { notify: () => {}, stop_propagation: () => {} });
+      };
+      let els = view();
+      expect(rows(els)).toBe(50);
+      expect(texts(els)).toContain("1 to 50 of 1000");
+      expect(texts(els)).toContain("1000");
+      expect(els.some((e) => arg(e, "id") === "mp-mb-prev")).toBe(false);
+      press(els, "mp-mb-next");
+      els = view();
+      expect(texts(els)).toContain("51 to 100 of 1000");
+      expect(texts(els)).toContain("May I do step 50?");
+      // The palette's search turns to the page its item is on.
+      mailbox.openMailboxItem("step 999?");
+      els = view();
+      expect(texts(els)).toContain("951 to 1000 of 1000");
+      expect(els.some((e) => arg(e, "id") === "mp-mb-next")).toBe(false);
+      for (const k of Object.keys(S)) if (!(k in was)) delete S[k];
+      Object.assign(S, was);
+    });
+
     it("its saved list is made under 50 ms and keeps the marks of its items", () => {
       const r = { items, doneIds: new Set(marks), snooze: {} };
       let c: Mod;

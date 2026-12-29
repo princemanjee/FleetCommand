@@ -103,9 +103,7 @@ describe("a line typed into an agent's terminal", () => {
     });
     await keep.sentOk(id);
     const mine = () =>
-      keep
-        .typedLines(["demo-fleet"])
-        .filter((e: Any) => e.text === "go on");
+      keep.typedLines(["demo-fleet"]).filter((e: Any) => e.text === "go on");
     expect(mine()).toHaveLength(1);
     // The app is started again: the backup's files are read, nothing else.
     keep.setBackupForTest(backup());

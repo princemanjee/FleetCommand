@@ -8,13 +8,7 @@
 // The check worktree lives under the repository's own `.fleet/`, never in the system temp
 // folder (owner rule: nothing runs on C: or in the profile).
 import { spawn, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, win32 } from "node:path";
 import {

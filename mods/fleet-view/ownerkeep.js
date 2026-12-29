@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, projectListed, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -192,7 +192,10 @@ export async function sentOk(id) {
 export function sentFailed(id, err) {
   const s = S.states.get(id);
   if (!s) return;
-  if (s.busy === LOST) s.busy = false; // it did not arrive after all, so it goes again
+  if (s.busy === LOST) { // it did not arrive after all, so it goes again
+    s.busy = false;
+    if (s.superseded === UNSURE) s.superseded = null; // takeOver's mark
+  }
   s.err = plainError(err || "not sent");
   if (!s.busy) trace(`send ${id} (${s.input.kind}): not delivered: ${s.err}`);
   changed();
@@ -395,6 +398,20 @@ function backUp() {
 }
 
 // ---- sending again until it lands
+/**
+ * Why no try can ever deliver this answer: its project is a test project or no machine lists it any more. "" while one still can,
+ * and while the lists are not known (task P30.SS2.SH2.T1: an answer to a made-up project that was gone stood in red for good).
+ * The answer itself stays in the backup and the ledger.
+ */
+async function projectGone(input) {
+  const d = input.act?.decision ?? {}, name = d.spacedock ?? d.project ?? input.project;
+  let proofWindow = true;
+  try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
+  // In a proof window every project is a test project, and each answer counts.
+  if (!proofWindow && temporaryFolder(d.path)) return `${name || "its project"} is a test project in a temporary folder`;
+  if (!name) return "";
+  return (await projectListed(d.fleet ?? input.fleet ?? "local", name).catch(() => null)) === false ? `the project ${name} is no longer listed on any machine` : "";
+}
 async function resend(s) {
   const a = s.input.act;
   if (!a) return;
@@ -417,7 +434,10 @@ async function resend(s) {
       trace(`send again ${id} (decision ${a.decision?.id ?? ""}): ${err ? `not delivered: ${err}` : "delivered"}`);
       if (!err) await sentOk(id);
       else if (/already answered/i.test(err)) await sentSuperseded(id, "the decision was already answered");
-      else sentFailed(id, err);
+      else {
+        const why = await projectGone(s.input);
+        if (why) { trace(`send again ${id}: no more tries: ${why}`); await sentSuperseded(id, why); } else sentFailed(id, err);
+      }
     }
   } catch (e) {
     trace(`send again ${id}: ${String(e?.message ?? e)}`);
