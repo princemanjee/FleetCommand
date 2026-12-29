@@ -841,7 +841,7 @@ function tileList(t, G, X, cx) {
     { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
-    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
+    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
     { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.

@@ -45,6 +45,21 @@ function makeRepo(name: string): string {
   commission(repo);
   return repo;
 }
+it("the day a bug was reported is the day here, not UTC's", async () => {
+  const m = await import(pathToFileURL(join(dir, "bugsview.js")).href);
+  const was = process.env.TZ;
+  try {
+    process.env.TZ = "America/Chicago";
+    expect(m.localDay("2026-12-29T03:00:00.000Z")).toBe("2026-12-28");
+    expect(m.localDay("2026-12-29T18:00:00.000Z")).toBe("2026-12-29");
+    // A day with no time stays that day.
+    expect(m.localDay("2026-12-29")).toBe("2026-12-29");
+    expect(m.localDay(undefined)).toBe("");
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+});
 const repo = makeRepo("alpha");
 async function cli(here: string, ...args: string[]) {
   const out: string[] = [];

@@ -597,7 +597,7 @@ const LINES: Record<string, string[][]> = {
     [
       "Open tasks",
       "{plan:open@all}",
-      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog · read {*}",
+      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog",
     ],
     ["To Do", "{status:todo@all}"],
     ["In Progress", "{status:doing@all}"],
@@ -701,7 +701,11 @@ const LINES: Record<string, string[][]> = {
     SINCE,
     ["session-log tokens", `~${usd("spendAll")}`],
     [`~${usd("spendAll")} · estimate at API list price, not what was paid`],
-    ["Spend today", "*", usd("routerToday")],
+    [
+      "Spend today",
+      "{routerDay} UTC · through StarFleet Command",
+      usd("routerToday"),
+    ],
     ["{routerRequests} requests · {routerIn} in · {routerOut} out"],
     ["P1.SS2.SH1", usd("router:P1.SS2.SH1")],
     ["P1.SS1.SH1", usd("router:P1.SS1.SH1")],

@@ -33,6 +33,13 @@ export function rowsOf(doc, fleet, label) {
   }));
 }
 
+/** The day a time falls on for the person at this computer; its first ten letters are the UTC day, tomorrow's in the evening. */
+export function localDay(ts) {
+  const s = String(ts ?? ""), d = new Date(s);
+  if (s.length <= 10 || isNaN(d.getTime())) return s.slice(0, 10);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
+}
+
 // Every machine's bugs together, newest first (ties: the higher bug number first).
 export function mergeBugs(rows) {
   return [...rows].sort((a, b) => String(b.created ?? "").localeCompare(String(a.created ?? "")) || (Number(String(b.id).slice(1)) || 0) - (Number(String(a.id).slice(1)) || 0));
@@ -249,8 +256,8 @@ export function bugsView(ws, t, cx, openForm) {
       .child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(b.happens))
       // One text, so a narrow page wraps it: as separate parts it ran over the Task's state and out of the card.
       .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child([
-        b.project, ...(twoMachines ? [b.fleetLabel] : []), `reported ${String(b.created ?? "").slice(0, 10)}`,
-        ...(b.closed ? [`closed ${String(b.closed).slice(0, 10)}`] : []),
+        b.project, ...(twoMachines ? [b.fleetLabel] : []), `reported ${localDay(b.created)}`,
+        ...(b.closed ? [`closed ${localDay(b.closed)}`] : []),
       ].join(" · "))))
     .child(v_flex().flex_none().items_end().gap(T.sp.xs)
       .child(badge(STATES.find(([k]) => k === b.state)?.[1] ?? b.state, STATE_COLOR[b.state] ?? INFO))

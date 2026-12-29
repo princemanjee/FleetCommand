@@ -2869,7 +2869,6 @@ const DASHBOARD: ButtonRule[] = [
     '"more" under a column of the board',
     "The Tasks of that project.",
     "project/tasks",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -2877,11 +2876,8 @@ const DASHBOARD: ButtonRule[] = [
     '"View all" over the machines',
     "The page of all machines.",
     "machines",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
-  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm", {
-    first: [at("view", "mp-dk-half", { maybe: true })],
-  }),
+  opensPage("dashboard", "mp-dk-heat-*", "A machine", "Its own page.", "vm"),
 ];
 
 const TASKS: ButtonRule[] = [
@@ -4510,7 +4506,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A Task on the board",
     "Its project's Tasks open, with the Task beside them.",
     { page: "project" },
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   opensPage(
     "dashboard",
@@ -4518,7 +4513,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "A machine in the list",
     "Its own page.",
     "vm",
-    { first: [at("view", "mp-dk-half", { maybe: true })] },
   ),
   choice(
     "dashboard",
@@ -4527,12 +4521,6 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "Everything is listed again.",
     { at: "view", shows: [ASK_STAGING] },
     { first: [at("view", "mp-dk-c-done")] },
-  ),
-  choice(
-    "dashboard",
-    "mp-dk-half",
-    '"Show the rest of this page"',
-    "The lower half: the board and the machines.",
   ),
   on("tasks")(
     "view",

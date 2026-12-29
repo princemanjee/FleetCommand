@@ -52,6 +52,11 @@ test("with the short draw on, every tile and panel is on the page and no link as
   expect(r.short.text.join("\n")).not.toMatch(/Show the (top|rest) of this/);
 });
 
+test("the line under Open tasks is its counts only, short enough for its tile", () => {
+  const line = r.short.text.find((x: string) => / in review · /.test(x));
+  expect(line).toMatch(/^\d+\+? blocked · \d+\+? in review · \d+\+? backlog$/);
+});
+
 test("a tile that has no picture yet has its place and its name", () => {
   expect(missing(r.firstPlaces, TILES)).toEqual([]);
 });

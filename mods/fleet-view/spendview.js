@@ -437,7 +437,7 @@ function weekOf(st) {
     const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days", W, st.unread);
     if (both) return both;
     const n = p.week.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} UTC · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (W && (st.err || p)) {
     const text = logSpendText(W);
@@ -455,7 +455,7 @@ function monthOf(st) {
     const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month", M, st.unread);
     if (both) return both;
     const n = p.month.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} UTC · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (M && (st.err || p)) {
     const text = logSpendText(M);
@@ -624,7 +624,7 @@ export function spendView(ws, t, cx) {
     .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
     .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
-    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
+    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} UTC · through StarFleet Command`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))

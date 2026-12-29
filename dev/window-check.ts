@@ -1771,12 +1771,7 @@ local_allowed = false
         const cutHere = () =>
           Object.entries(cuts()).some(
             ([k, n]) => k.startsWith("view") && n > (was[k] ?? 0),
-          ) ||
-          shot.parts.some(
-            (p) =>
-              p.part.startsWith("view") &&
-              (p.drawing || p.controls?.some((c) => c.name === "mp-dk-half")),
-          );
+          ) || shot.parts.some((p) => p.part.startsWith("view") && p.drawing);
         for (let t = 0; t < 3 && second >= LIMITS.complete && cutHere(); t++) {
           was = cuts();
           await sleep(11_000);
@@ -2394,6 +2389,7 @@ local_allowed = false
       ...(() => {
         type Totals = { requests?: number; cost_usd?: number };
         type Panel = {
+          day?: string;
           total?: Totals;
           week?: { total?: Totals } | null;
           month?: { total?: Totals } | null;
@@ -2412,6 +2408,8 @@ local_allowed = false
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),
+          // The UTC day the gateway counts: in the evening here it is tomorrow's.
+          routerDay: panels[0]?.day ?? "",
           routerToday: sum(day, "cost_usd").toFixed(2),
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
@@ -2653,12 +2651,6 @@ local_allowed = false
             { page, part: "view", name: "mp-pe-*-close" },
           ],
         ),
-        {
-          page: "dashboard",
-          part: "view",
-          name: "mp-dk-half",
-          label: "Show the top",
-        },
         { page: "dashboard", part: "view", name: "mp-dk-none-act" },
         { page: "dashboard", part: "view", name: "mp-dk-act-all" },
         { page: "machines", part: "view", name: "mp-mo-none-act" },
