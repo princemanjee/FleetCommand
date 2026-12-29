@@ -22,6 +22,7 @@ import {
   readersFor,
 } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
+import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
@@ -1330,6 +1331,25 @@ if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the rules of a platform", () => {
+  test("Settings' editor and sandbox choices are expected where the app draws them, not on Windows", () => {
+    const names = (p: NodeJS.Platform) =>
+      rulesOn(ALL_RULES, p).map((r) => r.name);
+    for (const n of [
+      "mp-set-ed-*-again",
+      "mp-set-ed-*-vim",
+      "mp-set-ed-*-auto",
+      "mp-set-sandbox-on",
+      "mp-set-sandbox-off",
+    ]) {
+      expect(ALL_RULES.some((r) => r.name === n)).toBe(true);
+      expect(names("win32")).not.toContain(n);
+      expect(names("darwin")).toContain(n);
+    }
+    expect(names("win32")).toContain("mp-set-ed-*");
   });
 });
 

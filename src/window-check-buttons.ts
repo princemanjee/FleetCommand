@@ -5068,12 +5068,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Look again" for editors',
     "The editors are looked for again; the list stands as before.",
     { changes: undefined, at: "view", shows: ["Neovim"] },
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
     "mp-set-ed-*-vim",
     'The editor "Vim"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
@@ -5081,7 +5084,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     'The editor "Automatic"',
     "The choice is lit and kept.",
     {},
-    { first: [at("view", "mp-set-ed-sample-mac-vim")] },
+    {
+      first: [at("view", "mp-set-ed-sample-mac-vim")],
+      absentOn: "win32",
+    },
   ),
   choice(
     "settings",
@@ -5095,6 +5101,8 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-set-sandbox-on",
     'The sandbox "On"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
@@ -5102,7 +5110,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     'The sandbox "Off"',
     "The choice is lit and kept.",
     {},
-    { first: [at("view", "mp-set-sandbox-on")] },
+    { first: [at("view", "mp-set-sandbox-on")], absentOn: "win32" },
   ),
   on("settings")(
     "view",
@@ -5663,10 +5671,24 @@ export const lookedFor = (
   platform: NodeJS.Platform = process.platform,
 ): boolean => r.skip !== undefined && !r.notDrawn && r.absentOn !== platform;
 
-export const RULES: ButtonRule[] = [
+/**
+ * The rules of a platform: a rule for a control that the app draws not at all there (`absentOn`, with nothing said of
+ * why it is not pressed) is left out, for the page shows what this computer has: on Windows no Vim or Neovim of the
+ * made-up Mac and no sandbox switch.
+ */
+export const rulesOn = (
+  rules: ButtonRule[],
+  platform: NodeJS.Platform = process.platform,
+): ButtonRule[] =>
+  rules.filter((r) => !(r.absentOn === platform && r.skip === undefined));
+
+/** Every rule, for every platform. */
+export const ALL_RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
   ...WINDOW_CONTROLS,
 ];
+
+export const RULES: ButtonRule[] = rulesOn(ALL_RULES);
