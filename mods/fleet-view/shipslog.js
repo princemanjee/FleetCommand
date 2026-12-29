@@ -704,6 +704,9 @@ export function line(t, e, i, waitingSet, showSource) {
     .when(files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2).children(files.map((f, k) => fileChip(t, `mp-sl-f-${i}-${k}`, f)))));
 }
 
+// Who the reply goes to, whole: a long one wraps beside the field (task P30.SS2.SH3.T3).
+export const replyTo = (t, label) => div().flex_none().max_w(260).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(label);
+
 function conversationColumn(t, cx, own) {
   // Newest first, so the newest line is at the top under the reply field (P1.SS2.SH1.T11: the brief's "newest
   // first"; before, the oldest line was at the top and each conversation opened scrolled to the bottom).
@@ -736,7 +739,7 @@ function conversationColumn(t, cx, own) {
       .child(div().flex_1())
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}, newest first`)))
     .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_b_1().border_color(t.border)
-      .child(div().flex_none().max_w(260).truncate().text_size(T.text.xs).text_color(t.dim).child(replyLabel))
+      .child(replyTo(t, replyLabel))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         // The center view focuses itself on mouse down; without this the click never gave the field focus and the
         // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).

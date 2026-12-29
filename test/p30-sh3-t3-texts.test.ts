@@ -59,6 +59,25 @@ describe("the project pages cut no words", () => {
   });
 });
 
+describe("the Machines tab and the Ship's Log cut no words", () => {
+  it("a machine's line and the reply's address are whole", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const ws = await import("../mods/fleet-view/workspace.js");
+    // @ts-expect-error plain JS module of the FleetView mod
+    const log = await import("../mods/fleet-view/shipslog.js");
+    const sub = "this machine · you are here · sample-shop lives here · macOS";
+    whole(
+      draw(() => ws.machineSub(t, sub)),
+      sub,
+    );
+    const to = "→ p1.ss2.sh1.t2 · sample-shop · This fleet";
+    whole(
+      draw(() => log.replyTo(t, to)),
+      to,
+    );
+  });
+});
+
 describe("the Spend page cuts no words", () => {
   it("a source's name, days and method are whole", async () => {
     // @ts-expect-error plain JS module of the FleetView mod

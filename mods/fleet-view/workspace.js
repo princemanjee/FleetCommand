@@ -117,6 +117,9 @@ export const firstMateNote = (slug, loaded) => (loaded && isFirstMateSpace(slug)
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
 export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 
+// What is said of a machine under its name on a project's Machines page: whole, wrapped (task P30.SS2.SH3.T3).
+export const machineSub = (t, sub, fault) => div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).whitespace_normal().child(sub);
+
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
@@ -828,15 +831,15 @@ export class Workspace {
     const attached = p.herdr || p.machines.includes(n);
     const fault = machineFault(st, label);
     const sub = fault ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
-    return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
+    return h_flex().id(`mp-vm-row-${n}`).min_h(T.h.rowTall).py(T.sp.xs).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
         .child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().bg(color).border_2().border_color(t.surface)))
       .child(v_flex().w(nameW).flex_none().min_w(0)
         .child(h_flex().gap(T.sp.xs).items_center().min_w(0)
-          .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(n))
+          .child(div().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().child(n))
           .child(machineChip(t, m?.here ? null : n)))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).truncate().child(sub)))
+        .child(machineSub(t, sub, fault)))
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
