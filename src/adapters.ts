@@ -10,9 +10,7 @@
 // word describes. Standard library only.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import { type StopOptions, type Stopped, stopTerminal } from "./agent-tree.ts";
@@ -1587,26 +1585,6 @@ export interface LaunchDeps {
   lowerPriority?: (pid: number) => void;
   /** Says a line about a start that goes on. Default: standard error. */
   warn?: (line: string) => void;
-  /** Where Codex's own TEMP folder is made on Windows. Default: this machine's temp folder. */
-  tempRoot?: string;
-}
-
-/**
- * On Windows, Codex's sandbox setup gives its sandbox users write access to the whole of `%TEMP%`
- * before every command, and Windows passes that down to every file there. With 164,000 entries in
- * Temp it never ended, so every shell command hung (Codex 0.172, task P30.SS1.SH1.T134). Codex is
- * started with a small TEMP of its own, one for each working folder, which also leaves the rest
- * of Temp closed to its sandbox. None when the working folder is not on this machine.
- */
-function codexTempEnv(cwd: string, root: string): Record<string, string> {
-  if (!existsSync(cwd)) return {};
-  const key = createHash("sha256")
-    .update(cwd.toLowerCase())
-    .digest("hex")
-    .slice(0, 12);
-  const dir = join(root, "fc-codex", key);
-  mkdirSync(dir, { recursive: true });
-  return { TEMP: dir, TMP: dir };
 }
 
 /** How long `codex login status` may take to answer. */
@@ -1844,6 +1822,17 @@ async function selectChoice(
 }
 
 /**
+ * The one switch for Codex on Windows, off since task P30.SS1.SH1.T134: before each command its
+ * sandbox gives its own accounts read access to the owner's user folder, and the owner answered:
+ * no Codex on this PC until it works without that. Set `allowed` to true to start it again.
+ * Reading its limits and its sign-in is not a start, and stays.
+ */
+export const codexOnWindows = { allowed: false };
+
+export const CODEX_WINDOWS_REFUSAL =
+  "FleetCommand starts no Codex on Windows, because Codex there opens the user folder to its own accounts.";
+
+/**
  * Start the class in a new terminal and wait until the core reports it idle,
  * answering its trust prompts on the way; then send the first message, if any.
  * The agent keeps running: close it with closeAgent.
@@ -1854,6 +1843,14 @@ export async function launchAgent(
   opts: LaunchOptions = {},
   deps: LaunchDeps = {},
 ): Promise<Launched> {
+  // Every start passes here (dispatch, `agent launch`, a resume, a sub-agent, the watcher).
+  if (
+    !codexOnWindows.allowed &&
+    (deps.platform ?? process.platform) === "win32" &&
+    (cls.name === "codex" ||
+      /(^|[\\/])codex(\.cmd|\.exe)?$/i.test(opts.program ?? cls.program))
+  )
+    throw new AdapterError("blocked", CODEX_WINDOWS_REFUSAL);
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
   const ops = createTerminalOps(client);
@@ -2013,29 +2010,14 @@ export async function launchAgent(
     }
     argv = [...(deps.self ?? selfCommand()), "owner-session", "--", ...argv];
   }
-  // A Berth sandbox starts the program as another account, with its own temp folder.
-  const codexTemp =
-    cls.name === "codex" &&
-    opts.sandbox === undefined &&
-    (deps.platform ?? process.platform) === "win32"
-      ? codexTempEnv(opts.cwd ?? process.cwd(), deps.tempRoot ?? tmpdir())
-      : {};
   const runEnv =
     cls.env === undefined &&
     opts.env === undefined &&
     Object.keys(caEnv).length === 0 &&
-    Object.keys(codexTemp).length === 0 &&
     shimPath.PATH === undefined &&
     hopPath.PATH === undefined
       ? undefined
-      : {
-          ...caEnv,
-          ...cls.env,
-          ...shimPath,
-          ...hopPath,
-          ...codexTemp,
-          ...opts.env,
-        };
+      : { ...caEnv, ...cls.env, ...shimPath, ...hopPath, ...opts.env };
   const runParams = (env: Record<string, string> | undefined) => ({
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),

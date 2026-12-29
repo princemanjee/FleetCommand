@@ -1,36 +1,38 @@
-// Task P30.SS1.SH1.T134: every shell command of Codex 0.172 hung on Windows. Before each command
-// its sandbox setup gives its sandbox users write access to the whole of `%TEMP%`, which Windows
-// passes down to every file there; with 164,000 entries in Temp that never ended. FleetCommand
-// starts Codex with a TEMP folder of its own, so the grant covers that small folder only.
+// Task P30.SS1.SH1.T134: on Windows, Codex 0.172's sandbox gives its own accounts read access to
+// the owner's user folder before commands. FleetCommand starts no Codex there, on any route, and
+// says why. No Codex is run here: the core is a scripted fake.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
+  AdapterError,
+  CODEX_WINDOWS_REFUSAL,
+  codexOnWindows,
   findShipClass,
   type LaunchDeps,
+  type LaunchOptions,
   launchAgent,
+  type ShipClass,
 } from "../src/adapters.ts";
 
-const base = mkdtempSync(join(tmpdir(), "fc-p30-t134-"));
-const temp = join(base, "temp");
-const berth = join(base, "berth");
-const other = join(base, "other-berth");
-for (const d of [temp, berth, other]) mkdirSync(d);
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+const saved = process.env.FLEETCTL_NO_SIGNIN_CHECK;
+process.env.FLEETCTL_NO_SIGNIN_CHECK = "1";
+afterAll(() => {
+  codexOnWindows.allowed = false;
+  if (saved === undefined) delete process.env.FLEETCTL_NO_SIGNIN_CHECK;
+  else process.env.FLEETCTL_NO_SIGNIN_CHECK = saved;
+});
 
-/** The environment a start hands the core. */
-async function startedEnv(
-  className: string,
-  platform: "win32" | "linux",
-  opts: { cwd?: string; env?: Record<string, string> } = {},
-): Promise<Record<string, string>> {
-  let env: Record<string, string> = {};
+/** Start a class against a fake core; what it asked the core to run, and the error if any. */
+async function start(
+  cls: ShipClass,
+  platform: string,
+  opts: LaunchOptions = {},
+): Promise<{ runs: number; error: unknown }> {
+  let runs = 0;
   const client = {
     // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
-    call: (async (method: string, params: any) => {
+    call: (async (method: string, _params: any) => {
       if (method === "terminal.run") {
-        env = params.env ?? {};
+        runs++;
         return { address: "t1" };
       }
       if (method === "terminal.read") return { text: "" };
@@ -40,16 +42,14 @@ async function startedEnv(
         turn: 1,
         labels: {},
         status: {
-          app: className === "codex" ? "codex" : "claude",
+          app: cls.name === "codex" ? "codex" : "claude",
           state: "idle",
         },
       };
     }) as never,
   };
-  process.env.FLEETCTL_NO_SIGNIN_CHECK = "1";
   const deps: LaunchDeps = {
     platform,
-    tempRoot: temp,
     which: (p) => p,
     unwrapShim: () => null,
     probe: () => null,
@@ -58,50 +58,54 @@ async function startedEnv(
     sleep: async () => {},
     now: () => 0,
   };
-  await launchAgent(
-    client,
-    findShipClass(className),
-    { cwd: berth, ...opts },
-    deps,
+  const error = await launchAgent(client, cls, opts, deps).then(
+    () => undefined,
+    (e: unknown) => e,
   );
-  return env;
+  return { runs, error };
 }
 
-describe("Codex on Windows starts with a small TEMP of its own", () => {
-  test("TEMP and TMP name one existing folder under the machine's temp folder", async () => {
-    const env = await startedEnv("codex", "win32");
-    const own = env.TEMP as string;
-    expect(env.TMP).toBe(own);
-    expect(own).not.toBe(temp);
-    expect(own.startsWith(temp)).toBe(true);
-    expect(existsSync(own)).toBe(true);
+const codex = findShipClass("codex");
+
+describe("FleetCommand starts no Codex on Windows", () => {
+  // Every route (dispatch, `agent launch`, resume, sub-agent, watcher) starts through launchAgent.
+  test.each([
+    ["a start with a brief", codex, { message: "the brief" }],
+    ["a plain launch", codex, {}],
+    ["a resume", codex, { extraArgs: ["resume", "abc"] }],
+    ["another class running codex", { ...codex, name: "mine" }, {}],
+    [
+      "another class given codex's path",
+      findShipClass("claude-code"),
+      { program: "C:\\npm\\codex.cmd" },
+    ],
+  ] as [string, ShipClass, LaunchOptions][])(
+    "%s is refused in one plain sentence, and nothing is run",
+    async (_route, cls, opts) => {
+      const r = await start(cls, "win32", opts);
+      expect(r.error).toBeInstanceOf(AdapterError);
+      expect((r.error as AdapterError).message).toBe(CODEX_WINDOWS_REFUSAL);
+      expect(r.runs).toBe(0);
+    },
+  );
+
+  test("macOS and Linux still start it, and Windows still starts the others", async () => {
+    for (const [cls, platform] of [
+      [codex, "darwin"],
+      [codex, "linux"],
+      [findShipClass("claude-code"), "win32"],
+    ] as const) {
+      const r = await start(cls, platform);
+      expect(r.error).toBeUndefined();
+      expect(r.runs).toBe(1);
+    }
   });
 
-  test("the same folder again for the same copy, another for another copy", async () => {
-    const first = (await startedEnv("codex", "win32")).TEMP;
-    expect((await startedEnv("codex", "win32")).TEMP).toBe(first);
-    expect((await startedEnv("codex", "win32", { cwd: other })).TEMP).not.toBe(
-      first,
-    );
-  });
-
-  test("a TEMP the caller gives stays", async () => {
-    const env = await startedEnv("codex", "win32", {
-      env: { TEMP: "D:\\mine", TMP: "D:\\mine" },
-    });
-    expect(env.TEMP).toBe("D:\\mine");
-    expect(env.TMP).toBe("D:\\mine");
-  });
-
-  test("other systems and other harnesses keep their TEMP", async () => {
-    expect((await startedEnv("codex", "linux")).TEMP).toBeUndefined();
-    expect((await startedEnv("claude-code", "win32")).TEMP).toBeUndefined();
-  });
-
-  test("a folder that is not on this machine gets none", async () => {
-    const env = await startedEnv("codex", "win32", {
-      cwd: join(base, "elsewhere"),
-    });
-    expect(env.TEMP).toBeUndefined();
+  test("the one switch turns it on again", async () => {
+    codexOnWindows.allowed = true;
+    const r = await start(codex, "win32");
+    codexOnWindows.allowed = false;
+    expect(r.error).toBeUndefined();
+    expect(r.runs).toBe(1);
   });
 });

@@ -51,6 +51,9 @@ import { runRouteCommand } from "../src/route.ts";
 import { keySecretName } from "../src/route-sync.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
 import { storeSecret } from "../src/secret-store.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
+
+allowCodexOnWindows();
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-lroute-")));

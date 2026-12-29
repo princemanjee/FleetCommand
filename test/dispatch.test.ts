@@ -59,7 +59,10 @@ import {
   type Plan,
   requirePlan,
 } from "../src/plan-store.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+
+allowCodexOnWindows();
 
 // git, the ledger lock and a private core are all slow on a loaded machine.
 setDefaultTimeout(120_000);

@@ -23,6 +23,9 @@ import { importPlan, type Plan } from "../src/plan-store.ts";
 import { REA_VERSION, type Runner } from "../src/rea.ts";
 import { ReportError, report } from "../src/report.ts";
 import { commitBerthWork, proveBerth } from "./berth-work.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
+
+allowCodexOnWindows();
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-rea04-")));
