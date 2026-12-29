@@ -231,7 +231,8 @@ export function typedLines(wheres) {
   let proofWindow = false;
   try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
   const list = [...S.states.values()]
-    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
+    // Task P30.SS2.SH1.T13: "*" is every place: the First Mate's conversation lists the lines typed into any agent's terminal.
+    .filter((s) => s.input?.kind === "terminal" && (set.has("*") || set.has(String(s.input.where))) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
   TYPED.key = key;

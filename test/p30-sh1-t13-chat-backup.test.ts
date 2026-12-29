@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { endWatcherProcess } from "../src/watcher.ts";
 import {
   type ExecResult,
   keepModState,
@@ -113,6 +114,19 @@ describe("a line typed into an agent's terminal", () => {
     expect(mine()).toHaveLength(1);
     expect(mine()[0].from).toBe("ty");
   });
+  it("the First Mate's conversation lists a line typed into any agent's terminal, whatever place it was typed in", async () => {
+    const id: string = await keep.keepInput({
+      kind: "terminal",
+      where: "some-other-project",
+      to: "worker-2",
+      text: "from another place",
+    });
+    await keep.sentOk(id);
+    const all = (w: string[]) =>
+      keep.typedLines(w).filter((e: Any) => e.text === "from another place");
+    expect(all(["herdr-fleet-hq"])).toHaveLength(0);
+    expect(all(["*"])).toHaveLength(1);
+  });
 });
 
 describe("a line marked May have arrived", () => {
@@ -147,13 +161,24 @@ describe("a line marked May have arrived", () => {
 });
 
 describe("a program's tree is ended by processTreeEnd", () => {
-  it("watcher.ts's stopWatcher no longer ends the process by its number alone", () => {
+  it("stopWatcher ends the watcher's tree on Windows, and the watcher alone on macOS and Linux", () => {
+    for (const [system, tree, alone] of [
+      ["win32", [9], []],
+      ["darwin", [], [9]],
+      ["linux", [], [9]],
+    ] as [NodeJS.Platform, number[], number[]][]) {
+      const got = { tree: [] as number[], alone: [] as number[] };
+      endWatcherProcess(9, system, {
+        tree: (pid) => got.tree.push(pid),
+        alone: (pid) => got.alone.push(pid),
+      });
+      expect(got).toEqual({ tree, alone });
+    }
     const src = readFileSync(
       joinPath(p, import.meta.dir, "..", "src", "watcher.ts"),
       "utf8",
     );
-    expect(src).toContain("processTreeEnd(holder.pid)");
-    expect(src).not.toMatch(/\bprocessEnd\(/);
+    expect(src).toContain("endWatcherProcess(holder.pid)");
   });
   it("services-program.ts ends a program on Windows with it, and never with taskkill /T", () => {
     const src = readFileSync(
