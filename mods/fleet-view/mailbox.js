@@ -496,6 +496,8 @@ const small = (t, id, label, color, onClick, key) => h_flex().id(id).flex_none()
   .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
   .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label).when(Boolean(key), (e) => e.child(kbd(t, key)));
 
+/** The sender's column. A letter of the row's size is about 7.2 wide. */
+export const FROM_W = 180;
 function row(t, it, key) {
   const done = isDone(it);
   const until = snoozedUntil(it);
@@ -527,7 +529,8 @@ function row(t, it, key) {
   const main = trackHover(h_flex().id(k).h(T.h.row).px(12).gap(8).items_center().cursor_pointer()
     .on_click((_e, cx) => { toggleOpen(it); cx.notify(); }), "mb", k)
     .child(avatar)
-    .child(div().w(120).flex_none().min_w(0).truncate().text_size(T.text.sm).font_medium().text_color(done ? t.muted : t.foreground).child(it.kind === "report" ? "Daily report" : it.from))
+    // Room for a Commander's whole name ("cmd-p30.ss2.sh10.t12"): at 120 it lost its Task's number (task P30.SS2.SH2.T1).
+    .child(div().id(`${k}-from`).w(FROM_W).flex_none().min_w(0).truncate().text_size(T.text.sm).font_medium().text_color(done ? t.muted : t.foreground).tooltip(String(it.from ?? "")).child(it.kind === "report" ? "Daily report" : it.from))
     .child(div().id(`${k}-txt`).flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(done ? t.dim : t.muted).tooltip(it.text).child(text))
     .when(!hot, (e) => e.child(div().id(`${k}-proj`).flex_none().max_w(220).truncate().text_size(T.text.xs).text_color(t.dim).tooltip(pname).child(pname)))
     .child(actions)
@@ -594,7 +597,10 @@ export function mailboxView(ws, t, cx) {
   const doneN = S.items.filter(isDone).length;
   // A nought is said only of what was read: until then, and when the read failed, a dash and no "nothing" (task P30.SS2.SH4.T6).
   const read = S.at > 0 && !S.failed, count = (n) => (read || n ? n : "–");
-  const needsAll = needsN + decN || (read && needsYouNow() !== null ? 0 : "–");
+  const orNone = (n) => n || (read && needsYouNow() !== null ? 0 : "–");
+  // A decision that waits is open too: "All open" said 2 beside "Needs you" 4 (task P30.SS2.SH2.T1).
+  const needsAll = orNone(needsN + decN), openAll = orNone(openN + decN);
+  const withDecisions = (S.filter === "needs" || S.filter === "open") && decN > 0;
   const unread = S.failed ? `The mailbox could not be read, so what waits for you is not known. ${S.okAt ? `The last good read is ${asOfText(S.okAt)}.` : "No read has worked since this window opened."} The page tries again by itself.`
     : S.filter === "needs" && needsAll === "–" ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
   const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
@@ -608,7 +614,7 @@ export function mailboxView(ws, t, cx) {
   const empty = { needs: ["Nothing here waits for you.", openN ? `Show the ${openN} open` : "Show done", openN ? "open" : "done"], open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
   return v_flex().gap(12)
     .child(h_flex().gap(8).items_center().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-      .child(chip("needs", "Needs you", needsAll)).child(chip("open", "All open", count(openN))).child(chip("snoozed", "Snoozed", count(snoozedN))).child(chip("done", "Done", count(doneN))))
+      .child(chip("needs", "Needs you", needsAll)).child(chip("open", "All open", openAll)).child(chip("snoozed", "Snoozed", count(snoozedN))).child(chip("done", "Done", count(doneN))))
       .child(div().id("mp-mb-keys").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .tooltip("j/k move · Enter open · A approve · X reject · R reply · E done · S snooze (1-4 picks the time)")
         .child("A approve · X reject · R reply · E done · S snooze"))
@@ -619,14 +625,14 @@ export function mailboxView(ws, t, cx) {
       .child(iconButton(t, "mp-mb-bell", notifyOn() ? "bell" : "bell-off", () => setNotify(!notifyOn()),
         notifyOn() ? "Notifications on: new questions, blocked agents and tasks. Click to mute." : "Notifications off. Click to turn on.",
         { size: T.h.btnSm, color: notifyOn() ? t.accent : t.dim })))
-    .when(S.filter === "needs" && decN > 0, (el) => el.child(card(t, "mp-mb-dec").overflow_hidden()
+    .when(withDecisions, (el) => el.child(card(t, "mp-mb-dec").overflow_hidden()
       .child(h_flex().id("mp-mb-dec-open").h(T.h.row).px(12).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click(() => { openDecisions(); showCenter("mp-view"); })
         .child(div().flex_none().size(T.dot).rounded_full().bg(WARN))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(`${decN} decision${decN === 1 ? " waits" : "s wait"} for your answer on the Decisions page`))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.accent).child("Open Decisions")))))
     .when(groups.length === 0 && !S.at, (el) => el.child(skeleton(t, 6)))
-    .when(groups.length === 0 && Boolean(S.at) && !(S.filter === "needs" && decN > 0), (el) => el.child(unread ? div().id("mp-mb-unread").px(T.sp.md).py(T.sp.sm).whitespace_normal().text_size(T.text.sm).text_color(S.failed ? WARN : t.dim).child(unread) : emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
+    .when(groups.length === 0 && Boolean(S.at) && !withDecisions, (el) => el.child(unread ? div().id("mp-mb-unread").px(T.sp.md).py(T.sp.sm).whitespace_normal().text_size(T.text.sm).text_color(S.failed ? WARN : t.dim).child(unread) : emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
     .children(groups.map(({ g, label, color, items }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(color ?? (g === "review" ? TASK_COLOR.review : t.dim)))

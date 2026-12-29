@@ -349,24 +349,6 @@
   },
   {
     "page": "projects",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects",
     "part": "view projects-page",
     "text": "a number in the page (projects-page) with no expected value: \"# of #\"",
     "task": "P30.SS2.SH1.T11"
@@ -1188,18 +1170,6 @@
     "task": "P30.SS2.SH3.T1"
   },
   {
-    "page": "mailbox",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog",
     "part": "header",
     "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
@@ -1630,24 +1600,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects@plain",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@plain",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@plain",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "projects@plain",
@@ -2340,12 +2292,6 @@
     "task": "P30.SS2.SH3.T1"
   },
   {
-    "page": "mailbox@plain",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog@plain",
     "part": "header",
     "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
@@ -2764,24 +2710,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects@dark",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@dark",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@dark",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "projects@dark",
@@ -3471,12 +3399,6 @@
     "page": "topology@dark",
     "part": "view topology",
     "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox@dark",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
     "task": "P30.SS2.SH3.T1"
   },
   {

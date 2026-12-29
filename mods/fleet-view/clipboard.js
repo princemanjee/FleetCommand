@@ -49,7 +49,8 @@ export function clipboardView(ws, t, openForm) {
     const rmId = `mp-clip-rm-${c.id}`;
     // One flat card: title row (muted kind icon inline, meta as " · " text), a clipped text preview
     // (no inner box), then Copy on the left and the quiet Edit / Delete on the right.
-    const hot = hovered("clip", c.id) || ws.confirm === rmId;
+    // Shown on the marked card too: with the keys there is no pointer over it, and a missed hover hid them (task P30.SS2.SH2.T1).
+    const hot = hovered("clip", c.id) || ws.confirm === rmId || ws.navSelKey?.() === `clip:${c.id}`;
     return trackHover(card(t, `mp-clip-${c.id}`).w_full().px(T.pad.card).py(T.sp.md).gap(T.sp.sm), "clip", c.id)
       .child(h_flex().h(T.h.icon).gap(T.sp.md).items_center()
         .child(iconEl(glyph, t.dim, T.icon.row))

@@ -73,9 +73,11 @@ function savedNow() {
 
 // The Commanders on a Task in one loaded spacedock, from the one list every place reads (crew.js, task P30.SS1.SH1.T63):
 // `live` those that run, `unheard` those of a machine not heard from, of which nothing says whether they run.
-function crewOn(full) {
+// `full`: what was read of the copy `c`; without it the crew's own list says who works there, once that list is read.
+function crewOn(full, c) {
+  if (!full && !crewProjects()?.length) return { live: [], unheard: [] };
   const crew = crewProjects()?.length ? crewNow() : crewNow([full]);
-  const mine = (r) => r.task && (r.p === full || r.p?.slug === full.slug);
+  const mine = (r) => r.task && (full ? r.p === full || r.p?.slug === full.slug : r.p?.fleet === c.fleet && projectKey(r.p?.name) === projectKey(c.name));
   const row = (r) => ({ task: String(r.task), name: String(r.name) });
   return { live: crew.running.filter(mine).map((r) => ({ ...row(r), state: r.state, word: r.word })), unheard: crew.away.flatMap((m) => m.rows.filter(mine).map((r) => ({ ...row(r), text: lostSays(m, r) }))) };
 }
@@ -147,7 +149,7 @@ async function dockOf(c) {
     planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
     part: !plan || plan.missing ? own === null || Boolean(plan?.unread && !snapPlan) : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
-    ...(full ? crewOn(full) : { live: [], unheard: [] }),
+    ...crewOn(full, c),
     planAt: plan?.at ?? full?.planAt ?? null,
     planFrom: plan?.from ?? null,
     planGate: full?.planGate ?? base.status?.planGate ?? null,
@@ -439,7 +441,9 @@ async function loadSlow(onPartial) {
     P.retry = false;
     if (list.length) D.listed = list;
     await publish(onPartial);
-    await Promise.all(list.filter((p) => demo() || !hostedCopy(p)).map(async (p) => {
+    // A test container is asked nothing over its connection; from the live values it is a memory read like every other. Left out
+    // there, a project it holds had no Commander at work and no word on its plan (task P30.SS2.SH2.T1).
+    await Promise.all(list.filter((p) => demo() || liveUsable() || !hostedCopy(p)).map(async (p) => {
       const [full, snap] = await Promise.all([loadProject(p.slug).catch(() => null), demo() ? true : spacedockData(p).then(Boolean, () => false)]);
       D.fulls.set(p.slug, { full, have: snap });
       await publish(onPartial);

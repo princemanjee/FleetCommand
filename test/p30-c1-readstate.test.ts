@@ -39,6 +39,7 @@ const assim = await load("assimilationsview.js");
 const decisions = await load("decisions.js");
 const dash = await load("dashboard.js");
 const projects = await load("projectsview.js");
+const model = await load("projectsmodel.js");
 
 const WORDS = { what: "the plans", none: "No plans yet." };
 const words = (s: object) => rs.stateText(rs.readState(s), WORDS);
@@ -509,6 +510,46 @@ describe("the pages", () => {
       expect(s).toContain("Reading its plan file…");
       expect(s).toContain("counting…");
       expect(site.name).toBe("Site");
+    });
+    it("a Commander at work there is counted, also on a Task that waits on a decision", async () => {
+      const v = joined();
+      // Its watcher passed a moment ago, so what it says of its agents holds.
+      v.set("fleet", "pc._.machine", {
+        reachable: true,
+        watcher: { lastPassAt: new Date().toISOString() },
+      });
+      v.set("tasks", "pc.Site.T1", task("T1", "doing"));
+      v.set("agents", "pc.Site.T1", {
+        task: "T1",
+        name: "cmd-site-1",
+        kind: "commander",
+        state: "working",
+        at: new Date().toISOString(),
+        live: { status: "working", at: new Date().toISOString() },
+      });
+      v.set("decisions", "pc.Site.D1", {
+        kind: "hold",
+        id: "D1",
+        origin: "T1",
+        prompt: "Keep the old home page?",
+        state: "open",
+        options: ["Yes", "No"],
+      });
+      const r = await card();
+      expect(r.admiral.length).toBe(1);
+      expect(r.working.map((w: { id: string }) => w.id)).toEqual(["T1"]);
+      expect(projects.cardsNow().counts.working).toBe(1);
+      // Between two reads of the page only the crew's list moves: a card read before its Commander started counts it too.
+      const before = model.projectSummary({
+        name: "Site",
+        plan: [task("T1", "doing")],
+        holds: [{ id: "D1", origin: "T1", state: "open", prompt: "Keep it?" }],
+      });
+      expect(before.working).toEqual([]);
+      const on = { live: [{ task: "T1", name: "cmd-site-1" }], unheard: [] };
+      const after = model.cardNow(before, on);
+      expect(after.working.map((w: { id: string }) => w.id)).toEqual(["T1"]);
+      expect(after.other).toEqual([]);
     });
     it("'No plan yet' is said once the machine's values say there is none", async () => {
       const v = joined();
