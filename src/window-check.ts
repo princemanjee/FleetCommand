@@ -2106,6 +2106,17 @@ function selfSection(r: Report): string {
 }
 
 /**
+ * A terminal standing over the page (the header's, or a Task's): what a press that finds its card or button missing
+ * says instead of "not on the view", for the page is hidden under it. Undefined when none stands there.
+ */
+export function terminalOver(parts: { part: string }[]): string | undefined {
+  const t = parts.find((p) => p.part === "termpeek" || p.part === "termshell");
+  return t === undefined
+    ? undefined
+    : `a terminal (${t.part}) stands over the page and hides it`;
+}
+
+/**
  * The computer a run was made on, for the report (ticket G6): its system and parts, which tell one of the fleet's
  * computers from another. Never its name: the report's pictures go into a public repository.
  */

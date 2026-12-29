@@ -43,6 +43,7 @@ import {
   sampleLogTimes,
   stoppedShort,
   tabsAgainstRows,
+  terminalOver,
   totalsAgainstRows,
   twoStates,
   waitingValues,
@@ -1329,6 +1330,16 @@ if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a terminal over the page", () => {
+  test("is named when a part of the window is one, and is nothing when none is", () => {
+    expect(
+      terminalOver([{ part: "view" }, { part: "termpeek" }]),
+    ).toContain("terminal (termpeek) stands over the page");
+    expect(terminalOver([{ part: "termshell" }])).toContain("termshell");
+    expect(terminalOver([{ part: "view" }, { part: "chat" }])).toBeUndefined();
   });
 });
 

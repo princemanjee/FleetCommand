@@ -84,6 +84,7 @@ import {
   sameTwice,
   sampleLogTimes,
   stoppedShort,
+  terminalOver,
   type Truth,
   waitingValues,
 } from "../src/window-check.ts";
@@ -2686,7 +2687,8 @@ local_allowed = false
       ];
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
-        for (let i = 0; i < 4; i++) {
+        // A terminal opened by an earlier press may still be connecting and then takes longer to close.
+        for (let i = 0; i < 10; i++) {
           const parts = await look();
           // The tour is ended by its own ×: closed any other way, its made-up projects stay in the window.
           if (parts.some((p) => p.part === "tour")) {
@@ -2699,7 +2701,7 @@ local_allowed = false
             overlaysNow().some((o) => o !== "fleet-view");
           if (!over) break;
           sh(app, ["do", "overlay.close"]);
-          await sleep(200);
+          await sleep(parts.some((p) => terminalOver([p])) ? 600 : 200);
         }
         sh(app, ["do", spec.go]);
         await sleep(300);
@@ -2789,6 +2791,7 @@ local_allowed = false
               return;
             if (control === undefined && !last && step.maybe) continue;
             if (control === undefined) {
+              const covered = terminalOver(await look());
               if (last) row.notSeen.push(rule);
               else
                 row.pressed.push({
@@ -2796,7 +2799,9 @@ local_allowed = false
                   control: { kind: "control", name: rule.name },
                   out: [],
                   wrong: [
-                    `"${step.name}", which is pressed before it, is not on the ${step.part}`,
+                    covered === undefined
+                      ? `"${step.name}", which is pressed before it, is not on the ${step.part}`
+                      : `"${step.name}", which is pressed before it, cannot be reached: ${covered}`,
                   ],
                 });
               return;
