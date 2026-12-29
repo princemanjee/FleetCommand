@@ -154,6 +154,16 @@ describe("the First Mate's page", () => {
     expect(text).toContain("disk 97% full");
   });
 
+  it("lists every machine also when its row is the roster's, not marked as the First Mate", () => {
+    const { w } = open(
+      project([
+        { name: "first-mate", address: "t1", machines: [], sudo: [] } as Any,
+      ]),
+    );
+    const on = Object.values(w.agentAccess).filter((x: Any) => x.on);
+    expect(on.length).toBe(4);
+  });
+
   it("shows the newest runs first and how many of them it shows", () => {
     const now = Date.now();
     // Seven sessions of one agent; the one begun first is the one still going.

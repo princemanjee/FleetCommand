@@ -110,7 +110,7 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
   const ms = arr(allMachines);
   // The First Mate commands every machine of the fleet, not only its spacedock's (ticket D2). Its terminal row names the one
   // machine it runs on, which is no list of what it may use; a roster row's own list is.
-  if (isFirstMate(a)) {
+  if (isFirstMate(a) && (a.firstMate || a.term || live?.address)) {
     return Object.fromEntries(ms.map((m) => [m.name, { on: Boolean(a.term) || all || a.machines.includes(m.name), sudo: arr(a.sudo).includes(m.name) }]));
   }
   if (p?.loose) {
