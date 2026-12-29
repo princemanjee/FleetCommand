@@ -1041,7 +1041,10 @@ function gitRunning(): boolean | undefined {
         ["/FI", "IMAGENAME eq git.exe", "/NH", "/FO", "CSV"],
         { encoding: "utf8", windowsHide: true },
       )
-    : spawnSync("pgrep", ["-x", "git"], { encoding: "utf8" });
+    : spawnSync("pgrep", ["-x", "git"], {
+        encoding: "utf8",
+        windowsHide: true,
+      });
   if (r.error !== undefined || r.stdout === null) return undefined;
   if (win) return r.status === 0 ? /"git\.exe"/i.test(r.stdout) : undefined;
   return r.status === 0 ? true : r.status === 1 ? false : undefined;
