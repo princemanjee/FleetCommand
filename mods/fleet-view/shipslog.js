@@ -13,6 +13,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
+  needsYouNow,
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
  fleetLabel, fleetReturns, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
@@ -414,7 +415,7 @@ function applyScope() {
   const missingFleet = wantedFleets.some((f) => !S.fleetSources.has(f));
   S.partial = !S.pickedSd && (scopeErrors.length > 0 || missingFleet);
   if (S.selected !== OWNER && !S.log.nodes.some((n) => n.id === S.selected)) S.selected = OWNER;
-  const n = waitingOnOwner(S.log).length;
+  const n = needsYouNow() ?? 0; // the badge's own number (task P30.SS2.SH3.T1)
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
@@ -460,7 +461,7 @@ export async function loadShipsLog() {
   const here = livePageReady(); // read before the log's lines were in: empty, and read again once they are
   await readLog();
   S.readWhole = here;
-  const n = waitingOnOwner(S.log).length;
+  const n = needsYouNow() ?? 0;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 

@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -466,7 +466,7 @@ export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 /** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
-export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old || (d?.failed && !d.n) ? undefined : d?.n); };
+export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), decisionsPart(shared("mp.decisions")));
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -2532,7 +2532,7 @@ export function machineCount(kept, stats) {
   const isOff = (m) => Boolean(!m.here && silentText(m.name)) || machineOnline(m, stats) === false;
   const online = list.filter((m) => !isOff(m));
   // Reached, and not well: counted online (T131), and said beside the count, as its own row says it (P30.SS1.SH1.T63).
-  return { list, online, offline: list.filter(isOff), degraded: online.filter((m) => m.degraded || vmHealth((stats ?? {})[m.name], m)[0] === "Degraded") };
+  return { list, online, offline: list.filter(isOff), degraded: list.filter((m) => isDegraded(machineDegraded(m) ?? m.degraded, vmHealth(m.unheard ? undefined : (stats ?? {})[m.name], m)[0])) };
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and

@@ -8,8 +8,7 @@ import { theme, exec, shared, setShared, spaces, panes, window as win } from "he
 import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
-import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, machineDegraded } from "./lib.js";
-import { isDegraded } from "./counts.js";
+import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -169,7 +168,9 @@ export class Status {
     this.local = { cpu: [], ram: [], disk: [] };
     if (kept.local) ({ s: this.s, local: this.local } = kept.local); // the figures the bar before a switch of the look had
     try { KS(this).fh = cx.focus_handle(); } catch {}
-    const alive = claimJob("status");
+    // Every bar keeps its own loops, as watchData's do (task P30.SS2.SH3.T1): each look keeps its bar alive, and with one
+    // claim for all the bar made last took the others' loops, so the bar switched back to showed figures 86 to 98 s old.
+    const alive = isCurrentBuild;
     this.probeLocal(cx);
     repeat(cx, LOCAL_EVERY, (cx) => this.probeLocal(cx), alive);
     watchData(cx, (cx) => cx.spawn(async (cx) => {
@@ -187,7 +188,12 @@ export class Status {
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
       cx.notify();
     }), 10000, "status");
-    repeat(cx, VM_EVERY, (cx) => this.probeVms(cx), alive);
+    // One round of the other machines for all the bars: the first whose turn comes makes it.
+    repeat(cx, VM_EVERY, (cx) => {
+      if (Date.now() - (globalThis.__fvVmRound ?? 0) < VM_EVERY - 1000) return;
+      globalThis.__fvVmRound = Date.now();
+      this.probeVms(cx);
+    }, alive);
   }
 
   // `quick`: asked again because no figure has come yet, so the slower pace of an unfocused window does not apply.
@@ -317,8 +323,6 @@ export class Status {
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
     const offline = count.offline.map((m) => m.name);
-    // The Machines page's own rule (task P30.SS2.SH3.T1): every row marked Degraded, one not connected too.
-    count.degraded = count.list.filter((m) => isDegraded(machineDegraded(m) ?? m.degraded, vmHealth(m.unheard ? undefined : stats[m.name], m)[0]));
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });

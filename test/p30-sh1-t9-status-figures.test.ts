@@ -110,6 +110,35 @@ describe("this computer's figures", () => {
     expect(fleetReads).toBe(2); // the quick asks read the store: no program of their own
   });
 
+  // Task P30.SS2.SH3.T1: after a change of look the bar on screen is not the one made last, and its figures grew 98 s old.
+  test("go on being read by a bar another one was made after", () => {
+    const loops: { ms: number; run: (c: Any) => void; ended: boolean }[] = [];
+    const looped: Any = {
+      ...cx,
+      spawn: () => {},
+      timer: {
+        ...cx.timer,
+        every: (ms: number, run: (c: Any) => void) => {
+          const loop = { ms, run, ended: false };
+          loops.push(loop);
+          return {
+            cancel() {
+              loop.ended = true;
+            },
+          };
+        },
+      },
+    };
+    const first = new status.Status();
+    first.init(looped);
+    const mine = [...loops];
+    new status.Status().init(looped);
+    let asked = 0;
+    first.probeLocal = () => asked++;
+    for (const loop of mine.filter((l) => l.ms === 10000)) loop.run(looped);
+    expect(asked).toBe(1);
+  });
+
   test("an old figure keeps its place with its age", () => {
     const bar = new status.Status();
     bar.init({ ...cx, spawn: () => {} });
