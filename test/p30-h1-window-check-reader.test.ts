@@ -95,6 +95,50 @@ describe("a line at its piece's edge", () => {
     expect(textsInPicture(atEdge, words, [], words).unseen).toEqual([]);
   });
 
+  // The planted text over another, as the reader read it (run ready4, the 1 s picture): the row's beginning is under
+  // the title, and a piece's edge line read the one word "Never" by itself.
+  test("does not hide a covered text", () => {
+    const row = "Never deploy to staging without a passing check.";
+    const at = (
+      pass: string,
+      text: string,
+      [x, y, w, h]: [number, number, number, number],
+      [tx, ty, tw, th]: [number, number, number, number],
+    ) => ({ pass, text, x, y, w, h, tx, ty, tw, th, sure: 1 });
+    const over = mergeRead({
+      width: 1900,
+      height: 986,
+      lines: [
+        at(
+          "whole",
+          "Nevstageplor te staging without a passing check.",
+          [1060, 138, 348, 32],
+          [0, 0, 1900, 986],
+        ),
+        at(
+          "half",
+          "Nevstagepg rote staging without a passing check.",
+          [1056, 136, 352, 27],
+          [800, 0, 1100, 200],
+        ),
+        at(
+          "band",
+          "Neverageploy to staging without a passing check.",
+          [1056, 135, 352, 46],
+          [0, 140, 1900, 200],
+        ),
+        at("half", "Never", [1058, 140, 39, 25], [0, 140, 1100, 200]),
+        at(
+          "half",
+          "Never gaptoy to staging without a passing check.",
+          [1055, 136, 354, 44],
+          [800, 140, 1100, 200],
+        ),
+      ],
+    });
+    expect(textsInPicture(over, [row], [], [row]).covered).toEqual([row]);
+  });
+
   test("does not show words it did not read", () => {
     const words = ["The courier's date is read on the order page"];
     expect(textsInPicture(atEdge, words, [], words).unseen).toEqual(words);

@@ -30,6 +30,8 @@ export interface Read {
   lines: ReadLine[];
   /** Every text of every reading, also those left out of `lines` as the same text read twice. */
   texts?: string[];
+  /** The same without the lines at a piece's edge: what a covered text is judged by. */
+  inner?: string[];
   /** The lines of the reading of the whole picture: what one reading saw at once. Two of them on each other are two texts on each other. */
   whole?: ReadLine[];
 }
@@ -106,6 +108,7 @@ export function mergeRead(raw: {
     lines,
     // Also of a line at its piece's edge: what a piece read is in the picture, wherever the piece ends.
     texts: raw.lines.map((l) => l.text).filter((t) => t.trim() !== ""),
+    inner: ok.map((l) => l.text),
     whole: ok
       .filter((l) => (l.pass ?? "whole") === "whole")
       .map((l) => ({
@@ -782,6 +785,25 @@ export function textsInPicture(
   dotted: string[];
   unseen: string[];
 } {
+  // The lines at a piece's edge only answer whether a text is cut or not shown. Whether it is covered is judged
+  // without them: a piece can read whole what the picture as a whole shows under another text.
+  if (read.inner !== undefined) {
+    const { inner, ...rest } = read;
+    const all = textsInPicture(rest, words, hide, every);
+    const { covered } = textsInPicture(
+      { ...rest, texts: inner },
+      words,
+      hide,
+      every,
+    );
+    const others = (w: string) => !covered.includes(w);
+    return {
+      ...all,
+      cut: all.cut.filter(others),
+      covered,
+      unseen: all.unseen.filter(others),
+    };
+  }
   const lines = read.lines.filter((l) => l.text.trim() !== "");
   // Every reading's texts: a text one reading left out, another found.
   const text = plain((read.texts ?? lines.map((l) => l.text)).join(" "));
