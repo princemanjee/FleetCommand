@@ -40,6 +40,29 @@ test("no line that is pressed is claimed by another for every button", () => {
   expect(lost.map((r) => `${r.page} ${r.name}`)).toEqual([]);
 });
 
+const firstOf = (page: string, name: string) =>
+  RULES.find((r) => r.page === page && r.name === name)?.first?.map(
+    (s) => s.name,
+  );
+
+describe("what is pressed first brings the control onto the page", () => {
+  test('"Show Targets" is pressed on a plan that has Targets', () => {
+    // sample-docs, which the page opens on, has none.
+    expect(firstOf("plan-tree", "mp-pt-a:*-to-item")).toEqual([
+      "mp-art-i-sd-local-sample-shop",
+      "mp-pt-a:*-col",
+    ]);
+    expect(firstOf("project-epics", `mp-pt-${SHOP}-to-item`)).toEqual([
+      `mp-pt-${SHOP}-col`,
+    ]);
+  });
+  test("the Orchestrator's place is there once the chat is its own", () => {
+    expect(firstOf("frame", "mp-cs-orchestrator")).toEqual([
+      "mp-chat-to-orchestrator",
+    ]);
+  });
+});
+
 describe("the window's own buttons", () => {
   const own = RULES.filter((r) =>
     /^(lcars-win-|mp-h-(min|max|close)$)/.test(r.name),
