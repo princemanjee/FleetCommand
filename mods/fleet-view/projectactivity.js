@@ -18,7 +18,17 @@ import { openTaskPanel } from "./taskpanel.js";
 
 // "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
 const unread = (ws, p) => (ws.eventsOf !== p.slug ? "Reading the activity…" : chatUnread(p.slug));
-const noneText = (ws, p, err) => unread(ws, p) ?? (err ? `No activity yet (${err}).` : "No activity yet.");
+// A failed read is said in plain words, never as the program's own text (task P30.SS2.SH3.T5: "… is outside every granted read root").
+const whyNotRead = (err) => (/outside every granted/i.test(err) ? "FleetView is not allowed to open the folder it is kept in"
+  : err.startsWith("parse:") ? "a session log holds something that cannot be read"
+  : err.startsWith("save:") ? "what was read could not be saved"
+  : err.startsWith("helper:") ? "fleetctl could not read this computer's session logs"
+  : "reading this computer's session logs failed");
+const noneText = (ws, p, err) => unread(ws, p) ?? (err ? `Could not read the agents' activity: ${whyNotRead(err)}.` : "No activity yet.");
+// The sentence about a failed read is long: it wraps, where an empty line (ide.js) is cut off.
+const noneLine = (t, id, ws, p, err) => (err && unread(ws, p) == null
+  ? div().id(id).px(T.sp.md).py(T.sp.sm).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(noneText(ws, p, err))
+  : emptyLine(t, id, noneText(ws, p, err)));
 const PAGE = 300;
 // Rendered by the virtual list: which row is at the top (the pinned day header follows it).
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
@@ -203,7 +213,7 @@ export function activitySection(ws, t, p) {
       .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open full activity")).child(iconEl("chevron-right", t.accent, 11)),
       runs.length ? `${today} run${today === 1 ? "" : "s"} today` : null))
     .child(v_flex().px(T.sp.xs).pb(T.sp.xs)
-      .when(runs.length === 0, (el) => el.child(emptyLine(t, "mp-pa-ov-empty", noneText(ws, p, err))))
+      .when(runs.length === 0, (el) => el.child(noneLine(t, "mp-pa-ov-empty", ws, p, err)))
       .children(runList(ws, t, p, runs.slice(0, ws.shortDraw ? 2 : 5), { showAgent: true, idp: "mp-pa-ov" })));
 }
 
@@ -271,8 +281,8 @@ export function activityView(ws, t, p) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.accent).child(`Run: ${run.title}`)).child(iconEl("x", t.accent, 11))))
       .child(chips(ws, t, mine, f, "mp-pa")))
     .child(card(t, "mp-pa").overflow_hidden()
-      .when(rows.length === 0, (el) => el.child(emptyLine(t, "mp-pa-empty", all.length ? "Nothing matches this filter." : noneText(ws, p, err),
-        all.length ? ["Show all", () => { ws.paFilter = "all"; ws.paAgent = null; }] : null)))
+      .when(rows.length === 0, (el) => el.child(all.length ? emptyLine(t, "mp-pa-empty", "Nothing matches this filter.", ["Show all", () => { ws.paFilter = "all"; ws.paAgent = null; }])
+        : noneLine(t, "mp-pa-empty", ws, p, err)))
       .when(rows.length > 0, (el) => el.child(v_flex().relative().w_full().h(H).px(T.sp.md)
         .child(listEl)
         // Pinned day header: covers the list's first row with the day you are in.
@@ -310,8 +320,9 @@ function runsView(ws, t, p, agent) {
   const steps = runs.reduce((n, r) => n + r.steps.length, 0);
   return v_flex().gap(T.sp.md)
     .child(toolbar(ws, t, p, "runs", `${runs.length} run${runs.length === 1 ? "" : "s"} · ${steps} steps`, all, agent))
-    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(emptyLine(t, "mp-pa-empty", agent && !unread(ws, p) ? `No runs of ${who(agent)} yet.` : noneText(ws, p, err),
-      agent ? ["Show all agents", () => { ws.paAgent = null; }] : null))))
+    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(agent
+      ? emptyLine(t, "mp-pa-empty", unread(ws, p) ?? `No runs of ${who(agent)} yet.`, ["Show all agents", () => { ws.paAgent = null; }])
+      : noneLine(t, "mp-pa-empty", ws, p, err))))
     .children(groups.map((g) => v_flex().gap(T.sp.xs)
       .child(h_flex().h(T.h.rowDense).px(T.sp.xs).gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(dayLabel(g.day)))
