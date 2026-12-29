@@ -116,6 +116,7 @@ import {
   writeCloudOnly,
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
+import { type Standing, tellOfStanding } from "./orchestrator-tell.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
 import { countedPriority, priorityRank } from "./plan-order.ts";
@@ -1378,6 +1379,8 @@ export interface DirectorDeps {
   ) => Promise<{ root: string } | { error: string }>;
   /** A charter machine's operating system, by its core name; default: this one's own, or `sector here` there. */
   systemOf?: (core: string) => Promise<SectorOs | undefined>;
+  /** Delivers a line to the Orchestrator and rejects when it could not; default: its team chat, here or on its machine. */
+  tellOrchestrator?: (line: string) => Promise<void>;
   /** Free memory here, GB. */
   freeGb?: () => Promise<number | undefined>;
   /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
@@ -2321,7 +2324,127 @@ export async function runDirectorPass(
     );
   }
   await askWaiting(false);
+  await tellOrchestratorOfStanding({
+    docks,
+    liveTasks,
+    started: result.started,
+    unread: unread.map((u) => u.name),
+    running:
+      Object.values(classTotals).reduce((a, b) => a + b, 0) +
+      result.started.length,
+    could: couldRun(def, machines),
+    listed: listed.terminals,
+    fleetHome,
+    now,
+    deps,
+  }).catch((e) =>
+    deps.log?.(
+      `director: could not tell the Orchestrator: ${e instanceof Error ? e.message : String(e)}`,
+    ),
+  );
   return result;
+}
+
+/** The most agents the charter lets run at once on the machines that take work now; infinite where it sets no limit. */
+function couldRun(def: DirectorDef, machines: MachineState[]): number {
+  const classes = Object.values(def.caps).reduce((a, b) => a + b, 0);
+  const places = machines
+    .filter((m) => m.unavailable === undefined)
+    .reduce(
+      (n, m) =>
+        n +
+        (m.def.max_cloud ?? Number.POSITIVE_INFINITY) +
+        (m.def.local_allowed
+          ? (m.def.max_local ?? Number.POSITIVE_INFINITY)
+          : 0),
+      0,
+    );
+  return Math.min(classes, places);
+}
+
+/** The Orchestrator is told, by the program, of authorized work that stands still (task P30.SS2.SH1.T18). */
+async function tellOrchestratorOfStanding(i: {
+  docks: { name: string; root: string }[];
+  liveTasks: ReadonlySet<string>;
+  started: readonly Start[];
+  unread: string[];
+  running: number;
+  could: number;
+  listed: Terminal[];
+  fleetHome: string;
+  now: number;
+  deps: DirectorDeps;
+}): Promise<void> {
+  const waiting: Standing[] = [];
+  const unread = [...i.unread];
+  const startedKeys = new Set(i.started.map((s) => taskKey(s.task)));
+  for (const d of i.docks) {
+    let plan: Plan | undefined;
+    try {
+      plan = readPlan(d.root);
+    } catch {
+      unread.push(d.name);
+      continue;
+    }
+    for (const t of plan?.items ?? []) {
+      const key = `${d.name}#${t.id}`;
+      if (
+        !isAuthorized(t) ||
+        !["backlog", "todo", "blocked"].includes(t.status) ||
+        i.liveTasks.has(key) ||
+        startedKeys.has(key)
+      )
+        continue;
+      waiting.push({
+        spacedock: d.name,
+        id: t.id,
+        title: t.title,
+        why:
+          t.authorized?.waits?.replace(/\s*\(waiting [^)]*\)$/, "") ??
+          "the Director, which has not started it yet",
+      });
+    }
+  }
+  await tellOfStanding({
+    fleetHome: i.fleetHome,
+    now: i.now,
+    waiting,
+    unread,
+    ...(i.running < i.could
+      ? {
+          free: `${i.running} run${Number.isFinite(i.could) ? ` of ${i.could}` : ", and the charter sets no limit"}`,
+        }
+      : {}),
+    tell:
+      i.deps.tellOrchestrator ??
+      (async (line) => {
+        // Loaded here: the Orchestrator's module reads the agent templates, which load this one.
+        const { deliverLocal, ORCHESTRATOR_NAME, ORCHESTRATOR_ROLE } =
+          await import("./orchestrator.ts");
+        const there = i.listed.find(
+          (t) =>
+            t.labels?.[LABEL_ROLE] === ORCHESTRATOR_ROLE &&
+            t.state !== "finished",
+        );
+        const words = { to: ORCHESTRATOR_NAME, from: DIRECTOR_SENDER, line };
+        if (there === undefined || !there.address.includes("/")) {
+          await deliverLocal(words, { fleetHome: i.fleetHome });
+          return;
+        }
+        const r = await (i.deps.fleetctlOn ?? fleetctlOnMachine)(
+          there.address.slice(0, there.address.indexOf("/")),
+          [
+            "orchestrator",
+            "deliver",
+            words.to,
+            line,
+            "--from",
+            DIRECTOR_SENDER,
+          ],
+        );
+        if (r.code !== 0) throw new Error(r.out);
+      }),
+  });
 }
 
 /** Whether the owner's word on a Task still stands in the plan as it is now. */

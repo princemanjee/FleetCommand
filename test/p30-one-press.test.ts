@@ -3,12 +3,19 @@
 // withdrawn.
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   makeStandinFleet,
   ownerCharter,
+  STANDIN_SPACEDOCK,
   type StandinFleet,
 } from "../scripts/director-standin.ts";
+import type { launchAgent } from "../src/adapters.ts";
 import { runDirectorPass } from "../src/director.ts";
+import { bringFirstMateBack } from "../src/first-mate-back.ts";
+import type { HcClient } from "../src/herdr/client.ts";
+import { ORCHESTRATOR_BACK, orchestratorLabels } from "../src/orchestrator.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { addHold } from "../src/hold.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
@@ -301,6 +308,113 @@ test("fleetctl recover names an authorized Task that has not started", async () 
   expect(out.join("\n")).toContain(
     'T1 "Stand-in task 1": waits for the Director, which has not started it yet (waiting 0 min)',
   );
+});
+
+describe("the Orchestrator is told", () => {
+  const T0 = Date.parse("2026-12-29T12:00:00Z");
+  test("after 30 minutes, not again for the same reason until 30 more", async () => {
+    const f = await off();
+    await setItem(f.repo, "T1", { desc: "Build it." });
+    await authorizeItems(f.repo, "T1", true);
+    const lines: string[] = [];
+    f.deps.tellOrchestrator = async (l) => {
+      lines.push(l);
+    };
+    const pass = async (minutes: number) => {
+      f.deps.now = T0 + minutes * 60_000;
+      await runDirectorPass(f.runtime, f.deps);
+      return lines.filter((l) => l.startsWith("Authorized work cannot start"));
+    };
+    await pass(0);
+    expect(await pass(29)).toHaveLength(0);
+    expect(await pass(31)).toHaveLength(1);
+    expect(await pass(50)).toHaveLength(1);
+    const two = await pass(62);
+    expect(two).toHaveLength(2);
+    expect(two[1]).toContain('T1 "Stand-in task 1"');
+    expect(two[1]).toContain("its file list and try-it steps");
+  });
+
+  test("through its team chat, when nothing stands in for it", async () => {
+    const f = await off();
+    await setItem(f.repo, "T1", { desc: "Build it." });
+    await authorizeItems(f.repo, "T1", true);
+    for (const minutes of [0, 31]) {
+      f.deps.now = T0 + minutes * 60_000;
+      await runDirectorPass(f.runtime, f.deps);
+    }
+    const told = JSON.parse(
+      readFileSync(
+        join(f.fleetHome, "director", "orchestrator-told.json"),
+        "utf8",
+      ),
+    );
+    // Written only once a line was delivered.
+    expect(told.tasks[`${STANDIN_SPACEDOCK}#T1`]?.at ?? told.tasks).toBe(
+      new Date(T0 + 31 * 60_000).toISOString(),
+    );
+  });
+
+  test("when fewer run than could while authorized Tasks wait", async () => {
+    const f = await off(2);
+    await setItem(f.repo, "T2", { after: ["T1"] });
+    await authorizeItems(f.repo, "SH1", true);
+    const lines: string[] = [];
+    f.deps.tellOrchestrator = async (l) => {
+      lines.push(l);
+    };
+    f.deps.now = T0;
+    await runDirectorPass(f.runtime, f.deps);
+    f.deps.now = T0 + 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    const fewer = lines.filter((l) => l.startsWith("Fewer agents run"));
+    expect(fewer).toHaveLength(1);
+    expect(fewer[0]).toContain("1 authorized Task waits");
+    expect(fewer[0]).toContain('T1 "Stand-in task 1"');
+  });
+});
+
+describe("an Orchestrator whose program has ended", () => {
+  test("is started again from the shell that still says it runs", async () => {
+    const f = await off();
+    const shell = ["/bin/zsh", "-l"];
+    let terminals: Record<string, unknown>[] = [
+      {
+        address: "t1",
+        argv: shell,
+        cwd: f.repo,
+        foreground: { argv: shell, cwd: f.repo, name: "zsh", pid: 7 },
+        pid: 7,
+        labels: { ...orchestratorLabels(), "fleet.class": "claude-code" },
+        state: "live",
+        status: { state: "working" },
+      },
+    ];
+    const client = {
+      call: async (method: string, params: { terminal?: string }) => {
+        const at = terminals.find((t) => t.address === params.terminal);
+        if (method === "terminal.list") return { terminals };
+        if (method === "terminal.get" || method === "terminal.keep") return at;
+        terminals = terminals.filter((t) => t !== at);
+        return {};
+      },
+    } as unknown as Pick<HcClient, "call">;
+    const names: string[] = [];
+    const launch = (async (
+      ...[, cls, opts]: Parameters<typeof launchAgent>
+    ) => {
+      names.push(opts?.name ?? "");
+      return { address: "t2", class: cls.name, terminal: {}, answered: [] };
+    }) as unknown as typeof launchAgent;
+    const r = await bringFirstMateBack(client, f.fleetHome, {
+      who: ORCHESTRATOR_BACK,
+      children: () => [],
+      launch,
+      home: f.fleetHome,
+    });
+    expect(r.did).toBe("started");
+    expect(names).toEqual(["orchestrator"]);
+  });
 });
 
 describe("fleetctl task withdraw", () => {

@@ -13,7 +13,7 @@
 // a First Mate's report is one to `orchestrator` in a spacedock of the fleet the Orchestrator runs
 // in. The watcher on that machine types it into the recipient (busy or not, as for the First Mate).
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import {
   type ShipClass as AdapterClass,
   closeAgent,
@@ -295,6 +295,25 @@ export async function startOrchestrator(
       ? {}
       : { warnings: input.build?.warnings }),
   };
+}
+
+/** How the watcher brings the Orchestrator back when its program has ended (task P30.SS2.SH1.T18). */
+export const ORCHESTRATOR_BACK = {
+  role: ORCHESTRATOR_ROLE,
+  name: ORCHESTRATOR_NAME,
+  file: "orchestrator.json",
+  contract: orchestratorMessage,
+  back: (lost: string): string =>
+    `FleetCommand started you again in this same conversation: your program had ended, found at ${lost}. The Fleet Admiral did not write this. Run \`fleetctl orchestrator status\`, read your mailbox, then go on with what you were doing.`,
+  endedToo: true,
+};
+
+/** The owner stopped it: a loss on record is over, so the watcher does not start it. */
+export function forgetOrchestratorLoss(fleetHome: string): void {
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, fleetHome, "watcher", ORCHESTRATOR_BACK.file);
+  refuseRealWrite(file, "the real fleet home");
+  rmSync(file, { force: true });
 }
 
 /** Stop this machine's Orchestrator; false when none runs here. */
