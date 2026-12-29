@@ -757,7 +757,7 @@ const LINES: Record<string, string[][]> = {
     ["Neutral Zone", "{working}"],
     ["Federation Space", "{notWorking}"],
     ["sample-docs · Mac", "{agentsDocs}"],
-    ["sample-site · sample", "{agentsSite}"],
+    ["sample-site · PC", "{agentsSite}"],
   ],
   mailbox: [
     ["Snoozed", "{mailSnoozed}"],
