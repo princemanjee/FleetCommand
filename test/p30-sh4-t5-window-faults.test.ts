@@ -869,8 +869,8 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
       .items({ dim: "", accent: "", foreground: "" })
       .filter((i: Any) => String(i.id).startsWith("lim-"))
       .map((i: Any) => i.text);
-    expect(cells[0]).toBe("Claude limit: not read");
-    expect(cells[1]).toBe("Codex month 99% left, read 6 d ago");
+    // Ticket H1: Claude's week has ended, so its figure is not known and is left out.
+    expect(cells).toEqual(["Codex month 99% left, read 6 d ago"]);
     // The dashboard's panel and the sidebar's warning rows are not held back either.
     expect(src("dashboard.js")).not.toContain('.when(engineHas("limits")');
     expect(src("dashboard.js")).toContain(

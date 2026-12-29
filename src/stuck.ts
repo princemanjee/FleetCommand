@@ -1709,6 +1709,41 @@ export function openStuckHold(plan: Plan | undefined, task: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Authorized Tasks that wait (task P30.SS2.SH1.T18)
+
+/** A span of time in whole minutes: "45 min", "1 h", "2 h 15 min". */
+export function waitSpan(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest === 0 ? "" : ` ${rest} min`}`;
+}
+
+/** What an authorized Task that has not started waits for, and for how long as of `now`. */
+export function waitingWords(i: PlanItem, now: number): string {
+  const a = i.authorized;
+  const waits =
+    a?.waits?.replace(/\s*\(waiting [^)]*\)$/, "") ??
+    "the Director, which has not started it yet";
+  const since = Date.parse(a?.since ?? a?.checked ?? a?.at ?? "");
+  const long = Number.isNaN(since) ? "" : ` (waiting ${waitSpan(now - since)})`;
+  return `waits for ${waits}${long}`;
+}
+
+/** One line for each authorized Task of the plan that has not started, for `fleetctl recover`. */
+export function waitingLines(plan: Plan | undefined, now: number): string[] {
+  return (plan?.items ?? [])
+    .filter(
+      (i) =>
+        i.level === "task" &&
+        i.authorized !== undefined &&
+        i.authorized.off !== true &&
+        ["backlog", "todo", "blocked"].includes(i.status),
+    )
+    .map((i) => `${i.id} "${i.title}": ${waitingWords(i, now)}`);
+}
+
+// ---------------------------------------------------------------------------
 // Words
 
 const oneLine = (s: string, max: number): string => {

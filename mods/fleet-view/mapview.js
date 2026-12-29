@@ -658,7 +658,16 @@ export function chipLabel(p, _named = []) {
   return `${p?.name ?? ""} · ${mach}`;
 }
 // The chips count as the bar and the zones do: an ended ship still docked with its finished Task is drawn and in no figure.
-function chips(t, every) {
+// The project list (top left) and the counts box (top right) never cover each other (task P30.SS1.SH1.T93): where a
+// window of width `W` has no room for both, the counts go to the bottom left.
+export function mapTop(W, countsW) {
+  const beside = W - countsW - 3 * T.sp.lg;
+  const countsBelow = beside < 240;
+  return { countsBelow, chipsMax: countsBelow ? Math.max(240, W - 420) : Math.min(beside, Math.max(240, W - 420)) };
+}
+// About how wide the counts box is: its zoom controls and one part for each figure that is not nought.
+const countsWidth = (by, nb) => 130 + (Object.values(by).filter((n) => n > 0).length + (nb ? 1 : 0)) * 135;
+function chips(t, every, max) {
   const all = every.filter((f) => countOfShip(f));
   const projs = [];
   for (const f of every) if (!projs.some((p) => p.slug === f.p.slug)) projs.push(f.p);
@@ -671,18 +680,19 @@ function chips(t, every) {
   const items = [chip("mp-map-f-all", "All", null, all.length, !S.filter, () => { S.filter = null; })]
     .concat(named.map((p) => chip(`mp-map-f-${p.slug}`, chipLabel(p, named), p.color ?? colorFor(`project:${p.name}`), all.filter((f) => f.p.slug === p.slug).length, S.filter === p.slug, () => { S.filter = S.filter === p.slug ? null : p.slug; })));
   if (loose.length) items.push(chip("mp-map-f-loose", "Loose", "#5f7f76", all.filter((f) => f.p.loose).length, S.filter === "__loose", () => { S.filter = S.filter === "__loose" ? null : "__loose"; }));
-  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(Math.max(240, (S.W || 900) - 420)).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
+  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(max).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
     .on_mouse_down("left", stopDown).children(items);
 }
 /** How far the fleet on the map is read, with `n` ships: "No agents" is said only of a read that worked (readstate.js). */
 export const fleetState = (n) => readState({ done: Boolean(S.at) && everyPageRead() && (!S.err || Boolean(S.okAt)), n, err: S.err, old: S.err && S.okAt ? `as of ${hms(S.okAt)}` : "" });
 const FLEET = { what: "the fleet", none: "No agents" };
-function countsBar(t, by, extra, nb = 0, least = "", n = 0) {
+function countsBar(t, by, extra, nb = 0, least = "", n = 0, below = false) {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
   const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("owner", "waiting on you"), part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
-  return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
+  const at = panel(t).id("mp-map-counts").absolute();
+  return (below ? at.bottom(T.sp.lg + noteLift()).left(T.sp.lg) : at.top(T.sp.lg).right(T.sp.lg)).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
     .children(parts.length ? parts : [div().text_size(T.text.xs).text_color(t.dim).child(stateText(fleetState(n), FLEET) ?? "None counted")])
     .when(extra > 0, (e) => e.child(div().id("mp-map-more").text_size(T.text.xs).text_color(t.dim).tooltip(`${extra} more agents are not drawn (the map shows ${MAX})`).child(`+${extra}`)))
@@ -1033,6 +1043,7 @@ export function mapView(ws, t, cx) {
   for (const f of all) { const to = countOfShip(f) ? zc : zc.off; to[f.zone] = (to[f.zone] ?? 0) + 1; }
   const TS = taskSets(S.taskProjects ?? S.projects);
   const nBlocked = TS.blocked.length;
+  const top = mapTop(S.W || 900, countsWidth(by, nBlocked));
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
   // All: each project's task once (clones on several machines merged); one spacedock: that spacedock's own (plan task 159).
   const blockedShown = S.filter === "__loose" ? [] : fpB ? taskSets([fpB]).blocked : TS.blocked;
@@ -1156,8 +1167,8 @@ export function mapView(ws, t, cx) {
       .child(panel(t).p(T.pad.cardRoomy).gap(T.sp.lg).items_center().on_mouse_down("left", stopDown)
         .child(div().text_size(T.text.sm).text_color(t.muted).child(stateText(fleetState(0), { ...FLEET, none: noneRunningText(S.ended?.n ?? 0, S.ended?.all ?? false) })))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
-    .when(all.length > 0, (e) => e.child(chips(t, all)))
-    .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length))
+    .when(all.length > 0, (e) => e.child(chips(t, all, top.chipsMax)))
+    .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))

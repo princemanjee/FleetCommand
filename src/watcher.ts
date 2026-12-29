@@ -79,6 +79,7 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import { startFeeds } from "./feeds.ts";
+import { ORCHESTRATOR_BACK } from "./orchestrator.ts";
 import {
   type BackDeps,
   bringFirstMateBack,
@@ -1491,6 +1492,15 @@ async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
       );
     else if (r.did !== "nothing")
       o.log?.(`first mate: not started again: ${r.why}`);
+    // And the Orchestrator, also when its program ended by itself (task P30.SS2.SH1.T18).
+    const top = await bringFirstMateBack(client, dir, {
+      ...o.firstMateDeps,
+      who: ORCHESTRATOR_BACK,
+    });
+    if (top.did === "started")
+      o.log?.(`orchestrator: started again as ${top.terminal.address}`);
+    else if (top.did !== "nothing")
+      o.log?.(`orchestrator: not started again: ${top.why}`);
   } finally {
     session.close();
   }

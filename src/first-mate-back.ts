@@ -81,7 +81,23 @@ export type BackResult =
       warnings: string[];
     };
 
+/** Which agent is brought back; default the First Mate. */
+export interface Who {
+  role: string;
+  name: string;
+  /** Its record in the watcher's folder. */
+  file: string;
+  contract: () => string;
+  back: (lost: string) => string;
+  /**
+   * Also back when its program ended by itself: the terminal then holds only a shell and still says it runs. Only
+   * its programs tell (task P30.SS2.SH1.T18).
+   */
+  endedToo?: boolean;
+}
+
 export interface BackDeps {
+  who?: Who;
   home?: string;
   now?: () => number;
   /** A program to run in place of the class's own (tests use a stand-in harness). */
@@ -195,8 +211,19 @@ export async function lastSession(
   return files.find((f) => isConversation(f.file))?.id ?? null;
 }
 
-export function readMateRecord(watcherDir: string): MateRecord | undefined {
-  const r = readJson(join(watcherDir, FILE)) as Partial<MateRecord> | undefined;
+const FIRST_MATE: Who = {
+  role: FIRST_MATE_ROLE,
+  name: FIRST_MATE_NAME,
+  file: FILE,
+  contract: contractMessage,
+  back: backMessage,
+};
+
+export function readMateRecord(
+  watcherDir: string,
+  file: string = FILE,
+): MateRecord | undefined {
+  const r = readJson(join(watcherDir, file)) as Partial<MateRecord> | undefined;
   return typeof r?.state === "string" &&
     typeof r.lost === "string" &&
     typeof r.cwd === "string" &&
@@ -248,11 +275,12 @@ export async function bringFirstMateBack(
 ): Promise<BackResult> {
   const now = deps.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
-  const save = (r: MateRecord) => writeJson(watcherDir, FILE, r);
+  const who = deps.who ?? FIRST_MATE;
+  const save = (r: MateRecord) => writeJson(watcherDir, who.file, r);
   const listHere = async (): Promise<Terminal[]> =>
     (
       await client.call("terminal.list", {
-        labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+        labels: { [ROLE_LABEL]: who.role },
       })
     ).terminals.filter(
       (t) => t.state !== "finished" && !t.address.includes("/"),
@@ -264,10 +292,12 @@ export async function bringFirstMateBack(
    */
   const missing = (t: Terminal): boolean =>
     !t.address.includes("/") &&
-    (deps.asked === true ? onlyShellIn(t, deps.children) : agentMissingHere(t));
+    (deps.asked === true || who.endedToo === true
+      ? onlyShellIn(t, deps.children)
+      : agentMissingHere(t));
 
   const here = await listHere();
-  const was = readMateRecord(watcherDir);
+  const was = readMateRecord(watcherDir, who.file);
   /** The record of a loss that is not over yet. */
   const open =
     was !== undefined && ["starting", "failed", "held"].includes(was.state)
@@ -355,10 +385,10 @@ export async function bringFirstMateBack(
       session === null ? cls : resuming(cls),
       {
         cwd: rec.cwd,
-        name: FIRST_MATE_NAME,
+        name: who.name,
         labels: own,
         readyTimeoutMs: READY_MS,
-        message: session === null ? contractMessage() : backMessage(rec.lost),
+        message: session === null ? who.contract() : who.back(rec.lost),
         ...(deps.harness === undefined
           ? {}
           : { program: deps.harness.program }),

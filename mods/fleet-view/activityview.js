@@ -4,8 +4,33 @@ import { cardHead as cardHeader } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { moving, iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips } from "./lib.js";
+import { moving, iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips, agentTags, modelName } from "./lib.js";
 import { actItems, actTokens, actSession, dayOf, activityError } from "./activity.js";
+
+/** The First Mate, under either name it is written by. */
+export const isFirstMate = (a) => Boolean(a?.firstMate) || /^first[ -]mate$/i.test(String(a?.name ?? ""));
+/** The names an agent's steps, runs and messages carry: its own, and both of the First Mate's. */
+export const namesOfAgent = (a) => (isFirstMate(a) ? [...new Set([a.name, "first-mate", "First Mate"])] : [a.name]);
+/** An agent's steps in this computer's session logs, newest first. */
+export const stepsOf = (slug, a) => {
+  const lists = namesOfAgent(a).map((n) => actItems(slug, n)).filter((l) => l.length);
+  return lists.length > 1 ? lists.flat().sort((x, y) => y.t - x.t) : lists[0] ?? [];
+};
+/** The model an agent's sessions ran: the newest session's, else the one most used; "" when no log names one. */
+export function sessionModel(slug, a) {
+  const s = stepsOf(slug, a).find((x) => x.s && x.s !== "hp");
+  const newest = s && actSession(slug, s.s)?.model;
+  if (newest) return newest;
+  const sum = (v) => v[0] + v[1] + v[2] + v[3];
+  return namesOfAgent(a).flatMap((n) => Object.entries(actTokens(slug, n).models)).sort((x, y) => sum(y[1]) - sum(x[1]))[0]?.[0] ?? "";
+}
+/** An agent's harness and model chips (ticket D2): what its terminal records, else what its sessions ran, never "default". */
+export function shownTags(slug, a, live, narrow = false) {
+  const tags = agentTags(a, live);
+  if (!tags || tags.model !== "default model") return tags;
+  // In a narrow row one mark: the words squeezed the agent's name down to a letter.
+  return { ...tags, model: modelName(sessionModel(slug, a)) || (narrow ? "?" : "model unknown") };
+}
 
 // kind -> [icon, color, name]
 export const KIND = {
@@ -165,7 +190,8 @@ export function buildRuns(items, p, liveOf) {
       : test?.x === "ok" ? ["tests passed", OK, "check"]
       : ["ended", null, "square"];
   }
-  runs.reverse();
+  // By when each was last active, not by when it began: a long one still going stood below older ones (ticket D2).
+  runs.sort((a, b) => b.last - a.last);
   if (RUNS.size > 40) RUNS.clear();
   RUNS.set(key, { at: Date.now(), runs });
   return runs;
@@ -201,7 +227,7 @@ export function runRow(t, r, opts) {
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(String(r.title)))
         .child(counts(t, r))
         .child(div().flex_none().w(56).text_right().text_size(T.text.xs).text_color(t.dim).child(r.live ? "" : dur))
-        .child(div().flex_none().w(40).text_right().text_size(T.text.xs).text_color(t.dim).child(fmtTime(r.last))))
+        .child(div().flex_none().w(124).text_right().text_size(T.text.xs).text_color(t.dim).child(`${dayLabel(dayOf(r.last))} ${fmtTime(r.last)}`)))
       .child(h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.xs)
         .when(showAgent, (e) => e.child(h_flex().flex_none().gap(T.sp.xs).items_center()
           .child(div().size(T.dot).rounded_full().bg(colorFor(`agent:${r.a}`))).child(div().text_color(t.muted).child(r.a)).when(Boolean(r.machOn), (e) => e.child(machineChip(t, r.mach))).when(Boolean(r.tags), (e) => e.child(tagChips(t, r.tags, { compact: true })))).child(div().text_color(t.dim).child("·")))

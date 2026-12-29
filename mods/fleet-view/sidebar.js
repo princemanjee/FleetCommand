@@ -27,6 +27,7 @@ import { limitWindows, limitFigure } from "./limitstext.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
+import { isFirstMate, shownTags } from "./activityview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
@@ -105,6 +106,10 @@ const KBS = new WeakMap();
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
 
 export const RAIL = 48;   // activity bar width
+// A machine by the name the Machines table gives it (task P30.SS1.SH1.T93: the side list said "windows").
+export const machineName = (m) => m.label ?? m.name;
+// The failed lists to name: none from a list read before fleetctl first answered, which stood for a moment at each start (T93).
+export const listErrorsShown = (counted, errors) => (counted ? errors : []);
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
 const ROW_TAGGED = 40;    // an agent's row: its name, with its machine, harness and model under it
@@ -214,8 +219,13 @@ export const herdrAgents = (projects, crewList = projects) => {
   try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
   for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
-  for (const r of crewNow(crewList).running) claimed.add(r.address);
-  return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
+  const running = crewNow(crewList).running;
+  for (const r of running) claimed.add(r.address);
+  // There is one First Mate (ticket D2): listed with the fleet's agents, the window's own entry of one on that machine is not
+  // listed again under its space. Its sub-agents, which sit in that space, stay.
+  const mates = new Set(running.filter((r) => isFirstMate(r.a)).map((r) => r.machine ?? ""));
+  const again = (a) => isFirstMate({ name: herdrLabel(a) }) && mates.has(String(a.address).includes("/") ? String(a.address).split("/")[0] : "");
+  return live.filter((a) => !claimed.has(a.address) && !again(a) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
 
@@ -447,7 +457,7 @@ export class Sidebar {
         rows.push({ key: "fl:fleetctl-missing", level: 1, label: fp.slow ? "fleetctl is slow: hover for details" : "fleetctl not found: hover for the fix", sec, group: true, fleet: "local", local: true, exp: null, open: () => {},
           icon: () => iconEl("alert", tone, 13), right: { dot: tone, tip: text } });
       } else {
-        for (const e of spacedockListErrors()) {
+        for (const e of listErrorsShown(this.listsCounted ?? listsKnown(), spacedockListErrors())) {
           const text = `spacedock list failed on ${e.label}: ${e.err}`;
           rows.push({ key: `fl:${e.fleet}:listerr`, level: 1, label: text, sec, group: true, fleet: e.fleet, local: e.local, exp: null, open: () => {},
             icon: () => iconEl("alert", WARN, 13), right: { dot: WARN, tip: text } });
@@ -511,7 +521,7 @@ export class Sidebar {
               key: `a:${p.slug}:${a.name}`, parent, level, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name, addr: la?.address ?? null,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${said} · on ${agentMachine(p, a, la) ?? "this computer"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la, true), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${said} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
           };
           if (agOpen && q && agentHit.length) for (const a of agentHit) agentRow(a, 4, agKey);
@@ -548,17 +558,17 @@ export class Sidebar {
         icon: () => iconEl("server", t.muted, 13), open: () => { setShared("mp.view", { kind: "services" }); showCenter("mp-view"); } });
       for (const m of machines) {
         const st = m.unheard ? undefined : stats[m.name];
-        if (q && !hit(`${m.name} ${m.host} ${m.os ?? ""} ${st?.os ?? ""}`)) continue;
+        if (q && !hit(`${machineName(m)} ${m.name} ${m.host}${m.os ?? ""} ${st?.os ?? ""}`)) continue;
         const key = `m:${m.name}`;
         const open = this.isOpen(key);
         const here = v.kind === "vm" && v.name === m.name;
         const [label, color] = vmHealth(st, m);
         const lk = lockOf(m.name);
-        rows.push({ key, level: 1, label: m.name, sec, exp: open, sel: here && !open, ref: { kind: "machine", name: m.name },
+        rows.push({ key, level: 1, label: machineName(m), sec, exp: open, sel: here && !open, ref: { kind: "machine", name: m.name },
           icon: () => div().relative().flex_none().child(tile(m.name, { kind: "vm", size: 14, radius: 3 }))
             .child(div().absolute().right(-2).bottom(-2).size(T.dot).rounded_full().bg(color).border_1().border_color(t.chrome)),
           open: () => { openVm(m.name, here ? v.tab ?? "overview" : "overview"); showCenter("mp-view"); }, toggle: () => this.toggleOpen(key),
-          right: { text: st?.ok ? pct(st.cpu) : "–", lock: lk, mach: m.here ? null : m.name, machOn: true, tip: `${m.name} · ${label}${st?.ok ? ` · CPU ${pct(st.cpu)} · RAM ${pct(st.ram)} · Disk ${pct(st.disk)}` : st?.err ? " · " + st.err : ""}${lk ? "\n" + lockTip(lk) : ""}` } });
+          right: { text: st?.ok ? pct(st.cpu) : "–", lock: lk, mach: m.here ? null : m.name, machOn: true, tip: `${machineName(m)} · ${label}${st?.ok ? ` · CPU ${pct(st.cpu)} · RAM ${pct(st.ram)} · Disk ${pct(st.disk)}` : st?.err ? " · " + st.err : ""}${lk ? "\n" + lockTip(lk) : ""}` } });
         if (!open) continue;
         const child = (k, label, icon) => rows.push({ key: `${key}/${k}`, parent: key, level: 2, label, sec, exp: null, icon: () => iconEl(icon, t.muted, 13),
           sel: here && (v.tab ?? "overview") === k,
@@ -608,7 +618,7 @@ export class Sidebar {
           rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel, addr: la?.address ?? null,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { if (!r.listed) return showAgentTerminal(p, a.name, la); openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la, true), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
         }
       }
       // Started by hand: `fleetctl agent ls` does not list them, so they are in no count.
@@ -623,7 +633,7 @@ export class Sidebar {
         rows.push({ key: `ag:${p.slug}:${a.name}`, parent: "agp:*hand", level: 2, label: a.name, sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && (p.loose || v.agent === a.name),
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la, true), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
       }
       const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
       const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));

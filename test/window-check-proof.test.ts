@@ -791,16 +791,17 @@ describe("window check proofs: the picture is read", () => {
       expect(p.once).toEqual([`"${long}" was read as ${how}`]);
     }
   });
-  test("a really cut text is a finding: cut at the other sizes too, or at one of them, or not found there", () => {
+  // Every letter read at the cut line's own place at any size shows the reader's miss: a cut text can never be read
+  // whole there (task P30.SS2.SH6.T1).
+  test("a text read whole at its own place at one size is no finding", () => {
+    expect(
+      provePicture(cutLine, { ...asked, again: [whole, cutLine] }).wrong,
+    ).toEqual([]);
+  });
+  test("a really cut text is a finding: cut at every size, or not found there", () => {
     const said = provePicture(cutLine, asked).wrong;
     expect(said[0]).toContain("cut off in the picture");
-    for (const again of [
-      [cutLine, cutLine],
-      [whole, cutLine],
-      [cutLine, whole],
-      [whole, good],
-      [],
-    ]) {
+    for (const again of [[cutLine, cutLine], [good, good], []]) {
       const p = provePicture(cutLine, { ...asked, again });
       expect(p.wrong).toEqual(said);
       expect(p.once).toEqual([]);

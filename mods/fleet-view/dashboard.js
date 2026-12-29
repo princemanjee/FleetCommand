@@ -259,7 +259,7 @@ function refresh(cx) {
     beside();
     await nap();
     // The charts' numbers and what each panel shows, here and not after two more draws: a window nobody sees draws none by itself.
-    if (S.look) { try { series(); } catch {} await nap(); S.look(cx); }
+    if (S.look) { try { await countEvents(S.projects.map((p) => p.events), nap); series(); } catch {} await nap(); S.look(cx); }
   }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
@@ -677,16 +677,55 @@ function sample(G) {
 // project once (P1.SS2.SH1.T12: "FleetCommand" twice in one colour). The name decides, not the remote: one copy may
 // report its remote and the other none (the Mac's FleetCommand had none, the PC's had one), and the colour already
 // follows the name.
-export function activityByProject(spacedocks, n, dayIndex) {
+export function activityByProject(spacedocks, n, dayIndex, count = null) {
   const by = new Map();
   for (const p of spacedocks) {
     // Two spacedocks of one name on one machine (bug B45) are two projects, two series named with their folders.
     const key = `${String(p.name ?? "").toLowerCase()}${p.dupe ? `@${p.fleet}:${p.path}` : ""}`;
     let x = by.get(key);
     if (!x) { x = { name: spacedockLabel(p), slug: p.slug, color: projColor(p), v: new Array(n).fill(0) }; by.set(key, x); }
-    for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
+    if (count) count(p.events ?? []).forEach((c, i) => { x.v[i] += c; });
+    else for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
   }
   return [...by.values()];
+}
+/** The chart's 30 days to today, and the place of a time among them (-1: none). */
+function dayWindow() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
+  const idx = new Map(days.map((d, i) => [dayKey(d), i]));
+  return { today: dayKey(today), days, at: (ts) => { const d = new Date(ts); return isNaN(d) ? -1 : idx.get(dayKey(d)) ?? -1; } };
+}
+// Each list's events by day, counted once: about 88,000 of them in one step could pass the 50 ms Herdr gives, and the
+// charts stayed old (task P30.SS2.SH3.T1, found by P30.SS2.SH2.T4).
+const EVENT_DAYS = new WeakMap();
+const keptDays = (events, today) => { const k = EVENT_DAYS.get(events); return k?.today === today && k.n === events.length ? k.v : null; };
+const COUNT_STEP = 1000;
+/** Counts each list of events by day in short steps, with `nap` between them. */
+export async function countEvents(lists, nap) {
+  const { today, at } = dayWindow();
+  let step = 0;
+  for (const events of lists) {
+    if (!events?.length || keptDays(events, today)) continue;
+    const v = new Array(N).fill(0), n = events.length;
+    for (let i = 0; i < n; i++) {
+      const d = at(events[i].ts);
+      if (d >= 0) v[d]++;
+      if (++step >= COUNT_STEP) { step = 0; await nap(); }
+    }
+    EVENT_DAYS.set(events, { today, n, v });
+  }
+}
+/** One list's events by day: as counted ahead, else counted now. */
+export function daysOfEvents(events) {
+  const { today, at } = dayWindow();
+  let v = keptDays(events, today);
+  if (!v) {
+    v = new Array(N).fill(0);
+    for (const e of events) { const i = at(e.ts); if (i >= 0) v[i]++; }
+    EVENT_DAYS.set(events, { today, n: events.length, v });
+  }
+  return v;
 }
 /**
  * The finished tasks with no date (task P30.SS1.SH1.T13): per project the ones listed, or the number its summary gives (the
@@ -713,7 +752,7 @@ export function seriesNow(cx) {
     SER_RUN.on = true;
     afterDraw(cx, async (cx) => {
       await null;
-      try { series(); } catch {} finally { SER_RUN.on = false; }
+      try { await countEvents(S.projects.map((p) => p.events), () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve())); series(); } catch {} finally { SER_RUN.on = false; }
       cx.notify();
     });
   }
@@ -725,17 +764,14 @@ export const seriesCount = () => SER_RUN.n;
 function series() {
   if (seriesFresh()) return SER;
   SER_RUN.n++;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
-  const idx = new Map(days.map((d, i) => [dayKey(d), i]));
-  const at = (ts) => { const d = new Date(ts); return isNaN(d) ? -1 : idx.get(dayKey(d)) ?? -1; };
+  const { days, at } = dayWindow();
   const D = demo();
   const wave = (i, seed, base, amp) => { const d = days[i], wk = d.getDay() === 0 || d.getDay() === 6; return Math.max(0, Math.round((wk ? base * 0.35 : base) + amp * Math.sin((i + seed * 3) / 4.2) + amp * 0.6 * Math.sin(i * 1.7 + seed))); };
   const real = S.projects.filter((p) => !p.loose);
-  const per = activityByProject(real, N, at);
+  const per = activityByProject(real, N, at, daysOfEvents);
   if (D) per.forEach((x, pi) => { for (let i = 0; i < N - 1; i++) x.v[i] += wave(i, pi + 1, [14, 9, 6, 5][pi % 4], [6, 4, 3, 2][pi % 4]); });
   const loose = new Array(N).fill(0);
-  for (const p of S.projects.filter((x) => x.loose)) for (const e of p.events) { const i = at(e.ts); if (i >= 0) loose[i]++; }
+  for (const p of S.projects.filter((x) => x.loose)) daysOfEvents(p.events ?? []).forEach((c, i) => { loose[i] += c; });
   if (D) for (let i = 0; i < N - 1; i++) loose[i] += wave(i, 7, 3, 2);
   per.sort((a, b) => b.v.reduce((s, x) => s + x, 0) - a.v.reduce((s, x) => s + x, 0));
   const act = per.slice(0, 5);
@@ -985,7 +1021,7 @@ function boardPanel(t, cw) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
         .child(txt(T.text.xs, t.muted).font_medium().child(lab))
         .child(txt(T.text.xs, t.dim).child(`${items.length}${least}`)))
-      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("—")))
+      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("none")))
       .children(items.slice(0, 4).map(card))
       .when(rest.length > 0, (e) => e.child(link(t, `mp-dk-bm-${s}`, `+${rest.length} more`, () => { selectProject(top[0], "tasks"); showCenter("mp-view"); })));
   });

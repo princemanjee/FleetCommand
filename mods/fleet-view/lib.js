@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -466,7 +466,7 @@ export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 /** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
-export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old || (d?.failed && !d.n) ? undefined : d?.n); };
+export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), decisionsPart(shared("mp.decisions")));
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -1266,6 +1266,43 @@ export function projectsWithoutStopped(list) {
   STOP_SEEN.src = list; STOP_SEEN.at = STOP_SEEN.ver; STOP_SEEN.out = out;
   return out;
 }
+// A machine just attached or detached here (task P30.SS2.SH4.T15): the watcher has not renewed the window's copy yet,
+// so a read back said "not attached" straight after the engine had written it. What was written stands until the copy
+// shows it, or ten minutes.
+const HELD = (globalThis.__fvAttachHeld ??= new Map()); // "slug\nmachine" -> { slug, machine, on, until }
+const HOLD_MS = 10 * 60 * 1000;
+export function holdAttach(slug, machine, on, now = Date.now()) {
+  HELD.set(`${slug}\n${machine}`, { slug, machine, on, until: now + HOLD_MS });
+}
+// The same for a pause or a resume: the header went on saying "2 working" with Pause beside it.
+const STATUS = (globalThis.__fvStatusHeld ??= new Map()); // slug -> { status, until }
+export function holdStatus(slug, status, now = Date.now()) {
+  STATUS.set(slug, { status, until: now + HOLD_MS });
+}
+function withHeldStatus(list, copy, now) {
+  if (!STATUS.size) return list;
+  for (const [k, h] of STATUS) if (now > h.until) STATUS.delete(k);
+  return arr(list).map((p) => {
+    const h = STATUS.get(p?.slug);
+    if (!h) return p;
+    if (p.status === h.status) { if (copy) STATUS.delete(p.slug); return p; }
+    return { ...p, status: h.status };
+  });
+}
+/** `list` with what is held laid over it. `copy`: the list is the live copy's own, which ends a hold once it agrees. */
+export function withHeldAttach(list, copy = false, now = Date.now()) {
+  if (!HELD.size) return withHeldStatus(list, copy, now);
+  for (const [k, h] of HELD) if (now > h.until) HELD.delete(k);
+  return withHeldStatus(list, copy, now).map((p) => {
+    let machines = arr(p?.machines);
+    for (const [k, h] of HELD) {
+      if (h.slug !== p?.slug) continue;
+      if (machines.includes(h.machine) === h.on) { if (copy) HELD.delete(k); continue; }
+      machines = h.on ? [...machines, h.machine] : machines.filter((m) => m !== h.machine);
+    }
+    return machines === p?.machines || (!p?.machines && !machines.length) ? p : { ...p, machines };
+  });
+}
 // An answer read after a remove that no longer lists the agent ends the hiding.
 function settleGone(v) {
   if (!GONE.size || !v) return;
@@ -1924,7 +1961,7 @@ export function liveRevNow() {
   return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
-export function liveProjectsNow() { return projectsWithoutStopped(liveProjectsAll()); }
+export function liveProjectsNow() { return withHeldAttach(projectsWithoutStopped(liveProjectsAll()), true); }
 function liveProjectsAll() {
   const c = LIVE.proj;
   const rev = pageRev();
@@ -2532,7 +2569,7 @@ export function machineCount(kept, stats) {
   const isOff = (m) => Boolean(!m.here && silentText(m.name)) || machineOnline(m, stats) === false;
   const online = list.filter((m) => !isOff(m));
   // Reached, and not well: counted online (T131), and said beside the count, as its own row says it (P30.SS1.SH1.T63).
-  return { list, online, offline: list.filter(isOff), degraded: online.filter((m) => m.degraded || vmHealth((stats ?? {})[m.name], m)[0] === "Degraded") };
+  return { list, online, offline: list.filter(isOff), degraded: list.filter((m) => isDegraded(machineDegraded(m) ?? m.degraded, vmHealth(m.unheard ? undefined : (stats ?? {})[m.name], m)[0])) };
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and
@@ -4078,7 +4115,7 @@ export async function loadProject(slug) {
   if (S) ST.built.set(S, { machine: fleet, view });
   // One stopped from here has left the list (ticket W5); a roster member stays, with its Start button.
   out.agents = withoutStopped(out);
-  return out;
+  return withHeldAttach([out])[0];
 }
 export const loadSpacedock = loadProject;
 

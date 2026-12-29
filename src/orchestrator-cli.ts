@@ -19,6 +19,7 @@ import { MailboxError } from "./mailbox.ts";
 import {
   deliverLocal,
   ensureOrchestratorHooks,
+  forgetOrchestratorLoss,
   ORCHESTRATOR_NAME,
   OrchestratorError,
   startOrchestrator,
@@ -261,6 +262,7 @@ export async function runOrchestratorCommand(
         }
         if (verb === "stop") {
           const r = await stopOrchestrator(client);
+          forgetOrchestratorLoss(fleetHome);
           o.out(
             json
               ? JSON.stringify(r)

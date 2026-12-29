@@ -30,6 +30,10 @@ export interface Read {
   lines: ReadLine[];
   /** Every text of every reading, also those left out of `lines` as the same text read twice. */
   texts?: string[];
+  /** The same without the lines at a piece's edge: what a covered text is judged by. */
+  inner?: string[];
+  /** Where the page's own area ends at the bottom, for a reading kept to a page. */
+  foot?: number;
   /** The lines of the reading of the whole picture: what one reading saw at once. Two of them on each other are two texts on each other. */
   whole?: ReadLine[];
 }
@@ -104,7 +108,9 @@ export function mergeRead(raw: {
     width: raw.width,
     height: raw.height,
     lines,
-    texts: ok.map((l) => l.text),
+    // Also of a line at its piece's edge: what a piece read is in the picture, wherever the piece ends.
+    texts: raw.lines.map((l) => l.text).filter((t) => t.trim() !== ""),
+    inner: ok.map((l) => l.text),
     whole: ok
       .filter((l) => (l.pass ?? "whole") === "whole")
       .map((l) => ({
@@ -659,14 +665,20 @@ export function provePicture(
       .join(" "),
   );
   const first = textsInPicture(o.place ?? read, o.words, o.hidden, o.all);
-  const { judged, unseen } = first;
-  const { cut, covered, dotted, once } = secondLook(
+  const { judged } = first;
+  const looked = secondLook(
     first,
     o.words,
     o.again ?? [],
     o.hidden,
     o.all,
+    o.place ?? read,
   );
+  const { covered, dotted, once } = looked;
+  // A wrapped text whose next line lies below the page's edge is not cut: it is further down than the window shows.
+  const under = looked.cut.filter((w) => goesOnBelow(o.place ?? read, w));
+  const cut = looked.cut.filter((w) => !under.includes(w));
+  const unseen = [...first.unseen, ...under];
   out.once = once;
   const gone = cut.length + covered.length + unseen.length;
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
@@ -682,7 +694,10 @@ export function provePicture(
   else out.proven.push(`the picture's header says "${o.head}"`);
   say("wrong", sayCovered(covered));
   say("wrong", sayDotted(dotted));
-  if (judged.length >= 3 && gone / judged.length > 0.4)
+  // A long page holds more below the window's edge than in it: with its header read and 20 of its texts there, it is
+  // the right page, and what is not there is said as not shown (unproven).
+  const longPage = headed && judged.length - gone >= 20;
+  if (judged.length >= 3 && gone / judged.length > 0.4 && !longPage)
     say("wrong", [
       {
         text: "the picture shows too few of the page's texts: it is not a picture of the words that were read",
@@ -777,6 +792,25 @@ export function textsInPicture(
   dotted: string[];
   unseen: string[];
 } {
+  // The lines at a piece's edge only answer whether a text is cut or not shown. Whether it is covered is judged
+  // without them: a piece can read whole what the picture as a whole shows under another text.
+  if (read.inner !== undefined) {
+    const { inner, ...rest } = read;
+    const all = textsInPicture(rest, words, hide, every);
+    const { covered } = textsInPicture(
+      { ...rest, texts: inner },
+      words,
+      hide,
+      every,
+    );
+    const others = (w: string) => !covered.includes(w);
+    return {
+      ...all,
+      cut: all.cut.filter(others),
+      covered,
+      unseen: all.unseen.filter(others),
+    };
+  }
   const lines = read.lines.filter((l) => l.text.trim() !== "");
   // Every reading's texts: a text one reading left out, another found.
   const text = plain((read.texts ?? lines.map((l) => l.text)).join(" "));
@@ -1014,14 +1048,66 @@ export function textsInPicture(
  * EVERY one of them was read wrongly the first time, and is named in `once`. A text that is cut, covered or not found in any
  * one of them stays a finding, and without a second look every one does.
  */
+/**
+ * Whether the reading shows `w` only as a first line at the page's bottom edge: every line that begins it ends at the end
+ * of a word and lies within one and a half line heights of the edge (`Read.foot`), where the next line would be below.
+ */
+function goesOnBelow(read: Read, w: string): boolean {
+  const { foot } = read;
+  if (foot === undefined) return false;
+  const p = plain(w);
+  const starts = read.lines.filter((l) => {
+    const t = plain(l.text);
+    return t.length >= 20 && p.startsWith(`${t} `);
+  });
+  return (
+    starts.length > 0 && starts.every((l) => foot - (l.y + l.h) <= 1.5 * l.h)
+  );
+}
+
 export function secondLook(
   first: { cut: string[]; covered: string[]; dotted: string[] },
   words: string[],
   again: Read[],
   hide: string[] = [],
   every: string[] = words,
+  /** The first reading itself, to know where its cut lines stand. */
+  read?: Read,
 ): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
   const once: string[] = [];
+  // The reader also stops half way along a row it could read at another size. A text that is really cut can never be
+  // read whole at its own place, so the text itself, every letter of it, read there at any size beats a size that reads
+  // it cut. A whole copy elsewhere, or another text that begins the same, shows nothing.
+  const readWholeThere = (w: string): boolean => {
+    const p = plain(w);
+    // A line that is wholly another text of the window (a template's name over its row) is that text, not this one's start.
+    const others = new Set(every.map(plain).filter((q) => q !== p));
+    const starts = (read?.lines ?? []).filter((l) => {
+      const t = plain(l.text);
+      // Only what textsInPicture takes for a cut: it stops in a word, or holds at least half of the text.
+      return (
+        t.length >= 5 &&
+        t !== p &&
+        p.startsWith(t) &&
+        (p[t.length] !== " " || t.length >= p.length / 2) &&
+        !others.has(t)
+      );
+    });
+    return (
+      starts.length > 0 &&
+      starts.every((l) =>
+        again.some((r) => {
+          const k = r.width / (read as Read).width;
+          return r.lines.some(
+            (m) =>
+              Math.abs(m.x / k - l.x) < 2 * l.h &&
+              Math.abs(m.y / k - l.y) < l.h &&
+              plain(m.text).includes(p),
+          );
+        }),
+      )
+    );
+  };
   const wholeInAll = (w: string): boolean =>
     again.length > 0 &&
     again.every((r) => {
@@ -1038,8 +1124,13 @@ export function secondLook(
     return false;
   };
   const cutOnce = keep("cut off");
+  const stillCut = (w: string): boolean => {
+    if (!readWholeThere(w)) return cutOnce(w);
+    once.push(`"${short(w)}" was read as cut off`);
+    return false;
+  };
   return {
-    cut: first.cut.filter(cutOnce),
+    cut: first.cut.filter(stillCut),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];

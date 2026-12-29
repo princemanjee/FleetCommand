@@ -96,12 +96,14 @@ import {
   type Control,
   findAll,
   judgePress,
+  lookedFor,
   named,
   type Pressed,
   RULES,
   ruleFor,
   SETTLE,
   type Step,
+  takes,
   unwritten,
 } from "../src/window-check-buttons.ts";
 import {
@@ -2771,7 +2773,7 @@ local_allowed = false
             // A name with `*` also fits controls that have a line of their own: those are not this line's.
             const there = await waitFor(step);
             const found = there.filter(
-              (c) => !last || ruleFor(id, step.part, c) === rule,
+              (c) => !last || takes(rule, id, step.part, c),
             );
             const control = found[0];
             // One of a kind that is numbered by its place: another one stands there now, and has its own line.
@@ -2910,7 +2912,7 @@ local_allowed = false
         for (const rule of RULES)
           if (
             rule.page === id &&
-            rule.skip !== undefined &&
+            lookedFor(rule) &&
             !row.skipped.some((s) => s.rule === rule)
           )
             row.notSeen.push(rule);

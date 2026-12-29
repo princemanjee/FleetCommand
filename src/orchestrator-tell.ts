@@ -1,0 +1,119 @@
+// The Orchestrator hears from the program when authorized work stands still (task P30.SS2.SH1.T18): an authorized Task
+// that has not started for 30 minutes, and fewer agents running than could while authorized Tasks wait. The same reason
+// is said again only after 30 minutes. What was said is kept in `<fleet home>/director/orchestrator-told.json`.
+// Standard library only.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { joinPath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
+
+export const TELL_AFTER_MS = 30 * 60_000;
+/** The most Tasks one line names; the rest are counted. */
+const NAMED = 5;
+
+/** An authorized Task that has not started, and what it waits for. */
+export interface Standing {
+  spacedock: string;
+  id: string;
+  title: string;
+  why: string;
+}
+
+interface Told {
+  reason?: string;
+  at?: string;
+}
+
+interface Book {
+  tasks: Record<string, Told & { since: string }>;
+  slots: Told;
+}
+
+const PLAT = { platform: process.platform as Platform };
+const file = (fleetHome: string) =>
+  joinPath(PLAT, fleetHome, "director", "orchestrator-told.json");
+
+function readBook(fleetHome: string): Book {
+  try {
+    const raw = JSON.parse(readFileSync(file(fleetHome), "utf8")) as Book;
+    return { tasks: raw.tasks ?? {}, slots: raw.slots ?? {} };
+  } catch {
+    return { tasks: {}, slots: {} };
+  }
+}
+
+const due = (t: Told, reason: string, now: number): boolean =>
+  t.reason !== reason || now - Date.parse(t.at ?? "") >= TELL_AFTER_MS;
+
+const some = (words: string[]): string =>
+  words.length <= NAMED
+    ? words.join("; ")
+    : `${words.slice(0, NAMED).join("; ")}; and ${words.length - NAMED} more`;
+
+/**
+ * Tell the Orchestrator what is due about `waiting`. `free` says how many agents run and could, only when more could.
+ * A line that cannot be delivered is said again on the next pass.
+ */
+export async function tellOfStanding(input: {
+  fleetHome: string;
+  now: number;
+  waiting: readonly Standing[];
+  /** Projects whose plan could not be read: their Tasks keep their clocks. */
+  unread?: readonly string[];
+  free?: string;
+  tell: (line: string) => Promise<void>;
+}): Promise<string[]> {
+  const { fleetHome, now, waiting } = input;
+  const book = readBook(fleetHome);
+  const iso = new Date(now).toISOString();
+  const tasks: Book["tasks"] = {};
+  for (const [key, entry] of Object.entries(book.tasks))
+    if (input.unread?.includes(key.slice(0, key.lastIndexOf("#"))))
+      tasks[key] = entry;
+  const late: { key: string; why: string; words: string }[] = [];
+  for (const t of waiting) {
+    const key = `${t.spacedock}#${t.id}`;
+    const entry = book.tasks[key] ?? { since: iso };
+    tasks[key] = entry;
+    const waited = now - Date.parse(entry.since);
+    if (waited >= TELL_AFTER_MS && due(entry, t.why, now))
+      late.push({
+        key,
+        why: t.why,
+        words: `${t.id} "${t.title}" (${t.spacedock}), ${Math.floor(waited / 60_000)} min, waits for ${t.why}`,
+      });
+  }
+  const said: string[] = [];
+  const send = async (line: string): Promise<boolean> => {
+    try {
+      await input.tell(line);
+    } catch {
+      return false;
+    }
+    said.push(line);
+    return true;
+  };
+  if (
+    late.length > 0 &&
+    (await send(
+      `Authorized work cannot start: ${some(late.map((l) => l.words))}`,
+    ))
+  )
+    for (const l of late)
+      Object.assign(tasks[l.key] as Told, { reason: l.why, at: iso });
+  let slots = book.slots;
+  if (input.free !== undefined && waiting.length > 0) {
+    const reason = [...new Set(waiting.map((t) => t.why))].sort().join("; ");
+    if (
+      due(slots, reason, now) &&
+      (await send(
+        `Fewer agents run than could: ${input.free}, while ${waiting.length} authorized Task${waiting.length === 1 ? " waits" : "s wait"}: ${some(reason.split("; "))}`,
+      ))
+    )
+      slots = { reason, at: iso };
+  }
+  const path = file(fleetHome);
+  mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  refuseRealWrite(path, "the real fleet home");
+  writeFileSync(path, `${JSON.stringify({ tasks, slots }, null, 2)}\n`);
+  return said;
+}
