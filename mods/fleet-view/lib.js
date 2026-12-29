@@ -4549,7 +4549,7 @@ export function dropAskedRuns() {
 }
 // Task P30.SS2.SH2.T7: what new views ask in the first moments after a layout switch (seen up to 160 ms after it) never answers,
 // and a timer begun beside it never fires, one with owner null either: 10 of 10 switches left 2 to 9 such reads. So a program,
-// a file call or a folder watch asked then starts CALL_HOLD_MS later.
+// a file call, a folder watch or the live store's connection asked then starts CALL_HOLD_MS later.
 export const CALL_HOLD_MS = 400;
 const HOLD = (globalThis.__fvHold ??= { until: 0, p: null, go: null });
 function holdCalls() {
@@ -4569,7 +4569,7 @@ export function lendHoldTimer(cx) {
   if (HOLD.p) cx.timer.after(CALL_HOLD_MS, () => endHold(until), { owner: null });
 }
 // The first call after the time ends the hold too, so nothing waits on a timer that was lost.
-function held(call) {
+export function held(call) {
   if (HOLD.p && Date.now() >= HOLD.until) endHold(HOLD.until);
   return HOLD.p ? HOLD.p.then(call) : call();
 }
@@ -4581,10 +4581,19 @@ function watchFolder(...a) { return held(() => watchFolderNow(...a)); }
 // The parts both layouts have, once each, and the one the LCARS layout begins with: a part begun again is another set of views.
 const PARTS = new Set(["lcars-top", "lights", "sidebar", "header", "view", "tabs", "chat", "status"]);
 const BEGUN = (globalThis.__fvPartsBegun ??= new Set());
-/** Called as each view begins, before it reads: the first of a new set of views forgets what the set before it had asked. */
+/**
+ * Called as each view begins, before it reads: the first of a new set of views forgets what the set before it had asked.
+ * Herdr begins a layout's views in no fixed order (task P30.SS2.SH2.T7): an "lcars-top" that came after others of its own set
+ * wiped them from the list, and the switch back to the standard look was then not seen, by 3 of 8 windows.
+ */
 export function viewBegins(role) {
   if (!PARTS.has(role)) return;
-  if (BEGUN.has(role) || (role === "lcars-top" && BEGUN.size)) { BEGUN.clear(); dropAskedRuns(); holdCalls(); }
+  const again = BEGUN.has(role);
+  const holding = HOLD.p && Date.now() < HOLD.until; // the set it belongs to began a moment ago
+  if (again || (role === "lcars-top" && BEGUN.size && !holding)) {
+    if (again || BEGUN.size >= PARTS.size - 1) BEGUN.clear(); // fewer: they may be of its own set, so they stay listed
+    dropAskedRuns(); holdCalls();
+  }
   BEGUN.add(role);
 }
 if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();

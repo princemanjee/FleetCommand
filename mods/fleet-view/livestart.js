@@ -10,6 +10,7 @@
 import { WebSocket } from "websocket";
 import { setShared, shared, appHome } from "herdr";
 import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
+import { held } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
@@ -444,7 +445,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       const client = createLiveClient({
         join,
         own,
-        connect: (url) => WebSocket.connect(url),
+        connect: (url) => held(() => WebSocket.connect(url)),
         // The store may have moved since this window started: its address is read again after a failed connection.
         rejoin: async () => {
           const j = await joinOf(HOME ?? remembered ?? fleetHome());

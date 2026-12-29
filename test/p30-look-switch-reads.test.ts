@@ -77,6 +77,38 @@ describe("calls begun as new views begin", () => {
     void lib.readTextFile("/t7/a");
     expect(asked.length).toBe(1);
   });
+  test("every switch is seen, in whatever order the views begin", async () => {
+    const both = [
+      "lights",
+      "sidebar",
+      "header",
+      "view",
+      "tabs",
+      "chat",
+      "status",
+    ];
+    const turned = (list: string[], n: number) => [
+      ...list.slice(n),
+      ...list.slice(0, n),
+    ];
+    for (let n = 0; n <= both.length; n++) {
+      const lcars = turned(["lcars-top", ...both], n);
+      G.__fvPartsBegun.clear();
+      for (const set of [both, lcars, turned(both, n % 7), lcars, both]) {
+        const first = set === both && G.__fvPartsBegun.size === 0;
+        G.__fvHold.until = 0; // the hold of the switch before is over
+        for (const role of set) {
+          lib.viewBegins(role);
+          // Held from its first view on, so nothing any of them asks is lost.
+          expect([n, role, Date.now() < G.__fvHold.until]).toEqual([
+            n,
+            role,
+            !first,
+          ]);
+        }
+      }
+    }
+  });
   test("a read begun at a switch starts after the hold, and is answered", async () => {
     lib.viewBegins("status");
     const at = Date.now();
@@ -173,6 +205,14 @@ describe("a link that stands still", () => {
     bar.watchLink();
     expect(await until(() => sockets === 2)).toBe(true);
     expect(G.__fvFill.restarts).toBe(1);
+  });
+  test("the store's connection waits for the hold too", async () => {
+    G.__fvPartsBegun.clear();
+    lib.viewBegins("status");
+    lib.viewBegins("status");
+    const over = Date.now() + lib.CALL_HOLD_MS - 5;
+    await joined();
+    expect(Date.now()).toBeGreaterThanOrEqual(over);
   });
   test("a poll silent past its limit counts though the start's loop turns", async () => {
     await joined();
