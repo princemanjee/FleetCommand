@@ -116,11 +116,14 @@ import {
   writeCloudOnly,
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
+import { type Standing, tellOfStanding } from "./orchestrator-tell.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
 import { countedPriority, priorityRank } from "./plan-order.ts";
 import {
   findItem,
+  giveGo,
+  goFromMarks,
   isAuthorized,
   isPrepared,
   type Plan,
@@ -128,9 +131,15 @@ import {
   readPlan,
   sayWaits,
   setItem,
+  spreadGo,
+  type Waits,
+  waitsText,
 } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
+import { askFleetctl, osOfHere } from "./sector-checkout.ts";
+import type { SectorOs } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
+import { waitSpan } from "./stuck.ts";
 import { readyTasksFor } from "./supervisor.ts";
 import {
   SUPERVISOR_OVERRIDE_ENDED_KIND,
@@ -164,7 +173,22 @@ export interface MachineState {
   freeGb?: number;
   /** Local workers its servers were measured able to answer in time (task P10.SS1.SH1.T178); absent: not measured. */
   localCap?: number;
+  /** Its operating system, asked only while a ready Task names one; absent: not known. */
+  system?: SectorOs;
 }
+
+/** The operating system a Task's machine names, or undefined when it names a machine. */
+function systemWord(name: string): SectorOs | undefined {
+  const low = name.toLowerCase();
+  return low === "macos" || low === "windows" || low === "linux"
+    ? low
+    : undefined;
+}
+
+/** Whether a charter machine is one a Task's `machine` means: its name, or its operating system. */
+const meansMachine = (m: MachineState, name: string): boolean =>
+  namesMachine(m.def, name) ||
+  (m.system !== undefined && m.system === systemWord(name));
 
 /** A ready Task. */
 export interface ReadyTask {
@@ -490,7 +514,7 @@ export function planStarts(input: PlanInput): {
     for (const round of [1, 2] as const) {
       for (const m of order) {
         if (placed !== undefined) break;
-        if (task.machine !== undefined && !namesMachine(m.def, task.machine))
+        if (task.machine !== undefined && !meansMachine(m, task.machine))
           continue;
         matched = true;
         if (m.unavailable !== undefined) {
@@ -576,7 +600,12 @@ export function planStarts(input: PlanInput): {
     if (placed !== undefined) starts.push(placed);
     else {
       if (!matched && task.machine !== undefined)
-        causes.add(`no-machine:${task.machine}`);
+        causes.add(
+          systemWord(task.machine) !== undefined &&
+            machines.some((m) => m.system === undefined)
+            ? `system:${task.machine}`
+            : `no-machine:${task.machine}`,
+        );
       // No machine can take it as things are: nothing is open but for a cap or a slot, and no first
       // login check is still to come.
       const stuck = !open && !pending;
@@ -890,6 +919,8 @@ function placeWords(k: Skip): string {
           return `a limit for ${what} in the charter`;
         case "no-machine":
           return `the machine ${what}, which the charter does not name`;
+        case "system":
+          return `a machine that says it runs ${what}`;
         default:
           return "a machine that may run it";
       }
@@ -1263,7 +1294,49 @@ export interface DirectorRuntime {
   loginRunning: Set<string>;
   /** Machine -> a plain reason its login check cannot run there (an older fleetctl). */
   loginTrouble: Map<string, string>;
+  /** Core name -> its operating system, once it answered. */
+  systems?: Map<string, SectorOs>;
 }
+
+/** Fill in each charter machine's operating system; one that does not answer is asked again on a later pass. */
+async function learnSystems(
+  rt: DirectorRuntime,
+  machines: MachineState[],
+  self: string,
+  deps: DirectorDeps,
+): Promise<void> {
+  rt.systems ??= new Map();
+  const systems = rt.systems;
+  const ask = async (core: string, here: boolean) => {
+    if (deps.systemOf !== undefined) return deps.systemOf(core);
+    if (here) return sectorSystem(process.platform);
+    const answer = (await askFleetctl(
+      async (cmd, args) => {
+        const r = await runProgram([cmd, ...args], 60_000);
+        return { code: r.code ?? 1, output: r.out };
+      },
+      core,
+      ["sector", "here", "--json"],
+    )) as { os?: unknown } | undefined;
+    return answer?.os === undefined ? undefined : osOfHere(answer.os);
+  };
+  for (const m of machines) {
+    const core = coreName(m.def);
+    let system = systems.get(core);
+    if (system === undefined) {
+      const here = isSelfMachine(m.def, self);
+      // Asking a machine that is away only waits for the time limit.
+      if (!here && m.unavailable !== undefined && deps.systemOf === undefined)
+        continue;
+      system = await ask(core, here).catch(() => undefined);
+      if (system !== undefined) systems.set(core, system);
+    }
+    if (system !== undefined) m.system = system;
+  }
+}
+
+const sectorSystem = (platform: string): SectorOs =>
+  platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
 
 export function createDirectorRuntime(): DirectorRuntime {
   return {
@@ -1304,6 +1377,10 @@ export interface DirectorDeps {
     core: string,
     spacedock: string,
   ) => Promise<{ root: string } | { error: string }>;
+  /** A charter machine's operating system, by its core name; default: this one's own, or `sector here` there. */
+  systemOf?: (core: string) => Promise<SectorOs | undefined>;
+  /** Delivers a line to the Orchestrator and rejects when it could not; default: its team chat, here or on its machine. */
+  tellOrchestrator?: (line: string) => Promise<void>;
   /** Free memory here, GB. */
   freeGb?: () => Promise<number | undefined>;
   /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
@@ -1435,6 +1512,9 @@ function hasAuthorized(root: string): boolean {
     return false; // unreadable now: the next pass asks again
   }
 }
+
+/** How often the First Mate is told again of an authorized Task that lacks its file list or try-it steps. */
+const RETELL_MS = 30 * 60_000;
 
 const taskKey = (t: ReadyTask) => `${t.spacedock}#${t.id}`;
 
@@ -1645,6 +1725,26 @@ export async function runDirectorPass(
       asked: [],
     };
 
+  // A Task that came from another machine under a press of Start work takes it here (task P30.SS2.SH1.T18).
+  if (o.dryRun !== true)
+    for (const root of new Set(
+      [...settings.docks, ...review].map((d) => d.root),
+    )) {
+      try {
+        const plan = readPlan(root);
+        const at = new Date(now).toISOString();
+        if (
+          plan !== undefined &&
+          spreadGo(plan, goFromMarks(plan), at) !== plan
+        )
+          await giveGo(root, { planNow: () => new Date(now) });
+      } catch (e) {
+        deps.log?.(
+          `director: could not give the Tasks of ${root} their go: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+
   // Where automatic starts are off, only what the owner authorized starts (task P30.SS1.SH1.T109).
   const docks: { name: string; root: string; byWord?: true }[] = [
     ...settings.docks,
@@ -1795,9 +1895,9 @@ export async function runDirectorPass(
   const unread: { name: string; root: string }[] = [];
   const plans = new Map<string, Plan>();
   // What each authorized Task waits for, by project folder; undefined: nothing, it starts.
-  const said = new Map<string, Map<string, string | undefined>>();
-  const say = (root: string, id: string, waits: string | undefined) => {
-    const of = said.get(root) ?? new Map<string, string | undefined>();
+  const said = new Map<string, Map<string, Waits | undefined>>();
+  const say = (root: string, id: string, waits: Waits | undefined) => {
+    const of = said.get(root) ?? new Map<string, Waits | undefined>();
     said.set(root, of.set(id, waits));
   };
   /** Writes what changed; a plan that cannot be written now is written on a later pass. */
@@ -1806,7 +1906,8 @@ export async function runDirectorPass(
       const items = plans.get(root)?.items ?? [];
       const news = new Map(
         [...of].filter(
-          ([id, w]) => items.find((i) => i.id === id)?.authorized?.waits !== w,
+          ([id, w]) =>
+            items.find((i) => i.id === id)?.authorized?.waits !== waitsText(w),
         ),
       );
       if (o.dryRun === true || news.size === 0) continue;
@@ -1872,16 +1973,22 @@ export async function runDirectorPass(
         ready.push({ ...t, ...local });
         continue;
       }
-      // One the owner authorized needs both lists dispatch and a reviewer need: the First Mate is asked for them, once.
+      // One the owner authorized needs both lists dispatch and a reviewer need: the First Mate is asked for them, and
+      // again every 30 minutes (task P30.SS2.SH1.T18).
       const missing = t.authorized === true ? missingWords(item) : undefined;
       if (missing !== undefined) {
-        const waits = `its ${missing}; the First Mate was asked to add ${missing === "file list" ? "it" : "them"}`;
+        const since = item.authorized?.since ?? new Date(now).toISOString();
+        const told = Math.max(
+          0,
+          Math.floor((now - Date.parse(since)) / RETELL_MS),
+        );
+        const waits = `its ${missing}; the First Mate was asked to add ${missing === "file list" ? "it" : "them"} (waiting ${told === 0 ? "under 30 min" : waitSpan(told * RETELL_MS)})`;
         const why = `${t.id} "${t.title}" is authorized by the owner and cannot start: it has no ${missing}. Add what is missing with fleetctl plan set ${t.id} --files "<file or folder>, ..." and, in its description, Try it: 1. <step>`;
         unplanned.push({ task: t, why });
-        say(d.root, t.id, waits);
+        say(d.root, t.id, { waits, since });
         if (o.dryRun !== true && item.authorized?.waits !== waits)
           enqueueWake(wakeQueuePaths(fleetHome), {
-            id: `authorized-${d.name}-${t.id}-${item.authorized?.at}`,
+            id: `authorized-${d.name}-${t.id}-${item.authorized?.at}${told === 0 ? "" : `-${told}`}`,
             ts: new Date(now).toISOString(),
             spacedock: d.name,
             state: "blocked",
@@ -1918,6 +2025,12 @@ export async function runDirectorPass(
     }
   }
 
+  if (
+    ready.some(
+      (t) => t.machine !== undefined && systemWord(t.machine) !== undefined,
+    )
+  )
+    await learnSystems(rt, machines, self, deps);
   const { starts, skips: waiting } = planStarts({
     def: def,
     machines,
@@ -2211,7 +2324,127 @@ export async function runDirectorPass(
     );
   }
   await askWaiting(false);
+  await tellOrchestratorOfStanding({
+    docks,
+    liveTasks,
+    started: result.started,
+    unread: unread.map((u) => u.name),
+    running:
+      Object.values(classTotals).reduce((a, b) => a + b, 0) +
+      result.started.length,
+    could: couldRun(def, machines),
+    listed: listed.terminals,
+    fleetHome,
+    now,
+    deps,
+  }).catch((e) =>
+    deps.log?.(
+      `director: could not tell the Orchestrator: ${e instanceof Error ? e.message : String(e)}`,
+    ),
+  );
   return result;
+}
+
+/** The most agents the charter lets run at once on the machines that take work now; infinite where it sets no limit. */
+function couldRun(def: DirectorDef, machines: MachineState[]): number {
+  const classes = Object.values(def.caps).reduce((a, b) => a + b, 0);
+  const places = machines
+    .filter((m) => m.unavailable === undefined)
+    .reduce(
+      (n, m) =>
+        n +
+        (m.def.max_cloud ?? Number.POSITIVE_INFINITY) +
+        (m.def.local_allowed
+          ? (m.def.max_local ?? Number.POSITIVE_INFINITY)
+          : 0),
+      0,
+    );
+  return Math.min(classes, places);
+}
+
+/** The Orchestrator is told, by the program, of authorized work that stands still (task P30.SS2.SH1.T18). */
+async function tellOrchestratorOfStanding(i: {
+  docks: { name: string; root: string }[];
+  liveTasks: ReadonlySet<string>;
+  started: readonly Start[];
+  unread: string[];
+  running: number;
+  could: number;
+  listed: Terminal[];
+  fleetHome: string;
+  now: number;
+  deps: DirectorDeps;
+}): Promise<void> {
+  const waiting: Standing[] = [];
+  const unread = [...i.unread];
+  const startedKeys = new Set(i.started.map((s) => taskKey(s.task)));
+  for (const d of i.docks) {
+    let plan: Plan | undefined;
+    try {
+      plan = readPlan(d.root);
+    } catch {
+      unread.push(d.name);
+      continue;
+    }
+    for (const t of plan?.items ?? []) {
+      const key = `${d.name}#${t.id}`;
+      if (
+        !isAuthorized(t) ||
+        !["backlog", "todo", "blocked"].includes(t.status) ||
+        i.liveTasks.has(key) ||
+        startedKeys.has(key)
+      )
+        continue;
+      waiting.push({
+        spacedock: d.name,
+        id: t.id,
+        title: t.title,
+        why:
+          t.authorized?.waits?.replace(/\s*\(waiting [^)]*\)$/, "") ??
+          "the Director, which has not started it yet",
+      });
+    }
+  }
+  await tellOfStanding({
+    fleetHome: i.fleetHome,
+    now: i.now,
+    waiting,
+    unread,
+    ...(i.running < i.could
+      ? {
+          free: `${i.running} run${Number.isFinite(i.could) ? ` of ${i.could}` : ", and the charter sets no limit"}`,
+        }
+      : {}),
+    tell:
+      i.deps.tellOrchestrator ??
+      (async (line) => {
+        // Loaded here: the Orchestrator's module reads the agent templates, which load this one.
+        const { deliverLocal, ORCHESTRATOR_NAME, ORCHESTRATOR_ROLE } =
+          await import("./orchestrator.ts");
+        const there = i.listed.find(
+          (t) =>
+            t.labels?.[LABEL_ROLE] === ORCHESTRATOR_ROLE &&
+            t.state !== "finished",
+        );
+        const words = { to: ORCHESTRATOR_NAME, from: DIRECTOR_SENDER, line };
+        if (there === undefined || !there.address.includes("/")) {
+          await deliverLocal(words, { fleetHome: i.fleetHome });
+          return;
+        }
+        const r = await (i.deps.fleetctlOn ?? fleetctlOnMachine)(
+          there.address.slice(0, there.address.indexOf("/")),
+          [
+            "orchestrator",
+            "deliver",
+            words.to,
+            line,
+            "--from",
+            DIRECTOR_SENDER,
+          ],
+        );
+        if (r.code !== 0) throw new Error(r.out);
+      }),
+  });
 }
 
 /** Whether the owner's word on a Task still stands in the plan as it is now. */
