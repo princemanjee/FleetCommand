@@ -302,10 +302,20 @@ describe("a program on Windows", () => {
         "  TCP    10.1.1.1:5000   10.1.1.2:8060    ESTABLISHED 43",
       ].join("\r\n"),
     );
-    expect(stopService(lobby, { run, platform: "win32" })).toBe("stopped");
-    expect(m.calls.filter((c) => c.startsWith("taskkill"))).toEqual([
-      "taskkill /PID 41 /T /F",
-    ]);
+    const ended: number[] = [];
+    expect(
+      stopService(lobby, {
+        run,
+        platform: "win32",
+        end: (pid) => {
+          ended.push(pid);
+          m.up = false;
+        },
+      }),
+    ).toBe("stopped");
+    // Task P30.SS2.SH1.T13: the program and its tree are ended by processTreeEnd, never by `taskkill /T`.
+    expect(ended).toEqual([41]);
+    expect(m.calls.filter((c) => c.startsWith("taskkill"))).toEqual([]);
   });
 
   it("on a Mac its launch agent is taken out first, by its own name when it has one", () => {
