@@ -3,7 +3,13 @@
 //
 // A count is held against fleetctl's (`truth` names it: agents, working, decisions, bugs, secrets, projects, machines,
 // services, clips, chatLines). `needYou` has no fleetctl command: a page's figure is held against the bottom line's.
-import type { Expect, PageSpec } from "./window-check.ts";
+import { uptime } from "node:os";
+import sampleFleet from "../assets/demo/sample-fleet.json" with {
+  type: "json",
+};
+import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
+import { parseToml } from "./toml.ts";
+import type { Expect, PageSpec, Truth } from "./window-check.ts";
 
 const n = /^(\d+)$/;
 /** The number a tile draws under its label. */
@@ -32,7 +38,9 @@ export function pagesFor(o: {
   kind?: string;
 }): PageSpec[] {
   const named = (text: string) =>
-    o.kind === undefined ? text : text.replace(/ · Mac$/, ` · ${o.kind}`);
+    o.kind === undefined
+      ? text
+      : text.replace(/( · | · log on )Mac$/, `$1${o.kind}`);
   const project = (tab: string) => `fleet-view.go:project:${o.shop}@${tab}`;
   // A project's pages and an agent's show the chat column beside them (toolbar.js MODES), and the side list of
   // projects with its count.
@@ -164,6 +172,14 @@ export function pagesFor(o: {
       id: "map",
       title: "Agent map",
       go: "fleet-view.map",
+      readings: [
+        {
+          what: "agents by state and what waits on you, in the header",
+          in: "header",
+          find: /^(\d+) working · (\d+) waiting for orders · (\d+) waiting on you$/,
+          truth: ["working", "idle", "needYou"],
+        },
+      ],
       none: [{ text: /^No agents$/, truth: "agents" }],
     },
     { id: "topology", title: "Topology", go: "fleet-view.topology" },
@@ -353,10 +369,14 @@ export function pagesFor(o: {
     const must = MUST[p.id];
     const lines = LINES[p.id]?.map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
-    const under = UNDER_ON[p.id];
+    // Only beside something held against the page itself: with the chat's alone it would pass for a page that is checked.
+    const held =
+      p.expect ?? p.readings ?? p.must ?? must ?? p.under ?? UNDER_ON[p.id];
     return {
       ...p,
-      ...(under === undefined ? {} : { under: { ...p.under, ...under } }),
+      ...(held === undefined
+        ? {}
+        : { under: { ...p.under, ...UNDER_CHAT, ...UNDER_ON[p.id] } }),
       ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
@@ -422,6 +442,167 @@ export interface PlanRow {
   ref?: number;
   hold?: unknown;
   machine?: string;
+  agent?: string;
+  after?: string[];
+  progress?: number;
+  title?: string;
+}
+
+// ---- what the made-up fleet holds that no answer of fleetctl says (task P30.SS2.SH1.T11). Each figure is worked out
+// from what the driver writes (dev/window-check.ts: the sample plan's records in assets/demo/sample-fleet.json, moved to
+// the last hours, and what it adds itself), never from a page.
+
+type Said = { name: string; at: number };
+const MIN = 60_000;
+const RECORDS = sampleFleet.ledger as {
+  ts: string;
+  kind: string;
+  actor?: string;
+  data: { task?: string; name?: string };
+}[];
+const LAST_RECORD = Date.parse(RECORDS.at(-1)?.ts ?? "");
+/** The sample's agents that were given a Task, and the one the driver puts to sleep. */
+const COMMANDERS = [
+  ...RECORDS.filter((r) => r.kind === "ship.dispatch").map(
+    (r) => r.data.name ?? "",
+  ),
+  "cmd-p1.ss2.sh1.t3",
+];
+const REPORTS = RECORDS.filter((r) => r.kind === "ship.report");
+/** The sample's last record is moved to 10 minutes before the driver writes its five lines of chat and mail. */
+const SAID_AT = LAST_RECORD + 10 * MIN;
+const LINES_SAID: Said[] = [
+  ...REPORTS.map((r) => ({ name: r.actor ?? "", at: Date.parse(r.ts) })),
+  // "team" is the owner's line to the team.
+  ...[
+    "team",
+    "first-mate",
+    "cmd-p1.ss1.sh1.t3",
+    "cmd-p1.ss2.sh1.t1",
+    "cmd-p1.ss2.sh1.t2",
+  ].map((name) => ({ name, at: SAID_AT })),
+].sort((a, b) => a.at - b.at);
+/** A run: what one agent said with no more than half an hour between two lines. Its name is that of its first line. */
+const RUNS = (() => {
+  const runs: { name: string; first: number; last: number }[] = [];
+  const open = new Map<string, (typeof runs)[number]>();
+  for (const { name, at } of LINES_SAID) {
+    const mine = open.get(name.toLowerCase());
+    if (mine && at - mine.last <= 30 * MIN) mine.last = at;
+    else {
+      const run = { name, first: at, last: at };
+      runs.push(run);
+      open.set(name.toLowerCase(), run);
+    }
+  }
+  return runs;
+})();
+const runOf = (name: string) => RUNS.find((r) => r.name === name);
+/** The Tasks the driver adds: two to sample-docs and its Assimilation's Scan, two to sample-site, one for each bug. */
+const ADDED = 2 + 1 + 2 + 2;
+/** The agents it starts, and those of them on the second machine; one more is put to sleep on the first. */
+const STARTED = 5;
+const AWAY_AGENTS = 1;
+/** How many cards a column of the Dashboard's board shows. */
+const BOARD_CARDS = 4;
+
+/** A count of tokens as the pages write it: "1.1M", "750K". */
+const short = (n: number) =>
+  n >= 1e6
+    ? `${Number((n / 1e6).toFixed(1))}M`
+    : n >= 1e3
+      ? `${Math.round(n / 1e3)}K`
+      : String(n);
+/** The top of a chart's axis: the next round figure at or over the highest column. */
+const axisTop = (highest: number) => {
+  const e = 10 ** Math.floor(Math.log10(highest));
+  return (
+    ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8].find((f) => highest <= f * e) ?? 10) * e
+  );
+};
+
+/** Those figures by name ("made:…"). planFacts gives them with a plan's own, so they stand among the true values. */
+export function madeFacts(now = new Date(), up = uptime()): Truth {
+  // Each Claude agent's tokens are written in seven equal days, the last of them today.
+  const tokens = (sampleFleet.agents as { class: string; tokens: number }[])
+    .filter((a) => a.class === "claude-code")
+    .reduce((n, a) => n + a.tokens, 0);
+  const highest = axisTop(tokens / 7);
+  const template = parseToml(
+    EMBEDDED_AGENT_TEMPLATES.find(([slug]) => slug === "admiral")?.[1] ?? "",
+  ) as { skills?: string[]; tools?: { allow?: string[]; mcp?: string[] } };
+  const ended = runOf("cmd-P1.SS1.SH1.T2");
+  const long = ended ? (ended.last - ended.first) / 1000 : 0;
+  const asks = runOf("cmd-P1.SS2.SH1.T1");
+  const waited = asks ? Math.floor((asks.last - asks.first) / MIN) : 0;
+  const out: Truth = {
+    "made:runs": RUNS.length,
+    // The records go back about four hours: in the first hours of a day some of them are yesterday's.
+    "made:runsToday":
+      now.getHours() >= 5 ? RUNS.length : `range:1..${RUNS.length}`,
+    "made:steps": LINES_SAID.length,
+    // An agent's own page shows its runs under either way of writing its name.
+    "made:runsOfT3": RUNS.filter(
+      (r) => r.name.toLowerCase() === "cmd-p1.ss1.sh1.t3",
+    ).length,
+    // The run of a finished Task is the sample's own; that of the one who asks ends when the driver wrote its line, so
+    // it is longer by what the driver needed until then.
+    "made:endedMin": Math.floor(long / 60),
+    "made:endedSec": long % 60,
+    "made:asksMin": `range:${waited}..${waited + 5}`,
+    "made:second": "range:0..59",
+    "made:tokensToday": short(tokens / 7),
+    "made:tokensMonth": short(tokens),
+    "made:tokensUp": 0,
+    "made:tokensTop": short(highest),
+    "made:tokensHalf": short(highest / 2),
+    // Of the sample plan no Task has a day; the ones the driver adds were made today.
+    "made:doneDated": 0,
+    "made:donePerDay": "0.0",
+    "made:createdTop": axisTop(ADDED),
+    "made:createdHalf": axisTop(ADDED) / 2,
+    "made:boardMore":
+      sampleFleet.plan.items.filter(
+        (i) => i.level === "task" && i.status === "todo",
+      ).length +
+      ADDED -
+      BOARD_CARDS,
+    // The driver's failure log: one entry of $1.50.
+    "made:wasted": "1.50",
+    "made:failures": 1,
+    "made:notLanded": 0,
+    // Its machines (MACHINE in dev/window-check-preload.ts): 40 of 100 GB of memory and 500 of 1,000 GB of disk in use.
+    "made:memory": 40,
+    "made:memoryUsed": 40,
+    "made:memoryAll": 100,
+    "made:disk": 50,
+    "made:diskFree": 500,
+    // How long this computer runs is its own: held to what the system says, give or take two hours.
+    "made:upDays": `range:${Math.max(0, Math.floor((up - 7200) / 86400))}..${Math.floor((up + 7200) / 86400)}`,
+    "made:upHours": "range:0..23",
+    "made:ships": STARTED + 1,
+    "made:agentsHere": STARTED - AWAY_AGENTS + 1,
+    "made:workingAway": AWAY_AGENTS,
+    "made:past": 0,
+    "made:zoom": 100,
+    "made:heldByOthers": 0,
+    "made:noLines": 0,
+    // No Fighter works on a Target.
+    "made:locked": 0,
+    "made:skills": template.skills?.length ?? 0,
+    "made:tools": template.tools?.allow?.length ?? 0,
+    "made:mcp": template.tools?.mcp?.length ?? 0,
+  };
+  for (const name of new Set([...COMMANDERS, ...LINES_SAID.map((l) => l.name)]))
+    out[`made:runs:${name}`] = RUNS.filter((r) => r.name === name).length;
+  // A Task's comments are its agent's reports and its dispatches.
+  for (const name of COMMANDERS) {
+    const id = name.replace(/^cmd-/, "").toUpperCase();
+    out[`made:comments:${id}`] =
+      REPORTS.filter((r) => r.actor === `cmd-${id}`).length +
+      COMMANDERS.filter((c) => c === name).length;
+  }
+  return out;
 }
 
 /**
@@ -431,10 +612,10 @@ export interface PlanRow {
  * ("P1.SS1.SH1.T2.D1"); the plan's pages count the Tasks of the work, so those are counted here, and the decisions
  * apart (`plan:decision`).
  */
-export function planFacts(rows: PlanRow[]): Record<string, number> {
-  const out: Record<string, number> = {};
+export function planFacts(rows: PlanRow[]): Truth {
+  const out: Truth = {};
   const add = (k: string, n = 1) => {
-    out[k] = (out[k] ?? 0) + n;
+    out[k] = Number(out[k] ?? 0) + n;
   };
   const isDecision = (r: PlanRow) =>
     r.hold !== undefined || /\.D\d+$/.test(r.id ?? "");
@@ -451,10 +632,8 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
   out["plan:task"] = tasks.length;
   // Every Planet, Space Station, Ship and Task: the figure on the "Breakdown" tab of the Artifacts pages.
   out["plan:all"] =
-    (out["plan:epic"] ?? 0) +
-    (out["plan:feature"] ?? 0) +
-    (out["plan:sprint"] ?? 0) +
-    tasks.length;
+    rows.filter((r) => ["epic", "feature", "sprint"].includes(r.level ?? ""))
+      .length + tasks.length;
   const done = tasks.filter((t) => t.status === "done").length;
   out["plan:open"] = tasks.length - done;
   out["plan:done%"] = tasks.length
@@ -469,6 +648,36 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
     (t) =>
       t.status !== "done" && (t.priority === "high" || t.priority === "urgent"),
   ).length;
+  const status = new Map(rows.map((r) => [r.id, r.status]));
+  const waits = (t: PlanRow) =>
+    (t.after ?? []).some((id) => status.has(id) && status.get(id) !== "done");
+  out["plan:waiting"] = tasks.filter(
+    (t) => t.status !== "done" && waits(t),
+  ).length;
+  // Ready: to do, and neither an open question about it nor an unfinished Task before it holds it.
+  out["status:ready"] = tasks.filter(
+    (t) =>
+      t.status === "todo" &&
+      !waits(t) &&
+      !rows.some(
+        (r) =>
+          r.status !== "done" && isDecision(r) && r.id?.startsWith(`${t.id}.D`),
+      ),
+  ).length;
+  out["plan:item:done"] = rows.filter(
+    (r) => r.level === "item" && r.status === "done",
+  ).length;
+  // The open Tasks each agent has by the plan, and those any agent has. The sample's own agents are named by no Task.
+  out["by:anyone"] = 0;
+  for (const name of COMMANDERS) out[`by:${name}`] = 0;
+  for (const t of tasks) {
+    out[`progress:${t.id}`] = t.progress ?? 0;
+    if (!t.agent || t.status === "done") continue;
+    add("by:anyone");
+    add(`by:${t.agent}`);
+  }
+  if (rows.some((r) => r.title === SAMPLE_TASKS[0]?.[1]))
+    Object.assign(out, madeFacts());
   // The Tasks and work items given to each machine, held ones left out (planmodel.js machineCounts): "on:sample-pc".
   for (const r of rows)
     if (
@@ -492,6 +701,14 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
         if (t.status === "done") add(`done:${r.id}`);
       }
   }
+  // Ready on the Board: every Task under it is done.
+  for (const level of ["epic", "feature", "sprint"])
+    out[`ready:${level}`] = rows.filter(
+      (r) =>
+        r.level === level &&
+        Number(out[`tasks:${r.id}`]) > 0 &&
+        out[`tasks:${r.id}`] === out[`done:${r.id}`],
+    ).length;
   return out;
 }
 
@@ -504,10 +721,23 @@ const SAMPLE_TASKS: [string, string][] = [
   ["P1.SS2.SH1.T2", "Write the install notes for Linux"],
   ["P1.SS2.SH1.T3", "Check for outdated packages every night"],
 ];
-/** The Tasks the two sample bugs made, in the plan's Bugs part. */
-const BUG_TASKS: [string, string][] = [
-  ["P2.SS1.SH1.T1", "Fix bug B1: The cart total ignores the delivery cost"],
-  ["P2.SS1.SH1.T2", "Fix bug B2: The order page shows no date on a phone"],
+/** The two sample bugs, each with a Space Station of its own in the plan's Bugs part, and the Intake Task it starts with. */
+const BUGS: [string, string, string][] = [
+  ["B1", "P2.SS1", "The cart total ignores the delivery cost"],
+  ["B2", "P2.SS2", "The order page shows no date on a phone"],
+];
+const BUG_STATIONS = BUGS.map(([bug, id, title]): [string, string] => [
+  id,
+  `Fix bug ${bug}: ${title}`,
+]);
+const BUG_TASKS = BUG_STATIONS.map(([id, title]): [string, string] => [
+  `${id}.SH1.T1`,
+  `Grill, spec and tickets: ${title}`,
+]);
+/** The run of a Task's agent on the Activity pages: how long it went on. */
+const ASKS_RUN = [
+  "#P1.SS2.SH1.T1 Deploy to staging on every merge",
+  "{made:asksMin}m {made:second}s",
 ];
 const doneOf = (id: string) => `{done:${id}}/{tasks:${id}} done`;
 /** A machine's line of totals on the Topology page, each from `fleetctl topology` on the made-up fleet. */
@@ -530,12 +760,19 @@ const projectDone = (project: string) => [
 /** The plan the Artifacts pages open first: that of sample-docs, and its line of totals. */
 const DOCS_PLAN = ["Breakdown · {plan:all@sample-docs}"];
 const DOCS_TOTALS =
-  "{plan:epic@sample-docs} Planet · {plan:feature@sample-docs} Space Station · {plan:sprint@sample-docs} Ship · {plan:task@sample-docs} Tasks";
+  "{plan:epic@sample-docs} Planets · {plan:feature@sample-docs} Space Stations · {plan:sprint@sample-docs} Ships · {plan:task@sample-docs} Tasks";
 const DOCS_DONE = "{status:done@sample-docs} of {plan:task@sample-docs}";
-/** The one Planet and its one Space Station of that plan, each with its Tasks done. */
-const DOCS_ROWS = [
-  ["Ad hoc", "{done:P1@sample-docs}/{tasks:P1@sample-docs}"],
-  ["Ad hoc", "{done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}"],
+const docsDone = (id: string) =>
+  `{done:${id}@sample-docs}/{tasks:${id}@sample-docs}`;
+/** The two Planets of that plan and their Space Stations: a Task added on its own has a Space Station of its own. */
+const DOCS_PLANETS: [string, string][] = [
+  ["P1", "Ad hoc"],
+  ["P2", "Assimilation: How the old shop takes payments"],
+];
+const DOCS_STATIONS: [string, string][] = [
+  ["P1.SS1", "Write the getting-started page"],
+  ["P1.SS2", "Check every link in the manual"],
+  ["P2.SS1", "Assimilation"],
 ];
 /** The three spend tiles and the estimate after them, as the Dashboard, a project, Spend and Machines show them. */
 const SINCE = [
@@ -580,6 +817,24 @@ const FIXED_ON: Record<string, RegExp[]> = {
  * the Machines count follows "Last active": "now", or an age in minutes.
  */
 const UNDER_ON: Record<string, Record<string, string>> = {
+  decisions: {
+    "view decisions:Waiting on me": "decisions",
+    "view decisions:Held by other levels": "made:heldByOthers",
+  },
+  bugs: { "view bugs:sample-shop": "bugs" },
+  "project-activity": Object.fromEntries(
+    RUNS.map((r) => [`view project/activity:${r.name}`, `made:runs:${r.name}`]),
+  ),
+  "machine-access": { "view vm/access:Agents with access": "made:agentsHere" },
+  machine: { "view vm/overview:Agents with access": "made:agentsHere" },
+  // Every line of the log is of sample-shop, on the first machine.
+  shipslog: {
+    "view shipslog:Fleet Admiral": "logLines",
+    "view shipslog:This fleet": "logLines",
+    "view shipslog:sample-shop · This fleet": "logLines",
+    "view shipslog:sample-docs · This fleet": "made:noLines",
+    "view shipslog:sample-site · sample-pc": "made:noLines",
+  },
   "project-agents": Object.fromEntries(
     ["now", ...Array.from({ length: 59 }, (_, i) => `${i + 1}m`)].map((age) => [
       `view project/agents:${age}`,
@@ -587,6 +842,12 @@ const UNDER_ON: Record<string, Record<string, string>> = {
     ]),
   ),
 };
+
+/**
+ * The strip beside the chat writes an agent's Task short, in pieces ("P1", "1.1", "T3"): the middle one is the Space
+ * Station and the Ship, from P1.SS1.SH1 to P1.SS2.SH1 in the sample plan.
+ */
+const UNDER_CHAT: Record<string, string> = { "chat:P1": "range:1.1..2.1" };
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
@@ -613,10 +874,33 @@ const LINES: Record<string, string[][]> = {
       "Working",
       "{working}",
       "Ready",
-      "{status:todo@all}",
+      "{status:ready@all}",
       "Done · 7 days",
       "{done7}",
     ],
+    ["Show all {status:ready@all}"],
+    ["Blocked", "{status:blocked@all}", "nothing blocked"],
+    ["{online}/{machines} online"],
+    [
+      "Dollars wasted",
+      "{made:wasted}",
+      "{made:failures} failure · newest 2026-12-24 {made:wasted} · log on Mac",
+    ],
+    ["Not landed", "{made:notLanded}", "all accepted work has landed"],
+    ["Tokens today", "{made:tokensToday}", "+{made:tokensUp}% vs yesterday"],
+    // The charts: their totals, and the top and the middle of their axes.
+    ["Tokens per day", "{made:tokensMonth} · 30 days"],
+    ["Gemini", "{made:tokensTop}", "{made:tokensHalf}", "0"],
+    [
+      "Tasks throughput",
+      "{made:doneDated} done · {made:donePerDay}/day",
+      "Done",
+      "Created",
+      "{made:createdTop}",
+      "{made:createdHalf}",
+      "0",
+    ],
+    ["+{made:boardMore} more"],
     [
       "Agents working",
       "{working}",
@@ -645,11 +929,8 @@ const LINES: Record<string, string[][]> = {
     [
       "{plan:open@all} on the board · {plan:open@all} open with backlog · {projects} projects",
     ],
-    // The board's cards: the Tasks in progress and the first of those to do. It holds no finished Task.
-    ...[...SAMPLE_TASKS.slice(2, 5), ...BUG_TASKS].map(([id, title]) => [
-      title,
-      `#{ref:${id}}`,
-    ]),
+    // The board's cards of the Tasks in progress. It holds no finished Task, and the bugs' are under "+4 more".
+    ...SAMPLE_TASKS.slice(2, 5).map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   projects: [
     ["{projectsWaiting}", "waiting on you ({decisions} items)"],
@@ -664,7 +945,7 @@ const LINES: Record<string, string[][]> = {
       "All Tasks",
       "*",
       "Ship",
-      "Ad hoc",
+      "Intake",
       "{done:P1.SS1.SH1@sample-docs} of {tasks:P1.SS1.SH1@sample-docs}",
     ],
     [
@@ -675,7 +956,7 @@ const LINES: Record<string, string[][]> = {
       "All Tasks",
       "*",
       "Ship",
-      "Ad hoc",
+      "Intake",
       "{done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}",
     ],
     projectDone("sample-shop"),
@@ -703,6 +984,43 @@ const LINES: Record<string, string[][]> = {
       "{stoppedShop}",
       "asleep",
     ],
+    ["Activity", "{made:runsToday} runs today"],
+    ASKS_RUN,
+  ],
+  "project-activity": [
+    ["Activity", "{made:runs} runs · {made:steps} steps"],
+    ["All agents", "{made:runs}"],
+    ["Today", "{made:runsToday} runs"],
+    // The project's own agents in the choices of "Agent"; the other names a run has are in UNDER_ON.
+    ...COMMANDERS.map((name) => [`${name} · Mac`, `{made:runs:${name}}`]),
+    ASKS_RUN,
+    [
+      "#P1.SS1.SH1.T2 Fix: the payment page fails on an empty email",
+      "{made:endedMin}m {made:endedSec}s",
+    ],
+  ],
+  // The figures stand before their labels here. How many Tasks a Ship has, on the Board, counts its decisions too: that
+  // number has no expected value until the Board counts as the Plan does.
+  "project-board": [
+    ["Board", "{ready:epic}/{plan:epic} Planets ready"],
+    ["{ready:feature}/{plan:feature}", "Space Stations ready"],
+    ["{plan:item:done}/{plan:item}", "Targets done"],
+    ["{made:locked}", "Targets locked"],
+    ["{ready:sprint}/{plan:sprint}", "Ships ready"],
+    ["P2", "Bugs"],
+    ...BUG_STATIONS,
+    ...BUG_STATIONS.map(([id]) => [`${id}.SH1`, "Intake"]),
+  ],
+  bugs: BUGS.map(([bug, , title]) => [bug, title]),
+  templates: [
+    [
+      "Sent each turn: {made:skills} skills, {made:tools} tools, {made:mcp} MCP servers",
+    ],
+  ],
+  machine: [
+    ["Memory", "{made:memory}%", "{made:memoryUsed} GB / {made:memoryAll} GB"],
+    ["Disk", "{made:disk}%", "{made:diskFree} GB free"],
+    ["Uptime", "{made:upDays}d {made:upHours}h"],
   ],
   "project-agents": [
     ["{agentsShop} running · {workingShop} working · {stoppedShop} asleep"],
@@ -716,7 +1034,11 @@ const LINES: Record<string, string[][]> = {
     ["Checkout", "{done:P1.SS1}/{tasks:P1.SS1}"],
     ["Operations", "{done:P1.SS2}/{tasks:P1.SS2}"],
     ["Planet", "Bugs", "{done:P2}/{tasks:P2}"],
-    ["Space Station", "Bugs", "{done:P2.SS1}/{tasks:P2.SS1}"],
+    ...BUG_STATIONS.map(([id, title]) => [
+      "Space Station",
+      title,
+      `{done:${id}}/{tasks:${id}}`,
+    ]),
   ],
   artifacts: [
     DOCS_PLAN,
@@ -727,12 +1049,20 @@ const LINES: Record<string, string[][]> = {
   "plan-tree": [
     DOCS_PLAN,
     [`${DOCS_TOTALS} · ${DOCS_DONE} tasks done`],
-    ...DOCS_ROWS,
+    ...DOCS_PLANETS.map(([id, title]) => ["Planet", title, docsDone(id)]),
+    ...DOCS_STATIONS.map(([id, title]) => [
+      "Space Station",
+      title,
+      docsDone(id),
+    ]),
   ],
   "plan-map": [
     DOCS_PLAN,
-    ["Ad hoc", "Not reached · {done:P1@sample-docs}/{tasks:P1@sample-docs}"],
-    ["Ad hoc", "{done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}"],
+    ...DOCS_PLANETS.map(([id, title]) => [
+      title,
+      `Not reached · ${docsDone(id)}`,
+    ]),
+    ...DOCS_STATIONS.map(([id, title]) => [title, docsDone(id)]),
     [`${DOCS_DONE} tasks done`],
   ],
   services: [
@@ -741,6 +1071,7 @@ const LINES: Record<string, string[][]> = {
   agent: [
     ["Machines", "{agentMachines}"],
     ["Machine access", "{agentMachines} of {machines}"],
+    ["Recent activity", "{made:runsOfT3} runs"],
   ],
   spend: [
     SINCE,
@@ -764,9 +1095,17 @@ const LINES: Record<string, string[][]> = {
       "waiting for orders",
       "{blocked}",
       "asks a question",
+      "{needYou}",
+      "waiting on you",
       "{stoodDown}",
       "asleep",
+      "{made:zoom}%",
     ],
+    // The one that sleeps is drawn, and counted with those that run.
+    ["All", "{made:ships}"],
+    ["sample-shop · Mac", "{agentsShopAll}"],
+    ["Spacedock", "+{ended} not counted"],
+    ["Past ships {made:past}"],
     ["Mothball Yard", "{stoodDown}"],
     ["Neutral Zone", "{working}"],
     ["Federation Space", "{notWorking}"],
@@ -804,8 +1143,8 @@ const LINES: Record<string, string[][]> = {
       "+{projectsHereMore}",
     ],
     [
-      "sample-pc · core: connected",
-      "*",
+      "{made:workingAway} working · sample-pc · core: connected",
+      "Online",
       "{percent}%",
       "{percent}%",
       "{percent}%",
@@ -828,20 +1167,33 @@ const LINES: Record<string, string[][]> = {
     ["P1.SS1", "Checkout", "*", doneOf("P1.SS1")],
     ["P1.SS2", "Operations", "*", doneOf("P1.SS2")],
     ["P2", "Bugs", "*", doneOf("P2")],
-    ["P2.SS1", "Bugs", "*", doneOf("P2.SS1")],
+    ...BUG_STATIONS.map(([id, title]) => [id, title, "*", doneOf(id)]),
+    [
+      "6 columns, scroll sideways for all: Backlog {status:backlog} · To Do {status:todo} · In Progress {status:doing} · Review {status:review} · Blocked {status:blocked} · Done {status:done}",
+    ],
+    // Between a card's number and its comments stand its priority and, on an open Task's, "Delegate".
+    ...SAMPLE_TASKS.map(([id, title], i) => [
+      title,
+      `#{ref:${id}}`,
+      "*",
+      ...(i < 2 ? [] : ["Delegate"]),
+      `Comments ({made:comments:${id}})`,
+    ]),
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
     ["Review", "{status:review}"],
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
-    ...SAMPLE_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
     ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   "project-tasks": [
     // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
-    ["Blocked", "{status:blocked}", "Waiting"],
+    ["Blocked", "{status:blocked}", "Waiting", "{plan:waiting}"],
     ["High+", "{priority:high+}"],
+    // The choices of "Agent": how many open Tasks the plan gives each. "builder" has the two bugs'.
+    ["All agents", "{by:anyone}"],
+    ...["builder", ...COMMANDERS].map((name) => [name, `{by:${name}}`]),
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
@@ -849,10 +1201,12 @@ const LINES: Record<string, string[][]> = {
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
-    ...SAMPLE_TASKS.map(([id, title]) => [
+    // A card of a Task in progress ends with how far it is.
+    ...SAMPLE_TASKS.map(([id, title], i) => [
       title,
       "↳ #P1 Sample Shop: launch the new checkout",
       `#{ref:${id}}`,
+      ...(i >= 2 && i < 5 ? [`{progress:${id}}%`] : []),
     ]),
     ...BUG_TASKS.map(([id, title]) => [title, "↳ #P2 Bugs", `#{ref:${id}}`]),
   ],
