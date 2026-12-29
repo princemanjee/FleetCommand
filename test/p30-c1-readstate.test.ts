@@ -308,9 +308,9 @@ describe("the pages", () => {
         Object.assign(act, { startAt: 1, busy: 1 });
         expect(strip()).toContain("Tokens today · 7d | …");
         act.busy = 0; // the round failed and a change of look cleared its error
-        expect(strip()).toContain("Tokens today · 7d | –");
+        expect(strip()).toContain("Tokens today · 7d | not read");
         act.polls = 1;
-        expect(strip()).toContain("Tokens today · 7d | –");
+        expect(strip()).toContain("Tokens today · 7d | none");
       } finally {
         Object.assign(act, was);
       }

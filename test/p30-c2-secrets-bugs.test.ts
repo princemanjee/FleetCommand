@@ -60,6 +60,7 @@ const load = (f: string): Promise<Mod> =>
   );
 const lib = await load("lib.js");
 const bugs = await load("bugsview.js");
+const counts = await load("counts.js");
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -345,7 +346,9 @@ describe("the Bugs page", () => {
     hold(store);
     await bugs.loadBugs();
     const told = [...allBugs([p]), ...allBugs([q])];
-    expect(header()).toBe(`2 open · ${told.length} reported`);
+    // Open and being fixed are said apart, by the rule every page shares (counts.js).
+    expect(header()).toBe(counts.bugsSummary(told));
+    expect(header()).toBe("1 open, 1 being fixed · 4 reported");
     const said = page();
     expect(said).toMatch(/All projects \| 4/);
     expect(said).toMatch(/Open \| 1 \| Fixing \| 1 \| Closed \| 2/);

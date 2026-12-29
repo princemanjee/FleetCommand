@@ -2077,6 +2077,9 @@ const FRAME: ButtonRule[] = [
     "A usage limit in the bottom bar",
     "It is read again.",
     { at: "status", shows: ["limit"] },
+    {
+      skip: "no limit is read in the check's window (the real programs are not asked), and the bar leaves an unknown limit out",
+    },
   ),
   frame(
     "status",
@@ -3008,7 +3011,7 @@ const PROJECT_TASKS: ButtonRule[] = [
     {
       at: "view",
       shows: ["The cart total ignores the delivery cost"],
-      lacks: ["Decision: where should the empty email be caught?"],
+      lacks: ["Check for outdated packages every night"],
     },
     { text: "cart total" },
   ),
@@ -3019,7 +3022,8 @@ const PROJECT_TASKS: ButtonRule[] = [
     "Every Task is back.",
     {
       at: "view",
-      shows: ["Decision: where should the empty email be caught?"],
+      // A Task the search had hidden. A decision is no card of the board (task P30.SS2.SH3.T1).
+      shows: ["Check for outdated packages every night"],
     },
     {
       first: [at("view", "field:Search tasks or #id", { text: "cart total" })],

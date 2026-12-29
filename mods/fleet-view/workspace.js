@@ -949,6 +949,8 @@ export class Workspace {
 
     // ---- property strip: every cell the same height, label above value.
     const tk = actTokens(p.slug, name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    // "none" only after a read that worked: a round that failed leaves them unknown.
+    const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];
     const autoOn = p.loose ? a.autorestart === true : a.autorestart !== false;
     const cell = (id, label, content, tip, grow = true) => {
@@ -978,8 +980,8 @@ export class Workspace {
       cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "none" : "…",
-        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokGood ? "none" : tokRead ? "not read" : "…",
+        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokGood ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
       cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "none", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
     const per = W >= 1000 ? 6 : 3;

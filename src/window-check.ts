@@ -1487,7 +1487,6 @@ export function provePage(
             (c.again ?? []).map((r) => bandOf(r, p.part, c, spec.full)),
             hide,
             every,
-            bandOf(c.read, p.part, c, spec.full),
           );
           once.push(
             ...both.once.map((x) => `${x}, in the ${partName(p.part)}`),

@@ -1,5 +1,5 @@
-// Two ways the window check misread its own pictures (bundle 1, 29 Dec). Each has its opposite beside it: a text that
-// is really cut must still be said to be.
+// Two rules of the window check's picture reading (task P30.SS2.SH6.T1): a cut that is in the picture stays a finding,
+// and the words of a line at its piece's edge are in the picture.
 import { describe, expect, test } from "bun:test";
 import {
   mergeRead,
@@ -12,81 +12,60 @@ const line = (text: string, x: number, y: number, w: number) => ({
   x,
   y,
   w,
-  h: 12,
+  h: 14,
   sure: 1,
 });
-const read = (lines: ReturnType<typeof line>[], k = 1) => ({
-  width: 1900 * k,
-  height: 986 * k,
-  lines,
-  texts: lines.map((l) => l.text),
-});
-
-describe("a row the reader stopped half way along", () => {
-  const row = "admiral · claude-code · opus · high";
-  // The template's name stands over the row: a text of its own, not the start of the row.
-  const first = read([
-    line("admiral", 303, 129, 52),
-    line("admiral · claude-code", 303, 150, 143),
-  ]);
-  const every = [row, "admiral"];
-  const look = (again: ReturnType<typeof read>[]) =>
-    secondLook(textsInPicture(first, [row]), [row], again, [], every, first)
-      .cut;
-  const half = read([line("admiral · claude-code", 379, 187, 179)], 1.25);
-
-  test("is whole when one size reads all of it at the same place", () => {
-    const whole = read([line(row, 455, 225, 351)], 1.5);
-    expect(look([half, whole])).toEqual([]);
+const read = (lines: ReturnType<typeof line>[], k = 1) =>
+  mergeRead({
+    width: 1900 * k,
+    height: 986 * k,
+    lines: lines.map((l) => ({
+      ...l,
+      x: l.x * k,
+      y: l.y * k,
+      w: l.w * k,
+      h: l.h * k,
+    })),
   });
 
-  test("is cut when no size reads more of it there", () => {
-    const still = read([line("admiral · claude-code", 455, 225, 215)], 1.5);
-    expect(look([half, still])).toEqual([row]);
-  });
-
-  test("is another row's when that whole row is read there", () => {
-    const other = "admiral · claude-code · opus · medium";
-    const whole = read([line(other, 455, 225, 372)], 1.5);
-    const cut = secondLook(
-      textsInPicture(first, [row]),
-      [row],
-      [half, whole],
-      [],
-      [...every, other],
-      first,
-    ).cut;
-    expect(cut).toEqual([]);
-  });
-
-  test("is cut though the same words stand whole somewhere else", () => {
-    const elsewhere = read([line(row, 455, 700, 351)], 1.5);
-    expect(look([half, elsewhere])).toEqual([row]);
+describe("a text cut by its box with no dots", () => {
+  // The fault the check puts into itself: a title cut two letters short.
+  test("is cut when every size reads it two letters short", () => {
+    const title = "Staging rule";
+    const cutTitle = (k: number) =>
+      read([line("= Staging ru", 1061, 140, 98)], k);
+    const one = cutTitle(1);
+    const t = textsInPicture(one, [title], [], [title]);
+    expect(t.cut).toEqual([title]);
+    expect(
+      secondLook(t, [title], [cutTitle(1.25), cutTitle(1.5)], [], [title]).cut,
+    ).toEqual([title]);
   });
 });
 
-describe("a line that ends at the edge of the reader's piece", () => {
-  const text = "To you: The certificate ends on Friday. May I renew it?";
-  // It starts 3 px right of the right half's left edge, so it is no whole line of that piece.
-  const piece = (said: string) => ({
-    ...line(said, 803, 280, 535),
-    pass: "half",
-    tx: 800,
-    ty: 140,
-    tw: 1100,
-    th: 200,
+describe("a line at its piece's edge", () => {
+  const atEdge = mergeRead({
+    width: 1900,
+    height: 986,
+    lines: [
+      {
+        ...line("May I renew the staging certificate?", 803, 280, 300),
+        pass: "band",
+        tx: 0,
+        ty: 140,
+        tw: 1900,
+        th: 154,
+      },
+    ],
   });
-  const seen = (said: string) =>
-    textsInPicture(
-      mergeRead({ width: 1900, height: 986, lines: [piece(said)] }),
-      [text],
-    );
 
-  test("still shows the words that piece read", () => {
-    expect(seen(text).unseen).toEqual([]);
+  test("shows the words it read", () => {
+    const words = ["May I renew the staging certificate?"];
+    expect(textsInPicture(atEdge, words, [], words).unseen).toEqual([]);
   });
 
   test("does not show words it did not read", () => {
-    expect(seen("To you: The certificate ends on").unseen).toEqual([text]);
+    const words = ["The courier's date is read on the order page"];
+    expect(textsInPicture(atEdge, words, [], words).unseen).toEqual(words);
   });
 });

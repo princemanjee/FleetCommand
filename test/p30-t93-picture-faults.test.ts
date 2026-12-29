@@ -134,7 +134,10 @@ describe("no lone dash on the project's pages", () => {
     expect(await source()).toContain('filtered ? "No matches" : "none"');
   });
   it("an agent with no tokens says none", async () => {
-    expect(await source()).toContain('tokRead ? "none" : "…"');
+    // "none" only after a good read; a failed round says "not read" (task P30.SS2.SH6.T1).
+    expect(await source()).toContain(
+      'tokGood ? "none" : tokRead ? "not read" : "…"',
+    );
   });
 });
 
