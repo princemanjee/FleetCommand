@@ -260,12 +260,6 @@
   {
     "page": "project-overview",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"# requests · through StarFleet Command\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -334,18 +328,6 @@
     "part": "view project/plan",
     "text": "a number in the page (project/plan) with no expected value: the row \"P2.SS1 · Bugs · * · {done:P2.SS1}/{tasks:P2.SS1} done\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B1: The cart total ignores the delivery cost\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-plan",
@@ -552,24 +534,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "project-epics",
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: \"Fix bug B1: The cart total ignores the delivery cost\"",
@@ -598,18 +562,6 @@
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B1: The cart total ignores the delivery cost\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "agent",
@@ -1540,24 +1492,6 @@
     "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-epics@plain",
@@ -2506,24 +2440,6 @@
     "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-epics@dark",

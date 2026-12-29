@@ -35,6 +35,30 @@ const whole = (drawn: [string, Node][], text: string) => {
     expect(n.ops.map(([name]) => name)).not.toContain("truncate");
 };
 
+describe("the project pages cut no words", () => {
+  it("an agent's current task is whole", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const agents = await import("../mods/fleet-view/agentsview.js");
+    const text =
+      "#P1.SS2.SH1.T2 Write the install notes for Linux · In Progress";
+    whole(
+      draw(() => agents.taskText(t, {}, text)),
+      text,
+    );
+  });
+
+  it("a plan row's title wraps, stays in its row and is read whole when pointed at", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const plan = await import("../mods/fleet-view/planeditview.js");
+    const title = "Fix bug B1: The cart total ignores the delivery cost";
+    const drawn = draw(() => plan.rowTitle("x", title));
+    whole(drawn, title);
+    const ops = drawn[0]?.[1].ops.map(([op]) => op);
+    expect(ops).toContain("tooltip");
+    expect(ops).toContain("overflow_hidden");
+  });
+});
+
 describe("the Spend page cuts no words", () => {
   it("a source's name, days and method are whole", async () => {
     // @ts-expect-error plain JS module of the FleetView mod

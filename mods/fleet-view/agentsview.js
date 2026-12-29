@@ -376,6 +376,9 @@ const reportLine = (t, f) => h_flex().gap(T.sp.sm).items_center().min_w(0)
   .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
   .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(f.report));
 
+// The current task's text wraps and its row grows: it is read whole without pointing (task P30.SS2.SH3.T3).
+export const taskText = (t, f, text) => div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim).child(text);
+
 function row(ws, t, p, f, cols, on, toggle) {
   const a = f.a;
   const id = f.own === false ? `${p.slug}-${a.name}` : a.name;
@@ -388,7 +391,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .child(agentAvatar(t, a.name, f.live, 18, p.slug))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(T.sp.md).items_center().min_w(0)
-        .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
+        .child(div().flex_shrink_1().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().child(a.name))
         .when(Boolean(a.outside), (el) => el.child(div().id(`mp-agt-out-${a.name}`).flex_none().px(4).rounded(3).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim).child("outside").tooltip("Launched outside FleetCommand")))
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead"))))
           .child(h_flex().gap(3).items_center().min_w(0).overflow_hidden()
@@ -405,8 +408,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         const line = h_flex().gap(T.sp.sm).items_center().min_w(0)
           .when(Boolean(k), (el) => el.child(iconEl(k[0], k[1], 12)))
           .when(f.cur?.status === "blocked", (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(BAD)))
-          .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim)
-            .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
+          .child(taskText(t, f, f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
         // Too narrow for the Report column: the report stands under the task (task P30.SS1.SH1.T70).
         if (!f.report || cols.some((x) => x[0] === "report")) return line;
         return v_flex().min_w(0).gap(1).child(line).child(reportLine(t, f));
