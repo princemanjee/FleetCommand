@@ -1204,6 +1204,14 @@ local_allowed = false
         "--from",
         "ty",
       ]),
+      // The strip's own "team" list holds the lines sent to team, the full chat those sent to all: each has its line.
+      fc([
+        "say",
+        "team",
+        "When will the delivery date show on the order page?",
+        "--from",
+        "ty",
+      ]),
       fc([
         "say",
         "team",
