@@ -231,7 +231,7 @@ export function typedLines(wheres) {
   let proofWindow = false;
   try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
   const list = [...S.states.values()]
-    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
+    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
   TYPED.key = key;
@@ -242,11 +242,11 @@ const typedLine = (s) => ({ type: "message", from: "ty", to: String(s.input.to ?
   // One for the agent on show (chat.js sendTerminal) is typed once and never again by itself (task P30.SS2.SH4.T12).
   ...(s.input.act ? {} : { once: true }),
   // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
-  ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) });
+  ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err || s.superseded ? { failed: s.err ?? s.superseded } : { wait: "sending" }) });
 /** The owner's lines typed from the chat into the terminal of the agent `to` ({ address, name }), oldest first (task P30.SS2.SH4.T12). */
 export function terminalLines(to) {
   return [...S.states.values()]
-    .filter((s) => s.input?.kind === "terminal" && s.input.terminal === to.address && s.input.to === to.name && !s.superseded)
+    .filter((s) => s.input?.kind === "terminal" && s.input.terminal === to.address && s.input.to === to.name && (!s.superseded || s.superseded === UNSURE))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
 }
@@ -273,6 +273,9 @@ function takeOver() {
     else if (s.busy || !(s.err || s.restored)) {
       s.busy = LOST;
       s.err = UNSURE;
+      // Task P30.SS2.SH1.T13: marked in the backup too, as mateline.js does: kept in memory only, the line was typed again
+      // after a restart of the app. The line stays in the chat (typedLine says it may have arrived).
+      sentSuperseded(s.input.id, UNSURE).catch(() => {});
     }
   }
   // Task P30.SS1.SH1.T133: a line whose write had not ended was in no state, so it waited for the next start of the app. It

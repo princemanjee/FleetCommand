@@ -15,6 +15,7 @@ import {
   type ServiceDef,
 } from "./mac-services.ts";
 import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
+import { processTreeEnd } from "./proc.ts";
 import { pathWithDocker } from "./services-facts.ts";
 
 /** Where this machine has the program `name`, a name or a path; undefined: it has none. */
@@ -51,6 +52,8 @@ export interface ProgramDeps {
   uid?: number;
   /** Start a program on its own and give its number; tests give another. */
   detach?: (argv: string[], log: string) => number | undefined;
+  /** End a program with the ones it started on Windows; tests give another. */
+  end?: (pid: number) => void;
 }
 
 const system = (d: ProgramDeps) => d.platform ?? process.platform;
@@ -154,13 +157,10 @@ export function stopService(def: ServiceDef, d: ProgramDeps): string {
     throw new Error(
       `${def.name} still answers, and which program listens on port ${port} could not be seen; stop it by hand`,
     );
+  // Windows: each process of the tree alone (processTreeEnd), never `taskkill /T`, which follows parent numbers only.
   for (const pid of pids)
-    d.run(
-      system(d) === "win32"
-        ? ["taskkill", "/PID", String(pid), "/T", "/F"]
-        : ["kill", String(pid)],
-      15_000,
-    );
+    if (system(d) === "win32") (d.end ?? processTreeEnd)(pid);
+    else d.run(["kill", String(pid)], 15_000);
   for (let i = 0; i < 20 && probe(def, d.run).ok; i++)
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   if (probe(def, d.run).ok)

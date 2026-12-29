@@ -187,7 +187,7 @@ import {
   VERIFY_KIND,
   verifySpacedock,
 } from "./pr-verify.ts";
-import { processAlive, processEnd } from "./proc.ts";
+import { processAlive, processTreeEnd } from "./proc.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import {
   heldByLevels,
@@ -2750,7 +2750,7 @@ export async function stopWatcher(
   const deadline = Date.now() + timeoutMs;
   while (processAlive(holder.pid) && Date.now() < deadline) await sleep(50);
   if (processAlive(holder.pid)) {
-    processEnd(holder.pid);
+    processTreeEnd(holder.pid);
     const end = Date.now() + 5_000;
     while (processAlive(holder.pid) && Date.now() < end) await sleep(50);
   }
