@@ -72,7 +72,8 @@ describe("Agents screens fixes (P1.SS2.SH1.T18 batch 2)", () => {
     const av = src("agentsview.js");
     expect(av).toContain('["finished", INFO]');
     expect(av).toContain('["name", "Name", 230,');
-    expect(av).toContain('["status", "Status", 210,');
+    // Narrower since the Report column stands beside it (task P30.SS1.SH1.T70); the whole word is in its hint.
+    expect(av).toContain('["status", "Status", 150,');
     expect(src("sidebar.js")).toContain("display: shortAgentName(a.name)");
     expect(src("dashboard.js")).toContain("shortAgentName(r.name)");
   });
