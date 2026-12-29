@@ -73,3 +73,24 @@ describe("what the window has just written stands until the copy shows it", () =
     expect(lib.withHeldAttach(l)).toBe(l);
   });
 });
+
+// The same fault for Pause (window check: "Pause spacedock" was pressed and the header did not change).
+describe("a pause just written is the project's state until the copy shows it", () => {
+  afterEach(() => (globalThis as Any).__fvStatusHeld.clear());
+  const copy = (status: string) => [{ slug: "local:shop", status }];
+  const read = (status: string, own: boolean, now: number) =>
+    lib.withHeldAttach(copy(status), own, now)[0].status;
+
+  test("paused on the next read, and resumed on the one after a resume", () => {
+    lib.holdStatus("local:shop", "paused", 0);
+    expect(read("active", false, 1)).toBe("paused");
+    lib.holdStatus("local:shop", "active", 2);
+    expect(read("paused", false, 3)).toBe("active");
+  });
+
+  test("the copy alone is believed once it agrees", () => {
+    lib.holdStatus("local:shop", "paused", 0);
+    expect(read("paused", true, 1)).toBe("paused");
+    expect(read("active", true, 2)).toBe("active");
+  });
+});

@@ -19,12 +19,6 @@
   },
   {
     "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-pause\" (\"Pause spacedock\" in the header) was pressed: nothing changed on the header",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "frame",
     "part": "status",
     "text": "\"mp-sb-wait\" (\"1 waiting for orders\" in the bottom bar) was pressed: \"cmd-docs-1\" is not shown after the press",
     "task": "P30.SS2.SH3.T1"

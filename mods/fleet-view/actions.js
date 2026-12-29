@@ -9,7 +9,7 @@ import {
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
   isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, stopTree, stopTreeSaid, saidStopped, showAgentTerminal, fmRefresh,
-  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
+  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate, holdStatus, livePollNow,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -182,6 +182,7 @@ async function projectActions({ slug }) {
       { id: "chat", title: "Chat with team", icon: "send", go: () => chatWith(slug) },
       { id: "pause", title: paused ? "Resume project" : "Pause project", icon: paused ? "play" : "pause", go: async () => {
         if (!(await change(["project", "set"], { p: slug, status: paused ? "active" : "paused" }, paused ? `Resumed ${p.name}` : `Paused ${p.name}`)) || demo()) return;
+        holdStatus(slug, paused ? "active" : "paused"); livePollNow();
         await say(slug, "all", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the project to resume.");
       } },
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
