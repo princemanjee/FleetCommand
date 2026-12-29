@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Templates text boxes keep their text after a change of look (P30.SS2.SH4.T16).
 - Fixed: at full width "Earlier" keeps your place, the chat keeps its width over a restart, and a small window folds the side list instead (P30.SS2.SH1.T12).
 - One press of Start work is enough: Tasks added later have the go, and work pressed before needs no new press; machine macos or windows means any machine with that system; a missing file list is told again every 30 minutes; `fleetctl task withdraw <id> "why"` is new (P30.SS2.SH1.T18).
 - The Orchestrator is told when authorized work stands still, and comes back by itself when its program ends (P30.SS2.SH1.T18).
