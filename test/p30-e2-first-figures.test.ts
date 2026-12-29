@@ -170,6 +170,26 @@ describe("the first draw", () => {
     expect(said).not.toContain("Open tasks");
   });
 
+  it("is not held back by the window's own 'Reading this page…', and starts no read", () => {
+    const KEYS = {
+      dashboard: dash.DASH_KEY,
+      topology: topo.TOPO_KEY,
+      "projects-page": "mp.projectsLast",
+    };
+    for (const [kind, key] of Object.entries(KEYS)) {
+      sharedStore.set("mp.view", { kind });
+      sharedStore.delete(key);
+      expect([kind, lib.livePageWait()]).toEqual([kind, "reading"]);
+      sharedStore.set(key, LAST);
+      expect([kind, lib.livePageWait()]).toEqual([kind, null]);
+      expect([kind, lib.livePageUnread()]).toEqual([kind, "reading"]);
+    }
+    sharedStore.set("mp.view", { kind: "dashboard" });
+    let started = 0;
+    draw({ ...still, spawn: () => started++ });
+    expect(started).toBe(0);
+  });
+
   it("does not fail on a kept value of another shape", () => {
     for (const bad of [null, 3, "x", {}, { at: "x", tiles: [] }, { at: AT }]) {
       sharedStore.set(dash.DASH_KEY, bad);

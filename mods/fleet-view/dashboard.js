@@ -13,7 +13,7 @@ import {
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
-  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, pageWaitWhy,
+  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, livePageUnread, pageWaitWhy,
 } from "./lib.js";
 import { countText, readState, stateText } from "./readstate.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
@@ -1248,6 +1248,14 @@ function lookAgain(host, cx) {
   });
 }
 export function dashboardView(ws, t, cx) {
+  // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
+  if (livePageUnread()) {
+    if (!S.askedAt || Date.now() - S.askedAt > 1000) {
+      S.askedAt = Date.now();
+      try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
+    }
+    return waitPage(t, ws.contentW?.() ?? 1200, cx);
+  }
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
   // second), not on a timer, so a change made on another machine shows within a second or two.
@@ -1283,7 +1291,7 @@ export function dashboardView(ws, t, cx) {
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {
   SIDES.clear();
-  Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, keptAt: 0, look: null });
+  Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
   SER = { at: -1 };
 }
 

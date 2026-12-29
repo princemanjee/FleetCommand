@@ -11,7 +11,7 @@ import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, demo } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
@@ -171,7 +171,9 @@ export function openTopologyAgent(r) {
 }
 
 export function topologyView(ws, t, cx) {
-  if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
+  // While the window still puts its copy together the last tree stands, and no read starts.
+  if (livePageUnread()) { try { cx.timer.after(500, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
+  else if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
   // The agents in it are the crew's at this draw (task P30.SS1.SH1.T63); the tree itself is read every 8 s.
   const last = S.at || S.error ? null : topoLast();
   const rows = last ? last.rows : topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
