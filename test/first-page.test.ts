@@ -1,6 +1,13 @@
 // Task P30.SS1.SH1.T19: the FIRST page of a freshly opened window, whichever it is, is drawn from the local copy; until its
 // values are read it says it is reading, never "none", "nothing" or 0; and Dollars wasted is the failure log's own total.
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -32,6 +39,29 @@ const NEWER = "0.10.3 (21f0602f 2026-12-24)";
 const cx: Any = {
   timer: { after: (ms: number, f: () => void) => void setTimeout(f, ms) },
 };
+
+// Every test file of one Bun process shares the mod's state: the machine and the store values set here made the Dashboard's
+// totals of the next file (b19-dashboard-totals) read from this file's copy (task P30.SS2.SH2.T4). All is put back.
+let putBack = () => {};
+let valuesBefore = new Map<string, Map<string, Any>>();
+beforeAll(() => {
+  putBack = mock.keepModState();
+  valuesBefore = new Map(
+    [...lib.liveValues().buckets].map(([b, m]: [string, Map<string, Any>]) => [
+      b,
+      new Map(m),
+    ]),
+  );
+});
+afterAll(() => {
+  const v = lib.liveValues();
+  for (const b of [...v.buckets.keys()]) {
+    const was = valuesBefore.get(b);
+    for (const k of v.keys(b)) if (!was?.has(k)) v.set(b, k, undefined);
+    for (const [k, x] of was ?? []) v.set(b, k, x);
+  }
+  putBack();
+});
 
 describe("the page on screen before its values are read", () => {
   const pages = { ready: true, base: true, opening: false };
