@@ -8,7 +8,7 @@
 // The check worktree lives under the repository's own `.fleet/`, never in the system temp
 // folder (owner rule: nothing runs on C: or in the profile).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, win32 } from "node:path";
 import {
@@ -1024,6 +1024,43 @@ function dropLeftovers(root: string, task: string): void {
     if (name.includes(".procs.json") || name.endsWith(".cancel")) continue;
     const dir = join(home, name);
     if (!inUse.has(dir)) dropWorktree(root, dir);
+  }
+}
+
+/** Remove every trial copy `.fleet/merge-check/<task>+<id>` of a Task that no live check uses (P30.SS2.SH5.T15). */
+export function dropTrialCopies(root: string, task: string): void {
+  dropLeftovers(root, task);
+}
+
+/** Whether a `git` process is running on this machine; true when that cannot be told. */
+function gitRunning(): boolean {
+  const r =
+    process.platform === "win32"
+      ? spawnSync(
+          "tasklist",
+          ["/FI", "IMAGENAME eq git.exe", "/NH", "/FO", "CSV"],
+          { encoding: "utf8", windowsHide: true },
+        )
+      : spawnSync("pgrep", ["-x", "git"], { encoding: "utf8" });
+  if (r.error !== undefined || r.stdout === null) return true;
+  if (process.platform === "win32") return /"git\.exe"/i.test(r.stdout);
+  return r.status === 0;
+}
+
+/**
+ * Remove the `index.lock` a stopped fast-forward left in the checkout `dir`. A lock file is only removed when
+ * no git process is running, since git writes no pid into it; true when one was removed (P30.SS2.SH5.T15).
+ */
+export function dropStaleIndexLock(dir: string): boolean {
+  const p = git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"]);
+  if (p.status !== 0) return false;
+  const lock = p.out.trim();
+  if (!existsSync(lock) || gitRunning()) return false;
+  try {
+    rmSync(lock, { force: true });
+    return true;
+  } catch {
+    return false;
   }
 }
 
