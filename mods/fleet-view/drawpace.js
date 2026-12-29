@@ -67,12 +67,14 @@ DRAWS.parts ??= {};
 export const partsHere = (cx) => typeof cx?.new !== "function";
 export const newParts = (name) => ({ name, places: new Map(), queue: new Set(), on: false, look: null });
 
-/** What panel `name` shows from now on. `draw(cx)` gives its element, `room` is its height until the first picture. A `frame`
+/** What panel `name` shows from now on. `draw(cx)` gives its element, until the first picture its place
+ * is `room` high and has what `blank()` gives (the panel with its title: an empty place looked like a missing one). A `frame`
  * holds the places of the others: it has one copy, for a place can stand in one only, and is a few elements to draw. */
-export function partIs(host, name, sig, draw, room = 80, frame = false) {
+export function partIs(host, name, sig, draw, { room = 80, blank = null, frame = false } = {}) {
   let p = host.places.get(name);
   if (!p) { p = { no: ++PLACES.n, name, host, copies: [], front: -1, back: -1, over: false, ms: 0, cutAt: 0, cutRow: 0, asked: 0, frame }; host.places.set(name, p); PLACES.by.set(p.no, p); }
   p.room = room;
+  p.blank = blank;
   p.off = false;
   p.want = { sig, draw };
   if (p.front < 0 || p.copies[p.front].bad || p.copies[p.front].sig !== sig) host.queue.add(p);
@@ -190,7 +192,7 @@ export class Place extends View {
     const p = this.p;
     const el = div().id(`fv-part-${p.name}`).relative().w_full().min_w(0).on_hover((h) => { p.over = Boolean(h); });
     // The copies in turn, each by its own entity; the one being drawn stands beside the shown one with no height.
-    if (p.front >= 0) el.child(p.copies[p.front].entity); else el.child(bare(p));
+    if (p.front >= 0) el.child(p.copies[p.front].entity); else el.child(p.blank?.() ?? bare(p));
     if (p.back >= 0 && p.back !== p.front) el.child(div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().child(p.copies[p.back].entity));
     return el;
   }

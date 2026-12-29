@@ -1064,54 +1064,56 @@ function sideSig() {
   return [M.map((m) => { const st = m.unheard ? null : stats[m.name]; return [m.name, m.label, m.unheard, m.state, m.unjoined, machineOnline(m, stats), machineDegraded(m) ?? m.degraded, st?.ok, st?.ok && [st.cpu, st.ram, st.disk].map(Math.round)]; }), online.length, degraded.length,
     limitPanel(shared("mp.limits"), { canRead: engineHas("limits") })];
 }
-/** The panels in the order they stand: [name, sig, draw, room]. Each `sig` is a step of its own; `P` is pageOf's. */
+/** A panel that has no picture yet: its frame, its title and the room it takes. */
+const blankPanel = (t, name, room, title) => panel(t, `mp-dk-blank-${name}`).w_full().h(room).child(txt(T.text.xs, t.muted).font_medium().truncate().child(title));
+/** The panels in the order they stand: [name, sig, draw, room, title]. Each `sig` is a step of its own; `P` is pageOf's. */
 function panels(P, cx) {
   const { t, G, X } = P;
-  const out = [["ask", askSig, (cx) => askBox(t, cx), 32]];
-  if (!demo()) out.push(["money", moneySig, (cx) => moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() }), 122]);
+  const out = [["ask", askSig, (cx) => askBox(t, cx), T.h.btn, null]];
+  if (!demo()) out.push(["money", moneySig, (cx) => moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() }), 111, "Money spent"]);
   P.tiles = tileList(t, G, X, cx);
-  P.tiles.forEach((x, i) => out.push([`tile${i}`, () => x, () => statTile(t, `mp-dk-t${i}`, x), 122]));
-  out.push(["tabs", () => [S.filter, tabCounts(G)], () => tabs(t, G), 32]);
+  P.tiles.forEach((x, i) => out.push([`tile${i}`, () => x, () => statTile(t, `mp-dk-t${i}`, x), 140, x.label]));
+  out.push(["tabs", () => [S.filter, tabCounts(G)], () => tabs(t, G), T.h.btn, null]);
   const lines = listLines(t, G);
   for (let i = 0; i * LINES < lines.length; i++) {
     const some = lines.slice(i * LINES, (i + 1) * LINES);
-    out.push([`list${i}`, () => some.map((l) => (typeof l.sig === "function" ? l.sig() : l.sig)), () => v_flex().w_full().children(some.map((l) => l.el())), some.length * T.h.row]);
+    out.push([`list${i}`, () => some.map((l) => (typeof l.sig === "function" ? l.sig() : l.sig)), () => v_flex().w_full().children(some.map((l) => l.el())), some.length * T.h.row, null]);
   }
   P.lists = Math.ceil(lines.length / LINES);
-  out.push(["activity", () => [P.chartH, X.labels, X.act, shared("mp.dashAct")], () => activityPanel(t, X, P.chartH), P.chartH + 110]);
-  out.push(["tokens", () => [P.small, X.labels, X.claude, X.codex, X.other, X.gemini, X.agy], () => tokensPanel(t, X, P.small), P.small + 110]);
-  out.push(["done", () => [P.small, P.plus, X.labels, X.done, X.created], () => throughputPanel(t, X, P.small), P.small + 110]);
-  out.push(["board", () => boardSig(P), () => boardPanel(t, P.wide ? P.cw - 340 : P.cw), 330]);
-  out.push(["side", sideSig, () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t)), 330]);
+  out.push(["activity", () => [P.chartH, X.labels, X.act, shared("mp.dashAct")], () => activityPanel(t, X, P.chartH), P.chartH + 106, "Activity"]);
+  out.push(["tokens", () => [P.small, X.labels, X.claude, X.codex, X.other, X.gemini, X.agy], () => tokensPanel(t, X, P.small), P.small + 102, "Tokens per day"]);
+  out.push(["done", () => [P.small, P.plus, X.labels, X.done, X.created], () => throughputPanel(t, X, P.small), P.small + 102, "Tasks throughput"]);
+  out.push(["board", () => boardSig(P), () => boardPanel(t, P.wide ? P.cw - 340 : P.cw), 366, "Board"]);
+  out.push(["side", sideSig, () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t)), 208, "Machines"]);
   const strays = projectsWithStrays(S.projects);
   P.strays = strays.length > 0;
-  if (P.strays) out.push(["strays", () => strays, () => straysPanel(t), 80]);
+  if (P.strays) out.push(["strays", () => strays, () => straysPanel(t), 80, "Duplicate clones"]);
   return out;
 }
-/** Where each panel stands. `at(name, room)` gives the panel, or its place. */
+/** Where each panel stands. `at(name)` gives the panel, or its place. */
 function layout(P, at) {
   const { t, cw, wide, leftW } = P, n = P.tiles?.length ?? TILES(), per = tilesPerRow(cw, n, T.sp.lg), row = () => h_flex().w_full().gap(T.sp.lg).items_start();
-  const cell = (name, room) => div().flex_1().min_w(0).child(at(name, room));
+  const cell = (name) => div().flex_1().min_w(0).child(at(name));
   const tileRows = [];
-  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`, 122))));
-  const needs = panel(t, "mp-dk-main").gap(T.sp.sm).child(at("tabs", 32))
-    .child(v_flex().w_full().children(Array.from({ length: P.lists ?? 1 }, (_, i) => at(`list${i}`, 300))));
-  const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg).child(at("activity", P.chartH + 110))
-    .child(cw >= 760 ? row().child(cell("tokens", P.small + 110)).child(cell("done", P.small + 110)) : v_flex().w_full().gap(T.sp.lg).child(at("tokens", P.small + 110)).child(at("done", P.small + 110)));
+  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`))));
+  const needs = panel(t, "mp-dk-main").gap(T.sp.sm).child(at("tabs"))
+    .child(v_flex().w_full().children(Array.from({ length: P.lists ?? 1 }, (_, i) => at(`list${i}`))));
+  const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg).child(at("activity"))
+    .child(cw >= 760 ? row().child(cell("tokens")).child(cell("done")) : v_flex().w_full().gap(T.sp.lg).child(at("tokens")).child(at("done")));
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
-    .child(at("ask", 32))
+    .child(at("ask"))
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
-    .when(!demo(), (e) => e.child(at("money", 122)))
+    .when(!demo(), (e) => e.child(at("money")))
     .when(!P.known, (e) => e.child(emptyLine(t, "mp-dk-first", FIRST_STEP, ["Add a project", () => openForm("project-new")])))
-    .when(Boolean(P.strays), (e) => e.child(at("strays", 80)))
+    .when(Boolean(P.strays), (e) => e.child(at("strays")))
     .child(v_flex().w_full().gap(T.sp.lg).children(tileRows))
     .child(wide ? row().child(div().w(leftW).flex_none().child(needs)).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts))
-    .child(wide ? row().child(cell("board", 330)).child(div().w(320).flex_none().child(at("side", 330))) : v_flex().w_full().gap(T.sp.lg).child(at("board", 330)).child(at("side", 330)));
+    .child(wide ? row().child(cell("board")).child(div().w(320).flex_none().child(at("side"))) : v_flex().w_full().gap(T.sp.lg).child(at("board")).child(at("side")));
 }
 /** After a draw: what each panel shows is worked out, a few at a time, and the panels that changed are drawn. */
 function lookAgain(host, cx) {
   let P;
-  const say = (name, sig, draw, room, frame) => partIs(host, name, JSON.stringify([P.look, sig]), draw, room, frame);
+  const say = (name, sig, draw, how) => partIs(host, name, JSON.stringify([P.look, sig]), draw, how);
   partsLook(host, cx, (cx) => {
     const { t, cw } = host.page;
     const G = dashboardRows(), sub = subLine(G);
@@ -1123,8 +1125,8 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = panels(P, cx), names = new Set(list.map(([name]) => name));
       return [
-        ...list.map(([name, sig, draw, room]) => () => say(name, sig(), draw, room)),
-        () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name, room) => partAt(host, name, room)), 900, true); },
+        ...list.map(([name, sig, draw, room, title]) => () => say(name, sig(), draw, { room, blank: title ? () => blankPanel(t, name, room, title) : null })),
+        () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
       ];
     }];
   });
