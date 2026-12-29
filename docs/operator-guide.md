@@ -559,6 +559,8 @@ fleetctl git --secret github-token -- fetch origin
    ```
 3. Verify with `fleetctl route status`: it reports `usage: readable with the admin key` once the key answers. Until then it, `fleetctl spend`, and the Spend page all say FleetCommand is not authorised to read usage, with this command to fix it.
 
+On the Spend page, StarFleet Command's card is named "Spend today" while its figure is all of today's spend. When session logs add to it, the card is named "Through StarFleet Command today" and is a part of the "Spent today" tile above. The page says "Spend cannot be read" only when it shows no spend at all.
+
 ---
 
 ## 4. Commanding Another Fleet

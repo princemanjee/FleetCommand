@@ -26,12 +26,13 @@ import {
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
-  FIRST_MATE, eventsRead, needsYouNow, shortAgentName } from "./lib.js";
+  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead } from "./lib.js";
+import { readState, stateText } from "./readstate.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { noteRoom, noteState } from "./updatenote.js";
 import { openForm } from "./form.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
-import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
+import { assimState, listState as assimListState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
@@ -142,7 +143,8 @@ export function endedAgents(projects) {
 }
 function refresh(cx) {
   runRefresh(S, cx, async (cx, beat) => {
-    try { S.projects = await load(beat); } catch {}
+    // A read that failed keeps the ships of the one before, and the map says so.
+    try { S.projects = await load(beat); S.err = null; S.okAt = Date.now(); } catch (e) { S.err = e; }
     try { S.ended = endedAgents(S.taskProjects ?? S.projects); } catch {}
     S.at = Date.now();
     cx.notify();
@@ -519,13 +521,21 @@ export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
 // (icons/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
 // while paused). A cube opens the Assimilation's page, a sphere its Species tab.
 export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "skipped", "paused", "failed", "declined", "blocked"].includes(st); };
+/** The room a cube's name gets in a cell `cw` wide: as wide as the cell allows, and high enough for the longest name whole. */
+export function cubeName(cw, list) {
+  const w = Math.round(Math.min(cw - 6, 260)), longest = Math.max(0, ...list.map((a) => String(a?.title ?? "").length));
+  // About 6.5 px a letter; words wrap early, so a name of several lines is given one more.
+  const lines = Math.ceil((longest * 6.5) / Math.max(1, w));
+  return { w, h: 14 * Math.max(1, lines > 1 ? lines + 1 : lines) };
+}
 function borgSector(t, G, list) {
   const [x0, y0, x1, y1] = ZONES.rea.rect;
   const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
   const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
   const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
   const cw = w / cols, ch = h / rows;
-  const s = Math.round(clamp(Math.min(cw * 0.5, (ch - 30) * 0.6), 20, 96));
+  const name = cubeName(cw, list);
+  const s = Math.round(clamp(Math.min(cw * 0.5, (ch - 16 - name.h) * 0.6), 20, 96));
   return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
     .children(list.map((a, i) => {
       const c = i % cols, r = Math.floor(i / cols), key = assimKey(a);
@@ -533,8 +543,8 @@ function borgSector(t, G, list) {
       const sp = arr(a.species);
       const bw = Math.min(cw - 6, 170);
       const ss = Math.round(clamp(Math.min((bw - 4) / Math.max(1, Math.min(sp.length, 5)) - 4, s * 0.6), 14, 48));
-      return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - bw) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - ss - 34) / 2)))
-        .w(bw).items_center().on_mouse_down("left", stopDown)
+      return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - name.w) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - ss - 20 - name.h) / 2)))
+        .w(name.w).items_center().on_mouse_down("left", stopDown)
         .child(div().id(`mp-map-cube-${i}-c`).relative().w(s).h(s).cursor_pointer().opacity(lit ? 1 : 0.35)
           .tooltip(`Assimilation: ${a.title}
 ${stageLabel(a.stage)} · ${a.project} · ${fleetLabel(a.fleet)}
@@ -554,7 +564,7 @@ Click to open it`)
             .when(paused, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_2().border_color("#e5484d")))
             .child(image(`mods/${MOD}/icons/borg-sphere.png`).w(ss).h(ss));
         })))
-        .child(div().max_w(bw).mt(2).truncate().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
+        .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
     }));
 }
 function reaSector(t, G) {
@@ -567,12 +577,12 @@ function reaSector(t, G) {
   if (list.length) {
     const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
     const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
-    const cw = w / cols, ch = h / rows, s = Math.round(clamp(Math.min(cw * 0.7, ch - 34), 24, 110));
+    const cw = w / cols, ch = h / rows, name = cubeName(cw, list), s = Math.round(clamp(Math.min(cw * 0.7, ch - 20 - name.h), 24, 110));
     return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
       .children(list.map((a, i) => {
         const c = i % cols, r = Math.floor(i / cols), sel = S.assimSel === cubeKey(a);
-        return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - Math.min(cw - 6, 150)) / 2)).top(Math.round(Tp + r * ch + (ch - s - 30) / 2))
-          .w(Math.min(cw - 6, 150)).items_center().cursor_pointer().on_mouse_down("left", stopDown)
+        return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - name.w) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - 16 - name.h) / 2)))
+          .w(name.w).items_center().cursor_pointer().on_mouse_down("left", stopDown)
           .tooltip(`Assimilation: ${a.title}
 ${a.state}${a.lit ? "" : " (dimmed)"}
 Click to open it`)
@@ -580,7 +590,7 @@ Click to open it`)
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
             .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
-          .child(div().max_w(Math.min(cw - 6, 150)).mt(2).truncate().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
+          .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
       }));
   }
   const s = Math.round(Math.min(w, h) * 0.85);
@@ -613,12 +623,20 @@ function assimilationScreen(t, G, a) {
 export function signPos(G, Z) {
   return { x: Math.round(G.ox + Z.sign[0] * G.iw), y: Math.round(G.oy + Z.sign[1] * G.ih) };
 }
+/**
+ * What the REA sign adds while no cube is drawn: an empty zone looked like "no Assimilation" before the list was read
+ * (task P30.SS2.SH2.T1). The Map starts no program for them; a click opens their page, which reads this machine's.
+ */
+export function reaSaid() {
+  if (arr(assimState().list).length || arr(S.assim?.assimilations).length) return "";
+  return { reading: "not read yet", failed: "could not be read" }[assimListState().is] ?? "";
+}
 function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
     const n = z === "blocked" ? (counts.blockedTasks ?? 0) : counts[z] ?? 0;
     // Its ships and its Tasks apart: read as one number they were no part of "All". And the ships drawn that no figure counts.
     const ships = z === "blocked" ? counts[z] ?? 0 : 0, off = counts.off?.[z] ?? 0;
-    const said = [n > 0 ? `${n}${z === "blocked" ? `${counts.blockedLeast ?? ""} Task${n === 1 ? "" : "s"}` : ""}` : "", ships ? `${ships} ship${ships === 1 ? "" : "s"}` : "", off ? `+${off} not counted` : ""].filter(Boolean).join(" · ");
+    const said = [n > 0 ? `${n}${z === "blocked" ? `${counts.blockedLeast ?? ""} Task${n === 1 ? "" : "s"}` : ""}` : "", ships ? `${ships} ship${ships === 1 ? "" : "s"}` : "", off ? `+${off} not counted` : "", z === "rea" ? reaSaid() : ""].filter(Boolean).join(" · ");
     const hot = dropZone === z;
     const { x, y } = signPos(G, Z);
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 130).top(y - 11).w(260).justify_center()
@@ -640,7 +658,16 @@ export function chipLabel(p, _named = []) {
   return `${p?.name ?? ""} · ${mach}`;
 }
 // The chips count as the bar and the zones do: an ended ship still docked with its finished Task is drawn and in no figure.
-function chips(t, every) {
+// The project list (top left) and the counts box (top right) never cover each other (task P30.SS1.SH1.T93): where a
+// window of width `W` has no room for both, the counts go to the bottom left.
+export function mapTop(W, countsW) {
+  const beside = W - countsW - 3 * T.sp.lg;
+  const countsBelow = beside < 240;
+  return { countsBelow, chipsMax: countsBelow ? Math.max(240, W - 420) : Math.min(beside, Math.max(240, W - 420)) };
+}
+// About how wide the counts box is: its zoom controls and one part for each figure that is not nought.
+const countsWidth = (by, nb) => 130 + (Object.values(by).filter((n) => n > 0).length + (nb ? 1 : 0)) * 135;
+function chips(t, every, max) {
   const all = every.filter((f) => countOfShip(f));
   const projs = [];
   for (const f of every) if (!projs.some((p) => p.slug === f.p.slug)) projs.push(f.p);
@@ -653,17 +680,21 @@ function chips(t, every) {
   const items = [chip("mp-map-f-all", "All", null, all.length, !S.filter, () => { S.filter = null; })]
     .concat(named.map((p) => chip(`mp-map-f-${p.slug}`, chipLabel(p, named), p.color ?? colorFor(`project:${p.name}`), all.filter((f) => f.p.slug === p.slug).length, S.filter === p.slug, () => { S.filter = S.filter === p.slug ? null : p.slug; })));
   if (loose.length) items.push(chip("mp-map-f-loose", "Loose", "#5f7f76", all.filter((f) => f.p.loose).length, S.filter === "__loose", () => { S.filter = S.filter === "__loose" ? null : "__loose"; }));
-  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(Math.max(240, (S.W || 900) - 420)).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
+  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(max).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
     .on_mouse_down("left", stopDown).children(items);
 }
-function countsBar(t, by, extra, nb = 0, least = "") {
+/** How far the fleet on the map is read, with `n` ships: "No agents" is said only of a read that worked (readstate.js). */
+export const fleetState = (n) => readState({ done: Boolean(S.at) && everyPageRead() && (!S.err || Boolean(S.okAt)), n, err: S.err, old: S.err && S.okAt ? `as of ${hms(S.okAt)}` : "" });
+const FLEET = { what: "the fleet", none: "No agents" };
+function countsBar(t, by, extra, nb = 0, least = "", n = 0, below = false) {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
   const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("owner", "waiting on you"), part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
-  return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
+  const at = panel(t).id("mp-map-counts").absolute();
+  return (below ? at.bottom(T.sp.lg + noteLift()).left(T.sp.lg) : at.top(T.sp.lg).right(T.sp.lg)).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
-    .children(parts.length ? parts : [div().text_size(T.text.xs).text_color(t.dim).child("No agents")])
+    .children(parts.length ? parts : [div().text_size(T.text.xs).text_color(t.dim).child(stateText(fleetState(n), FLEET) ?? "None counted")])
     .when(extra > 0, (e) => e.child(div().id("mp-map-more").text_size(T.text.xs).text_color(t.dim).tooltip(`${extra} more agents are not drawn (the map shows ${MAX})`).child(`+${extra}`)))
     .child(div().w(1).h(14).bg(t.border))
     .child(zoomBtn("mp-map-zout", "minus", "Zoom out  (wheel)", () => { S.zoom = clamp(S.zoom / 1.25, 0.6, 2.6); }))
@@ -691,9 +722,9 @@ function syncStrip(t, past) {
       .tooltip(`${r.machine ?? "This computer"} is Degraded: ${fleetDegraded(r.machine ?? "local")}. It is still in the fleet; what is running there was read at ${hms(r.at)}.`)
       .child(div().flex_none().size(6).rounded_full().bg("#ffffff"))
       .child(div().text_size(T.text.micro).text_color("#1a1300").font_family(MONO).child(`${machineShort(r.machine)}: degraded`)) : h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(r.ok ? "#0d1410d0" : alpha(BAD, "e6"))
-      .tooltip(r.ok ? `What is running on ${r.machine ?? "this computer"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This computer"} could not be read: ${r.err}. Its ships show the last state read at ${hms(r.at)}, not now.`)
+      .tooltip(r.ok ? `What is running on ${r.machine ?? "this computer"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This computer"} could not be read: ${r.err}. ${r.at ? `Its ships show the last state read at ${hms(r.at)}, not now.` : "None of its ships is known until it is."}`)
       .child(div().flex_none().size(6).rounded_full().bg(r.ok ? OK : "#ffffff"))
-      .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: not read since ${hms(r.at)}`))))
+      .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: ${r.at ? `not read since ${hms(r.at)}` : "not read yet"}`))))
     .child(h_flex().h(20).px(T.sp.sm).items_center().rounded(T.r.chip).bg("#0d1410d0").tooltip("firstmate's projects, plans, tasks and queue (both homes) are re-read every 60 s")
       .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(`tasks ${hms(fmDataAt())}`)))
     .child(h_flex().id("mp-map-past").h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg("#0d1410d0").cursor_pointer()
@@ -838,6 +869,14 @@ function morePanel(t) {
         .child(machineChip(t, f.mach, T.text.micro))
         .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(170).truncate().text_size(T.text.xs).text_color(t.muted).child(f.why)))));
+}
+/** A press on the Ion Nebula with no blocked Task to list says so, once the plans are read; it did nothing (task P30.SS2.SH2.T1). */
+function noneBlocked(t, G, st, name) {
+  const [x0, y0] = ZONES.blocked.rect;
+  return h_flex().id("mp-map-blocked-none").absolute().left(Math.round(G.ox + x0 * G.iw + T.sp.md)).top(Math.round(Math.max(60, G.oy + y0 * G.ih + 40)))
+    .h(30).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.panel).bg(alpha(t.surface, "f2")).border_1().border_color(t.border).on_mouse_down("left", stopDown)
+    .child(div().text_size(T.text.xs).text_color(t.foreground).child(stateText(st, { what: "the Tasks", none: `Nothing is blocked${name ? ` in ${name}` : ""}` })))
+    .child(iconButton(t, "mp-map-blocked-x", "x", (_e, cx) => { S.blList = false; cx.notify(); }, "Close", { size: 18 }));
 }
 function blockedPanel(t, G, list) {
   const [x0, y0, x1] = ZONES.blocked.rect;
@@ -1004,6 +1043,7 @@ export function mapView(ws, t, cx) {
   for (const f of all) { const to = countOfShip(f) ? zc : zc.off; to[f.zone] = (to[f.zone] ?? 0) + 1; }
   const TS = taskSets(S.taskProjects ?? S.projects);
   const nBlocked = TS.blocked.length;
+  const top = mapTop(S.W || 900, countsWidth(by, nBlocked));
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
   // All: each project's task once (clones on several machines merged); one spacedock: that spacedock's own (plan task 159).
   const blockedShown = S.filter === "__loose" ? [] : fpB ? taskSets([fpB]).blocked : TS.blocked;
@@ -1018,7 +1058,7 @@ export function mapView(ws, t, cx) {
   const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
   const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
   zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `No agents${yours}`;
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `${stateText(fleetState(0), FLEET)}${yours}`;
   // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
   if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
@@ -1121,19 +1161,20 @@ export function mapView(ws, t, cx) {
     .children(blockedObjects(t, G, blockedShown))
     .children(order.filter((f) => !S.pos[f.key]?.hidden).map((f) => ghostEl(t, G, f, f.key === dropKey)))
     .children(moreObjects(t, G))
-    .when(!S.at, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
+    .when(!S.at || (!all.length && fleetState(0).is === "reading"), (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
       .child(panel(t).px(T.pad.card).h(T.h.row).items_center().text_size(T.text.sm).text_color(t.muted).child("Hailing the fleet…"))))
-    .when(S.at > 0 && all.length === 0, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
+    .when(S.at > 0 && all.length === 0 && fleetState(0).is !== "reading", (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
       .child(panel(t).p(T.pad.cardRoomy).gap(T.sp.lg).items_center().on_mouse_down("left", stopDown)
-        .child(div().text_size(T.text.sm).text_color(t.muted).child(noneRunningText(S.ended?.n ?? 0, S.ended?.all ?? false)))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(stateText(fleetState(0), { ...FLEET, none: noneRunningText(S.ended?.n ?? 0, S.ended?.all ?? false) })))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
-    .when(all.length > 0, (e) => e.child(chips(t, all)))
-    .child(countsBar(t, by, all.length - shown.length, nBlocked, least))
+    .when(all.length > 0, (e) => e.child(chips(t, all, top.chipsMax)))
+    .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
     .when(Boolean(assimOpen()), (e) => e.child(assimilationScreen(t, G, assimOpen())))
     .when(Boolean(S.blList) && blockedShown.length > 0, (e) => e.child(blockedPanel(t, G, blockedShown)))
+    .when(Boolean(S.blList) && blockedShown.length === 0, (e) => e.child(noneBlocked(t, G, zc.blockedLeast ? { is: "reading" } : fleetState(0), fpB?.name)))
     .child(legend(t))
     .when(Boolean(sel) && !S.drag?.moved, (e) => e.child(card(t, G, sel)))
     .when(Boolean(S.confirm), (e) => e.child(confirmBar(t)))

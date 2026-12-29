@@ -972,7 +972,7 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     // Also not while a saved list shows before the project is loaded (task P10.SS1.SH1.T176), nor while the chat is the
     // First Mate conversation with no First Mate running (task P30.SS1.SH1.T91).
     expect(chat).toContain(
-      ".when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(this.picker(t)))",
+      ".when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(read(this.picker(t))))",
     );
   });
 

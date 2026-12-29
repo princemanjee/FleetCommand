@@ -14,11 +14,13 @@ import { dirname } from "node:path";
 import { homeElsewhere } from "./clones.ts";
 import {
   getFleetHome,
+  isTemporaryProject,
   readSpacedockRegistry,
   registerSpacedock,
   registryKey,
   repoName,
   spacedockMirrorDir,
+  writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import {
   isAbsolutePath,
@@ -145,6 +147,23 @@ function ensureFile(
   refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, content);
   changes.push(`created ${label}`);
+}
+
+/** Takes temporary projects out of the registry (the folders stay); returns their entries. */
+export function dropTemporaryProjects(
+  fleetHome: string,
+  tempRoots?: string[],
+): { name: string; path: string }[] {
+  const entries = readSpacedockRegistry(fleetHome);
+  const out = entries.filter((e) =>
+    isTemporaryProject(String(e.path), fleetHome, tempRoots),
+  );
+  if (out.length > 0)
+    writeSpacedockRegistry(
+      fleetHome,
+      entries.filter((e) => !out.includes(e)),
+    );
+  return out;
 }
 
 export function commission(

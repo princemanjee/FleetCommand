@@ -9,12 +9,13 @@ import { shared, setShared, run } from "herdr";
 import {
   demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
-  say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
+  say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
-  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject,
+  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, livePageUnread, pageWaitWhy,
 } from "./lib.js";
+import { countText, readState, stateText } from "./readstate.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -27,10 +28,12 @@ import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
-import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend, usageOf, usageRev } from "./spendview.js";
+import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSince, moneyStrip, wholeSpend, wholeHistory, usageOf, usageRev } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
-import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
+import { afterDraw, runRefresh, onePass, busy } from "./pagerefresh.js";
+import { newParts, noteLater, pageAt, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
+import { asOfText } from "./chatsaved.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 import { limitPanel } from "./limitstext.js";
@@ -178,6 +181,28 @@ function slowTiles(cx) {
   if (liveJoined()) { [refreshUsage, (c) => ensureSpend(c, true), (c) => ensureHistory(c, true), ensureWaste].forEach((f, i) => cx.timer.after(i + 1, (c) => f(c))); return; }
   cx.timer.after(SLOW_TILES_MS, () => { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); });
 }
+// Task P30.SS2.SH2.T4: the machines, the landings and the mailbox were read one after another, and the page was grey until the
+// last was in: a mailbox that waited 5 s for its list held back every tile. Each is now a read of its own beside the projects.
+/** A side read that says nothing for this long is given up, and the next refresh starts it again. */
+const SIDE_SILENT_MS = 60000;
+const SIDES = new Map();
+/** Runs `work` as the read `name`, one at a time: asked while it runs, it runs once more after. The page is drawn when it ends. */
+export function sideRead(name, cx, work) {
+  let s = SIDES.get(name);
+  if (!s) {
+    s = {};
+    s.run = onePass(() => new Promise((done) => {
+      s.cx.spawn(async (cx) => {
+        if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
+        try { await s.work(cx); } finally { done(); try { cx.notify(); } catch {} }
+      });
+    }), { silentMs: SIDE_SILENT_MS });
+    SIDES.set(name, s);
+  }
+  s.cx = cx;
+  s.work = work;
+  return s.run();
+}
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
   // a read started then took the old programs, and while they ran every later refresh from the copy was held back.
@@ -201,32 +226,40 @@ function refresh(cx) {
     // The machines' rows and the picked Tasks (15 to 25 ms each on the real fleet) are made before the first draw that shows
     // them, and not in it: with both the page was cut off at times (task P30.SS1.SH1.T98).
     if (liveUsable()) { try { machineCount(S.machines, vmStats()); } catch {} await nap(); }
+    const fromLive = liveUsable();
+    const sides = [];
+    const beside = () => {
+      if (sides.length) return;
+      const side = (name, work) => sides.push(sideRead(name, cx, async () => { await work(); step(name); }).catch(() => {}));
+      side("machines", async () => { try { S.machines = await loadMachines(); S.machinesErr = null; } catch (e) { S.machinesErr = e; } });
+      side("landing", async () => { try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); S.landErr = null; } catch (e) { S.landErr = e; } });
+      side("mailbox", async () => {
+        try {
+          const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
+          S.mail = needsYouItems(mb.items, mb.done);
+          S.blockedReview = blockedReviewCounts(mb.items, mb.done);
+          publishCount(needsYouCount(mb.items, mb.done));
+        } catch (e) { step(`mailbox failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+      });
+      // How the last refresh went, for a proof that reads the window's shared values.
+      Promise.all(sides).then(() => noteLater("mp.dashRefresh", { live: fromLive, steps, at: Date.now() }));
+    };
     try {
-      S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); }, nap);
-    } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+      S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); beside(); }, nap);
+      S.err = null;
+    } catch (e) { S.err = e; step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
     await nap();
     // What the draw needs of the tasks, worked out here, a step each, and not in the draw.
     taskCopies(S.projects); await nap();
     taskSets(S.projects); await nap();
     pickedTasks(S.projects); await nap();
-    const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
-    try { S.machines = await loadMachines(); } catch {}
-    await nap();
-    try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
-    step("machines, landing");
-    await nap();
-    try {
-      const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
-      S.mail = needsYouItems(mb.items, mb.done);
-      S.blockedReview = blockedReviewCounts(mb.items, mb.done);
-      publishCount(needsYouCount(mb.items, mb.done));
-    } catch (e) { step(`mailbox failed: ${String(e?.message ?? e).slice(0, 120)}`); }
-    step("mailbox");
     stamp();
-    // How the last refresh went, for a proof that reads the window's shared values.
-    cx.spawn(async () => setShared("mp.dashRefresh", { live: fromLive, steps, at: Date.now() }));
+    beside();
+    await nap();
+    // The charts' numbers and what each panel shows, here and not after two more draws: a window nobody sees draws none by itself.
+    if (S.look) { try { await countEvents(S.projects.map((p) => p.events), nap); series(); } catch {} await nap(); S.look(cx); }
   }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
@@ -538,9 +571,10 @@ export function askBox(t, cx) {
     .when(A.pick, (e) => e.child(h_flex().id("mp-dk-ask-projects").w_full().flex_wrap().gap(T.sp.xs)
       .children(list.map((p) => chip(`mp-dk-ask-p-${p.slug.replace(/[^A-Za-z0-9_-]/g, "_")}`, nameOf(p), p.slug === sd?.slug, () => { A.slug = p.slug; A.pick = false; })))));
 }
+const tabCounts = (G, least = plansPartNow() ? "+" : "") => // as the tiles, for the two counted from the plans
+  GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" || g === "unseen" ? least : ""}`]);
 function tabs(t, G) {
-  const least = plansPartNow() ? "+" : ""; // as the tiles, for the two counted from the plans
-  const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" || g === "unseen" ? least : ""}`]);
+  const all = tabCounts(G);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
       const on = S.filter === g;
@@ -551,32 +585,40 @@ function tabs(t, G) {
         .child(txt(T.text.xs, t.dim).child(String(n)));
     }));
 }
-function list(t, G) {
-  const flat = [];
-  const out = v_flex();
+// What a row draws, as text: the same text is the same picture.
+function rowSig(r, i) {
+  const a = (r.p?.agents ?? []).find((x) => x.name === r.name), l = r.live;
+  return [i, r.key, r.dot, r.name, r.text, r.prio, r.ts, rel(r.ts), who(r.p ?? {}), r.p?.loose, l && [l.address, l.status, l.app, l.machine, l.space], a && [a.class, a.model, a.route, a.machine, a.address, a.term],
+    isWaiting(r.name, l), r.act[0], r.approve ? 1 : 0, r.item?.id, S.sel === i, S.replyId && r.item?.id === S.replyId ? [S.replyId, Boolean(liveHandle(S.input))] : 0];
+}
+/** The list line by line, each with its text (`sig`) and how it is drawn, so that a long one is drawn a few lines at a time. */
+function listLines(t, G) {
+  const flat = [], lines = [];
+  const add = (sig, el) => lines.push({ sig, el });
   let first = true;
   for (const [g, label] of GROUPS) {
     if (S.filter && S.filter !== g) continue;
     const items = G[g];
     if (!items.length && g !== "needs") continue;
     const folded = g === "done" && !S.doneOpen && S.filter !== "done";
-    if (!S.filter) out.child(h_flex().id(`mp-dk-g-${g}`).h(T.h.rowDense).mt(first ? 0 : T.sp.lg).px(T.sp.md).gap(T.sp.sm).items_center()
+    const top = first ? 0 : T.sp.lg;
+    if (!S.filter) add(["group", g, top, folded], () => h_flex().id(`mp-dk-g-${g}`).h(T.h.rowDense).mt(top).px(T.sp.md).gap(T.sp.sm).items_center()
       .when(g === "done", (e) => e.cursor_pointer().on_click((_e, cx) => { S.doneOpen = !S.doneOpen; cx.notify(); }))
       .child(txt(T.text.xs, t.muted).font_medium().child(label))
       .when(g === "done", (e) => e.child(txt(T.text.xs, t.dim).hover((s) => s.text_color(t.foreground)).child(folded ? "show" : "hide"))));
     first = false;
-    if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", needsKnown(G) === null ? "What needs you is not read yet." : "Nothing needs you right now.", ["Open mailbox", () => modOf("lib", () => import("./lib.js")).then((l) => l.openMailbox()), "G M"])); continue; }
+    if (g === "needs" && !items.length) { const known = needsKnown(G) !== null; add(["empty", known], () => emptyLine(t, "mp-dk-empty", known ? "Nothing needs you right now." : "What needs you is not read yet.", ["Open mailbox", () => modOf("lib", () => import("./lib.js")).then((l) => l.openMailbox()), "G M"])); continue; }
     if (folded) continue;
     const cap = S.filter ? Infinity : g === "needs" ? 8 : 5;
-    for (const r of items.slice(0, cap)) { out.child(row(t, r, flat.length)); flat.push(r); }
-    if (items.length > cap) out.child(h_flex().id(`mp-dk-more-${g}`).h(T.h.rowDense).px(T.sp.md).pl(38).items_center().cursor_pointer()
+    for (const r of items.slice(0, cap)) { const i = flat.length; flat.push(r); add(() => rowSig(r, i), () => row(t, r, i)); }
+    if (items.length > cap) add(["more", g, items.length], () => h_flex().id(`mp-dk-more-${g}`).h(T.h.rowDense).px(T.sp.md).pl(38).items_center().cursor_pointer()
       .on_click((_e, cx) => { S.filter = g; S.sel = -1; if (g === "done") S.doneOpen = true; cx.notify(); })
       .child(txt(T.text.xs, t.accent).hover((s) => s.opacity(0.8)).child(`Show all ${items.length}`)));
   }
-  if (S.filter && !flat.length && S.filter !== "needs") out.child(emptyLine(t, "mp-dk-none", "Nothing here.", ["Show all", () => { S.filter = null; }, "Esc"]));
+  if (S.filter && !flat.length && S.filter !== "needs") add(["none"], () => emptyLine(t, "mp-dk-none", "Nothing here.", ["Show all", () => { S.filter = null; }, "Esc"]));
   S.flat = flat;
   if (S.sel >= flat.length) S.sel = flat.length - 1;
-  return out;
+  return lines;
 }
 function refOf(r) {
   if (!r?.p) return null;
@@ -635,16 +677,55 @@ function sample(G) {
 // project once (P1.SS2.SH1.T12: "FleetCommand" twice in one colour). The name decides, not the remote: one copy may
 // report its remote and the other none (the Mac's FleetCommand had none, the PC's had one), and the colour already
 // follows the name.
-export function activityByProject(spacedocks, n, dayIndex) {
+export function activityByProject(spacedocks, n, dayIndex, count = null) {
   const by = new Map();
   for (const p of spacedocks) {
     // Two spacedocks of one name on one machine (bug B45) are two projects, two series named with their folders.
     const key = `${String(p.name ?? "").toLowerCase()}${p.dupe ? `@${p.fleet}:${p.path}` : ""}`;
     let x = by.get(key);
     if (!x) { x = { name: spacedockLabel(p), slug: p.slug, color: projColor(p), v: new Array(n).fill(0) }; by.set(key, x); }
-    for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
+    if (count) count(p.events ?? []).forEach((c, i) => { x.v[i] += c; });
+    else for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
   }
   return [...by.values()];
+}
+/** The chart's 30 days to today, and the place of a time among them (-1: none). */
+function dayWindow() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
+  const idx = new Map(days.map((d, i) => [dayKey(d), i]));
+  return { today: dayKey(today), days, at: (ts) => { const d = new Date(ts); return isNaN(d) ? -1 : idx.get(dayKey(d)) ?? -1; } };
+}
+// Each list's events by day, counted once: about 88,000 of them in one step could pass the 50 ms Herdr gives, and the
+// charts stayed old (task P30.SS2.SH3.T1, found by P30.SS2.SH2.T4).
+const EVENT_DAYS = new WeakMap();
+const keptDays = (events, today) => { const k = EVENT_DAYS.get(events); return k?.today === today && k.n === events.length ? k.v : null; };
+const COUNT_STEP = 1000;
+/** Counts each list of events by day in short steps, with `nap` between them. */
+export async function countEvents(lists, nap) {
+  const { today, at } = dayWindow();
+  let step = 0;
+  for (const events of lists) {
+    if (!events?.length || keptDays(events, today)) continue;
+    const v = new Array(N).fill(0), n = events.length;
+    for (let i = 0; i < n; i++) {
+      const d = at(events[i].ts);
+      if (d >= 0) v[d]++;
+      if (++step >= COUNT_STEP) { step = 0; await nap(); }
+    }
+    EVENT_DAYS.set(events, { today, n, v });
+  }
+}
+/** One list's events by day: as counted ahead, else counted now. */
+export function daysOfEvents(events) {
+  const { today, at } = dayWindow();
+  let v = keptDays(events, today);
+  if (!v) {
+    v = new Array(N).fill(0);
+    for (const e of events) { const i = at(e.ts); if (i >= 0) v[i]++; }
+    EVENT_DAYS.set(events, { today, n: events.length, v });
+  }
+  return v;
 }
 /**
  * The finished tasks with no date (task P30.SS1.SH1.T13): per project the ones listed, or the number its summary gives (the
@@ -671,7 +752,7 @@ export function seriesNow(cx) {
     SER_RUN.on = true;
     afterDraw(cx, async (cx) => {
       await null;
-      try { series(); } catch {} finally { SER_RUN.on = false; }
+      try { await countEvents(S.projects.map((p) => p.events), () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve())); series(); } catch {} finally { SER_RUN.on = false; }
       cx.notify();
     });
   }
@@ -683,17 +764,14 @@ export const seriesCount = () => SER_RUN.n;
 function series() {
   if (seriesFresh()) return SER;
   SER_RUN.n++;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
-  const idx = new Map(days.map((d, i) => [dayKey(d), i]));
-  const at = (ts) => { const d = new Date(ts); return isNaN(d) ? -1 : idx.get(dayKey(d)) ?? -1; };
+  const { days, at } = dayWindow();
   const D = demo();
   const wave = (i, seed, base, amp) => { const d = days[i], wk = d.getDay() === 0 || d.getDay() === 6; return Math.max(0, Math.round((wk ? base * 0.35 : base) + amp * Math.sin((i + seed * 3) / 4.2) + amp * 0.6 * Math.sin(i * 1.7 + seed))); };
   const real = S.projects.filter((p) => !p.loose);
-  const per = activityByProject(real, N, at);
+  const per = activityByProject(real, N, at, daysOfEvents);
   if (D) per.forEach((x, pi) => { for (let i = 0; i < N - 1; i++) x.v[i] += wave(i, pi + 1, [14, 9, 6, 5][pi % 4], [6, 4, 3, 2][pi % 4]); });
   const loose = new Array(N).fill(0);
-  for (const p of S.projects.filter((x) => x.loose)) for (const e of p.events) { const i = at(e.ts); if (i >= 0) loose[i]++; }
+  for (const p of S.projects.filter((x) => x.loose)) daysOfEvents(p.events ?? []).forEach((c, i) => { loose[i] += c; });
   if (D) for (let i = 0; i < N - 1; i++) loose[i] += wave(i, 7, 3, 2);
   per.sort((a, b) => b.v.reduce((s, x) => s + x, 0) - a.v.reduce((s, x) => s + x, 0));
   const act = per.slice(0, 5);
@@ -738,13 +816,13 @@ export function tilesPerRow(cw, n, gap = 12) {
   const fit = Math.max(1, Math.min(n, Math.floor((cw + gap) / (TILE_MIN + gap))));
   return Math.ceil(n / Math.ceil(n / fit));
 }
-function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }, short = false) {
-  return v_flex().id(id).flex_1().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
+function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
+  return v_flex().id(id).w_full().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
     .child(txt(T.text.xs, t.muted).font_medium().truncate().child(lab))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_medium().text_color(color ?? t.foreground).truncate().child(String(value)))
     .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
-    .child(short ? div().pt(T.sp.xs).h(28 + T.sp.xs) : div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
+    .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 // The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
 // counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
@@ -782,7 +860,9 @@ export function machinesTile(kept, t) {
   const stats = vmStats(), { list, online, degraded } = machineCount(kept, stats);
   const hs = online.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length), n = Math.min(30, ...hs.map((h) => h.length));
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
-  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
+  // This machine is always one of them, so an empty list was not read (readstate.js).
+  if (!list.length) return { wait: !S.machinesErr, value: "–", color: null, sub: S.machinesErr ? `could not be read: ${String(S.machinesErr?.message ?? S.machinesErr)}` : "reading the machines…", values: [], spark: t.accent };
+  return { value: `${online.length}/${list.length}`, color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : r.at ? `NOT READ since ${hms(r.at)}` : "not read yet"}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
 /**
  * The blocked rows that wait now: not freed by an answer given here, not only on a machine that is not heard from. Task
@@ -793,7 +873,10 @@ export function stillCurrent(rows, freed, aged = agedText) {
   const old = (fleet) => { let v = by.get(fleet); if (v === undefined) by.set(fleet, (v = Boolean(aged(fleet)))); return v; };
   return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
 }
-function tiles(t, G, X, cw, cx, short = false) {
+/** The failure log's tile: with the store away nothing is being read, so it does not say it is (it said so for good). */
+export const wasteSaid = (w) => (w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim", unread: true } : w);
+/** The tiles in order: what each says and what a press on it does. */
+function tileList(t, G, X, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
   const RA = runningAgents(S.projects);
@@ -810,38 +893,37 @@ function tiles(t, G, X, cw, cx, short = false) {
   const needsMail = G.needs.filter((r) => !r.waiting);
   const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
+  // 0 and "all landed" only after a read that worked (readstate.js, task P30.SS2.SH2.T1).
+  const tokRead = demo() || Boolean(U.days);
+  const landState = readState({ done: demo() || Boolean(S.landing), n: S.landing?.n ?? 0, err: S.landErr });
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
-  const T6 = [
+  return [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
     { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
-    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
+    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
     { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
     // The money strip above says it as "Spent today", so the tile is there only where the strip is not (task P30.SS2.SH4.T6).
-    ...((sp) => !short && !demo() ? [] : [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
+    ...((sp) => !demo() ? [] : [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile(wholeSpend())),
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
-    ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
-      onClick: () => openWasteList() }])(wasteTile(undefined, cx)),
+    ...((w) => [{ label: "Dollars wasted", wait: w.tone === "wait" || Boolean(w.unread), value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
+      onClick: () => openWasteList() }])(wasteSaid(wasteTile(undefined, cx))),
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
-    ...((L) => [{ label: "Not landed", value: L.n, color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : "all accepted work has landed", values: [L.n, L.n], spark: WARN,
-      onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : "Everything accepted has landed.", "info") }])(S.landing ?? landingSummary([])),
-    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
+    ...((L) => [{ label: "Not landed", wait: landState.is === "reading", value: countText(landState), color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : stateText(landState, { what: "what has landed", none: "all accepted work has landed" }), values: [L.n, L.n], spark: WARN,
+      onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : stateText(landState, { what: "what has landed", none: "Everything accepted has landed." }), "info") }])(S.landing ?? landingSummary([])),
+    { label: "Tokens today", wait: !tokToday && !tokRead, value: tokToday || tokRead ? fmtNum(tokToday) : "–", sub: !tokToday && !tokRead ? "reading the token use…" : tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
-  const per = tilesPerRow(cw, T6.length, T.sp.lg);
-  const rowsOut = [];
-  for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x, short))));
-  return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
 }
 // P8.SS1.SH1.T69: the Activity board shows one project alone when it is clicked (its legend entry or its part of
 // a bar), on a scale of its own: the highest day of that project, not of all projects. A second click on it, or
@@ -939,7 +1021,7 @@ function boardPanel(t, cw) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
         .child(txt(T.text.xs, t.muted).font_medium().child(lab))
         .child(txt(T.text.xs, t.dim).child(`${items.length}${least}`)))
-      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("—")))
+      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("none")))
       .children(items.slice(0, 4).map(card))
       .when(rest.length > 0, (e) => e.child(link(t, `mp-dk-bm-${s}`, `+${rest.length} more`, () => { selectProject(top[0], "tasks"); showCenter("mp-view"); })));
   });
@@ -1011,7 +1093,205 @@ function straysPanel(t) {
  * (or has not said), or the charts were made from that empty list (`of` projects). Its 0s are then not totals.
  */
 export const dashUnread = (mine, of = null) => liveUsable() && (mine.length ? of === 0 : !liveProjectsReady() || liveHasProjects());
+// ------------------------------------------------------------ the last figures (task P30.SS2.SH2.T4)
+// Kept in the window's shared values, which the app reads before the first frame, as the Plan tab's last rows are
+// (planlast.js). They stand in the tiles, each with the time it is of, until its own read is in.
+export const DASH_KEY = "mp.dashLast";
+const KEEP_EVERY_MS = 30000;
+const KEPT_ROWS = 8;
+/** What the page showed last: { at, tiles, rows }, or null. */
+export function dashLast() {
+  if (demo()) return null;
+  try {
+    const s = shared(DASH_KEY);
+    return s && Number.isFinite(s.at) && Array.isArray(s.tiles) && s.tiles.length ? { ...s, rows: arr(s.rows) } : null;
+  } catch { return null; }
+}
+/** Keep the figures the tiles show; a tile not read yet keeps the one it had, with that one's time. */
+export function keepDash(tiles, rows, now = Date.now()) {
+  if (demo() || now - (S.keptAt ?? 0) < KEEP_EVERY_MS) return;
+  const last = dashLast();
+  // With the store away the page has only this machine's part: that does not take the place of the whole fleet's figures.
+  if (last && liveJoined() && liveDown()) return;
+  const all = tiles.map((x) => (x.wait ? last?.tiles.find((y) => y.label === x.label)
+    : { label: x.label, value: x.value, color: x.color ?? null, sub: x.sub ?? "", values: arr(x.values).slice(-30), spark: x.spark ?? null, at: now })).filter(Boolean);
+  if (!all.length) return;
+  S.keptAt = now;
+  noteLater(DASH_KEY, { at: now, tiles: all, rows });
+}
+/** The first rows of the list, as text. */
+const keptRows = (G) => GROUPS.slice(0, 3).flatMap(([g, label]) => G[g].map((r) => ({ group: label, dot: r.dot, name: shortAgentName(r.name), who: r.p ? who(r.p) : "", text: String(r.text ?? "").slice(0, 160) }))).slice(0, KEPT_ROWS);
+/** Tile `x`, or its last figure while it is not read. An old 0 is no 0 now (readstate.js). */
+export function lastTile(x, last = x.wait ? dashLast() : null) {
+  const k = x.wait ? last?.tiles.find((y) => y.label === x.label) : null;
+  if (!k) return x;
+  const old = asOfText(k.at), none = k.value === 0 || k.value === "0";
+  return { ...x, value: none ? "–" : k.value, color: none ? null : k.color, sub: none ? `none ${old}` : /^as of /.test(k.sub) ? k.sub : [old, k.sub].filter(Boolean).join(" · "), values: arr(k.values), spark: k.spark ?? x.spark };
+}
+const toPage = (view) => () => { setShared("mp.view", view); showCenter("mp-view"); };
+/** The tiles before the projects are read: their names, and what a press opens where that needs none of the figures. */
+const TILE_NAMES = [["Agents working"], ["Needs you"], ["Blocked", toPage({ kind: "map" })], ["Tasks done · 7d"], ["Open tasks", toPage({ kind: "tasks-page" })], ["Machines online", toPage({ kind: "machines" })],
+  ["Dollars wasted", () => openWasteList()], ["Not landed"], ["Tokens today", toPage({ kind: "spend" })]];
+function waitTiles(t, cx) {
+  const last = dashLast(), w = wasteSaid(wasteTile(undefined, cx));
+  return TILE_NAMES.map(([label, onClick]) => lastTile(label === "Dollars wasted" && w.tone !== "wait" && !w.unread
+    ? { label, value: w.value, sub: w.sub, color: w.tone === "bad" ? BAD : t.dim, values: [0, 0], spark: BAD, onClick }
+    : { label, wait: true, value: "–", sub: "reading…", color: t.dim, values: [0, 0], onClick }, last));
+}
+/**
+ * The page while the projects are read, and until its panels have their places: every tile with what is known of it, the money
+ * and the first rows. `host.list`: the panels already worked out (lookAgain); their numbers go before the kept ones.
+ */
+function waitPage(t, cw, cx, host = null) {
+  if (demo()) return greyLines(t, cx);
+  const last = dashLast(), by = new Map(arr(host?.list).map(([name, , draw]) => [name, draw]));
+  const tiles = by.size ? null : waitTiles(t, cx);
+  const money = () => moneyStrip(t, "mp-dk-money", cx, { later: true });
+  // The very first start: only what is known, never a page of tiles with a dash each.
+  if (!by.size && !last) {
+    const known = tiles.filter((x) => !x.wait);
+    return v_flex().w_full().gap(T.sp.lg).child(greyLines(t, cx)).child(money())
+      .when(known.length > 0, (e) => e.child(h_flex().w_full().gap(T.sp.lg).children(known.map((x, i) => div().flex_1().min_w(0).child(statTile(t, `mp-dk-t${i}`, x))))));
+  }
+  const P = { ...pageOf(t, cw, null, null), tiles: { length: TILE_NAMES.length }, lists: 1, strays: false, known: true };
+  const rows = arr(last?.rows);
+  const quiet = {
+    // In the ask box's place, so nothing moves when the page is whole.
+    ask: () => div().h(T.h.btn).overflow_hidden().child(by.size ? txt(T.text.sm, t.dim).px(T.sp.md).child("Reading the charts…") : greyLines(t, cx, { bars: 0, last })),
+    money,
+    tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
+    list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center()
+      .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
+      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).truncate().font_medium().child(String(r.name ?? "")))
+      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).truncate().child(`· ${r.who ?? ""}`))
+      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).truncate().child(String(r.text ?? "")))))
+      : txt(T.text.sm, t.dim).child("Reading what waits and what is at work…")),
+  };
+  const titles = { activity: ["Activity", P.chartH + 106], tokens: ["Tokens per day", P.small + 102], done: ["Tasks throughput", P.small + 102], board: ["Board", 366], side: ["Machines", 208] };
+  const at = (name) => {
+    const i = /^tile(\d+)$/.exec(name)?.[1];
+    if (i != null) return by.has(name) ? by.get(name)(cx) : statTile(t, `mp-dk-t${i}`, tiles?.[i] ?? { label: TILE_NAMES[i][0], value: "–", sub: "reading…" });
+    if (titles[name]) return blankPanel(t, name, titles[name][1], titles[name][0]).child(txt(T.text.xs, t.dim).child("Reading…"));
+    return (name !== "ask" && by.get(name) ? by.get(name)(cx) : quiet[name]?.()) ?? div();
+  };
+  return layout(P, at);
+}
+/** How long the grey lines only say "Reading"; after that the page says what it waits for (task P30.SS2.SH2.T1). */
+export const GREY_SAID_MS = 5000;
+function greyLines(t, cx, { bars = 6, last = null } = {}) {
+  S.greyFrom ||= Date.now();
+  const left = GREY_SAID_MS - (Date.now() - S.greyFrom);
+  if (left > 0 && !S.greyAsked) { S.greyAsked = true; try { cx.timer.after(left + 1, (cx2) => { S.greyAsked = false; try { cx2.notify(); } catch {} }); } catch { S.greyAsked = false; } }
+  const st = readState({ err: S.err });
+  const why = st.is === "failed" ? stateText(st, { what: "the projects" }) : left > 0 ? "Reading the projects…" : liveDown() ? `Reading the projects. ${pageWaitWhy()}` : "Reading the projects: `fleetctl` has not answered yet…";
+  return v_flex().w_full().pt(bars > 0 ? T.sp.lg : 0).child(emptyLine(t, "mp-dk-wait", last ? `The last figures, ${asOfText(last.at)}. ${why}` : why)).when(bars > 0, (e) => e.child(skeleton(t, bars)));
+}
+// ------------------------------------------------------------ the panels (task P30.SS2.SH2.T6)
+// Every tile and panel is always on the page, each a part of its own (drawpace.js): `sig` is what it shows, as text, and a
+// panel is drawn again only when that changed. So a value a panel draws must stand in its `sig`.
+/** Lines of the list in one part. */
+export const LINES = 8;
+const TILES = () => (demo() ? 10 : 9);
+/** What the page shows now: the rows, the charts' numbers and how wide it is. */
+function pageOf(t, cw, X, G = dashboardRows()) {
+  const wide = cw >= 1000, leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
+  S.whoW = leftW >= 640 ? 200 : 150;
+  return { t, look: JSON.stringify(t), G, X, cw, wide, leftW, chartH: cw >= 1800 ? 220 : 170, small: cw >= 1800 ? 140 : 110, plus: plansPartNow(), known: Boolean(S.projects.length) || demo() };
+}
+const subLine = (G) => { const n = needsKnown(G), ready = G.ready.length; return `${n ? `${n} need${n === 1 ? "s" : ""} you` : n === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`; };
+const askSig = () => { const sd = askProject(S.projects, A.slug, currentSlug()); return [A.pick, A.goal, A.busy, Boolean(liveHandle(A.input)), shared("mp.askFocus") ?? 0, sd && [sd.slug, sd.name, sd.fleet, fleetLabel(sd.fleet)], A.pick ? askProjects(S.projects).map((p) => [p.slug, p.name, fleetLabel(p.fleet)]) : 0]; };
+const moneySig = () => { const st = wholeSpend(); return [spendTile(st), spendWeek(st), spendMonth(st), spendSince(wholeHistory(), st)]; };
+function boardSig(P) {
+  const sets = taskSets(S.projects), by = boardOrder(sets);
+  return [P.plus, P.cw >= 640, sets.open, S.projects.filter((p) => !p.loose).length, BOARD.map(([s]) => [by[s].length, by[s].slice(0, 4).map(({ x, p }) => {
+    const live = x.agent ? liveAgent(p, x.agent) : null;
+    return [p.slug, x.id, x.ref, x.title, x.agent, x.priority, x.status, x.progress, p.color, spacedockLabel(p), live?.status, isWaiting(x.agent ?? "?", live)];
+  })])];
+}
+function sideSig() {
+  const stats = vmStats(), { list: M, online, degraded } = machineCount(S.machines, stats);
+  return [M.map((m) => { const st = m.unheard ? null : stats[m.name]; return [m.name, m.label, m.unheard, m.state, m.unjoined, machineOnline(m, stats), machineDegraded(m) ?? m.degraded, st?.ok, st?.ok && [st.cpu, st.ram, st.disk].map(Math.round)]; }), online.length, degraded.length,
+    limitPanel(shared("mp.limits"), { canRead: engineHas("limits") })];
+}
+const sidePanel = (t) => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
+/** A panel that has no picture yet: its frame, its title and the room it takes. */
+const blankPanel = (t, name, room, title) => panel(t, `mp-dk-blank-${name}`).w_full().h(room).child(txt(T.text.xs, t.muted).font_medium().truncate().child(title));
+/** The panels in the order they stand: [name, sig, draw, room, title]. Each `sig` is a step of its own; `P` is pageOf's. */
+function panels(P, cx) {
+  const { t, G, X } = P;
+  const out = [["ask", askSig, (cx) => askBox(t, cx), T.h.btn, null]];
+  if (!demo()) out.push(["money", moneySig, (cx) => moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() }), 111, "Money spent"]);
+  P.tiles = tileList(t, G, X, cx).map((x) => lastTile(x));
+  // Until a tile has a picture of its own its place shows the tile itself, not an empty box (task P30.SS2.SH2.T4).
+  P.tiles.forEach((x, i) => { const el = () => statTile(t, `mp-dk-t${i}`, x); out.push([`tile${i}`, () => x, el, 140, x.label, el]); });
+  out.push(["tabs", () => [S.filter, tabCounts(G)], () => tabs(t, G), T.h.btn, null]);
+  const lines = listLines(t, G);
+  for (let i = 0; i * LINES < lines.length; i++) {
+    const some = lines.slice(i * LINES, (i + 1) * LINES);
+    out.push([`list${i}`, () => some.map((l) => (typeof l.sig === "function" ? l.sig() : l.sig)), () => v_flex().w_full().children(some.map((l) => l.el())), some.length * T.h.row, null]);
+  }
+  P.lists = Math.ceil(lines.length / LINES);
+  out.push(["activity", () => [P.chartH, X.labels, X.act, shared("mp.dashAct")], () => activityPanel(t, X, P.chartH), P.chartH + 106, "Activity"]);
+  out.push(["tokens", () => [P.small, X.labels, X.claude, X.codex, X.other, X.gemini, X.agy], () => tokensPanel(t, X, P.small), P.small + 102, "Tokens per day"]);
+  out.push(["done", () => [P.small, P.plus, X.labels, X.done, X.created], () => throughputPanel(t, X, P.small), P.small + 102, "Tasks throughput"]);
+  out.push(["board", () => boardSig(P), () => boardPanel(t, P.wide ? P.cw - 340 : P.cw), 366, "Board"]);
+  out.push(["side", sideSig, () => sidePanel(t), 208, "Machines"]);
+  const strays = projectsWithStrays(S.projects);
+  P.strays = strays.length > 0;
+  if (P.strays) out.push(["strays", () => strays, () => straysPanel(t), 80, "Duplicate clones"]);
+  return out;
+}
+/** Where each panel stands. `at(name)` gives the panel, or its place. */
+function layout(P, at) {
+  const { t, cw, wide, leftW } = P, n = P.tiles?.length ?? TILES(), per = tilesPerRow(cw, n, T.sp.lg), row = () => h_flex().w_full().gap(T.sp.lg).items_start();
+  const cell = (name) => div().flex_1().min_w(0).child(at(name));
+  const tileRows = [];
+  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`))));
+  const needs = panel(t, "mp-dk-main").gap(T.sp.sm).child(at("tabs"))
+    .child(v_flex().w_full().children(Array.from({ length: P.lists ?? 1 }, (_, i) => at(`list${i}`))));
+  const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg).child(at("activity"))
+    .child(cw >= 760 ? row().child(cell("tokens")).child(cell("done")) : v_flex().w_full().gap(T.sp.lg).child(at("tokens")).child(at("done")));
+  return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+    .child(at("ask"))
+    // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
+    .when(!demo(), (e) => e.child(at("money")))
+    .when(!P.known, (e) => e.child(emptyLine(t, "mp-dk-first", FIRST_STEP, ["Add a project", () => openForm("project-new")])))
+    .when(Boolean(P.strays), (e) => e.child(at("strays")))
+    .child(v_flex().w_full().gap(T.sp.lg).children(tileRows))
+    .child(wide ? row().child(div().w(leftW).flex_none().child(needs)).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts))
+    .child(wide ? row().child(cell("board")).child(div().w(320).flex_none().child(at("side"))) : v_flex().w_full().gap(T.sp.lg).child(at("board")).child(at("side")));
+}
+/** After a draw: what each panel shows is worked out, a few at a time, and the panels that changed are drawn. */
+function lookAgain(host, cx) {
+  let P;
+  const say = (name, sig, draw, how) => partIs(host, name, JSON.stringify([P.look, sig]), draw, how);
+  partsLook(host, cx, (cx) => {
+    const { t, cw } = host.page;
+    const G = dashboardRows(), sub = subLine(G);
+    if (shared("mp.dashSub") !== sub) setShared("mp.dashSub", sub);
+    const X = seriesNow(cx);
+    if (!X) return [];
+    sample(G);
+    return [(cx) => {
+      P = pageOf(t, cw, X, G);
+      const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
+      return [
+        () => keepDash(P.tiles, keptRows(G)),
+        ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
+        () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
+      ];
+    }];
+  });
+}
 export function dashboardView(ws, t, cx) {
+  // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
+  if (livePageUnread()) {
+    if (!S.askedAt || Date.now() - S.askedAt > 1000) {
+      S.askedAt = Date.now();
+      try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
+    }
+    return waitPage(t, ws.contentW?.() ?? 1200, cx);
+  }
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
   // second), not on a timer, so a change made on another machine shows within a second or two.
@@ -1019,47 +1299,36 @@ export function dashboardView(ws, t, cx) {
   if (due && !busy(S)) refresh(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   decisionRows(cx);
-  const G = dashboardRows();
-  const ready = G.ready.length;
-  const needsN = needsKnown(G);
-  const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : needsN === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
-  if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
-  if (!S.at || dashUnread(S.projects)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
-  const X = seriesNow(cx);
-  if (!X || dashUnread(S.projects, X.of)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
-  sample(G);
-  const cw = ws.contentW();
-  const wide = cw >= 1000;
-  const leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
-  S.whoW = leftW >= 640 ? 200 : 150;
-  const needs = () => panel(t, "mp-dk-main").gap(T.sp.sm)
-    .child(tabs(t, G))
-    .child(list(t, G));
-  const chartH = cw >= 1800 ? 220 : 170;
-  const small = cw >= 1800 ? 140 : 110;
-  const charts = () => v_flex().flex_1().min_w(0).gap(T.sp.lg)
-    .child(activityPanel(t, X, chartH))
-    .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
-  const side = () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
-  const strays = straysPanel(t);
-  const skip = Number(shared("mp.devDashSkip")) || 0;
-  // A short draw (drawpace.js, task P30.SS1.SH1.T64) has one half of the page, and a click shows the other: all of it took up
-  // to 50 ms, and a slow PC cut it off each time.
-  if (ws.shortDraw) {
-    return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
-      .when(!S.lower, (e) => e.child(askBox(t, cx)))
-      .children(S.lower ? [tokensPanel(t, X, small), boardPanel(t, cw), side()] : [tiles(t, G, X, cw, cx, true), wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(v_flex().flex_1().min_w(0).child(activityPanel(t, X, chartH))) : needs()])
-      .child(link(t, "mp-dk-half", S.lower ? "Show the top of this page" : "Show the rest of this page", () => { S.lower = !S.lower; }));
+  const here = partsHere(cx);
+  const G = here ? dashboardRows() : null;
+  const said = (G) => { const sub = subLine(G); if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub)); };
+  if (here) said(G);
+  const cw = ws.contentW?.() ?? 1200;
+  const host = here ? null : (ws.parts ??= newParts("dashboard"));
+  if (host) {
+    host.page = { t, cw };
+    host.look = (cx) => lookAgain(host, cx);
+    S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
-  return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
-    .child(askBox(t, cx))
-    // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
-    .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
-    .when(!S.projects.length && !demo(), (e) => e.child(emptyLine(t, "mp-dk-first", FIRST_STEP, ["Add a project", () => openForm("project-new")])))
-    .when(Boolean(strays), (e) => e.child(strays))
-    .when(skip < 1, (e) => e.child(tiles(t, G, X, cw, cx)))
-    .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(charts()) : v_flex().w_full().gap(T.sp.lg).child(needs()).child(charts())))
-    .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side().w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side()));
+  const unread = () => { if (!here) said(dashboardRows()); return waitPage(t, cw, cx, host); };
+  if (!S.at || dashUnread(S.projects)) return unread();
+  const X = seriesNow(cx);
+  if (!X || dashUnread(S.projects, X.of)) return unread();
+  if (here) {
+    S.greyFrom = 0;
+    sample(G);
+    const P = pageOf(t, cw, X, G), by = new Map(panels(P, cx).map(([name, , draw]) => [name, draw]));
+    return layout(P, (name) => by.get(name)(cx));
+  }
+  host.look(cx);
+  if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
+  return pageAt(host, "page", cx, () => waitPage(t, cw, cx, host));
+}
+/** What this page holds is let go (a test's own start). */
+export function forgetDash() {
+  SIDES.clear();
+  Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
+  SER = { at: -1 };
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

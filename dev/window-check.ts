@@ -47,6 +47,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
   type: "json",
 };
+import { modelCapKey } from "../src/director.ts";
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
@@ -55,6 +56,7 @@ import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
+import { localSectorName } from "../src/sector-names.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
@@ -71,6 +73,7 @@ import {
   LIMITS,
   LOOKS,
   machineRunOn,
+  needsSecondLook,
   type PageSpec,
   type Part,
   partName,
@@ -79,6 +82,7 @@ import {
   SECONDS,
   SIDE_LIST,
   sameTwice,
+  sampleLogTimes,
   stoppedShort,
   type Truth,
   waitingValues,
@@ -92,12 +96,14 @@ import {
   type Control,
   findAll,
   judgePress,
+  lookedFor,
   named,
   type Pressed,
   RULES,
   ruleFor,
   SETTLE,
   type Step,
+  takes,
   unwritten,
 } from "../src/window-check-buttons.ts";
 import {
@@ -122,7 +128,7 @@ import {
   preloadOption,
   VM_STAT,
 } from "./window-check-preload.ts";
-import { pictureReader } from "./window-check-read.ts";
+import { LOOK_AGAIN, pictureReader } from "./window-check-read.ts";
 import {
   frameRules,
   joinRecords,
@@ -1122,7 +1128,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       join(shop, ".fleet", "ledger", "events.jsonl"),
       `${recs.map((e) => JSON.stringify({ ...e, ts: new Date(Date.parse(String(e.ts)) + shift).toISOString() })).join("\n")}\n`,
     );
-    // The caps the Limits page shows.
+    // The caps the Limits page shows. `core` is what fleetctl calls this computer ("macos" on a Mac): without it the
+    // Director finds no such machine, and counts no agent on it.
     writeFileSync(
       join(shop, ".fleet", "ops.toml"),
       `schema_version = 1
@@ -1140,6 +1147,7 @@ opencode = 2
 
 [[director.machines]]
 name = "${HERE}"
+core = "${localSectorName({ settings: { name: HERE } })}"
 max_cloud = 5
 max_local = 1
 
@@ -1261,15 +1269,13 @@ local_allowed = false
     let mid = 0;
     for (const a of sample.agents.filter((x) => x.class === "claude-code")) {
       const lines: string[] = [];
-      for (let day = 6; day >= 0; day--) {
+      for (const at of sampleLogTimes(new Date())) {
         const share = Math.round(a.tokens / 7);
         lines.push(
           JSON.stringify({
             type: "assistant",
             cwd: shop,
-            timestamp: new Date(
-              Date.now() - day * 86_400_000 - 3_600_000,
-            ).toISOString(),
+            timestamp: at.toISOString(),
             message: {
               id: `sample-msg-${++mid}`,
               model: models[a.model] ?? a.model,
@@ -1766,12 +1772,7 @@ local_allowed = false
         const cutHere = () =>
           Object.entries(cuts()).some(
             ([k, n]) => k.startsWith("view") && n > (was[k] ?? 0),
-          ) ||
-          shot.parts.some(
-            (p) =>
-              p.part.startsWith("view") &&
-              (p.drawing || p.controls?.some((c) => c.name === "mp-dk-half")),
-          );
+          ) || shot.parts.some((p) => p.part.startsWith("view") && p.drawing);
         for (let t = 0; t < 3 && second >= LIMITS.complete && cutHere(); t++) {
           was = cuts();
           await sleep(11_000);
@@ -2035,6 +2036,8 @@ local_allowed = false
       status?: string;
       name?: string;
       cwd?: string;
+      class?: string;
+      model?: string;
     };
     const count = (v: unknown, key: string) =>
       Array.isArray(v)
@@ -2076,14 +2079,20 @@ local_allowed = false
       runFaults.push(
         `the made-up fleet lost agents during the run: ${agents.length} of ${started} are left, so the counts of agents are not to be trusted`,
       );
+    const studies = json<{ stage: string; species: unknown[] }[]>(
+      ["assimilation", "list", "--json"],
+      [],
+    );
     const truth: Truth = {
       agents: agents.length,
       working: agents.filter((a) => a.status === "working").length,
       decisions: holds.length,
       bugs: count(json<unknown>(["bug", "list", "--json"], []), "bugs"),
       prs: count(json<unknown>(["pr", "list", "--json"], []), "prs"),
-      assimilations: json<unknown[]>(["assimilation", "list", "--json"], [])
+      assimilations: studies.length,
+      assimilationsScanning: studies.filter((a) => a.stage === "Scanning")
         .length,
+      assimilationSpecies: studies.reduce((n, a) => n + a.species.length, 0),
       secrets: count(
         json<unknown>(["secret", "list", "--json"], []),
         "secrets",
@@ -2218,6 +2227,8 @@ local_allowed = false
       workingShop: state("working", inShop),
       online: 2,
       needYou: holds.length + state("blocked"),
+      // All that is open for the owner: what needs them, and the one message that wants no answer ("The install notes …").
+      mailOpen: holds.length + state("blocked") + 1,
       // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
       unseen: [shop, docs, site]
         .flatMap((p) => readPlan(p)?.items ?? [])
@@ -2282,6 +2293,65 @@ local_allowed = false
       // terminal, so the list of agents does not hold it).
       agentsShopAll: inShop.length + 1,
       stoppedShop: 1,
+      // Limits and a machine's Settings: the caps by `director show`, and what runs on a machine by `director plan` (a dry run).
+      ...(() => {
+        const show = json<{
+          caps?: Record<string, number>;
+          model_caps?: Record<string, number>;
+          machines?: { name: string; max_cloud?: number; max_local?: number }[];
+        }>(["director", "show", "--json"], {});
+        const plan = json<{
+          machines?: {
+            def: { name: string };
+            running: { cloud: number; local: number };
+          }[];
+        }>(["director", "plan", "--json"], {});
+        const most = show.machines?.find((m) => m.name === HERE);
+        const now = plan.machines?.find((m) => m.def.name === HERE)?.running;
+        // Held against the list of agents, which the Director's count does not come from.
+        const here = agents.filter((a) => last(a.cwd ?? "") !== SITE).length;
+        if (now === undefined || now.cloud + now.local !== here)
+          runFaults.push(
+            `the Director counts ${now === undefined ? "no" : now.cloud + now.local} agents on ${HERE}, and ${here} run there`,
+          );
+        const under = (key: string, of: [string, number][]) =>
+          Object.fromEntries(of.map(([k, n]) => [`${key}:${k}`, n]));
+        return {
+          ...under("cap", [
+            ...Object.entries(show.caps ?? {}),
+            ...Object.entries(show.model_caps ?? {}),
+          ]),
+          // By the list of agents: `director plan` leaves these out where automatic starts are off, as they are here.
+          ...under("now", [
+            ...Object.keys(show.caps ?? {}).map((cls): [string, number] => [
+              cls,
+              agents.filter((a) => a.class === cls).length,
+            ]),
+            ...Object.keys(show.model_caps ?? {}).map(
+              (key): [string, number] => [
+                key,
+                agents.filter(
+                  (a) =>
+                    modelCapKey(
+                      { model_caps: show.model_caps ?? {} },
+                      a.class ?? "",
+                      a.model,
+                    ) === key,
+                ).length,
+              ],
+            ),
+          ]),
+          ...(most?.max_cloud === undefined
+            ? {}
+            : { cloudMostHere: most.max_cloud }),
+          ...(most?.max_local === undefined
+            ? {}
+            : { localMostHere: most.max_local }),
+          ...(now === undefined
+            ? {}
+            : { cloudHere: now.cloud, localHere: now.local }),
+        };
+      })(),
       blockedShop: state("blocked", inShop),
       // What the driver wrote none of, or one of: no snoozed or finished mail, no prompt, one question; one source
       // of session logs; no machine locked. Each agent runs on one machine.
@@ -2320,6 +2390,7 @@ local_allowed = false
       ...(() => {
         type Totals = { requests?: number; cost_usd?: number };
         type Panel = {
+          day?: string;
           total?: Totals;
           week?: { total?: Totals } | null;
           month?: { total?: Totals } | null;
@@ -2338,6 +2409,8 @@ local_allowed = false
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),
+          // The UTC day the gateway counts: in the evening here it is tomorrow's.
+          routerDay: panels[0]?.day ?? "",
           routerToday: sum(day, "cost_usd").toFixed(2),
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
@@ -2579,12 +2652,6 @@ local_allowed = false
             { page, part: "view", name: "mp-pe-*-close" },
           ],
         ),
-        {
-          page: "dashboard",
-          part: "view",
-          name: "mp-dk-half",
-          label: "Show the top",
-        },
         { page: "dashboard", part: "view", name: "mp-dk-none-act" },
         { page: "dashboard", part: "view", name: "mp-dk-act-all" },
         { page: "machines", part: "view", name: "mp-mo-none-act" },
@@ -2706,7 +2773,7 @@ local_allowed = false
             // A name with `*` also fits controls that have a line of their own: those are not this line's.
             const there = await waitFor(step);
             const found = there.filter(
-              (c) => !last || ruleFor(id, step.part, c) === rule,
+              (c) => !last || takes(rule, id, step.part, c),
             );
             const control = found[0];
             // One of a kind that is numbered by its place: another one stands there now, and has its own line.
@@ -2733,6 +2800,13 @@ local_allowed = false
               if (step.note !== undefined)
                 note(`${id}: before ${name}: ${step.note}`);
               await sleep(step.wait === undefined ? 300 : step.wait * 1000);
+              // The Dashboard is drawn in parts, a picture or more after the press: the picture before the next press
+              // showed it as it was before this one.
+              if (id === "dashboard")
+                for (let n = 0; n < 4; n++) {
+                  await look();
+                  await sleep(200);
+                }
               continue;
             }
             if (rule.each && name === rule.name && found.length > 1) {
@@ -2838,7 +2912,7 @@ local_allowed = false
         for (const rule of RULES)
           if (
             rule.page === id &&
-            rule.skip !== undefined &&
+            lookedFor(rule) &&
             !row.skipped.some((s) => s.rule === rule)
           )
             row.notSeen.push(rule);
@@ -2875,7 +2949,8 @@ local_allowed = false
     if ("none" in reader)
       note(`the pictures were not read: ${reader.none}. No page can be green.`);
     else {
-      const last = [...results, ...broken, ...inLooks.flat()].flatMap((r) =>
+      const visits = [...results, ...broken, ...inLooks.flat()];
+      const last = visits.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
       const read = await reader.read(last.map((c) => join(out, c.picture)));
@@ -2885,6 +2960,29 @@ local_allowed = false
         else runFaults.push(`${c.picture} could not be read`);
       }
       note(`the text reader read ${read.size} of ${last.length} pictures`);
+      // A cut or covered text is a finding only when the picture shows it at other sizes too: the reader makes the same
+      // mistake each time in the same pixels, so another picture of the same page would say nothing new.
+      const doubtful = visits.flatMap(({ spec, captures }) =>
+        spec === undefined
+          ? []
+          : captures.filter(
+              (c) => last.includes(c) && c.read && needsSecondLook(spec, c),
+            ),
+      );
+      const files = doubtful.map((c) => join(out, c.picture));
+      for (const scale of LOOK_AGAIN) {
+        const more = await reader.read(files, scale);
+        for (const c of doubtful) {
+          const r = more.get(join(out, c.picture));
+          if (r) c.again = [...(c.again ?? []), r];
+        }
+      }
+      // A size that could not be read leaves no second look, and every finding stands.
+      for (const c of doubtful)
+        if (c.again?.length !== LOOK_AGAIN.length) delete c.again;
+      note(
+        `${doubtful.length} pictures with a cut or covered text were read again at ${LOOK_AGAIN.join(" and ")} times their size`,
+      );
     }
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");

@@ -71,9 +71,11 @@ export function spendErrors(bad) {
 }
 // The body of the banner: the error fleetctl printed, which carries what to run.
 export const spendBannerText = (err) => String(err ?? "");
-export const spendBanner = (t, err) =>
+// "Spend cannot be read" only when no spend is shown (task P30.SS2.SH3.T1: it stood over ~$289 spent today).
+export const spendKicker = (st) => (st.panel || st.logs?.tokens ? "Some spend is not read" : "Spend cannot be read");
+export const spendBanner = (t, err, st = S) =>
   card(t, "mp-sp-err")
-    .child(cardHeader(t, spendErrorTitle(err), null, "Spend cannot be read"))
+    .child(cardHeader(t, spendErrorTitle(err), null, spendKicker(st)))
     .child(empty(t, spendBannerText(err)));
 // The big number of the total card: dollars, or the plain word for an empty day.
 export const spendTotalText = (panel) =>
@@ -136,6 +138,13 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const fmtDay = (d) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d ?? ""));
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+};
+/** The gateway's days as a tile has room for: "23–29 Dec UTC", "28 Nov–4 Dec UTC". Both dates in full were cut off beside the chat. */
+export const utcSpan = (from, to) => {
+  const [a, b] = [from, to].map((d) => fmtDay(d).split(" "));
+  if (!a[0] || !b[0]) return `${from} to ${to} UTC`;
+  if (from === to) return `${b[0]} ${b[1]} UTC`;
+  return `${a[0]}${a[1] === b[1] ? "" : ` ${a[1]}`}–${b[0]} ${b[1]} UTC`;
 };
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
@@ -208,6 +217,7 @@ function refresh(cx, S) {
     const bad = got.filter((g) => !g.ok);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.unreported = liveUsable() ? names.filter(usageMissing) : [];
+    S.outsidePending = !liveJoined() && ok.length > 0 && !S.outsideRaw;
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
     S.err = bad.length ? spendErrors(bad) : null;
@@ -226,6 +236,7 @@ function refresh(cx, S) {
     // At most OUTSIDE_EVERY ms old: read every 30 s it took the Dashboard over its fleetctl starts a minute (plan task 157).
     // From the copy the read costs nothing, and one made before a machine's usage was in stood for five minutes as "$0".
     S.outsideRaw = await outsideReports(ok.map((g) => g.fleet));
+    S.outsidePending = false;
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
     const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
@@ -262,6 +273,15 @@ function shieldCard(t, ships) {
       })));
 }
 
+/**
+ * The heading of the gateway's own card: [title, null, sub]. One figure for today (task P30.SS2.SH3.T1): "Spend today" only
+ * while its number is the one the strip, the Dashboard and the bottom line say; with session logs on top it says it is a part.
+ */
+export const totalHead = (p, st) => {
+  const all = spendTile(st).value, own = p.total.requests > 0 ? usd(p.total.cost_usd) : "$0";
+  return all === own ? ["Spend today", null, `${p.day} UTC · through StarFleet Command`]
+    : ["Through StarFleet Command today", null, `${p.day} UTC · part of "Spent today" above`];
+};
 // A source's estimate: "$0" when nothing was used, "not priced" when its tokens have no list price (Codex read
 // "~$0.0000" in his window, P8.SS1.SH1.T48).
 export const usageCost = (a) => (a.log_cost_usd >= 0.005 ? `~${usd(a.log_cost_usd)}` : a.log_tokens ? "not priced" : "$0");
@@ -406,7 +426,9 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
-export const spendTile = (st = S) => known(st, tileOf(st));
+export const spendTile = (st = S) => known(st, unfinished(st, tileOf(st)));
+// The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
+const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
 export const spendWeek = (st = S) => known(st, weekOf(st));
 export const spendMonth = (st = S) => known(st, monthOf(st));
 function tileOf(st) {
@@ -437,7 +459,7 @@ function weekOf(st) {
     const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days", W, st.unread);
     if (both) return both;
     const n = p.week.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${utcSpan(p.week.since, p.week.until)} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (W && (st.err || p)) {
     const text = logSpendText(W);
@@ -455,7 +477,7 @@ function monthOf(st) {
     const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month", M, st.unread);
     if (both) return both;
     const n = p.month.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${utcSpan(p.month.since, p.month.until)} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (M && (st.err || p)) {
     const text = logSpendText(M);
@@ -623,8 +645,7 @@ export function spendView(ws, t, cx) {
     .child(bar)
     .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
-    .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
-    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
+    .child(card(t, "mp-sp-total").child(cardHeader(t, ...totalHead(p, S)))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))

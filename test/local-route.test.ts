@@ -38,6 +38,9 @@ import {
   readRouteSettings,
 } from "../src/local-route.ts";
 import { runSecretCommand, type SecretBackend } from "../src/secret-store.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
+
+allowCodexOnWindows();
 
 const KEY = "test-value-9f3a7c1d-not-a-real-key";
 const codex = findShipClass("codex");

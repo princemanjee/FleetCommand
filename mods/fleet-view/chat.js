@@ -338,6 +338,12 @@ export function chatPage(list, back = 0, size = PAGE) {
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
 const READ_W = 820; // readable column width while full
 const MAX_PX = 4000;
+// Task P30.SS2.SH1.T12: "Earlier" moves the page this many lines back and keeps the line that was on top on screen, with
+// EARLIER_LEAD older lines above it.
+const EARLIER_STEP = 40;
+const EARLIER_LEAD = 3;
+const PLACE_TRIES = 50; // looks of 60 ms for a scroll request to show
+const sameLine = (a, b) => (a.id != null ? a.id === b.id : a.ts === b.ts && a.text === b.text);
 const ease = (x) => 1 - Math.pow(1 - x, 3);
 
 // Ctrl+Enter sends too (the composer row declares "MpChat" while the @ popup is closed). Bound once per app;
@@ -782,9 +788,11 @@ export class Chat {
     const want = Boolean(shared(FULL));
     let to = null;
     if (want !== Boolean(this.fullOn)) { this.newestAfterWidth(cx); this.fullOn = want; to = want ? this.fullPx() : RIGHT.open; }
-    else if (want) { const px = this.fullPx(); if (Math.abs(px - (this.px ?? 0)) > 4) to = px; }
+    // `__fvChatRefull`: the panels were set outright (toolbar.js forceMode), so the column is not as wide as asked last.
+    else if (want) { const px = this.fullPx(); if (globalThis.__fvChatRefull || Math.abs(px - (this.px ?? 0)) > 4) to = px; }
     if (to == null) return;
     this.px = to;
+    globalThis.__fvChatRefull = false;
     cx.spawn(async () => { await this.ensureRoom(); run("layout.resize", { id: RIGHT.id, px: to }); });
   }
 
@@ -1018,7 +1026,7 @@ export class Chat {
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
       this.sent = withSent(events, this.sent).left;
-      if ((grew && atEnd) || switched) toEnd(this);
+      if ((grew && atEnd && !this.back) || switched) toEnd(this);
       const tp = shared("mp.taskPanel");
       if (tp?.slug) {
         this.tpProject = tp.slug === project?.slug ? project : await loadProject(tp.slug);
@@ -1178,16 +1186,68 @@ export class Chat {
 
   visible() {
     // Another conversation, or a line just sent, goes back to the newest lines.
-    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.sent?.length ?? 0, this.termTo?.address, this.termSent?.at(-1)?.ts].join("|");
-    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; this.held = null; }
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.termTo?.address, this.termSent?.at(-1)?.ts].join("|");
+    // A sent line that a read has taken into the ledger's own makes the count smaller: that is no line just sent.
+    const sent = this.sent?.length ?? 0, more = sent > (this.sentSeen ?? sent);
+    this.sentSeen = sent;
+    if (k !== this.pageKey || more) { this.pageKey = k; this.back = 0; this.held = null; this.first = null; }
     const list = Chat.prototype.lines.call(this);
+    // An earlier page keeps its first line (`first`) and its size (`span`), however many lines come in after it.
+    if (this.first) {
+      const i = list.findIndex((e) => sameLine(this.first, e));
+      if (i < 0) this.first = null;
+      else this.back = Math.max(0, list.length - i - this.span);
+    }
     // New lines take the oldest off the page, and what a reader who scrolled up reads would move: the page keeps its first
     // line (`held`) for them, up to HELD_MORE lines more (task P30.SS2.SH4.T10).
     const from = this.held && !this.back ? list.findIndex((e) => (this.held.id ? e.id === this.held.id : e === this.held)) : -1;
-    const size = this.shortDraw && !this.back ? PAGE_LIGHT : from < 0 ? PAGE : Math.min(PAGE + HELD_MORE, Math.max(PAGE, list.length - from));
+    const size = this.first ? this.span : this.shortDraw && !this.back ? PAGE_LIGHT : from < 0 ? PAGE : Math.min(PAGE + HELD_MORE, Math.max(PAGE, list.length - from));
     const page = chatPage(list, this.back, size);
+    if (this.back && !this.first) { this.first = page.lines[0]; this.span = page.lines.length; }
     this.page = page;
     return page.lines;
+  }
+  // The place in the page of the line at the top of the part on screen.
+  topLine() {
+    const at = scrollPlace(this.scroll), n = this.page.lines.length;
+    if (!at) return 0;
+    let y = 0;
+    for (let i = 0; i < n; i++) if ((y += this.linePlaceH?.[i] || LINE_GUESS) > at.y + 1) return i;
+    return Math.max(0, n - 1);
+  }
+  // Older lines, with the reader's place kept: the line on top stays on screen, a few older ones above it.
+  earlier(cx) {
+    const all = Chat.prototype.lines.call(this);
+    const from = this.page.earlier, top = from + Chat.prototype.topLine.call(this);
+    const start = Math.max(0, from - EARLIER_STEP);
+    // Room under the line on top for a screenful, so what was on screen stays in the page.
+    const size = Math.min(PAGE * 2, Math.max(PAGE, top + 30 - start));
+    this.first = all[start];
+    this.span = Math.min(size, all.length - start);
+    this.back = Math.max(0, all.length - start - size);
+    this.held = null; this.jumped = null; this.selMsg = null; this.hoverMsg = null;
+    this.endWas = { y: 0, end: false };
+    this.placing = { line: Math.max(0, top - start - EARLIER_LEAD), all: scrollPlace(this.scroll)?.all ?? 0, asked: false, tries: 0 };
+    Chat.prototype.placeLine.call(this, cx);
+    cx.notify();
+  }
+  // The list only scrolls as far as it must to show a line: from its end, the one asked for comes to the top. So it is taken
+  // to the end first, and each request is waited for, since a second one in the same frame takes the first one's place.
+  // While `placing` is set the list is not held at its end (lineEls, stayAtEnd), though it still reaches the newest line.
+  placeLine(cx) {
+    cx.timer.after(60, (cx) => {
+      const move = this.placing, now = scrollPlace(this.scroll);
+      if (!move) return;
+      const late = ++move.tries > PLACE_TRIES; // a busy or unseen window draws late
+      try {
+        if (!move.asked) {
+          if (!now || late || (now.all > move.all && nearEnd(now, 16))) { this.scroll.scroll_to_item(move.line); move.asked = true; move.tries = 0; }
+          else this.scroll.scroll_to_item(this.page.lines.length);
+        } else if (!now || late || !nearEnd(now, 16)) this.placing = null;
+      } catch { this.placing = null; }
+      cx.notify();
+      if (this.placing) Chat.prototype.placeLine.call(this, cx);
+    });
   }
   // The lines of `list` as the list's children: those near the part on screen drawn, a room for each other one (lineRooms).
   lineEls(t, cx, list, read) {
@@ -1198,7 +1258,7 @@ export class Chat {
     // The heights the last draw's lines came to. A place whose height did not change says nothing, so it is read from the place.
     const was = this.linesWas, placeH = (this.linePlaceH ??= []);
     if (was && now - was.at > 30) was.keys.forEach((k, i) => { if (was.rooms[i] == null && placeH[i] > 0) this.lineH.set(k, placeH[i]); });
-    const picked = globalThis.__fvSelect, end = !this.back && atListEnd(this);
+    const picked = globalThis.__fvSelect, end = !this.back && !this.placing && atListEnd(this);
     const keep = (e, i) => { const id = `mp-c-md-${e.id ?? e.ts}`; return this.hoverMsg === i || this.selMsg === i || picked?.sel?.has(id) || picked?.menu?.id === id; };
     const { rooms, keys, hs, top, more, fresh } = lineRooms(list, this.lineH, at, end, keep);
     const since = new Map(keys.flatMap((k, i) => (rooms[i] == null ? [[k, was?.since.get(k) ?? now]] : [])));
@@ -1235,7 +1295,7 @@ export class Chat {
     cx.timer?.after?.(END_LOOKS_MS[this.endLooks++], (cx) => {
       this.endLook = false;
       const now = scrollPlace(this.scroll);
-      if (!now) return;
+      if (!now || this.placing) return;
       const end = atListEnd(this), key = `${now.y}|${now.all}|${now.seen}`;
       this.endWas = { ...now, end };
       if (end) this.held = null;
@@ -1265,7 +1325,7 @@ export class Chat {
     // Task P30.SS1.SH1.T98: the list is made when something it is made of changed, not at every draw (and more than once in
     // one). The window's own lines change in place, so what counts of them is written out.
     const p = this.project, mine = this.fmTo ? localChat(`fm:${this.fmTo.name}`) : NONE;
-    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? [FIRST_MATE_SPACE_SLUG, p?.slug]
+    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? ["*", FIRST_MATE_SPACE_SLUG, p?.slug]
       : isFirstMateHomeProject(p) ? [FIRST_MATE_SPACE_SLUG, this.fmTo ? null : p.slug] : !this.fmTo && p ? [p.slug] : []);
     return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine, this.mateBox,
       mine.map((l) => l.ids?.join() ?? "").join("|"), typed, this.tab, this.pair?.join("|"), this.filter, this.boxInbox?.[this.filter]?.lines],
@@ -2345,12 +2405,16 @@ export class Chat {
   // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
   pager(t) {
     const { earlier, newer, lines } = this.page;
-    const go = (id, label, back) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
-      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; toEnd(this); cx.notify(); }).child(label);
-    return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
-      .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
-      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + lines.length)))
-      .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
+    const go = (id, label, press) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
+      .on_click((_e, cx) => press(cx)).child(label);
+    const newerPage = (cx) => { this.back = Math.max(0, (this.back ?? 0) - PAGE); this.first = null; this.selMsg = null; this.hoverMsg = null; toEnd(this); cx.notify(); };
+    const row = h_flex().px(16).gap(12).items_center()
+      .child(div().flex_1().min_w(0).truncate().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (cx) => this.earlier(cx))))
+      .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", newerPage)));
+    // At full width it stands in the column of the lines (task P30.SS2.SH1.T12).
+    return h_flex().id("mp-chat-pager").flex_none().w_full().h(26).justify_center().items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
+      .child(this.fullOn ? row.w_full().max_w(READ_W) : row.w_full());
   }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
@@ -2397,18 +2461,19 @@ export class Chat {
         .when(Boolean(p) && !home && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
-      .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
-        .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
+      .when(list.length > 0 && Boolean(note), (el) => el.child(h_flex().id("mp-chat-note").flex_none().w_full().justify_center().border_b_1().border_color(t.border)
+        .child(read(div().w_full().px(16).py(6).text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))))
       // Task P30.SS1.SH1.T96: said plainly, with a button that starts it.
-      .when(away && !to, (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
-        .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
-        .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))
+      .when(away && !to, (el) => el.child(h_flex().id("mp-chat-away").flex_none().w_full().justify_center().border_b_1().border_color(t.border)
+        .child(read(v_flex().w_full().px(16).py(8).gap(8).items_start()
+          .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
+          .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         // Task P30.SS1.SH1.T91: an empty chat says which conversation it is and why it is empty (emptyText).
-        .when(list.length === 0 && Boolean(empty), (el) => el.child(div().id("mp-chat-empty").w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(empty)))
-        .when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(this.picker(t)))
+        .when(list.length === 0 && Boolean(empty), (el) => el.child(read(div().id("mp-chat-empty").w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
+          .child(empty))))
+        .when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(read(this.picker(t))))
         .children(this.lineEls(t, cx, list, read))
         .child(div().id("mp-chat-end").flex_none().w_full().h(END_MARK_PX))))
       .when(Boolean(p) || Boolean(this.fmTo) || Boolean(to), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))

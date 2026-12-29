@@ -11,7 +11,7 @@ import {
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
-import { seen, awayLine, groupText, seenText, wordText, fleetSize, machineCount, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown, crewNow, crewProjects, crewLive, sinceText, offText, machineShort, shortAgentName, showAgentTerminal, isWatcher } from "./lib.js";
+import { seen, awayLine, groupText, seenText, wordText, fleetSize, machineCount, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, loadMachines, selectTab,tabsShown, crewNow, crewProjects, crewLive, sinceText, offText, machineShort, shortAgentName, showAgentTerminal, isWatcher } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -38,6 +38,12 @@ export function statusCounts(F, crew, mailN) {
   const byAgent = (s) => F ? ({ working: F.working, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
   return { working: byAgent("working"), blocked: Number.isFinite(mailN) ? mailN : null, done: byAgent("done") };
 }
+
+/**
+ * The bottom bar's machine count: the loaded list's, as the status bar counts it (task P30.SS1.SH1.T93: without a list of
+ * its own, this window read 01 beside 11 online). Until it is loaded, the fleet's size, else this window's `away` and this one.
+ */
+export const machinesShown = (kept, size, away) => machineCount(kept ?? null).list.length || (size ?? away + 1);
 
 /** Map a platform string ("win32"|"windows"|"darwin"|"macos"|"linux") to hostOs() form. */
 export function normalizeOs(platform) {
@@ -187,6 +193,8 @@ class LcarsPart {
     cx.spawn(async (c) => {
       // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
       if (this.part === "bottom") {
+        // The machines, as the status bar loads them; a list built from the live values stays current by itself.
+        try { this.machineList = await loadMachines(); c.notify(); } catch {}
         // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
         // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
         try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
@@ -396,7 +404,7 @@ class LcarsPart {
         .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
         .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
         .child(div().text_color(C.gold).child(`${shown("done")} FINISHED`))
-        .child(div().text_color(C.lilac).child(`${two(machineCount(null).list.length || (fleetSize() ?? away + 1))} MACHINES`))
+        .child(div().text_color(C.lilac).child(`${two(machinesShown(this.machineList, fleetSize(), away))} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
         .when(!!this.shep, (el) => el.child(div().id("lcars-shepherdr-status").cursor_pointer().on_click(() => openUrl(this.shep.url))

@@ -448,11 +448,36 @@ describe("the Dashboard's live load stays short", () => {
       },
       1,
     );
-    const ev = pages.liveEvents(v, { here: "mac" }, { name: "FleetCommand" });
+    const now = Date.parse("2026-12-30T00:00:00Z");
+    const ev = pages.liveEvents(
+      v,
+      { here: "mac", now },
+      { name: "FleetCommand" },
+    );
     expect(ev).toHaveLength(5001);
     expect(ev[0]).toBe(ev[4999]);
     expect(ev[0].ts).toBe("2026-12-22T12:00:00.000Z");
     expect(ev[5000].ts).toBe("2026-12-23T12:00:00.000Z");
+  });
+  test("records of a UTC day whose noon is still to come are of now, not of tomorrow", () => {
+    const v = new store.LiveValues();
+    v.set(
+      "spacedocks",
+      "mac.FleetCommand.activity",
+      { days: { "2026-12-29": { task: 2 } } },
+      1,
+    );
+    // 21:00 of 28 December in Chicago.
+    const now = Date.parse("2026-12-29T03:00:00Z");
+    const ev = pages.liveEvents(
+      v,
+      { here: "mac", now },
+      { name: "FleetCommand" },
+    );
+    expect(ev.map((e: { ts: string }) => e.ts)).toEqual([
+      "2026-12-29T03:00:00.000Z",
+      "2026-12-29T03:00:00.000Z",
+    ]);
   });
   // The PC's windows froze at 15:40 (main's too: "could not be re-rendered; interrupted"): stripPast looked up each
   // agent with a fresh index, so every agent read the window's agent, terminal and space lists again.

@@ -107,9 +107,15 @@ def main():
     if len(sys.argv) < 2:
         print("ready")
         return
-    for file in sys.argv[1:]:
+    files, scale = sys.argv[1:], 1.0
+    # A second look: each picture at that many times its size. The boxes and the size given are those of the larger one.
+    if len(files) >= 2 and files[0] == "--scale":
+        scale, files = float(files[1]), files[2:]
+    for file in files:
         try:
             image = Image.open(file).convert("RGB")
+            if scale != 1:
+                image = image.resize((int(image.width * scale), int(image.height * scale)), Image.LANCZOS)
             width, height = image.size
             lines = []
             for ox, oy, w, h, name in pieces(width, height):

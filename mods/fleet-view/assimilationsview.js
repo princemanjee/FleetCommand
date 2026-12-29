@@ -11,9 +11,11 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Popover } from "gpui-base";
 import { setShared, shared, readTextFile } from "herdr";
 import {
-  demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
+  demo, arr, fleetctlFor, fleetctlNow, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError } from "./lib.js";
+ fleetLabel, fleetOrder, liveUsable, liveJoined, liveKnown, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
+import { loadFleetChoices } from "./fleetsel.js";
+import { countText, readState, stateText } from "./readstate.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { answerBy } from "./decisions.js";
@@ -44,8 +46,39 @@ export const currentKey = () => { const v = shared("mp.view") ?? {}; return v.ki
 // ------------------------------------------------------------ data
 // Every Assimilation on every machine this fleet reaches. A machine whose fleetctl has no `assimilation` command
 // yet (it answers "unknown command" or with its usage) is named, never guessed at.
-export async function loadAssimilations({ force = false } = {}) {
+const OWN_EVERY = 60000;
+async function readOwn() {
+  if (S.ownBusy) return;
+  S.ownBusy = true;
+  try {
+    // Asked only by the page on screen: started at once, never behind the screens' long reads.
+    const r = await fleetctlNow("local", ["assimilation", "list"], { json: true }, 60000);
+    if (r.ok && Array.isArray(r.json)) { S.own = r.json; S.ownErr = null; }
+    else S.ownErr = String(r.err || "fleetctl gave no list").split("\n")[0];
+  } catch (e) { S.ownErr = String(e?.message ?? e); } finally { S.ownBusy = false; S.ownAt = Date.now(); }
+}
+/**
+ * This machine's own list, read while a window just opened still waits for its copy of the store: one read after the other
+ * kept the first page on "Reading" for more than 3 seconds. Only where a store is joined; elsewhere the page reads as before.
+ */
+export async function primeOwn(cx) {
+  if (fixtureOn() || demo() || S.ownAt || S.ownBusy) return;
+  await liveKnown(cx);
+  if (!liveJoined() || S.ownAt || S.ownBusy) return;
+  await readOwn();
+  if (!liveUsable()) return; // the page takes it once the copy is in
+  await loadAssimilations({ force: true });
+  cx.notify();
+}
+/** How far the list is read: "none" only when this machine's was read and every other one's is here (readstate.js). */
+export function listState() {
+  const n = arr(S.list).length, live = !fixtureOn() && liveUsable();
+  if (live) return readState({ done: Boolean(S.ownRead) || n > 0, n, err: S.err });
+  return readState({ done: S.list !== null && !(S.err && !n), n, err: S.err });
+}
+export async function loadAssimilations({ force = false, ask = false } = {}) {
   if (fixtureOn()) {
+    S.unsent = [];
     if (!S.fixture) { S.fixture = true; S.shows = {}; S.showAt = {}; }
     S.list = M.mergeLists([{ fleet: "local", items: clone(FIXTURE_LIST) }]);
     S.err = null; S.missing = false; S.unreachable = []; S.at = Date.now();
@@ -53,11 +86,18 @@ export async function loadAssimilations({ force = false } = {}) {
   }
   if (S.fixture) { S.fixture = false; S.list = null; S.shows = {}; S.showAt = {}; }
   // Task P26.SS4.SH1.T1: the list comes from the live values when the store is joined: no program on any machine.
+  // Task P30.SS2.SH2.T1: but no watcher puts them there yet, so an empty list of the store says nothing: "none" was said beside one that
+  // was there. This machine's are read with its own fleetctl, by the page only (`ask`); a machine that sent none is named (S.unsent).
   if (liveUsable()) {
-    S.list = M.mergeLists(liveAssimilationsNow());
-    S.err = null; S.missing = false; S.unreachable = []; S.at = Date.now();
+    if (ask) await readOwn();
+    const sent = liveAssimilationsNow(), has = new Set(sent.map((g) => g.fleet));
+    S.list = M.mergeLists(has.has("local") || !S.own ? sent : [{ fleet: "local", items: S.own }, ...sent]);
+    S.unsent = arr(await loadFleetChoices().catch(() => [])).filter((c) => !c.all && c.reachable !== false && !isLocalFleet(c.value) && !has.has(c.value)).map((c) => c.value);
+    S.ownRead = has.has("local") || Boolean(S.own);
+    S.err = S.ownRead ? null : S.ownErr ?? null; S.missing = false; S.unreachable = []; S.at = Date.now();
     return S.list;
   }
+  S.unsent = [];
   if (S.busy || (!force && S.at && Date.now() - S.at < LIST_EVERY)) return S.list;
   S.busy = true;
   try {
@@ -334,22 +374,26 @@ function listRow(t, a, i) {
 }
 
 function listView(t) {
-  const list = arr(S.list);
+  const list = arr(S.list), st = listState();
+  // The other machines' that did not come: named, and "every machine" is not said (task P30.SS2.SH2.T1).
+  const unsent = arr(S.unsent).map((f) => fleetLabel(f)).join(", ");
   const byStage = (k) => list.filter((a) => M.stageKey(a.stage) === k).length;
   return v_flex().gap(T.sp.xl)
     .when(Boolean(banner(t)), (e) => e.child(banner(t)))
     .when(S.unreachable.length > 0 && list.length > 0, (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal()
       .child(`Not read: ${S.unreachable.map((u) => `${u.fleet} (${u.err})`).join(" · ")}`)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${list.length} Assimilation${list.length === 1 ? "" : "s"} on every machine`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(st.is === "reading" ? stateText(st, { what: "the Assimilations" }) : `${countText(st)} Assimilation${list.length === 1 ? "" : "s"} on ${unsent ? "the machines read" : "every machine"}`))
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
       .child(button(t, "mp-as-new", "New Assimilation", () => modOf("form", () => import("./form.js")).then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
-    .child(S.list === null
+    .when(Boolean(unsent), (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(`Not known for ${unsent}: machines do not send their Assimilations to each other yet. Open this page there to see them.`)))
+    .child(st.is === "reading"
       ? skeleton(t, 4)
+      : st.is === "failed" ? div() // the banner above says why
       : list.length
         ? card(t, "mp-as-list").children(list.flatMap((a, i) => (i ? [div().h(1).bg(t.border), listRow(t, a, i)] : [listRow(t, a, i)])))
-        : empty(t, "No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome."));
+        : empty(t, unsent ? "No Assimilation on the machines read." : "No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome."));
 }
 
 // ------------------------------------------------------------ the page
@@ -490,6 +534,7 @@ function pageView(t, cx, v) {
 export function assimilationsView(_ws, t, cx) {
   const v = shared("mp.view") ?? {};
   if ((!S.at || (fixtureOn() !== Boolean(S.fixture))) && !S.busy) cx.spawn(async (cx) => { await loadAssimilations({ force: true }); cx.notify(); });
+  if (!fixtureOn() && liveUsable() && !S.ownBusy && Date.now() - (S.ownAt ?? 0) > OWN_EVERY) cx.spawn(async (cx) => { await loadAssimilations({ ask: true }); cx.notify(); });
   if (v.id && !S.showAt[v.id]) cx.spawn(async (cx) => { await loadAssimilation(v.id); cx.notify(); });
   return v.id ? pageView(t, cx, v) : listView(t);
 }
@@ -500,7 +545,7 @@ export function assimilationsHeader() {
   const a = v.id ? S.shows[v.id] ?? arr(S.list).find((x) => M.assimKey(x) === v.id) : null;
   const list = arr(S.list);
   const waiting = list.filter((x) => ["grilling", "awaiting-build"].includes(M.stageKey(x.stage))).length;
-  return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on every machine${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
+  return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on ${arr(S.unsent).length ? "the machines read" : "every machine"}${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

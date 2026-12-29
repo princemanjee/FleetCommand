@@ -257,7 +257,7 @@ describe("fleetctl waste (P8.SS1.SH1.T68)", () => {
   it("the plain line names the total, the tally and the newest", async () => {
     const r = await run([]);
     expect(r.out).toContain(
-      "$1,216.00 wasted · 5 failures · 3 with an Est. cost",
+      "$9,999.00 wasted (the log's own total) · sum of the entries $1,216.00 · 5 failures · 3 with an Est. cost",
     );
     expect(r.out).toContain(
       "newest: 2026-11-28 04:05 $1,200.25 kept sending wakes",
@@ -376,5 +376,94 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
       "utf8",
     );
     expect(main).toContain("waste: WasteDialog");
+  });
+});
+
+describe("day-first headings and the log's own total (P30.SS2.SH3.T4)", () => {
+  const LOG = [
+    "# Part 1. Central log",
+    "",
+    "### 26 December 2026: Old project, an older failure",
+    "- Est. cost: $5.00 (x)",
+    "",
+    "### 28 Dec 2026 (18:20): Harbor shop, a run was lost",
+    "- Est. cost: $20.00 (y)",
+    "",
+  ];
+
+  it("reads a day-first heading, short or full month, with an optional time", () => {
+    const r = parseWaste(LOG.join("\n"));
+    expect(r.newest?.date).toBe("2026-12-28 18:20");
+    expect(r.newest?.title).toBe("a run was lost");
+    const e = r.entries.find((x) => x.title === "a run was lost");
+    expect(e?.project).toBe("Harbor shop");
+    const old = r.entries.find((x) => x.title === "an older failure");
+    expect(old?.date).toBe("2026-12-26");
+    expect(old?.project).toBe("Old project");
+    expect(splitHeading("28 Dec 2026: P, t")).toEqual({
+      project: "P",
+      title: "t",
+    });
+  });
+
+  // Task P30.SS2.SH2.T4: a time in brackets or after a comma was not read, so an older failure of that day was the newest.
+  it("reads a time in brackets or after a comma, alone or from-to, and leaves it out of the project", () => {
+    for (const [heading, date] of [
+      ["2026-12-29 (03:31 to 03:49), Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 (3:31), Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29, 03:31, Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 03:31-03:49, Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026, 03:31 to 03:49, Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026 (03:31 to 03:49), Harbor shop, late", "2026-12-29 03:31"],
+      ["29 Dec 2026 03:31: Harbor shop, late", "2026-12-29 03:31"],
+      ["2026-12-29 (third time), Harbor shop, late", "2026-12-29"],
+    ] as const) {
+      const r = parseWaste(
+        `# Part 1. Log\n\n## ${heading}\n- Est. cost: $4\n\n## 2026-12-29 02:33, Old, early\n- Est. cost: $2\n`,
+      );
+      const e = r.entries[0];
+      expect([heading, e?.date]).toEqual([heading, date]);
+      if (date.length > 10) {
+        expect([heading, r.newest?.title]).toEqual([heading, "late"]);
+        expect([heading, e?.project]).toEqual([heading, "Harbor shop"]);
+      }
+    }
+    expect(splitHeading("Harbor shop (2026-12-29 03:31), late")).toEqual({
+      project: "Harbor shop ()",
+      title: "late",
+    });
+  });
+
+  it("the plain line prints the log's total first and names the sum of the entries", async () => {
+    const base = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-waste2-")));
+    try {
+      const home = joinPath(p, base, "home");
+      mkdirSync(home, { recursive: true });
+      const file = joinPath(p, base, "L.md");
+      const run = async () => {
+        const out: string[] = [];
+        await runWasteCommand(["--file", file], {
+          out: (l) => out.push(l),
+          err: () => {},
+          fleetHome: home,
+          platform: p.platform,
+        });
+        return out.join("\n");
+      };
+      writeFileSync(
+        file,
+        ["Estimated dollars wasted: $12.50", "", ...LOG].join("\n"),
+      );
+      const withLine = await run();
+      expect(withLine).toContain("$12.50 wasted");
+      expect(withLine).toContain("sum of the entries $25.00");
+      expect(withLine).toContain("newest: 2026-12-28 18:20");
+      writeFileSync(file, LOG.join("\n"));
+      const without = await run();
+      expect(without).toContain("$25.00 wasted");
+      expect(without).not.toContain("sum of the entries");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

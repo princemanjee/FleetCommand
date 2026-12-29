@@ -544,13 +544,15 @@ export function liveStatuses(values, { here } = {}) {
 }
 
 /** The ledger records of a spacedock per UTC day (the `activity` value), as the `{ ts }` list the Dashboard counts. */
-export function liveEvents(values, { here, sinceMs = 0 } = {}, project) {
+export function liveEvents(values, { here, sinceMs = 0, now = Date.now() } = {}, project) {
   const sd = token(project?.name);
   const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
   const v = obj(values.get("spacedocks", key(m, sd, "activity")));
   const out = [];
   for (const [day, kinds] of Object.entries(obj(v.days))) {
-    const ts = Date.parse(`${day}T12:00:00Z`);
+    // Noon of a UTC day that has begun may be tomorrow here: in the evening today's newest records were then on no day of the
+    // chart, which said "0 events" until midnight (task P30.SS2.SH2.T1). Nothing is recorded later than now.
+    const ts = Math.min(Date.parse(`${day}T12:00:00Z`), now);
     if (!Number.isFinite(ts) || ts < sinceMs) continue;
     const n = Object.values(obj(kinds)).reduce((t, x) => t + (Number(x) || 0), 0);
     // One record per day, shared by its count: a new object and date text per record ran past the runtime's limit on the
@@ -636,8 +638,8 @@ function machinesOf(values, here) {
 /**
  * `bug list --json` of each machine, from the `bugs` values: [{ fleet, ok, json: { bugs }, err, unsent, unread }]. Each bug
  * comes with the state src/bugs.ts viewOf gave it on its own machine (task P30.SS2.SH2.T2); only one put without a state has
- * it read from its Task. `unsent`: the machine never said that its bugs were sent (its watcher runs an older build), so its
- * list says nothing; `unread`: its projects whose bugs it could not read.
+ * it read from its Task. `unsent`: the machine never said that its bugs were sent, so its list says nothing; its own value (`self`)
+ * says why (readstate.js feedState: still in its first pass, or an older build). `unread`: its projects whose bugs it could not read.
  */
 export function liveBugs(values, { here } = {}) {
   const by = new Map(machinesOf(values, here).map((m) => [m, []]));
@@ -661,9 +663,9 @@ export function liveBugs(values, { here } = {}) {
       closed: status === "done" ? (t.completed ?? null) : null,
     });
   }
-  const up = (m) => obj(values.get("fleet", key(m, "_", "machine"))).reachable !== false;
-  return [...by].map(([m, bugs]) => (up(m)
-    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "", unsent: !sent.has(m), unread: sent.get(m) ?? [] }
+  const self = (m) => obj(values.get("fleet", key(m, "_", "machine")));
+  return [...by].map(([m, bugs]) => (self(m).reachable !== false
+    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "", unsent: !sent.has(m), unread: sent.get(m) ?? [], self: self(m) }
     : { fleet: fleetOf(m, here), ok: false, json: null, err: "not reachable" }));
 }
 

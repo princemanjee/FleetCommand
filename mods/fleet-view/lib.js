@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -242,10 +242,24 @@ export function coreExecArgs(command, args = [], options = {}) {
   return ["exec", "--timeout", String(secs), ...(options?.cwd ? ["--cwd", String(options.cwd)] : []), "--", String(command), ...args.map(String)];
 }
 const coreError = (r) => { try { return JSON.parse(r.stdout || r.stderr || "{}")?.error ?? null; } catch { return null; } };
+// The app's hc() takes no time limit and stops at 30 s whatever `--timeout` asks, so a longer call starts the `hc`
+// program itself, whose limit is ours to set (task P30.SS2.SH5.T14: a Merge press on a busy Mac read as refused).
+// The core's own limit ends the program first; ours is a little later, for a core that never answers.
+const HERDR_HC_MS = 30000;
+const NO_PROGRAM = /not found|no such file|cannot (start|find)|not installed/i;
+async function hcFor(argv, command) {
+  const secs = Number(argv[2]);
+  if (secs * 1000 <= HERDR_HC_MS) return hc(argv);
+  try { return await exec("hc", argv, { timeout: Math.min(600000, secs * 1000 + 5000) }); } catch (e) {
+    if (isTimeoutError(e)) throw new Error(`${command} took longer than ${secs} s and was stopped`);
+    if (NO_PROGRAM.test(String(e?.message ?? e))) return hc(argv); // never started, so asking again is safe
+    throw e;
+  }
+}
 // Runs one program through herdr-core. A program that cannot start, or runs past its limit, throws as exec does.
 export async function coreExec(command, args = [], options = {}) {
   const argv = coreExecArgs(command, args, options);
-  const r = await hc(argv);
+  const r = await hcFor(argv, command);
   if (r.code === 124 && /\[hc\] timed out/.test(r.stderr ?? "")) throw new Error(`${command} took longer than ${argv[2]} s and was stopped`);
   const e = r.code !== 0 ? coreError(r) : null;
   if (e?.kind === "spawn_failed") throw new Error(e.message || `cannot start ${command}`);
@@ -452,7 +466,7 @@ export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 /** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
-export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old || (d?.failed && !d.n) ? undefined : d?.n); };
+export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), decisionsPart(shared("mp.decisions")));
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -1252,6 +1266,43 @@ export function projectsWithoutStopped(list) {
   STOP_SEEN.src = list; STOP_SEEN.at = STOP_SEEN.ver; STOP_SEEN.out = out;
   return out;
 }
+// A machine just attached or detached here (task P30.SS2.SH4.T15): the watcher has not renewed the window's copy yet,
+// so a read back said "not attached" straight after the engine had written it. What was written stands until the copy
+// shows it, or ten minutes.
+const HELD = (globalThis.__fvAttachHeld ??= new Map()); // "slug\nmachine" -> { slug, machine, on, until }
+const HOLD_MS = 10 * 60 * 1000;
+export function holdAttach(slug, machine, on, now = Date.now()) {
+  HELD.set(`${slug}\n${machine}`, { slug, machine, on, until: now + HOLD_MS });
+}
+// The same for a pause or a resume: the header went on saying "2 working" with Pause beside it.
+const STATUS = (globalThis.__fvStatusHeld ??= new Map()); // slug -> { status, until }
+export function holdStatus(slug, status, now = Date.now()) {
+  STATUS.set(slug, { status, until: now + HOLD_MS });
+}
+function withHeldStatus(list, copy, now) {
+  if (!STATUS.size) return list;
+  for (const [k, h] of STATUS) if (now > h.until) STATUS.delete(k);
+  return arr(list).map((p) => {
+    const h = STATUS.get(p?.slug);
+    if (!h) return p;
+    if (p.status === h.status) { if (copy) STATUS.delete(p.slug); return p; }
+    return { ...p, status: h.status };
+  });
+}
+/** `list` with what is held laid over it. `copy`: the list is the live copy's own, which ends a hold once it agrees. */
+export function withHeldAttach(list, copy = false, now = Date.now()) {
+  if (!HELD.size) return withHeldStatus(list, copy, now);
+  for (const [k, h] of HELD) if (now > h.until) HELD.delete(k);
+  return withHeldStatus(list, copy, now).map((p) => {
+    let machines = arr(p?.machines);
+    for (const [k, h] of HELD) {
+      if (h.slug !== p?.slug) continue;
+      if (machines.includes(h.machine) === h.on) { if (copy) HELD.delete(k); continue; }
+      machines = h.on ? [...machines, h.machine] : machines.filter((m) => m !== h.machine);
+    }
+    return machines === p?.machines || (!p?.machines && !machines.length) ? p : { ...p, machines };
+  });
+}
 // An answer read after a remove that no longer lists the agent ends the hiding.
 function settleGone(v) {
   if (!GONE.size || !v) return;
@@ -1565,7 +1616,16 @@ const FROM_COPY = new Set([...STORE_PAGES, "artifacts", "limits"]);
  * Task P30.SS1.SH1.T19: nor before the window knows whether it has a copy, or before the projects are built from it. The first page
  * of a window was drawn in that moment, from an empty list ("No agent is running", "No repos are registered"), and kept it.
  */
-export function livePageWait() {
+export const livePageWait = () => (pageHasLast() ? null : livePageUnread());
+// Task P30.SS2.SH2.T4: a page that keeps its last figures is drawn from the first frame, with their time. After an update the
+// owner's window said "Reading this page…" for 33 s, while the projects were put together, with the Dashboard's figures at hand.
+const LAST_KEYS = { dashboard: "mp.dashLast", topology: "mp.topoLast", "projects-page": "mp.projectsLast" };
+function pageHasLast() {
+  if (demo()) return false;
+  try { return Boolean(shared(LAST_KEYS[view().kind] ?? "")); } catch { return false; }
+}
+/** What the page on screen still waits for, whether it has last figures to show or not: such a page starts no read before. */
+export function livePageUnread() {
   const kind = view().kind;
   if (demo() || !FROM_COPY.has(kind)) return null;
   if (liveWaiting()) return "reading";
@@ -1901,7 +1961,7 @@ export function liveRevNow() {
   return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
-export function liveProjectsNow() { return projectsWithoutStopped(liveProjectsAll()); }
+export function liveProjectsNow() { return withHeldAttach(projectsWithoutStopped(liveProjectsAll()), true); }
 function liveProjectsAll() {
   const c = LIVE.proj;
   const rev = pageRev();
@@ -1973,7 +2033,9 @@ export async function runProjectsBuild(sleep) {
       if (r.done) {
         await readyForDraws(r.value, sleep);
         LIVE.proj = { ...who, list: r.value }; noteBuilt(r.value, tasksAt); LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
-      if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
+      // A short step: the next one in the same slice. It was 25 ms, and with a long step after it a slice took 73 ms on the
+      // owner's Mac: over the limit, which ends the build and costs 5 s before it goes on (task P30.SS2.SH2.T4).
+      if (Date.now() - sliceAt < READY_SLICE_MS) continue;
       slices++;
       await sleep(1);
       sliceAt = Date.now();
@@ -2019,6 +2081,24 @@ export function projectsBuildLost() {
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
 /** Whether the store names any project, built into the list or not yet: an empty list is then not "none" (task P30.SS1.SH1.T60). */
 export const liveHasProjects = () => LIVE.values.keys("spacedocks").some((k) => k.endsWith(".listing"));
+/**
+ * Whether any machine lists a project of this name: true, false, or null while that is not known (task P30.SS2.SH2.T1). It is
+ * known only from lists that were read: the live values once they are in and `fleet`'s machine lists some project there, else
+ * every machine's own answer. A list that failed, is late or is empty says nothing.
+ */
+export async function projectListed(fleet, name) {
+  const same = (n) => String(n ?? "").trim().toLowerCase() === String(name ?? "").trim().toLowerCase();
+  if (!String(name ?? "").trim() || demo()) return null;
+  if (liveListed() || liveUsable()) {
+    const lists = LIVE.values.entries("spacedocks").map(([k, v]) => ({ at: liveSplitKey(k), v })).filter((x) => x.at?.id === "listing");
+    if (lists.some((x) => same(x.v?.name) || same(x.at.spacedock))) return true;
+    const m = isLocalFleet(fleet) ? LIVE.here : liveToken(String(fleet));
+    return LIVE.state?.phase === "live" && liveBaseReady() && lists.some((x) => x.at.machine === m) ? false : null;
+  }
+  const groups = arr(await listSpacedockGroups().catch(() => null));
+  if (groups.some((g) => arr(g.spacedocks).some((p) => same(p.name)))) return true;
+  return groups.length && groups.every((g) => g.ok) && groups.some((g) => (isLocalFleet(fleet) ? g.local : g.fleet === fleet) && arr(g.spacedocks).length) ? false : null;
+}
 /** How the last stepwise build went: { ms, slices, longest, at }. */
 export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
 /**
@@ -2489,7 +2569,7 @@ export function machineCount(kept, stats) {
   const isOff = (m) => Boolean(!m.here && silentText(m.name)) || machineOnline(m, stats) === false;
   const online = list.filter((m) => !isOff(m));
   // Reached, and not well: counted online (T131), and said beside the count, as its own row says it (P30.SS1.SH1.T63).
-  return { list, online, offline: list.filter(isOff), degraded: online.filter((m) => m.degraded || vmHealth((stats ?? {})[m.name], m)[0] === "Degraded") };
+  return { list, online, offline: list.filter(isOff), degraded: list.filter((m) => isDegraded(machineDegraded(m) ?? m.degraded, vmHealth(m.unheard ? undefined : (stats ?? {})[m.name], m)[0])) };
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and
@@ -3884,7 +3964,8 @@ export function groupSpacedocksByFleet(spacedocks) {
 let lastListErrors = [];
 // With the local copy the lists come from it: what `screen fleet` (40 s and more) had not answered when the window opened is
 // no failure to show (message 28).
-export const spacedockListErrors = () => (liveListed() || liveUsable() ? [] : lastListErrors);
+// Nor while the made-up data is on (the tour): no list is read then, and a failure from before stood over the made-up projects.
+export const spacedockListErrors = () => (demo() || liveListed() || liveUsable() ? [] : lastListErrors);
 // Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
 // grouped by fleet in the one order every machine shows (task P10.SS1.SH1.T93).
 export async function listSpacedockGroups() {
@@ -4034,7 +4115,7 @@ export async function loadProject(slug) {
   if (S) ST.built.set(S, { machine: fleet, view });
   // One stopped from here has left the list (ticket W5); a roster member stays, with its Start button.
   out.agents = withoutStopped(out);
-  return out;
+  return withHeldAttach([out])[0];
 }
 export const loadSpacedock = loadProject;
 
@@ -4543,6 +4624,14 @@ export function copyChanged() {
   for (const w of [...COPY_WATCH]) { try { w(); } catch {} }
 }
 /**
+ * The made-up data on or off (the tour, the palette). The side list is read again at once: nothing told it, and the tour stood
+ * beside the owner's own projects until its next timer (task P30.SS2.SH2.T1).
+ */
+export function setDemo(on) {
+  setShared("mp.demo", Boolean(on));
+  for (const w of [...COPY_WATCH]) if (w.key === "sidebar") { try { w(true); } catch {} }
+}
+/**
  * Task P30.SS1.SH1.T64: the projects and machines a screen last read, kept for the window's life. A switch of the look makes every
  * screen anew: the side panel then listed no project and the bar said "No project" until its own first read came through.
  */
@@ -4561,7 +4650,6 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   // the same screen starts: the fleet-view and LCARS layouts each keep their own copy of a screen alive, and
   // the copy started last took every other copy's loop, so the LCARS status bar kept "0 agents" (task 154).
   // Reads come from the shared store, so a second copy starts no program.
-  void key;
   const alive = isCurrentBuild;
   let last = null, lastAt = 0;
   // Plan task 157: a reload reads the store, which starts no program while the window is hidden, so a
@@ -4591,7 +4679,9 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
   // first copy said "Updating…" for good).
   let poke = null, pending = false, copied = false; // a wake before the loop waits is kept, not lost
-  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; copied = true; const p = poke; poke = null; if (p) p(); else pending = true; };
+  let hurry = false, rush = null; // woken with `now`: it waits neither for the pause between two reads nor for one still running
+  const wake = function wake(now) { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; copied = true; if (now === true) { hurry = true; rush?.(); } const p = poke; poke = null; if (p) p(); else pending = true; };
+  wake.key = key;
   COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
@@ -4600,14 +4690,16 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
       pending = false;
       try { await Promise.race([herdrChanged(), woke]); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
-      await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
+      if (!hurry) await Promise.race([cx.sleep(Math.max(300, 1500 - (Date.now() - at))), new Promise((resolve) => { rush = resolve; })]);
       if (!alive()) return;
       // A reload still running read the copy as it was: the change waits for it, or go() below would drop it (the side
       // panel then listed no agents until its timer, backed off to minutes).
-      while (last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) {
+      while (!hurry && last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) {
         await cx.sleep(200);
         if (!alive()) return;
       }
+      if (hurry) last = null; // what the one still running finds is of the other data, and the side list drops it
+      hurry = false;
       at = Date.now();
       // Task P30.SS1.SH1.T74: the owner reads this window while he types in another. What came into the copy is in memory, so it
       // is drawn then too; the answers of programs are kept, so none is started for it.

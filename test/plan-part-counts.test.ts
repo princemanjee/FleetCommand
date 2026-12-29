@@ -538,6 +538,28 @@ describe("the other screens", () => {
     }
   });
 
+  // Task P30.SS2.SH3.T1: a Commander listed before any copy was read was forgotten, and Projects said 1 works where 2 did.
+  test("a change of who works, seen before any copy is read, still works the cards out later", async () => {
+    await partOnScreen();
+    const pv = await import(mod("projectsview.js"));
+    const P = pv.projectsPage();
+    for (const m of Object.values(P.data)) if (m instanceof Map) m.clear();
+    Object.assign(P, {
+      rows: [],
+      counts: {},
+      crew: "before",
+      at: Date.now(),
+      liveRev: lib.liveRevNow(),
+    });
+    drawnText(() => pv.projectsView({}, t, cx));
+    expect(P.crew).toBe("before"); // nothing to work out from yet: not forgotten
+    P.data.fulls.set("x", { full: null, have: false });
+    const was = P.computes;
+    drawnText(() => pv.projectsView({}, t, cx));
+    for (let i = 0; i < 100 && P.computes === was; i++) await sleep(10);
+    expect(P.computes).toBeGreaterThan(was);
+  });
+
   // The pictures of 25 Dec: "610 of 649 done" of a project drawn from its summary, 0.2 s before "1413 of 1452".
   test("a Projects card drawn from the summary is never counted from the summary's few rows, not even at first", async () => {
     mock.setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));

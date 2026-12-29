@@ -13,27 +13,9 @@
   },
   {
     "page": "frame",
-    "part": "slides",
-    "text": "the side list's slide stopped before its end, between folded and open",
-    "task": "P30.SS2.SH4.T14"
-  },
-  {
-    "page": "frame",
     "part": "draws",
     "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
     "task": "P30.SS2.SH2.T5"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-pause\" (\"Pause spacedock\" in the header) was pressed: nothing changed on the header",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "frame",
-    "part": "status",
-    "text": "\"mp-sb-wait\" (\"1 waiting for orders\" in the bottom bar) was pressed: \"cmd-docs-1\" is not shown after the press",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "frame",
@@ -45,42 +27,6 @@
     "page": "frame",
     "part": "sidebar",
     "text": "\"mp-tr-chev-p:demo-*\" (The arrow before a made-up project of the tour) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-min\" (The button \"MIN\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-max\" (The button \"MAX\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-close\" (The button \"CLOSE\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-min\" (The yellow dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-max\" (The green dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-close\" (The red dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
   },
   {
@@ -115,18 +61,6 @@
   },
   {
     "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps the snippet) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps a new Task, with a title) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-c-qr-*\" (\"Reject\" under a question in the chat) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -148,18 +82,6 @@
     "part": "sidebar",
     "text": "\"mp-tr-p:*/agents/ended\" (\"Ended\" under a project) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "dashboard",
-    "part": "view dashboard",
-    "text": "the page shows no words after 3 seconds (grey bars)",
-    "task": "P30.SS2.SH2.T4"
-  },
-  {
-    "page": "dashboard",
-    "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "dashboard",
@@ -320,12 +242,6 @@
   {
     "page": "dashboard",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"# blocked · # in review · # backlog · read #\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
     "task": "P30.SS2.SH3.T3"
   },
@@ -352,24 +268,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "projects",
@@ -412,12 +310,6 @@
     "part": "view project/overview",
     "text": "a number in the page (project/overview) with no expected value: \"#m #s\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#-#-# to #-#-# · # requests\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-overview",
@@ -626,12 +518,6 @@
   {
     "page": "project-tasks",
     "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-tasks",
-    "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -721,12 +607,6 @@
   },
   {
     "page": "project-agents",
-    "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-agents",
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
     "task": "P30.SS2.SH3.T3"
@@ -784,30 +664,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "agent",
-    "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
   },
   {
     "page": "agent",
@@ -996,36 +852,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "plan-map",
     "part": "view artifacts/map",
     "text": "a number in the page (artifacts/map) with no expected value: \"Assimilation\" \"#/#\"",
@@ -1068,24 +894,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "templates",
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
@@ -1094,25 +902,7 @@
   {
     "page": "templates",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"lieutenant · opencode · omniroute/local-coder · low\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "templates",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "limits",
-    "part": "view limits",
-    "text": "a number in the page (limits) with no expected value: \"# running of #\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "limits",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
     "task": "P30.SS2.SH1.T14"
   },
   {
@@ -1200,30 +990,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "topology",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "shipslog",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -1272,12 +1038,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "decisions",
-    "part": "form",
-    "text": "\"mp-f-ok\" (\"Record decision\" for a decision of the second machine, with own words) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "bugs",
     "part": "view bugs",
     "text": "a number in the page (bugs) with no expected value: \"B1\"",
@@ -1294,18 +1054,6 @@
     "part": "view bugs",
     "text": "a number in the page (bugs) with no expected value: \"sample-shop\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "assimilations",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
   },
   {
     "page": "machines",
@@ -1330,12 +1078,6 @@
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine",
-    "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
   },
   {
     "page": "machine",
@@ -1398,58 +1140,10 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "machine-services",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 2, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look)",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "machine-access",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-access",
-    "part": "view",
-    "text": "\"mp-vm-p-*\" (A project of the other machine) was pressed: nothing changed on the view",
-    "task": "P30.SS2.SH4.T15"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# cloud agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# local agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# running now of #\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "spend",
@@ -1486,12 +1180,6 @@
     "part": "chat",
     "text": "a number in the chat with no expected value: \"P1\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "dashboard@plain",
@@ -1684,24 +1372,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects@plain",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@plain",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@plain",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "projects@plain",
@@ -1904,12 +1574,6 @@
   {
     "page": "project-tasks@plain",
     "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-tasks@plain",
-    "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -2000,12 +1664,6 @@
   {
     "page": "project-agents@plain",
     "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -2056,12 +1714,6 @@
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "agent@plain",
-    "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
   },
   {
     "page": "agent@plain",
@@ -2294,20 +1946,8 @@
   {
     "page": "templates@plain",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"lieutenant · opencode · omniroute/local-coder · low\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "templates@plain",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "limits@plain",
-    "part": "view limits",
-    "text": "a number in the page (limits) with no expected value: \"# running of #\"",
-    "task": "P30.SS2.SH1.T11"
   },
   {
     "page": "map@plain",
@@ -2394,24 +2034,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "topology@plain",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox@plain",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "shipslog@plain",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog@plain",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -2478,18 +2100,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "assimilations@plain",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations@plain",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
     "page": "machines@plain",
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: \"# working · sample-pc · core: connected\"",
@@ -2512,12 +2122,6 @@
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
   },
   {
     "page": "machine@plain",
@@ -2580,39 +2184,9 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "machine-services@plain",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services@plain",
-    "part": "view",
-    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "machine-access@plain",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# cloud agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# local agents\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@plain",
-    "part": "view vm/settings",
-    "text": "a number in the page (vm/settings) with no expected value: \"# running now of #\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -2644,12 +2218,6 @@
     "part": "chat",
     "text": "a text is cut off in the picture, only its beginning is shown: \"P1.2.1\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "dashboard@dark",
@@ -2857,24 +2425,6 @@
   },
   {
     "page": "projects@dark",
-    "part": "header",
-    "text": "projects by what they wait on, in the header: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@dark",
-    "part": "view projects-page",
-    "text": "with a Commander working: the window says 1, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@dark",
-    "part": "view projects-page",
-    "text": "sample-site, *, *, *, All Tasks: the window says 0, and the made-up fleet has 2",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "projects@dark",
     "part": "view projects-page",
     "text": "a number in the page (projects-page) with no expected value: \"# of #\"",
     "task": "P30.SS2.SH1.T11"
@@ -3074,12 +2624,6 @@
   {
     "page": "project-tasks@dark",
     "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-tasks@dark",
-    "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -3170,12 +2714,6 @@
   {
     "page": "project-agents@dark",
     "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -3226,12 +2764,6 @@
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "agent@dark",
-    "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
   },
   {
     "page": "agent@dark",
@@ -3474,18 +3006,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "limits@dark",
-    "part": "view limits",
-    "text": "a draw of the page (limits) was cut off: it uses a field that was released, and a red bar says so",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "limits@dark",
-    "part": "view",
-    "text": "the page asked for is limits, and the window shows another",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "map@dark",
     "part": "header",
     "text": "a number in the header with no expected value: \"# working · # waiting for orders · # waiting on you\"",
@@ -3570,24 +3090,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "topology@dark",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "mailbox@dark",
-    "part": "view mailbox",
-    "text": "All open: the window says 2, and the made-up fleet has 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "shipslog@dark",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog@dark",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -3654,18 +3156,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "assimilations@dark",
-    "part": "view assimilations",
-    "text": "the page (assimilations) says \"No Assimilation yet. New Assimilation starts one: the programs to study, what to understand and, if you want it built, the outcome.\", and the throwaway fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
-    "page": "assimilations@dark",
-    "part": "view assimilations",
-    "text": "Assimilations, in the page: the window says 0, and the made-up fleet has 1",
-    "task": "P30.SS2.SH2.T1"
-  },
-  {
     "page": "machines@dark",
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: \"# working · sample-pc · core: connected\"",
@@ -3688,12 +3178,6 @@
     "part": "view machines",
     "text": "a number in the page (machines) with no expected value: the row \"sample-pc · core: connected · * · {percent}% · {percent}% · {percent}%\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
   },
   {
     "page": "machine@dark",
@@ -3756,34 +3240,10 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "machine-services@dark",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services@dark",
-    "part": "view",
-    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "machine-access@dark",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-settings@dark",
-    "part": "view vm/settings",
-    "text": "a draw of the page (vm/settings) was cut off: it uses a field that was released, and a red bar says so",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "machine-settings@dark",
-    "part": "view",
-    "text": "the page asked for is vm/settings, and the window shows another",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "spend@dark",

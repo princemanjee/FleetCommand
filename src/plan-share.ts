@@ -73,6 +73,7 @@ import {
 import {
   type Plan,
   PlanError,
+  type PlanItem,
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
@@ -361,11 +362,22 @@ function withLocalEdits(
       if (m === undefined || m.level !== i.level || other(i.id)) return i;
       const out = withNewerEdits(i, m);
       const mark = laterMark(out.authorized, m.authorized);
-      return stable(mark) === stable(out.authorized)
-        ? out
-        : { ...out, authorized: mark };
+      return withLaterGo(
+        stable(mark) === stable(out.authorized)
+          ? out
+          : { ...out, authorized: mark },
+        m.go,
+      );
     }),
   };
+}
+
+/** `i` with the later of its own press of Start work and `go` (task P30.SS2.SH1.T18). */
+function withLaterGo(i: PlanItem, go: PlanItem["go"]): PlanItem {
+  const later = laterMark(i.go, go);
+  return later === undefined || stable(later) === stable(i.go)
+    ? i
+    : { ...i, go: later };
 }
 
 export function thisMachine(): string {
@@ -467,7 +479,21 @@ export function incoming(
     shared,
     { ...opts, oursName: "this machine", theirsName: "the shared plan" },
   );
-  const plan = stripConflicts(merge.plan);
+  const merged = stripConflicts(merge.plan);
+  // Where both copies changed a press of Start work, the later one stands, as for a Task's own mark.
+  const presses = new Map(
+    [...local.items, ...shared.items].flatMap((i) =>
+      i.go === undefined ? [] : [[i.id, [] as PlanItem["go"][]] as const],
+    ),
+  );
+  for (const i of [...local.items, ...shared.items])
+    presses.get(i.id)?.push(i.go);
+  const plan: Plan = {
+    ...merged,
+    items: merged.items.map((i) =>
+      (presses.get(i.id) ?? []).reduce(withLaterGo, i),
+    ),
+  };
   const problems = validatePlan(plan);
   if (problems.length > 0)
     throw new PlanError(
@@ -496,6 +522,23 @@ export function mergeDriverCommand(): string {
   return `${program} plan merge-driver %O %A %B`;
 }
 
+const DRIVERS_READ = [
+  "config",
+  "--local",
+  "--get-regexp",
+  "^merge\\..*\\.driver$",
+];
+const unmergedRead = () => [
+  "ls-files",
+  "-u",
+  "--",
+  OLD_PLAN_REL,
+  SHARED_PLAN_REL,
+];
+
+/** The first questions a plan's sync asks git, for a reader of many projects to ask side by side (P30.SS1.SH1.T125). */
+export const planShareReads = (): string[][] => [unmergedRead(), DRIVERS_READ];
+
 /** Name the merge driver for git in this checkout (config) and in the repository (`.fleet-plan/.gitattributes`). */
 export function ensureMergeDriver(root: string): void {
   for (const { dir, name } of MERGE_DRIVERS) {
@@ -508,12 +551,7 @@ export function ensureMergeDriver(root: string): void {
   if (driverDone.has(root)) return;
   driverDone.add(root);
   // Read once for every driver: a git start is slow on Windows, and bearings does this in each project.
-  const read = runGitHidden(root, [
-    "config",
-    "--local",
-    "--get-regexp",
-    "^merge\\..*\\.driver$",
-  ]);
+  const read = runGitHidden(root, DRIVERS_READ);
   const have = new Map(
     read.out.split(/\r?\n/).map((line) => {
       const [key = "", ...value] = line.split(" ");
@@ -744,13 +782,7 @@ export async function finishUnmergedPlan(
   o: { machine?: string; now?: string } = {},
 ): Promise<string | undefined> {
   // Asked once for both files first: nearly every time neither is unmerged, and a git start is slow on Windows.
-  const unmerged = runGitHidden(root, [
-    "ls-files",
-    "-u",
-    "--",
-    OLD_PLAN_REL,
-    SHARED_PLAN_REL,
-  ]);
+  const unmerged = runGitHidden(root, unmergedRead());
   if (unmerged.code !== 0 || unmerged.out === "") return undefined;
   // The file older builds know first: what one of them changed is then taken in with the shared plan.
   let line: string | undefined;

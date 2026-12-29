@@ -16,21 +16,22 @@ import { pause,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, agentStopping, saidStopped, stoppingButton, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
+  agentMachine, machineChip, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
+import { readState, stateText as readText } from "./readstate.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
-import { vmView, machinesOverview, msInput } from "./vmview.js";
+import { vmView, machinesOverview, msInput, degradedReason } from "./vmview.js";
 import { servicesOverview } from "./servicesview.js";
 import { loadSecretRequests } from "./secretrequests.js";
 import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "./secrets.js";
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
-import { decisionsView, loadDecisions } from "./decisions.js";
+import { decisionsView, loadDecisions, decisionsWaiting } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
-import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
+import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
@@ -44,8 +45,8 @@ import { projectsView, planGateLine } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
-import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens } from "./activity.js";
-import { usageCard as actUsageCard, KIND } from "./activityview.js";
+import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
+import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
@@ -87,7 +88,31 @@ function clamp2(text, cpl) {
 // Keyboard state lives outside the instance (focus handles and row closures can't be carried over by
 // Herdr's in-place reload, which keeps instance fields): one entry per copy, rebuilt lazily.
 const KBS = new WeakMap();
+// What an agent's page says of its agent (task P30.SS2.SH2.T1): "Stopped", "Ended" and "No task in progress" only once the crew and its
+// project's plan were read; a page opened before said them of an agent at work.
+const READING_AGENT = "Reading what this agent does…";
+const agentsRead = () => demo() || everyPageRead();
+const agentWord = (p, a, live) => (live || agentsRead() ? stateText(p, a, live) : "Reading…");
+/**
+ * Whether a round over this computer's session logs ended (activity.js), whatever it found. A change of look clears the
+ * round's error and the next round comes a minute later, so a round that began and is not running counts too.
+ */
+const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err || (x?.startAt && !x.busy)); };
+/** Why the session logs are not known, or "" once a round worked. */
+const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
+/** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
+const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
+// Task P30.SS1.SH1.T93: what the Overview says under "Needs you". `waits` holds the `prompts` among the decisions.
+export function needsSub(waits, prompts, needs) {
+  const say = (n, word) => (n > 0 ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
+  return [say(waits - prompts, "decision"), say(prompts, "permission prompt")].filter(Boolean).join(" · ") || (needs ? "open mailbox" : null);
+}
+// A machine whose figures were not read is written as a fault only when it is not Online, Reachable or being checked (T93).
+export const machineFault = (st, label) => Boolean(st && !st.ok && !["Online", "Reachable", "Checking"].includes(label));
+// The First Mate's space with no page to show, once its read ended: it stood as an empty loading page (T93).
+export const firstMateNote = (slug, loaded) => (loaded && isFirstMateSpace(slug)
+  ? "No agent of the First Mate's space is listed in this window. The chat is the First Mate's conversation." : null);
 
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
 export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
@@ -212,10 +237,18 @@ export class Workspace {
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
       if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      if (v.kind === "assimilations") cx.spawn((cx) => primeAssimilations(cx));
       // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
       await livePageRead(cx);
       if (gone()) return;
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
+      // Assimilations needs neither the machines nor the projects: it is drawn before their programs answer, says itself
+      // that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
+      if (v.kind === "assimilations") {
+        if (liveUsable()) await loadAssimilations(); // memory only
+        this.loadedKey = key;
+        cx.notify();
+      }
+      const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
@@ -281,7 +314,10 @@ export class Workspace {
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
       if (v.kind === "shipslog") await loadShipsLog();
-      if (v.kind === "assimilations") { await loadAssimilations(); if (v.id) await loadAssimilation(v.id); }
+      if (v.kind === "assimilations") {
+        await loadAssimilations();
+        if (v.id) await loadAssimilation(v.id);
+      }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
       if (v.kind === "bugs") await loadBugs();
       if (gone()) return;
@@ -542,6 +578,8 @@ export class Workspace {
       if (known) { p = liveNewest(known); v = { ...v, slug: p.slug }; }
     }
     if (!p || p.slug !== v.slug) {
+      const note = firstMateNote(v.slug, this.loadedKey === this.key(v));
+      if (note) return emptyLine(t, "mp-fm-space-none", note, null);
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
       return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);
     }
@@ -601,11 +639,14 @@ export class Workspace {
   // One stat strip (Vercel / Linear project header): cells split by 1px dividers inside a single
   // bordered panel — label 11px dim, value 20px tabular, an optional colored note. No icon tiles.
   kpi(t, id, iconName, color, value, label, sub) {
-    return v_flex().id(id).flex_1().min_w(0).h(56).px(T.pad.card).justify_center().gap(T.sp.xxs)
+    // "1 permission prompt" is longer than a narrow cell: it wraps, and is never cut (task P30.SS1.SH1.T93).
+    const wraps = String(sub ?? "").includes("permission");
+    return v_flex().id(id).flex_1().min_w(0).min_h(56).px(T.pad.card).justify_center().gap(T.sp.xxs)
       .child(div().text_size(T.text.xs).text_color(t.muted).truncate().child(label))
       .child(h_flex().gap(T.sp.md).items_baseline()
-        .child(div().text_size(T.text.xl).font_semibold().line_height(`${T.lh.base}px`).text_color(value ? t.foreground : t.dim).child(String(value)))
-        .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color).truncate().child(sub))));
+        .child(div().flex_none().text_size(T.text.xl).font_semibold().line_height(`${T.lh.base}px`).text_color(value ? t.foreground : t.dim).child(String(value)))
+        .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color)
+          .when(wraps, (e) => e.flex_1().line_height(`${T.lh.xs}px`)).when(!wraps, (e) => e.truncate()).child(sub))));
   }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
@@ -617,6 +658,7 @@ export class Workspace {
     done = planDone(p, done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
+    const prompts = waits ? Math.min(waits, decisionsWaiting().groups.find((g) => g.ps.some((x) => x.slug === p.slug))?.prompts ?? 0) : 0;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", open === "…" ? (planStopped() ? "not all here" : "reading") : planOld(p) ? planOld(p) : review ? `${review} in review` : null),
@@ -624,7 +666,7 @@ export class Workspace {
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked && blocked !== "…" ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),
       // "Needs you": open Mailbox items for this project; click → Mailbox.
-      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", waits ? `${waits} decision${waits === 1 ? "" : "s"}` : needs ? "open mailbox" : null)
+      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", needsSub(waits, prompts, needs))
         .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { if (waits && waits === needs) setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); else openMailbox(); showCenter("mp-view"); }),
     ];
     // Six cells in one row; two rows of three when narrow. Dividers, not boxes.
@@ -756,7 +798,8 @@ export class Workspace {
     // The machine a spacedock lives on: this machine for this fleet's spacedocks, the Sector for another fleet's.
     const lives = !p.herdr && !p.fm && (isLocalFleet(p.fleet) ? Boolean(m?.here) : p.fleet === n);
     const attached = p.herdr || p.machines.includes(n);
-    const sub = st && !st.ok ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
+    const fault = machineFault(st, label);
+    const sub = fault ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
     return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
@@ -765,7 +808,7 @@ export class Workspace {
         .child(h_flex().gap(T.sp.xs).items_center().min_w(0)
           .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(n))
           .child(machineChip(t, m?.here ? null : n)))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(st && !st.ok ? BAD : t.muted).truncate().child(sub)))
+        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).truncate().child(sub)))
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
@@ -810,6 +853,7 @@ export class Workspace {
   // full-width sections on one left edge: Now (task, action, queue), Machine access, Recent activity (runs).
   agentPage(t, p, name, cx) {
     const a = p.agents.find((x) => x.name === name);
+    if (!a && !agentsRead()) return emptyLine(t, "mp-ag-reading", READING_AGENT);
     if (!a) return emptyLine(t, "mp-ag-gone", `${name} is not in ${p.name} any more.`, ["Open Agents", () => setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" })]);
     const f = agentFacts(this, p, a);
     const live = f.live;
@@ -817,10 +861,10 @@ export class Workspace {
     const ref = p.loose ? { kind: "loose", slug: p.slug, label: name } : { kind: "agent", slug: p.slug, name };
     // Editable access state (kept while the page is open; saved on every change). Loose agents: every machine
     // is listed; switching one on attaches it to the agent's own project.
-    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${this.machines.map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
+    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${machinesNow(this.machines).map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
     if (this.accessFor !== accessKey) {
       this.accessFor = accessKey;
-      this.agentAccess = agentMachineAccess(p, a, live, this.machines);
+      this.agentAccess = agentMachineAccess(p, a, live, machinesNow(this.machines));
     }
     // A scripted switch flip (palette access-flip:<spacedock>/<agent>/<machine>[/sudo]) runs once, as a click does.
     // cx comes from projectView (render); without it the flip waits for a render that has one.
@@ -891,20 +935,23 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(pill(t, stateText(p, a, live), live ? statusColor(t, live.status) : t.dim))
+            .child(pill(t, agentWord(p, a, live), live ? statusColor(t, live.status) : t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
           .child(h_flex().min_w(0).gap(T.sp.sm).items_center()
             .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
-            .child(tagChips(t, agentTags(a, live), { size: T.text.sm }))
-            .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`${f.engine}${a.role ? " · " + a.role : ""}`))
+            .child(tagChips(t, shownTags(p.slug, a, live), { size: T.text.sm }))
+            .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)// Also the name its terminal goes by, where that is another: the bars and the side list call it so (T93).
+            .child(`${f.engine}${a.role ? " · " + a.role : ""}${live?.name && live.name !== name ? " · " + live.name : ""}`))
             .child(badge))))
       .child(actions);
 
     // ---- property strip: every cell the same height, label above value.
-    const tk = actTokens(p.slug, name);
-    const sum = (v) => v[0] + v[1] + v[2] + v[3];
+    const tk = actTokens(p.slug, name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    // "none" only after a read that worked: a round that failed leaves them unknown.
+    const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
+    const sum =(v) => v[0] + v[1] + v[2] + v[3];
     const autoOn = p.loose ? a.autorestart === true : a.autorestart !== false;
     const cell = (id, label, content, tip, grow = true) => {
       let el = v_flex().id(id).min_w(0).h(60).px(T.pad.card).justify_center().gap(T.sp.xs)
@@ -930,12 +977,12 @@ export class Workspace {
         }))
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
-      cell("mp-ag-p-model", "Model", f.model || f.engine, `${f.engine}${f.model ? " · " + f.model : ""}`),
-      cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${!p.loose && f.allMachines ? " (all)" : ""}` : "None",
+      cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
+      cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : "–",
-        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : "No sessions recorded yet"),
-      cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokGood ? "none" : tokRead ? "not read" : "…",
+        tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokGood ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
+      cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "none", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
     const per = W >= 1000 ? 6 : 3;
     const stripRows = [];
@@ -974,12 +1021,14 @@ export class Workspace {
         .child(div().flex_none().w(120).child(meter(t, f.cur.progress ?? 0, null, 4)))
         .child(div().flex_none().w(36).text_right().text_size(T.text.xs).text_color(t.muted).child(`${f.cur.progress ?? 0}%`))
       : h_flex().w_full().h(T.h.rowTall).px(T.pad.card).items_center().text_size(T.text.sm).text_color(t.dim)
-        .child(p.loose ? (live ? "Talking with you in the chat." : `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.`) : live ? f.task || "No task in progress." : `${stateText(p, { ...f.a, name }, live)} · no task in progress.`);
+        .child(isFirstMate(a) && live ? "The First Mate takes its orders from you and works no Task."
+          : p.loose ? (live ? "Talking with you in the chat." : agentsRead() ? `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.` : READING_AGENT)
+            : live ? f.task || agentNoTask(p, a) : agentsRead() ? `${stateText(p, { ...f.a, name }, live)} · no task in progress.` : READING_AGENT);
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : stateText(p, { ...f.a, name }, live)))
-      .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
+        .child(f.now ? f.now.text : f.last?.text ? `${agentWord(p, { ...f.a, name }, live)} · last: ${f.last.text}` : agentWord(p, { ...f.a, name }, live)))
+      .when(Boolean(f.now?.t ?? f.last?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now?.t ?? f.last.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
     return v_flex().w_full()
@@ -1010,10 +1059,13 @@ export class Workspace {
       const x = acc[n];
       const m = machines.find((y) => y.name === n);
       const [label, color] = vmHealth(stats[n], m);
+      const why = label === "Degraded" ? degradedReason(stats[n], m) : "";
       const sudoAvail = Boolean(m?.sudo);
       return h_flex().id(`mp-ag-acc-${i}`).h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center()
         .child(tile(n, { kind: "vm", size: 16, radius: 4 }))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(x.on ? t.foreground : t.muted).child(n))
+        .when(Boolean(why), (e) => e.child(h_flex().id(`mp-ag-acc-why-${i}`).flex_1().min_w(0).tooltip(why)
+          .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(WARN).child(why))))
         .child(h_flex().flex_none().w(110).gap(T.sp.sm).items_center().child(div().size(T.dot).rounded_full().bg(color)).child(div().text_size(T.text.xs).text_color(t.dim).child(label)))
         .child(h_flex().flex_none().w(52).justify_center()
           .child(switchEl(t, `mp-ag-acc-on-${i}`, x.on, (cx) => { x.on = !x.on; if (!x.on) x.sudo = false; save(cx); cx.notify(); })))
@@ -1024,13 +1076,15 @@ export class Workspace {
 
   // Recent activity: the agent's last 5 runs; "All runs" opens the project's Activity filtered to it.
   agentRuns(t, p, name) {
-    const runs = projectRuns(this, p, name);
+    // Either of the First Mate's names: its steps and its messages may carry different ones.
+    const names = namesOfAgent(p.agents.find((x) => x.name === name) ?? { name }).map((n) => n.toLowerCase());
+    const runs = projectRuns(this, p, null).filter((r) => (r.names ?? [r.a]).some((n) => names.includes(String(n).toLowerCase())));
     return v_flex().w_full()
-      .child(section(t, "Recent activity", { count: runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : null,
+      .child(section(t, "Recent activity", { count: runs.length > 5 ? `5 latest of ${runs.length} runs` : runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : null,
         right: runs.length ? h_flex().id("mp-ag-runs-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openProjectActivity(this, p.slug, { agent: name }); cx.notify(); })
           .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).child("All runs")).child(iconEl("chevron-right", t.accent, 11)) : null }))
       .child(card(t, "mp-ag-runs").p(T.sp.xs)
-        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", "No activity yet.")))
+        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", this.eventsOf !== p.slug && !demo() ? "Reading the activity…" : chatUnread(p.slug) ?? "No activity yet.")))
         .children(runList(this, t, p, runs.slice(0, 5), { showAgent: false, idp: "mp-ag-run" })));
   }
 
@@ -1407,7 +1461,7 @@ export class Workspace {
       const shown = items.slice(0, cap);
       return v_flex().id(`mp-col-${s}`).flex_none().w(colW).min_w(0).gap(dense ? 4 : 6)
         .child(colHead(s, total))
-        .when(total === 0, (el) => el.child(div().h(T.h.row).px(T.sp.xs).pt(T.sp.sm).text_size(T.text.xs).text_color(t.dim).child(filtered ? "No matches" : "—")))
+        .when(total === 0, (el) => el.child(div().h(T.h.row).px(T.sp.xs).pt(T.sp.sm).text_size(T.text.xs).text_color(t.dim).child(filtered ? "No matches" : "none")))
         .children(shown.map((x) => this.navMark(card_(x), { key: `t:${x.id}`, col: ci, open: () => openTaskPanel(p.slug, x.id), ref: { kind: "task", slug: p.slug, id: x.id } }, true)))
         .when(total > cap, (el) => el.child(more(`mp-col-more-${s}`, `+${total - cap} more`, () => { this.colShow[s] = cap + 30; })))
         .when(cap > COL_SHOW && total > COL_SHOW, (el) => el.child(more(`mp-col-less-${s}`, "Show less", () => { delete this.colShow[s]; })));

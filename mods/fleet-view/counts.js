@@ -6,7 +6,19 @@
 export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
 // A decision kept in the plan (its item carries `hold`, or `held` in the live values) is no Task: 630 of them made the
 // Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
-export const isDecision = (x) => x?.hold != null || Boolean(x?.held);
+// A Task (id ending .T7) that carries an answered hold is still a Task: 464 of them were left out of Plan, Epics and Artifacts
+// (694 where the Tasks board said 1,158; task P30.SS2.SH3.T1). A decision's own id ends .D<n>.
+export const isDecision = (x) => (x?.hold != null || Boolean(x?.held)) && !((x?.hold?.state ?? x?.held) !== "open" && /\.T\d+$/.test(String(x?.id ?? "")));
+/** Degraded: a machine with a reason, or one whose row says so. The one rule for every page (task P30.SS2.SH3.T1). */
+export const isDegraded = (reason, health) => Boolean(reason) || health === "Degraded";
+/** The decisions' part of "Needs you" (shared "mp.decisions"): undefined while it is old, or failed with none found. */
+export const decisionsPart = (d) => (d?.old || (d?.failed && !d.n) ? undefined : d?.n);
+/** The Bugs header: one being fixed is not said to be open. */
+export function bugsSummary(rows) {
+  const of = (state) => rows.filter((b) => b.state === state).length;
+  const fixing = of("fixing");
+  return `${of("open")} open${fixing ? `, ${fixing} being fixed` : ""} · ${rows.length} reported`;
+}
 // A question that a level below the owner holds, what an agent could not establish (`fleetctl report unknown`) among them,
 // is in no count of what waits on the owner (task P29.SS2.SH1.T1), by the Decisions page's own rule. Read from a hold, from a
 // plan item that carries one, or from the item's `tasks` value.
@@ -101,6 +113,8 @@ export function boardFacts(tasks) {
   const named = new Set(), kids = new Map(), epics = [];
   for (const x of tasks) {
     f.byId.set(String(x.id), x);
+    // A decision is on the Decisions page, not the board (the Dashboard's tiles leave it out too).
+    if (isDecision(x)) continue;
     if (x.agent) named.add(x.agent);
     if (x.epic != null) { const k = String(x.epic), was = kids.get(k); if (was !== false) kids.set(k, x.status === "done"); }
     if (isEpicTask(x)) { epics.push(x); continue; }
@@ -414,11 +428,13 @@ export function placeOf(events, e) {
   return x.byId.get(e.id) ?? -1;
 }
 
+const doneIdsOf = (e) => [e.id, e.legacy, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
+/** Every mark that says event `e` is done: what isMarkedDone looks for. */
+export const markIds = (e, keys = []) => (e ? doneIdsOf(e).flatMap((id) => [id, ...keys.filter(Boolean).map((k) => `${k}:${id}`)]) : []);
 /** Whether a mailbox done Set marks event `e` done (by bare id, legacy id, thread, approvalId, hold, or `<key>:<id>`). */
 export function isMarkedDone(e, done, keys = []) {
   if (!e || !done || !done.size) return false;
-  const ids = [e.id, e.legacy, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
-  for (const id of ids) {
+  for (const id of doneIdsOf(e)) {
     if (done.has(id)) return true;
     for (const k of keys) {
       if (k && done.has(`${k}:${id}`)) return true;

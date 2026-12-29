@@ -10,8 +10,11 @@ import { dirname, join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
 
 export interface Reader {
-  /** Read these pictures: the file's path → what was read. A picture that could not be read is left out. */
-  read(files: string[]): Promise<Map<string, Read>>;
+  /**
+   * Read these pictures: the file's path → what was read. A picture that could not be read is left out. `scale` reads
+   * them at that many times their size.
+   */
+  read(files: string[], scale?: number): Promise<Map<string, Read>>;
 }
 
 /**
@@ -33,6 +36,9 @@ export function pythonsToTry(
   const own = folders.map((f) => [join(f, "FleetCommandReader", "python.exe")]);
   return [...own, ["python"], ["py", "-3"]];
 }
+
+/** The sizes of a second look (src/window-check-proof.ts secondLook). One alone read a cut text as whole now and then. */
+export const LOOK_AGAIN = [1.25, 1.5];
 
 /** The Python that has the reader's package, with the reader's file: ready to be given pictures. Or why there is none. */
 function pythonReader(): string[] | { none: string } {
@@ -84,12 +90,13 @@ export function pictureReader(dir: string): Reader | { none: string } {
 /** Reads with the program `argv`, a picture to each run of it and `many` runs at a time. */
 function readerOf(argv: string[], many: number): Reader {
   return {
-    async read(files) {
+    async read(files, scale = 1) {
+      const how = scale === 1 ? [] : ["--scale", String(scale)];
       const out = new Map<string, Read>();
       // One picture to a reader, some readers at a time: a picture is read more than once (whole and in pieces), which
       // takes some seconds, and one bad picture costs only its own.
       const one = async (file: string): Promise<string> => {
-        const p = Bun.spawn([...argv, file], {
+        const p = Bun.spawn([...argv, ...how, file], {
           stdout: "pipe",
           stderr: "ignore",
           windowsHide: true,

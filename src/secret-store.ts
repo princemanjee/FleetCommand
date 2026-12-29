@@ -24,7 +24,7 @@ import { linuxSecretBackend } from "./linux-secrets.ts";
 import { type MigrateOutcome, macSecretBackend } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import { windowsSecretBackend } from "./windows-secrets.ts";
-import { refuseRealWrite } from "./test-guard.ts";
+import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
 export const SECRET_SERVICE = "fleetctl";
@@ -79,9 +79,85 @@ export interface SecretBackend {
  * does, as on a headless Sector (gap G3).
  */
 export function osSecretBackendFor(platform: Platform): SecretBackend {
-  if (platform === "darwin") return macSecretBackend();
-  if (platform === "linux") return linuxSecretBackend();
-  return windowsSecretBackend();
+  if (platform === "darwin")
+    // A Mac's read moves a value out of the login keychain; a test fleet reads without moving.
+    return guardSystemStore(macSecretBackend(), {
+      reader: macSecretBackend({ legacy: null }),
+    });
+  return guardSystemStore(
+    platform === "linux" ? linuxSecretBackend() : windowsSecretBackend(),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// A test fleet and the system's store (task P30.SS2.SH1.T17). On 28 Dec 2026 the made-up password of a
+// whole-app check reached the real store. So the store itself refuses, whoever calls it.
+
+export const TEST_FLEET_REFUSAL =
+  "this is a test fleet, so the machine's real password store is never written to, changed or removed from";
+
+/** A fleet home in a temporary folder, or a whole-app check (FLEET_WINDOW_CHECK_SECRETS): not a real fleet. */
+export function isTestFleet(
+  homeDir: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return (
+    (env.FLEET_WINDOW_CHECK_SECRETS ?? "") !== "" || isInTempFolder(homeDir)
+  );
+}
+
+interface SystemStore extends SecretBackend {
+  /** Marks a system store; a stand-in put in its place (dev/window-check-preload.ts) has no mark. */
+  system: true;
+}
+
+const isSystemStore = (b: SecretBackend): b is SystemStore =>
+  (b as Partial<SystemStore>).system === true;
+
+/** `inner` with every write, change, removal and move refused while the fleet is a test fleet. */
+export function guardSystemStore(
+  inner: SecretBackend,
+  o: {
+    /** The fleet home in use; default: the one the environment names. */
+    home?: () => string;
+    env?: Record<string, string | undefined>;
+    /** What a test fleet reads through, where `inner`'s own read can write. */
+    reader?: SecretBackend;
+  } = {},
+): SecretBackend {
+  const testFleet = () =>
+    isTestFleet((o.home ?? (() => getFleetHome()))(), o.env ?? process.env);
+  const check = () => {
+    if (testFleet()) throw new SecretError(TEST_FLEET_REFUSAL);
+  };
+  const guarded: SystemStore = {
+    system: true,
+    async set(key, value) {
+      check();
+      await inner.set(key, value);
+    },
+    get: async (key) => (testFleet() ? (o.reader ?? inner) : inner).get(key),
+    async remove(key) {
+      check();
+      return await inner.remove(key);
+    },
+  };
+  const migrate = inner.migrate?.bind(inner);
+  if (migrate !== undefined)
+    guarded.migrate = async (key) => {
+      check();
+      return await migrate(key);
+    };
+  return guarded;
+}
+
+/**
+ * The store a command talks to. The system's store is also closed to a command whose own fleet home
+ * (`fleetHome`, which the environment may not name) is a test fleet's.
+ */
+export function backendFor(o: SecretOptions, homeDir: string): SecretBackend {
+  const b = o.backend ?? osSecretBackend;
+  return isSystemStore(b) ? guardSystemStore(b, { home: () => homeDir }) : b;
 }
 
 /** The one that talks to this machine's operating system. */
@@ -286,8 +362,9 @@ export async function storeSecret(
       `the value is longer than the OS store allows (${limit} bytes)`,
     );
   try {
-    await (o.backend ?? osSecretBackend).set(key, value);
+    await backendFor(o, homeDir).set(key, value);
   } catch (e) {
+    if (e instanceof SecretError) throw e;
     throw new SecretError(
       `the OS store refused the value: ${e instanceof Error ? e.message : String(e)}`,
     );
@@ -315,7 +392,7 @@ export async function readSecret(
   if (rec === undefined) throw new SecretError(`no secret ${name}`);
   let value: string | null;
   try {
-    value = await (o.backend ?? osSecretBackend).get(secretKey(name));
+    value = await backendFor(o, getFleetHome(o)).get(secretKey(name));
   } catch (e) {
     throw new SecretError(
       `the OS store would not give the value: ${e instanceof Error ? e.message : String(e)}`,
@@ -345,8 +422,8 @@ export async function dropSecret(
   o: SecretOptions = {},
 ): Promise<void> {
   checkSecretName(name);
-  const backend = o.backend ?? osSecretBackend;
   const homeDir = getFleetHome(o);
+  const backend = backendFor(o, homeDir);
   const records = readSecretRegistry(homeDir);
   const i = records.findIndex((r) => r.name === name);
   const removed = await backend.remove(secretKey(name));
@@ -377,7 +454,7 @@ export interface MigrateLine {
 export async function migrateSecrets(
   o: SecretOptions = {},
 ): Promise<MigrateLine[] | undefined> {
-  const backend = o.backend ?? osSecretBackend;
+  const backend = backendFor(o, getFleetHome(o));
   if (backend.migrate === undefined) return undefined;
   const lines: MigrateLine[] = [];
   for (const rec of listSecrets(o)) {
@@ -527,7 +604,7 @@ export function syncView(
 export async function namesWithoutValue(
   o: SecretOptions = {},
 ): Promise<string[]> {
-  const backend = o.backend ?? osSecretBackend;
+  const backend = backendFor(o, getFleetHome(o));
   const missing: string[] = [];
   for (const r of listSecrets(o)) {
     try {

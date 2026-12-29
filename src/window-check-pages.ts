@@ -243,11 +243,32 @@ export function pagesFor(o: {
       readings: [
         {
           what: "Assimilations, in the page",
-          find: /^(\d+) Assimilations? on every machine$/,
+          find: /^(\d+) Assimilations? on (?:every machine|the machines read)$/,
           truth: ["assimilations"],
         },
+        {
+          what: "Assimilations, in the header",
+          in: "header",
+          find: /^(\d+) on (?:every machine|the machines read)$/,
+          truth: ["assimilations"],
+        },
+        {
+          what: "Assimilations that are scanning",
+          find: /^Scanning (\d+)$/,
+          truth: ["assimilationsScanning"],
+        },
+        {
+          what: "Species of the Assimilation",
+          find: /^sample-docs · This fleet · (\d+) Species$/,
+          truth: ["assimilationSpecies"],
+        },
       ],
-      none: [{ text: /^No Assimilation yet/, truth: "assimilations" }],
+      none: [
+        {
+          text: /^No Assimilation (?:yet|on the machines read)/,
+          truth: "assimilations",
+        },
+      ],
     },
     {
       id: "machines",
@@ -332,8 +353,10 @@ export function pagesFor(o: {
     const must = MUST[p.id];
     const lines = LINES[p.id]?.map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
+    const under = UNDER_ON[p.id];
     return {
       ...p,
+      ...(under === undefined ? {} : { under: { ...p.under, ...under } }),
       ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
@@ -405,7 +428,7 @@ export interface PlanRow {
  * (`plan:epic`), the Tasks under each item and how many of them are done (`tasks:P1`, `done:P1`), the Tasks in each
  * state (`status:doing`) and each Task's number (`ref:P1.SS1.SH1.T1`). A decision is kept as a Task of its own
  * ("P1.SS1.SH1.T2.D1"); the plan's pages count the Tasks of the work, so those are counted here, and the decisions
- * apart (`plan:decision`, `status:blocked+decisions`).
+ * apart (`plan:decision`).
  */
 export function planFacts(rows: PlanRow[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -441,11 +464,9 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
   ).length;
   for (const s of ["backlog", "todo", "doing", "review", "blocked", "done"])
     out[`status:${s}`] = tasks.filter((t) => t.status === s).length;
-  out["status:blocked+decisions"] = rows.filter(
-    (r) => r.level === "task" && r.status === "blocked",
-  ).length;
   out["priority:high+"] = tasks.filter(
-    (t) => t.priority === "high" || t.priority === "urgent",
+    (t) =>
+      t.status !== "done" && (t.priority === "high" || t.priority === "urgent"),
   ).length;
   for (const r of rows) {
     if (r.id === undefined) continue;
@@ -517,8 +538,21 @@ const SINCE = [
   "estimate · {spendSources} source",
 ];
 
+/** Where the plan and the rules name the live store's row. */
+const LIVE_STORE_WORDS = [
+  /\(epic P26\)/,
+  /^the live store runs on the Mac in Docker \(.*$/,
+];
+/** A network rate: a live reading of the computer the check runs on, so it has no true value to hold it against. */
+const RATE = String.raw`[\d.]+ [KMG]?B\/s`;
+
 /** Texts of the product that hold a digit, on one page (PageSpec.fixed), by the row's id. */
 const FIXED_ON: Record<string, RegExp[]> = {
+  machine: [
+    new RegExp(`^${RATE}$`),
+    new RegExp(`^↓ ${RATE}\\s+·\\s+↑ ${RATE}$`),
+  ],
+  "machine-services": LIVE_STORE_WORDS,
   // the legend of the load colours
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
@@ -527,14 +561,39 @@ const FIXED_ON: Record<string, RegExp[]> = {
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
-  // where the plan and the rules name the live store's row
-  services: [/\(epic P26\)/, /^the live store runs on the Mac in Docker \(.*$/],
+  services: LIVE_STORE_WORDS,
   // how often the figures of a machine are read, and the kind of a key in its file's name
   settings: [/^about every 30 s$/, /^every 15 s over SSH$/, /_ed25519\b/],
 };
 
+/**
+ * The true value's name for a figure after a word, on one page (PageSpec.under), by the row's id. On the Agents table
+ * the Machines count follows "Last active": "now", or an age in minutes.
+ */
+const UNDER_ON: Record<string, Record<string, string>> = {
+  "project-agents": Object.fromEntries(
+    ["now", ...Array.from({ length: 59 }, (_, i) => `${i + 1}m`)].map((age) => [
+      `view project/agents:${age}`,
+      "agentMachines",
+    ]),
+  ),
+};
+
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  // The caps the driver wrote into the charter, and how many run by the list of agents.
+  limits: [
+    ["Claude Code", "{now:claude-code} running of {cap:claude-code}"],
+    ["opus", "{now:claude-code.opus} running of {cap:claude-code.opus}"],
+    ["sonnet", "{now:claude-code.sonnet} running of {cap:claude-code.sonnet}"],
+    ["Codex", "{now:codex} running of {cap:codex}"],
+    ["OpenCode", "{now:opencode} running of {cap:opencode}"],
+  ],
+  "machine-settings": [
+    ["{cloudHere} running now of {cloudMostHere}", "Cloud agents"],
+    ["{localHere} running now of {localMostHere}", "Local agents"],
+    ["{cloudHere} cloud agents", "{localHere} local agents"],
+  ],
   dashboard: [
     SINCE,
     [
@@ -563,11 +622,17 @@ const LINES: Record<string, string[][]> = {
     [
       "Open tasks",
       "{plan:open@all}",
-      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog · read {*}",
+      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog",
     ],
     ["To Do", "{status:todo@all}"],
     ["In Progress", "{status:doing@all}"],
-    ["Review", "{status:review@all}", "—", "Blocked", "{status:blocked@all}"],
+    [
+      "Review",
+      "{status:review@all}",
+      "none",
+      "Blocked",
+      "{status:blocked@all}",
+    ],
     [
       "{plan:open@all} on the board · {plan:open@all} open with backlog · {projects} projects",
     ],
@@ -667,7 +732,11 @@ const LINES: Record<string, string[][]> = {
     SINCE,
     ["session-log tokens", `~${usd("spendAll")}`],
     [`~${usd("spendAll")} · estimate at API list price, not what was paid`],
-    ["Spend today", "*", usd("routerToday")],
+    [
+      "Spend today",
+      "{routerDay} UTC · through StarFleet Command",
+      usd("routerToday"),
+    ],
     ["{routerRequests} requests · {routerIn} in · {routerOut} out"],
     ["P1.SS2.SH1", usd("router:P1.SS2.SH1")],
     ["P1.SS1.SH1", usd("router:P1.SS1.SH1")],
@@ -756,17 +825,14 @@ const LINES: Record<string, string[][]> = {
     ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   "project-tasks": [
-    ["Blocked", "{status:blocked+decisions}", "Waiting"],
+    // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
+    ["Blocked", "{status:blocked}", "Waiting"],
     ["High+", "{priority:high+}"],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
     ["Review", "{status:review}"],
-    [
-      "Blocked",
-      "{status:blocked+decisions}",
-      "Decision: where should the empty email be caught?",
-    ],
+    ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
     ...SAMPLE_TASKS.map(([id, title]) => [

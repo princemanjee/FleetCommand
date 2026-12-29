@@ -563,6 +563,9 @@ mock.module("gpui-base", () => ({
 // (`hc exec`, `hc file read`). Those reach the test's exec and readTextFile fakes, as a direct call would, so a
 // test reads the same on every system. `hcThrough` lists what went that way.
 export const hcThrough: string[][] = [];
+// The limits of the calls that started the `hc` program itself (task P30.SS2.SH5.T14): those are not stopped at the
+// app's own 30 s, as a call of its hc() is.
+export const hcByExec: number[] = [];
 function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
   if (args[0] === "exec") {
     hcThrough.push(args);
@@ -644,8 +647,11 @@ mock.module("websocket", () => ({
 }));
 
 mock.module("herdr", () => ({
-  exec: (command: string, args?: string[], options?: { timeout?: number }) =>
-    currentExecHandler(command, args, options),
+  exec: (command: string, args?: string[], options?: { timeout?: number }) => {
+    if (command !== "hc") return currentExecHandler(command, args, options);
+    hcByExec.push(options?.timeout ?? 30000);
+    return throughCoreFakes(args ?? []) ?? currentHcHandler(args ?? []);
+  },
   home: () => currentHome ?? homedir(),
   appHome: () => currentAppHome ?? homedir(),
   checking: () => false,

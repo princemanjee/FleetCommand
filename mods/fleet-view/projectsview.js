@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -73,9 +73,11 @@ function savedNow() {
 
 // The Commanders on a Task in one loaded spacedock, from the one list every place reads (crew.js, task P30.SS1.SH1.T63):
 // `live` those that run, `unheard` those of a machine not heard from, of which nothing says whether they run.
-function crewOn(full) {
+// `full`: what was read of the copy `c`; without it the crew's own list says who works there, once that list is read.
+function crewOn(full, c) {
+  if (!full && !crewProjects()?.length) return { live: [], unheard: [] };
   const crew = crewProjects()?.length ? crewNow() : crewNow([full]);
-  const mine = (r) => r.task && (r.p === full || r.p?.slug === full.slug);
+  const mine = (r) => r.task && (full ? r.p === full || r.p?.slug === full.slug : r.p?.fleet === c.fleet && projectKey(r.p?.name) === projectKey(c.name));
   const row = (r) => ({ task: String(r.task), name: String(r.name) });
   return { live: crew.running.filter(mine).map((r) => ({ ...row(r), state: r.state, word: r.word })), unheard: crew.away.flatMap((m) => m.rows.filter(mine).map((r) => ({ ...row(r), text: lostSays(m, r) }))) };
 }
@@ -145,9 +147,9 @@ async function dockOf(c) {
     plan: items ?? [],
     counts: plan?.counts ?? (own === "open" ? full?.counts ?? null : null),
     planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
-    part: !plan || plan.missing ? own === null : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
+    part: !plan || plan.missing ? own === null || Boolean(plan?.unread && !snapPlan) : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
-    ...(full ? crewOn(full) : { live: [], unheard: [] }),
+    ...crewOn(full, c),
     planAt: plan?.at ?? full?.planAt ?? null,
     planFrom: plan?.from ?? null,
     planGate: full?.planGate ?? base.status?.planGate ?? null,
@@ -275,12 +277,16 @@ async function liveFill() {
   for (const [k, cs] of byKey) {
     await rest();
     const sources = planSources(cs, D.home, { hostedOf: (f) => hostedCopy({ fleet: f }), reachOf: (f) => (offlineFleet(f) ? "offline" : "online") });
-    let got = null;
-    for (const c of sources) {
+    // Task P30.SS2.SH2.T1: then the copies left out there, on a container or a machine away. Their values are in memory too, and
+    // a project only they hold was called "No plan yet" with nobody asked. None is said once every copy's values say so.
+    let got = null, unread = false;
+    for (const c of [...sources, ...cs.filter((x) => !sources.includes(x))]) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
       if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      if (!p || planHolds(p) === null) unread = true;
     }
-    D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
+    const from = sources[0]?.fleet ?? cs[0]?.fleet ?? null, at = new Date().toISOString();
+    D.plans.set(k, got ?? { items: [], missing: true, unread, from, at });
   }
   for (const { fleet, list } of liveStatusesNow()) { D.statuses.set(fleet, list); D.reach.set(fleet, { reach: "in" }); D.errors.delete(`status:${fleet}`); }
   for (const b of liveBearingsNow()) if (b.ok && b.json) { D.bearings.set(b.fleet, b.json); if (!D.reach.has(b.fleet)) D.reach.set(b.fleet, { reach: "in" }); }
@@ -435,7 +441,9 @@ async function loadSlow(onPartial) {
     P.retry = false;
     if (list.length) D.listed = list;
     await publish(onPartial);
-    await Promise.all(list.filter((p) => demo() || !hostedCopy(p)).map(async (p) => {
+    // A test container is asked nothing over its connection; from the live values it is a memory read like every other. Left out
+    // there, a project it holds had no Commander at work and no word on its plan (task P30.SS2.SH2.T1).
+    await Promise.all(list.filter((p) => demo() || liveUsable() || !hostedCopy(p)).map(async (p) => {
       const [full, snap] = await Promise.all([loadProject(p.slug).catch(() => null), demo() ? true : spacedockData(p).then(Boolean, () => false)]);
       D.fulls.set(p.slug, { full, have: snap });
       await publish(onPartial);
@@ -627,12 +635,15 @@ export function projectsView(ws, t, cx) {
   const live = liveUsable();
   const due = live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
-  const waiting = liveWaiting();
-  if (waiting) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
+  // Nor before the projects are built from the copy: the saved cards stand meanwhile (task P30.SS2.SH2.T4).
+  const waiting = liveWaiting() || Boolean(livePageUnread());
+  if (waiting) { try { cx.timer.after(liveWaiting() ? 40 : 500, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
   // Who runs is known at once: the cards are worked out again from what is read, never after the slow reads below (task
   // P30.SS1.SH1.T63: a card said "Working on" a Task whose Commander had ended half a minute before).
   const sign = live && !waiting ? crewSign() : P.crew;
-  if (P.crew !== sign) { P.crew = sign; if (P.rows && D.fulls.size) cx.spawn(async (cx) => { await publish(() => cx.notify()); cx.notify(); }); }
+  // Kept as seen only once it was worked out from: a Commander listed before any copy was read was forgotten, and the page
+  // said 1 works where 2 did (task P30.SS2.SH3.T1).
+  if (P.crew !== sign && P.rows && D.fulls.size) { P.crew = sign; cx.spawn(async (cx) => { await publish(() => cx.notify()); cx.notify(); }); }
   if (due && !waiting && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
       try { await loadProjectsPage(() => cx.notify()); } catch {}

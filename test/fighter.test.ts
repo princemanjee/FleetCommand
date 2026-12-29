@@ -24,7 +24,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findShipClass, listAgents, type ShipClass } from "../src/adapters.ts";
+import {
+  CODEX_WINDOWS_REFUSAL,
+  findShipClass,
+  listAgents,
+  type ShipClass,
+} from "../src/adapters.ts";
 import { loadTemplates, toAgentTemplate } from "../src/agent-templates.ts";
 import { getBerth, listBerths } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
@@ -514,6 +519,21 @@ describe("launch checks against a scripted core", () => {
     expect(readReservations(repo, OPTS)).toEqual([]);
     expect(statusOf(repo, TG1)).toBe("backlog");
   });
+
+  test.skipIf(process.platform !== "win32")(
+    "a Codex sub-agent is not started on Windows, and the sentence says why (task P30.SS1.SH1.T134)",
+    async () => {
+      const { repo, core } = await withBerth();
+      const err = await launchFighter(
+        core.client,
+        input(repo, { shipClass: findShipClass("codex") }),
+        deps,
+      ).catch((e) => e);
+      expect(err.message).toContain(CODEX_WINDOWS_REFUSAL);
+      expect(core.calls.map((c) => c.method)).not.toContain("terminal.run");
+      expect(readReservations(repo, OPTS)).toEqual([]);
+    },
+  );
 });
 
 describe("Fighters from Lieutenant templates", () => {

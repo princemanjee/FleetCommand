@@ -104,10 +104,76 @@ describe("this computer's figures", () => {
     }, RAW);
     const bar = new status.Status();
     bar.init(cx);
-    expect(figures(bar)).toEqual(["CPU …", "RAM …", "Disk …"]);
+    expect(figures(bar)).toEqual([
+      "CPU reading…",
+      "RAM reading…",
+      "Disk reading…",
+    ]);
     expect(await until(() => bar.s?.cpu === 7, 3000)).toBe(true);
     expect(figures(bar)).toEqual(["CPU 7%", "RAM 50%", "Disk 25%"]);
     expect(fleetReads).toBe(2); // the quick asks read the store: no program of their own
+  });
+
+  // Task P30.SS2.SH3.T1: after a change of look the bar on screen is not the one made last, and its figures grew 98 s old.
+  test("go on being read by a bar another one was made after", () => {
+    const loops: { ms: number; run: (c: Any) => void; ended: boolean }[] = [];
+    const looped: Any = {
+      ...cx,
+      spawn: () => {},
+      timer: {
+        ...cx.timer,
+        every: (ms: number, run: (c: Any) => void) => {
+          const loop = { ms, run, ended: false };
+          loops.push(loop);
+          return {
+            cancel() {
+              loop.ended = true;
+            },
+          };
+        },
+      },
+    };
+    const first = new status.Status();
+    first.init(looped);
+    const mine = [...loops];
+    new status.Status().init(looped);
+    let asked = 0;
+    first.probeLocal = () => asked++;
+    for (const loop of mine.filter((l) => l.ms === 10000)) loop.run(looped);
+    expect(asked).toBe(1);
+  });
+
+  // Task P30.SS1.SH1.T93: after a change of look a bar's own read may never return, so no bar depends on another's.
+  test("a bar draws the newest figures any bar kept", () => {
+    const bar = new status.Status();
+    bar.init({ ...cx, spawn: () => {} });
+    const s = { cpu: 50, ramUsed: 1, ramTotal: 2, diskUsed: 1, diskTotal: 4 };
+    bar.s = { ...s, cpu: 7, at: Date.now() - 60_000 };
+    lib.keepLists({
+      local: {
+        s: { ...s, at: Date.now() },
+        local: { cpu: [], ram: [], disk: [] },
+      },
+    });
+    expect(figures(bar)[0]).toBe("CPU 50%");
+  });
+
+  test("the bar on screen asks itself when the kept figures are over 15 s old", () => {
+    const bar = new status.Status();
+    bar.init({ ...cx, spawn: () => {} });
+    let asked = 0;
+    bar.probeLocal = () => asked++;
+    const s = { cpu: 7, ramUsed: 1, ramTotal: 2, diskUsed: 1, diskTotal: 4 };
+    bar.localAt = Date.now() - 60_000;
+    bar.s = { ...s, at: Date.now() - 5_000 };
+    bar.freshen(cx);
+    expect(asked).toBe(0);
+    bar.s = { ...s, at: Date.now() - 16_000 };
+    bar.freshen(cx);
+    expect(asked).toBe(1);
+    bar.localAt = Date.now(); // just asked: a drawing does not ask again at once
+    bar.freshen(cx);
+    expect(asked).toBe(1);
   });
 
   test("an old figure keeps its place with its age", () => {
@@ -138,7 +204,7 @@ describe("this computer's figures", () => {
     expect(figures(bar)).toEqual(["CPU 11%", "RAM 22%", "Disk 33%"]);
   });
 
-  test("a dash is drawn only when a figure could not be read, and says why", async () => {
+  test("a figure that could not be read is left out, never a dash", async () => {
     mock.setExecHandler((_c: string, args: string[] = []) => {
       const line = args.join(" ");
       if (line.includes("fleet home")) return answer({ home: "/t9/fleet" });
@@ -152,7 +218,6 @@ describe("this computer's figures", () => {
     bar.busy = 0;
     bar.localAt = 0;
     bar.probeLocal(cx);
-    expect(await until(() => figures(bar)[0] === "CPU –", 3000)).toBe(true);
-    for (const tip of tips(bar)) expect(tip).toContain("Not read:");
+    expect(await until(() => figures(bar).length === 0, 3000)).toBe(true);
   });
 });

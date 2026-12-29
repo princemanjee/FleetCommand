@@ -86,6 +86,22 @@ describe("window check --split: the shares", () => {
     }
   });
 
+  // The Mailbox's "Approve" answers the made-up fleet's one question. In a run of three windows the arrow up in the chat came
+  // after it in the same window and found no question to mark (28 Dec 2026).
+  test("no window answers the one question before a button of the frame that needs it", () => {
+    const names = frameRules().map((r) => r.name);
+    expect(names).toContain("keys:HvChatList");
+    expect(names).toContain("mp-c-qa-*");
+    for (const n of [3, 4, 5, 6, 8]) {
+      const shares = shareOut(n, PAGES, { press: "all", faults: [] });
+      const mail = shares.find((s) => s.pages.includes("mailbox"));
+      const mine = names.slice(...(mail?.frame ?? [0, 0]));
+      expect([n, mine.includes("keys:HvChatList")]).toEqual([n, false]);
+      expect([n, mine.includes("mp-c-qa-*")]).toEqual([n, false]);
+      expect(shares.map((s) => s.n)).toEqual(shares.map((_, i) => i + 1));
+    }
+  });
+
   test("no more windows than pages, and no frame buttons where only the pages' are pressed", () => {
     const shares = shareOut(8, ["bugs", "map"], { press: "page", faults: [] });
     expect(shares.length).toBe(2);
