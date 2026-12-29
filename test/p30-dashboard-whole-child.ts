@@ -15,7 +15,7 @@ import { fixtureExec } from "./screen-check-fixture.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
 type Mod = any;
-const { m } = await loadFleetView({
+const { m, modDir } = await loadFleetView({
   modDir: join(import.meta.dir, "..", "mods", "fleet-view"),
   appHome: mkdtempSync(join(tmpdir(), "t6-app-")),
   exec: fixtureExec([]),
@@ -263,6 +263,30 @@ await run(() => {
 });
 const afterCuts = seen();
 
+// In a check's window the page's words are those of the panels on the picture: one drawn since then is still "reading".
+const W = (globalThis as Mod).__fvWords;
+const wasOn = W.on;
+W.on = true;
+ws.parts.view = ws;
+ws.parts.on = true;
+const own = { words: ["own"], els: [], marks: [] as string[] };
+W.parts.set(ws, own);
+const tile = ws.parts.places.get("tile0");
+for (const c of tile.copies) c.said = { words: ["the tile's words"] };
+const placeOf = held.get(tile.entity) as Held;
+const front = tile.front;
+tile.front = -1;
+drawOne(placeOf);
+const notShown = { words: [...own.words], marks: [...own.marks] };
+tile.front = front;
+const pace: Mod = await import(join(modDir, "drawpace.js"));
+pace.pageWords(ws.parts);
+const drawnSince = { words: [...own.words], marks: [...own.marks] };
+drawOne(placeOf);
+const shownNow = [...own.words];
+W.on = wasOn;
+W.parts.delete(ws);
+
 // The page is made anew and the look that should make its frame is lost: it says "Reading", and asks again after a second.
 ws.parts = {
   name: "dashboard",
@@ -284,6 +308,9 @@ const lostCame = seen().ids.includes("mp-dk");
 
 process.stdout.write(
   JSON.stringify({
+    notShown,
+    drawnSince,
+    shownNow,
     emptyFrames,
     lostSays,
     lostCame,

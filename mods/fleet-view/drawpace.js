@@ -100,7 +100,8 @@ export function pageAt(host, name, cx, reading) {
   // One look at a time; one that was lost is not waited for.
   if (!host.lookedAt || Date.now() - host.lookedAt > FRAME_WAIT_MS) {
     const turn = (host.waitTurn = (host.waitTurn ?? 0) + 1);
-    const look = (cx) => {
+    // By its own name: one that calls itself by the outer name holds itself, and the page, for good (P30.SS1.SH1.T94).
+    const look = function look(cx) {
       if (host.waitTurn !== turn) return;
       host.lookedAt = 0;
       const now = host.places.get(name);
@@ -196,7 +197,7 @@ export function partsLook(host, cx, first) {
   let tries = 0;
   host.looking = Date.now();
   host.again = false;
-  const step = (cx) => {
+  const step = function step(cx) {
     if (host.turn !== turn) return;
     if (!left.length) {
       host.looking = 0;
@@ -234,6 +235,7 @@ export class Place extends View {
     // The copies in turn, each by its own entity; the one being drawn stands beside the shown one with no height.
     if (p.front >= 0) el.child(p.copies[p.front].entity); else el.child(p.blank?.() ?? bare(p));
     if (p.back >= 0 && p.back !== p.front) el.child(div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().child(p.copies[p.back].entity));
+    if (p.shown !== p.front) { p.shown = p.front; pageWords(p.host); }
     return el;
   }
 }
@@ -262,9 +264,10 @@ export function pageWords(host) {
   if (e.words !== host.joined) host.own = { words: e.words, els: e.els ?? [], marks: e.marks ?? [] };
   const all = [host.own];
   for (const p of host.places.values()) {
-    const s = p.front >= 0 ? p.copies[p.front].said : null;
+    // What its place was last drawn with (`shown`): a copy just finished is in no picture before the next frame.
+    const i = p.frame ? p.front : (p.shown ?? -1), s = i >= 0 ? p.copies[i].said : null;
     // A panel with no picture yet is still being read: a check waits for it, as for grey bars.
-    if (p.front < 0 && !p.off && !p.frame) all.push({ words: [], els: [], marks: ["skeleton"] });
+    if (i < 0 && !p.off && !p.frame) all.push({ words: [], els: [], marks: ["skeleton"] });
     if (!s || p.off) continue;
     all.push({ words: s.words, els: s.els ?? [], marks: s.marks ?? [] });
     if (e.root && s.root) (s.root.__press ??= { kids: [] }).up = e.root;

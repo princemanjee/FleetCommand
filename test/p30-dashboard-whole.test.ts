@@ -62,6 +62,14 @@ test("no frame of the page is empty: it says Reading until its panels have their
   expect(r.lostSays).toBe(true);
 });
 
+test("a check reads the words of the panels on the picture, not of one drawn since", () => {
+  for (const s of [r.notShown, r.drawnSince]) {
+    expect(s.words).not.toContain("the tile's words");
+    expect(s.marks).toContain("skeleton");
+  }
+  expect(r.shownNow).toContain("the tile's words");
+});
+
 test("a frame that never came is asked for again", () => {
   expect(r.lostCame).toBe(true);
 });
