@@ -435,7 +435,7 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
     expect(chat).toContain("questionAnswer(");
     expect(chat).toContain("supersededInThread(");
     expect(chat).toContain("formatAnswerLabel(");
-    expect(chat).toContain("withSent(this.events, this.sent).events");
+    expect(chat).toContain("withSent(this.events, sent.filter(here)).events");
     expect(chat).toContain("readMarksNow");
   });
 
