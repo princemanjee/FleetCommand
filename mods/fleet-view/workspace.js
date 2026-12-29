@@ -639,11 +639,14 @@ export class Workspace {
   // One stat strip (Vercel / Linear project header): cells split by 1px dividers inside a single
   // bordered panel — label 11px dim, value 20px tabular, an optional colored note. No icon tiles.
   kpi(t, id, iconName, color, value, label, sub) {
-    return v_flex().id(id).flex_1().min_w(0).h(56).px(T.pad.card).justify_center().gap(T.sp.xxs)
+    // "1 permission prompt" is longer than a narrow cell: it wraps, and is never cut (task P30.SS1.SH1.T93).
+    const wraps = String(sub ?? "").includes("permission");
+    return v_flex().id(id).flex_1().min_w(0).min_h(56).px(T.pad.card).justify_center().gap(T.sp.xxs)
       .child(div().text_size(T.text.xs).text_color(t.muted).truncate().child(label))
       .child(h_flex().gap(T.sp.md).items_baseline()
-        .child(div().text_size(T.text.xl).font_semibold().line_height(`${T.lh.base}px`).text_color(value ? t.foreground : t.dim).child(String(value)))
-        .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color).truncate().child(sub))));
+        .child(div().flex_none().text_size(T.text.xl).font_semibold().line_height(`${T.lh.base}px`).text_color(value ? t.foreground : t.dim).child(String(value)))
+        .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color)
+          .when(wraps, (e) => e.flex_1().line_height(`${T.lh.xs}px`)).when(!wraps, (e) => e.truncate()).child(sub))));
   }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
