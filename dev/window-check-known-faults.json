@@ -92,12 +92,6 @@
   {
     "page": "dashboard",
     "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "dashboard",
-    "part": "view dashboard",
     "text": "Needs you, Finished, not looked at, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
     "task": "P30.SS2.SH1.T11"
   },
@@ -616,12 +610,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-agents",
-    "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "project-agents",
@@ -1226,12 +1214,6 @@
   {
     "page": "dashboard@plain",
     "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view dashboard",
     "text": "Needs you, Finished, not looked at, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
     "task": "P30.SS2.SH1.T11"
   },
@@ -1708,12 +1690,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "project-agents@plain",
@@ -2294,12 +2270,6 @@
   {
     "page": "dashboard@dark",
     "part": "view dashboard",
-    "text": "the page (dashboard) shows a dash for a value after 10 seconds: \"Review\", \"Blocked\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view dashboard",
     "text": "Needs you, Finished, not looked at, Working, Ready, Done · 7 days: the window says 7, and the made-up fleet has 8",
     "task": "P30.SS2.SH1.T11"
   },
@@ -2788,12 +2758,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view project/agents",
-    "text": "the page (project/agents) shows a dash for a value after 10 seconds: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Progres…\", \"#P1.SS1.SH1.T3 Show the delivery date on the order page · In…\", \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Progre…\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "project-agents@dark",

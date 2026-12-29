@@ -1021,7 +1021,7 @@ function boardPanel(t, cw) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
         .child(txt(T.text.xs, t.muted).font_medium().child(lab))
         .child(txt(T.text.xs, t.dim).child(`${items.length}${least}`)))
-      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("—")))
+      .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("none")))
       .children(items.slice(0, 4).map(card))
       .when(rest.length > 0, (e) => e.child(link(t, `mp-dk-bm-${s}`, `+${rest.length} more`, () => { selectProject(top[0], "tasks"); showCenter("mp-view"); })));
   });

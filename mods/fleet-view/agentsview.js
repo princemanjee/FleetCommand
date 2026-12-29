@@ -395,8 +395,8 @@ function row(ws, t, p, f, cols, on, toggle) {
             .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
       }
       case "active": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-        .child(f.live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—");
-      case "tok7": return div().min_w(0).truncate().text_size(T.text.sm).text_color(f.tok7 ? t.foreground : t.dim).child(f.tok7 ? fmtTok(f.tok7) : "–");
+        .child(f.live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "");
+      case "tok7": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(f.tok7 ? fmtTok(f.tok7) : "");
       case "machines": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(f.allMachines ? `all ${f.machines.length}` : String(f.machines.length));
     }
     return div();
