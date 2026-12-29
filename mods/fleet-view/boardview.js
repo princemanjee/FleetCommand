@@ -42,11 +42,12 @@ const readyChip = (t, ready) => chip(t, ready ? "ready" : "not ready", ready ? O
 
 function targetRow(t, g, level) {
   const [word, color, icon] = g.state === "locked" ? ["locked", WARN, "lock"] : g.state === "done" ? ["done", OK, "check-circle"] : ["open", t.dim, "square"];
-  return h_flex().id(`mp-board-tg-${g.id}`).h(T.h.rowDense).pl(T.sp.xxl).gap(T.sp.md).items_center()
+  return h_flex().id(`mp-board-tg-${g.id}`).min_h(T.h.rowDense).py(T.sp.xxs).pl(T.sp.xxl).gap(T.sp.md).items_center()
     .tooltip(g.state === "locked" ? `Held by ${g.holders.join(", ")}` : g.title)
     .child(iconEl(icon, color, 12))
-    .child(div().flex_none().w(64).text_size(T.text.xs).text_color(t.dim).child(g.id))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(g.title))
+    // Wide enough for a Target's whole id on one line: on two it lay over the rows beside it (task P30.SS2.SH3.T3).
+    .child(div().flex_none().min_w(130).text_size(T.text.xs).text_color(t.dim).child(g.id))
+    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).child(g.title))
     .child(div().flex_none().text_size(T.text.xs).text_color(color).child(`${level.item} ${word}`));
 }
 

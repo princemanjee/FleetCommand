@@ -538,11 +538,12 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       const built = sr.state === "done";
       const [fw, fh] = built ? [46, 43] : [64, 48];
       els.push(at(lit(s.id, div().id(`mp-pm-${ns}-s-${s.id}`)).cursor_pointer().on_click(show(s.id)).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
-      els.push(at(h_flex().justify_center().child(h_flex().max_w(190).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
+      // The name wraps onto a second line under the station (task P30.SS2.SH3.T3).
+      els.push(at(h_flex().justify_center().items_start().child(h_flex().max_w(230).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
-        .child(div().truncate().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
+        .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
-        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 30, 230, 18));
+        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 39, 230, 36));
     });
   });
 
