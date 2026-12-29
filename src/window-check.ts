@@ -856,6 +856,7 @@ function bandOf(read: Read, part: string, c: Capture, full = false): Read {
     ...(read.whole === undefined ? {} : { whole: read.whole.filter(inBand) }),
     // What every reading found, wherever it stands: a text is not gone because one reading missed it.
     texts: read.texts ?? read.lines.map((l) => l.text),
+    ...(role === "view" ? { foot: foot * height } : {}),
   };
 }
 

@@ -32,6 +32,8 @@ export interface Read {
   texts?: string[];
   /** The same without the lines at a piece's edge: what a covered text is judged by. */
   inner?: string[];
+  /** Where the page's own area ends at the bottom, for a reading kept to a page. */
+  foot?: number;
   /** The lines of the reading of the whole picture: what one reading saw at once. Two of them on each other are two texts on each other. */
   whole?: ReadLine[];
 }
@@ -663,8 +665,8 @@ export function provePicture(
       .join(" "),
   );
   const first = textsInPicture(o.place ?? read, o.words, o.hidden, o.all);
-  const { judged, unseen } = first;
-  const { cut, covered, dotted, once } = secondLook(
+  const { judged } = first;
+  const looked = secondLook(
     first,
     o.words,
     o.again ?? [],
@@ -672,6 +674,11 @@ export function provePicture(
     o.all,
     o.place ?? read,
   );
+  const { covered, dotted, once } = looked;
+  // A wrapped text whose next line lies below the page's edge is not cut: it is further down than the window shows.
+  const under = looked.cut.filter((w) => goesOnBelow(o.place ?? read, w));
+  const cut = looked.cut.filter((w) => !under.includes(w));
+  const unseen = [...first.unseen, ...under];
   out.once = once;
   const gone = cut.length + covered.length + unseen.length;
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
@@ -1041,6 +1048,23 @@ export function textsInPicture(
  * EVERY one of them was read wrongly the first time, and is named in `once`. A text that is cut, covered or not found in any
  * one of them stays a finding, and without a second look every one does.
  */
+/**
+ * Whether the reading shows `w` only as a first line at the page's bottom edge: every line that begins it ends at the end
+ * of a word and lies within one and a half line heights of the edge (`Read.foot`), where the next line would be below.
+ */
+function goesOnBelow(read: Read, w: string): boolean {
+  const { foot } = read;
+  if (foot === undefined) return false;
+  const p = plain(w);
+  const starts = read.lines.filter((l) => {
+    const t = plain(l.text);
+    return t.length >= 20 && p.startsWith(`${t} `);
+  });
+  return (
+    starts.length > 0 && starts.every((l) => foot - (l.y + l.h) <= 1.5 * l.h)
+  );
+}
+
 export function secondLook(
   first: { cut: string[]; covered: string[]; dotted: string[] },
   words: string[],

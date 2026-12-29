@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   mergeRead,
+  provePicture,
   secondLook,
   textsInPicture,
 } from "../src/window-check-proof.ts";
@@ -71,6 +72,37 @@ describe("a row the reader stopped half way along", () => {
   test("is cut when another text that begins the same is read there", () => {
     const other = "admiral · claude-code · opus · medium";
     expect(after(read([line(other, 455, 225, 390)], 1.5))).toEqual([row]);
+  });
+});
+
+describe("a wrapped text at the page's bottom edge", () => {
+  const text =
+    'skill "mattpocock-skills:grilling" (named by template admiral) not found in the plugin cache or the synced plugin folder on machine sample-mac';
+  const first =
+    'skill "mattpocock-skills:grilling" (named by template admiral) not found in the plugin cache or the synced';
+  const words = [text, "Check fails", "Templates"];
+  const said = (y: number) => {
+    const picture = {
+      ...read([
+        line("Templates", 380, 20, 80),
+        line("Check fails", 680, y - 24, 90),
+        line(first, 684, y, 760),
+      ]),
+      foot: 956,
+    };
+    return provePicture(picture, {
+      words,
+      all: words,
+      head: "Templates",
+    }).wrong.join(" ");
+  };
+
+  test("is further down than the window shows, not cut", () => {
+    expect(said(936)).not.toContain("cut off");
+  });
+
+  test("is cut in the middle of the page", () => {
+    expect(said(500)).toContain("cut off");
   });
 });
 
