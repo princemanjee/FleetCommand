@@ -575,6 +575,8 @@ describe("the pages", () => {
     });
     it("the Dashboard's grey lines say what is read from the first moment", () => {
       const quiet = { ...cx, spawn: () => {}, notify: () => {} };
+      // While the store is waited for the page starts no read: one never run would stay "busy" for the files after this one.
+      lib.setLivePending(true);
       expect(said(() => dash.dashboardView({}, theme, quiet))).toContain(
         "Reading the projects…",
       );

@@ -44,12 +44,23 @@ const all = (e: unknown): RecordedElement[] => {
 const arg = (e: RecordedElement, op: string) =>
   e.__ops.find(([name]) => name === op)?.[1][0];
 
+// What the Mailbox keeps is put back: on Windows the files of a group share these modules.
+const box = mailbox.stateForTest();
+const keptBox = {
+  ...box,
+  items: [...box.items],
+  done: new Set(box.done),
+  snooze: { ...box.snooze },
+};
+
 describe("a row says what it is about", () => {
   beforeAll(() => {
     resetSharedStore();
     setRecordElements(true);
   });
   afterAll(() => {
+    for (const k of Object.keys(box)) if (!(k in keptBox)) delete box[k];
+    Object.assign(box, keptBox);
     setRecordElements(false);
     resetSharedStore();
   });
