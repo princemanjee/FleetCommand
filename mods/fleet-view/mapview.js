@@ -491,8 +491,8 @@ function ghostEl(t, G, f, dropOn) {
         .when(!narrow, (e) => e.child(machineChip(t, f.mach, T.text.micro))))
       .when(!req, (e) => e.child(h_flex().absolute().top(16).left(0).w(labelW).gap(T.sp.xs).items_center().justify_center()
         .when(narrow, (e) => e.child(div().flex_none().child(machineChip(t, f.mach, T.text.micro))))
-        .child(div().min_w(0).truncate().text_size(T.text.micro).text_color("#c9d4cc")
-        // What it does comes first: the end of the line is cut off.
+        .child(div().min_w(0).whitespace_normal().text_center().text_size(T.text.micro).text_color("#c9d4cc")
+        // What it does comes first. A long line wraps under the ship (task P30.SS2.SH3.T3).
         .child([f.state === "blocked" ? "Task blocked" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, agentTags(f.a, f.live)?.model].filter(Boolean).join(" · "))))));
   return el;
 }

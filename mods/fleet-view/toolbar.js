@@ -11,6 +11,7 @@ import {
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
   terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow } from "./lib.js";
 import { openForm } from "./form.js";
+import { followFirstMate } from "./activityview.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
 import { projectsHeader } from "./projectsview.js";
@@ -499,7 +500,7 @@ export class Header {
           .tooltip(child === "mp-terms" ? termTip() : `${label}  Ctrl+\``)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           // Task 163: the terminal button means the lead agent's terminal of the space on screen, from every page.
-          .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null, v); else showCenter(child); })
+          .on_click(() => { if (child === "mp-terms") { followFirstMate(); terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null, v); } else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
     // `whole`: a terminal's trail, which keeps its "Terminals" at any width (it is what says a terminal is on show).

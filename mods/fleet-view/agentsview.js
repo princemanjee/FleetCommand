@@ -2,7 +2,7 @@
 // selection and a slim bulk bar (Start, Stop, Restart, Set risk, Auto-restart). Overview shows only a
 // compact summary that links here. State lives on the Workspace (ws.ag*): sort, selection per project.
 // Keyboard (workspace.js navMark): j/k move, Space / x select, Enter opens the agent, → its actions,
-// 1-8 sort by that column (again: reverse), a selects all / none.
+// 1-9 sort by that column (again: reverse), a selects all / none.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
@@ -58,7 +58,10 @@ export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   const model = tagModel || modelName(sessionModel(p.slug, a));
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
+  // What the Commander last said with `fleetctl report` (task P30.SS1.SH1.T70), from its terminal row.
+  const rep = a.term?.report ?? a.report; // the live store's row carries its own
   return {
+    report: rep ? [rep.state, rep.line].filter(Boolean).join(" · ") : "", reported: rep?.state ?? "",
     a, live, cur, now: now && !now.done ? now : null, last, lastT, model, risk: riskOf(a),
     engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
     status: stateText(p, a, live), word: wordOf(p, a, live),
@@ -130,11 +133,16 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
   return {};
 }
 
+// The Report column sorts what asks for someone first.
+const REPORT_RANK = { blocked: 0, failed: 1, "needs-decision": 2, unknown: 3, paused: 4, working: 5, resolved: 6, done: 7 };
+const REPORT_COLOR = { blocked: BAD, failed: BAD, "needs-decision": WARN, unknown: WARN, paused: WARN, working: INFO, resolved: INFO, done: OK };
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
 const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
-  ["status", "Status", 210, false, (f) => f.statusRank, 0],
-  ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1020],
+  ["status", "Status", 150, false, (f) => f.statusRank, 0],
+  // Below 1090 there is no room for it beside the task (task P30.SS1.SH1.T70).
+  ["report", "Report", 210, false, (f) => (f.reported ? REPORT_RANK[f.reported] ?? 8 : 9), 1090],
+  ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1420],
   ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
   ["active", "Last active", 76, true, (f) => -(f.live?.status === "working" ? Date.now() : f.lastT), 880],
@@ -359,9 +367,17 @@ export function agentsTab(ws, t, p) {
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "Space")).child("select"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "↵")).child("open"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "→")).child("actions"))
-      .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "1-8")).child("sort"))
+      .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "1-9")).child("sort"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "A")).child("select all")));
 }
+
+// The report's dot and words, whole: a long line wraps and the row grows. Nothing where the agent has made none.
+const reportLine = (t, f) => h_flex().gap(T.sp.sm).items_center().min_w(0)
+  .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
+  .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(f.report));
+
+// The current task's text wraps and its row grows: it is read whole without pointing (task P30.SS2.SH3.T3).
+export const taskText = (t, f, text) => div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim).child(text);
 
 function row(ws, t, p, f, cols, on, toggle) {
   const a = f.a;
@@ -375,7 +391,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .child(agentAvatar(t, a.name, f.live, 18, p.slug))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(T.sp.md).items_center().min_w(0)
-        .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
+        .child(div().flex_shrink_1().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().child(a.name))
         .when(Boolean(a.outside), (el) => el.child(div().id(`mp-agt-out-${a.name}`).flex_none().px(4).rounded(3).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim).child("outside").tooltip("Launched outside FleetCommand")))
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead"))))
           .child(h_flex().gap(3).items_center().min_w(0).overflow_hidden()
@@ -384,15 +400,18 @@ function row(ws, t, p, f, cols, on, toggle) {
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
+      case "report": return reportLine(t, f);
       case "engine": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(f.model ? `${f.engine} · ${f.model}` : f.engine);
       case "risk": return div().min_w(0).truncate().text_size(T.text.sm).text_color(f.risk === "balanced" ? t.muted : r[3]).child(r[1]);
       case "task": {
         const k = f.now ? KIND[f.now.kind] ?? KIND.tool : null;
-        return h_flex().gap(T.sp.sm).items_center().min_w(0)
+        const line = h_flex().gap(T.sp.sm).items_center().min_w(0)
           .when(Boolean(k), (el) => el.child(iconEl(k[0], k[1], 12)))
           .when(f.cur?.status === "blocked", (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(BAD)))
-          .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim)
-            .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
+          .child(taskText(t, f, f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
+        // Too narrow for the Report column: the report stands under the task (task P30.SS1.SH1.T70).
+        if (!f.report || cols.some((x) => x[0] === "report")) return line;
+        return v_flex().min_w(0).gap(1).child(line).child(reportLine(t, f));
       }
       case "active": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
         .child(f.live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "");
@@ -401,9 +420,9 @@ function row(ws, t, p, f, cols, on, toggle) {
     }
     return div();
   };
-  const tip = (c) => c[0] === "task" ? (f.now ? f.now.text : f.task) : c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
+  const tip = (c) => c[0] === "status" ? f.status :c[0] === "task" ? (f.now ? f.now.text : f.task) :c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
     : c[0] === "machines" ? (f.machines.length ? f.machines.join(", ") : "No machines") : c[0] === "risk" ? r[2] : c[0] === "engine" ? `${f.engine}${f.model ? " · " + f.model : ""}` : null;
-  const el = h_flex().id(`mp-agt-r-${id}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
+  const el = h_flex().id(`mp-agt-r-${id}`).min_h(T.h.rowTall).py(T.sp.xs).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
     .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { open(); cx.notify(); })
     // Another machine's copy: its page opens, and it is not acted on in bulk from here.

@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, firstMateTerminal,listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
 import { readState, stateText as readText } from "./readstate.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
@@ -46,7 +46,7 @@ import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
-import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags } from "./activityview.js";
+import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags, firstMatePage } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
@@ -117,6 +117,9 @@ export const firstMateNote = (slug, loaded) => (loaded && isFirstMateSpace(slug)
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
 export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 
+// What is said of a machine under its name on a project's Machines page: whole, wrapped (task P30.SS2.SH3.T3).
+export const machineSub = (t, sub, fault) => div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).whitespace_normal().child(sub);
+
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
@@ -179,7 +182,36 @@ export class Workspace {
   // The page's own scroll. Followed on every page, for all of them share it: one that was followed on some pages only stood in two
   // places, and a page opened where the reader had left another one.
   pageArea(body) {
-    const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);
+    // The ends a scroll command reveals. Each is the page's padding at that end, so that revealing it shows the very end
+    // (as padding of the area it stayed out of sight); the one-sided margin takes the gap back.
+    const topSentinel = div().h(16).flex_none().mb(-16).id("mp-page-scroll-top");
+    const bottomSentinel = div().h(24).flex_none().mt(-16).id("mp-page-scroll-bottom");
+
+    // Build the area with sentinels: top sentinel, page body, bottom sentinel
+    const area = v_flex().px(24).gap(16)
+      .child(topSentinel)
+      .child(body)
+      .child(bottomSentinel);
+    
+    // Handle scroll commands if they exist and are different from the last one done
+    const scrollCmd = shared("mp.pageScroll");
+    // n is the command's time: a new workspace (after a look switch) has done none, and an old one is not run again.
+    if (scrollCmd && this.pageScroll && scrollCmd.n !== this.pageScrollDone && Date.now() - scrollCmd.n < 5000) {
+      try {
+        if (scrollCmd.dir === "page:top") {
+          // Scroll to top: scroll_to_item(0)
+          this.pageScroll.scroll_to_item(0);
+          this.pageScrollDone = scrollCmd.n;
+        } else if (scrollCmd.dir === "page:bottom") {
+          // Scroll to bottom: scroll_to_item(2) - index 0 is top sentinel, index 1 is body, index 2 is bottom sentinel
+          this.pageScroll.scroll_to_item(2);
+          this.pageScrollDone = scrollCmd.n;
+        }
+      } catch (e) {
+        // Scroll handle might be invalid or released, or scroll_to_item might fail - silently ignore
+      }
+    }
+    
     return scrollY("mp-view-scroll", this.pageBand() ? area.track_scroll(this.pageScroll) : area);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
@@ -800,15 +832,15 @@ export class Workspace {
     const attached = p.herdr || p.machines.includes(n);
     const fault = machineFault(st, label);
     const sub = fault ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
-    return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
+    return h_flex().id(`mp-vm-row-${n}`).min_h(T.h.rowTall).py(T.sp.xs).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
         .child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().bg(color).border_2().border_color(t.surface)))
       .child(v_flex().w(nameW).flex_none().min_w(0)
         .child(h_flex().gap(T.sp.xs).items_center().min_w(0)
-          .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(n))
+          .child(div().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().child(n))
           .child(machineChip(t, m?.here ? null : n)))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).truncate().child(sub)))
+        .child(machineSub(t, sub, fault)))
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
@@ -852,9 +884,18 @@ export class Workspace {
   // or "loose", actions), one property strip (risk, auto-restart, model, machines, tokens, last active), then
   // full-width sections on one left edge: Now (task, action, queue), Machine access, Recent activity (runs).
   agentPage(t, p, name, cx) {
-    const a = p.agents.find((x) => x.name === name);
+    let a = p.agents.find((x) => x.name === name);
     if (!a && !agentsRead()) return emptyLine(t, "mp-ag-reading", READING_AGENT);
     if (!a) return emptyLine(t, "mp-ag-gone", `${name} is not in ${p.name} any more.`, ["Open Agents", () => setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" })]);
+    // The First Mate's own terminal, opened under its tab's name: the First Mate's page (task P30.SS2.SH3.T3).
+    const own = firstMatePage(this.projects ?? [], p, a, liveAgent(p, name)?.address, firstMateTerminal());
+    if (own && own.p.slug !== p.slug) return this.agentPage(t, own.p, own.a.name, cx);
+    if (own) {
+      const row = a;
+      a = own.a;
+      name = a.name;
+      p = { ...p, agents: p.agents.includes(a) ? p.agents : p.agents.map((x) => (x === row ? own.a : x)) };
+    }
     const f = agentFacts(this, p, a);
     const live = f.live;
     const W = this.contentW();
@@ -948,7 +989,8 @@ export class Workspace {
       .child(actions);
 
     // ---- property strip: every cell the same height, label above value.
-    const tk = actTokens(p.slug, name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    // A row read as the First Mate keeps its tab's name; its sessions are filed under the First Mate's.
+    const tk = actTokens(p.slug, own && !isFirstMate({ name }) ? "first-mate" : name), tokRead = demo() || actHasData(p.slug) || logsRead();
     // "none" only after a read that worked: a round that failed leaves them unknown.
     const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];

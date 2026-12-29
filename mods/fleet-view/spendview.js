@@ -252,7 +252,7 @@ function bars(t, groups) {
   return v_flex().gap(T.sp.sm).px(T.pad.card).pb(T.pad.card)
     .children(groups.map((g, i) => h_flex().id(`mp-sp-b${i}`).gap(T.sp.md).items_center()
       .tooltip(`${g.id}: ${usd(g.cost_usd)} · ${g.requests} request${g.requests === 1 ? "" : "s"} · ${fmtTok(g.input)} in, ${fmtTok(g.output)} out`)
-      .child(div().flex_none().w(120).truncate().text_size(T.text.sm).text_color(g.attributed ? t.foreground : t.dim).child(g.id))
+      .child(div().flex_none().w(120).whitespace_normal().text_size(T.text.sm).text_color(g.attributed ? t.foreground : t.dim).child(g.id))
       .child(div().flex_1().min_w(0).h(8).rounded(2).bg(t.raised)
         .child(div().h_full().rounded(2).bg(INFO).w(`${Math.max(g.cost_usd > 0 ? 2 : 0, Math.round((100 * g.cost_usd) / hi))}%`)))
       .child(div().flex_none().w(64).text_right().text_size(T.text.xs).text_color(t.muted).child(usd(g.cost_usd)))));
@@ -267,7 +267,7 @@ function shieldCard(t, ships) {
           .tooltip(s.shield_usd == null ? `${s.ship}: no shield set` : `${s.ship}: ${usd(s.spent_usd)} of ${usd(s.shield_usd)}`)
           .child(ring(`sp-${s.ship}-${pct}`, pct, shieldColor(pct), t.raised, 28, 4))
           .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(T.text.sm).child(s.ship))
+            .child(div().whitespace_normal().text_size(T.text.sm).child(s.ship))
             .child(div().text_size(T.text.xs).text_color(t.dim).child(s.shield_usd == null ? "no shield" : `${usd(s.spent_usd)} of ${usd(s.shield_usd)}`)))
           .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(s.shield_usd == null ? "" : `${usd(s.remaining_usd)} left`));
       })));
@@ -300,7 +300,7 @@ function tokensCard(t, panel) {
     const flag = driftNote(r);
     return v_flex().id(`mp-sp-tk-${r.task}`).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(r.task))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().child(r.task))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.classes.map(programName).join(", ")))
         .child(div().flex_none().text_size(T.text.sm).tooltip(`Input ${r.input}, output ${r.output}, cache read ${r.cached}, cache write ${r.cacheWrite}, in ${r.turns} turn${r.turns === 1 ? "" : "s"}`).child(`${fmtTok(r.total)} tokens`))
         .child(div().flex_none().w(72).text_right().text_size(T.text.xs).text_color(t.muted).child(r.omni_cost_usd == null ? "not routed" : usd(r.omni_cost_usd))))
@@ -592,7 +592,7 @@ export function moneyStrip(t, id, cx, { whole = true, later = false } = {}) {
     .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_semibold()
       .text_color(x.tone === "bad" ? BAD : x.tone === "ok" ? t.foreground : t.dim).child(x.value))
-    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(x.sub));
+    .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(x.sub));
   return h_flex().id(id).w_full().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
     .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open the Spend page")
     .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); })
@@ -606,6 +606,15 @@ export function moneyStrip(t, id, cx, { whole = true, later = false } = {}) {
 // priced, and its estimate. A source listed but not counted (already in another) says so.
 const METHOD = { "session-logs": "session-log tokens", "log-tokens": "log tokens", "text-estimate": "text length", local: "local, $0", free: "free model, $0", duplicate: "not counted" };
 export const sourceDays = (s) => (s.since ? (s.since === s.until ? fmtDay(s.since) : `${fmtDay(s.since)} – ${fmtDay(s.until)}`) : "undated");
+// Every text of a source's row is whole: a long one wraps and the row grows (task P30.SS2.SH3.T3).
+export function historyRow(t, r, i) {
+  return h_flex().id(`mp-sp-h${i}`).gap(T.sp.md).items_center()
+    .tooltip(`${r.label}: ${r.how}. ${r.priced}.`)
+    .child(div().flex_none().w(220).whitespace_normal().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.label))
+    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(sourceDays(r)))
+    .child(div().flex_none().w(140).whitespace_normal().text_size(T.text.xs).text_color(t.muted).child(METHOD[r.method] ?? r.method))
+    .child(div().flex_none().w(72).text_right().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(!r.counted ? "—" : r.cost_usd > 0 ? `~${usd(r.cost_usd)}` : "$0"));
+}
 function historyCard(t) {
   const x = H.hist, s = spendSince();
   const head = cardHeader(t, s.label, null, x?.since ? `${s.value} · estimate at API list price, not what was paid` : s.sub);
@@ -613,12 +622,7 @@ function historyCard(t) {
   const rows = [...(x.sources ?? [])].sort((a, b) => Number(b.counted) - Number(a.counted) || b.cost_usd - a.cost_usd);
   return card(t, "mp-sp-hist").child(head)
     .child(v_flex().gap(T.sp.sm).px(T.pad.card).pb(T.pad.card)
-      .children(rows.map((r, i) => h_flex().id(`mp-sp-h${i}`).gap(T.sp.md).items_center()
-        .tooltip(`${r.label}: ${r.how}. ${r.priced}.`)
-        .child(div().flex_none().w(220).truncate().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.label))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sourceDays(r)))
-        .child(div().flex_none().w(110).truncate().text_size(T.text.xs).text_color(t.muted).child(METHOD[r.method] ?? r.method))
-        .child(div().flex_none().w(72).text_right().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(!r.counted ? "—" : r.cost_usd > 0 ? `~${usd(r.cost_usd)}` : "$0"))))
+      .children(rows.map((r, i) => historyRow(t, r, i)))
       .child(div().pt(T.sp.xs).text_size(T.text.xs).text_color(t.dim)
         .child("Text-only chats: characters ÷ 4 for tokens, the person's lines as input and the replies as output, at the service's model list price; context sent again each turn is not in the text, so these are floors. Subscriptions bill a flat fee, not per token. Hover a row for its method."))
       .when(Boolean(x.notes?.length), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`MemPalace: ${x.notes.join("; ")}`))));

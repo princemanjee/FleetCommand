@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
@@ -388,6 +388,32 @@ function decisionRows(cx) {
   });
 }
 const blockedKey = ({ x, p }) => `${projectBase(p)}\t${x.id}`;
+/**
+ * Task P30.SS1.SH1.T70: a row for each Commander whose newest report (`term.report`, from `screen fleet`) says it
+ * is blocked or needs a decision, unless its Task or its question is already a row: a mailbox item, a Task blocked
+ * on the Decisions page, or a report with options, which is held there.
+ */
+export function reportNeeds(P, liveOf, mail, decided) {
+  const rows = [], seen = new Set();
+  const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
+  for (const p of P) for (const a of p.agents ?? []) {
+    const rep = a.term?.report ?? a.report, of = a.term?.task ?? a.task;
+    if (!rep || (rep.state !== "blocked" && rep.state !== "needs-decision") || rep.held || once.get(a) !== p) continue;
+    const live = liveOf(p, a.name);
+    if (!live) continue;
+    const task = p.loose ? null : currentTask(p, a.name) ?? taskWithId(p.tasks, of);
+    const id = task?.id ?? of ?? a.name;
+    if (seen.has(id) || mail.some((it) => (it.kind === "task" ? task && it.taskId === task.id : it.slug === p.slug && it.from === a.name))) continue;
+    // The live store's row does not say whether options came with it: its decision is titled with the same line.
+    if (decided.some((d) => d.title === rep.line || (task && d.title === `Blocked: ${task.title}`))) continue;
+    seen.add(id);
+    const said = ["Reported " + rep.state, rep.line].filter(Boolean).join(" · ");
+    rows.push({ key: `r:${p.slug}:${a.name}`, reported: true, rank: rep.state === "blocked" ? 3 : 2, dot: rep.state === "blocked" ? BAD : WARN,
+      name: a.name, p, live, ts: rep.at ?? null, text: task ? `${said} · #${task.id} ${task.title}` : said, act: ["Jump", jump(p, a.name, live)] });
+  }
+  return rows;
+}
+
 export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, decided = S.decRows ?? []) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [];
@@ -412,6 +438,8 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
       approve: canApprove ? (cx) => approve(cx, it) : null,
       open: (cx) => startReply(cx, it) });
   }
+  const reports = reportNeeds(P, liveAgent, mail.filter((it) => !gone.has(it.id)), decided);
+  needs.push(...reports);
   // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a working agent was a row per spacedock.
   const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
   for (const p of P) {
@@ -421,7 +449,8 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
       if (!live) continue;
       const task = p.loose ? null : currentTask(p, a.name);
       if (live.status === "blocked") {
-        if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
+        // Its question, or its report (task P30.SS1.SH1.T70), is already a row.
+        if (asked.has(`${p.slug}\t${a.name}`) || reports.some((r) => r.name === a.name && r.p === p)) continue;
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
           text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
       }
@@ -458,20 +487,21 @@ function ghost(t, id, [label, fn]) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
 }
-function row(t, r, i) {
+export function row(t, r, i) {
   const k = `mp-dk-r-${r.key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const sel = S.sel === i, hot = S.hover === r.key || sel;
-  const el = h_flex().id(k).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+  // Every text is read whole, without hovering: the row grows with its lines (tasks P30.SS1.SH1.T70, P30.SS2.SH3.T3).
+  const el = h_flex().id(k).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
     .bg(sel ? t.hover : clear).hover((s) => s.bg(t.hover))
     .on_hover((h, cx) => { const nk = h ? r.key : S.hover === r.key ? null : S.hover; if (nk !== S.hover) { S.hover = nk; cx.notify(); } })
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
-    .child(h_flex().flex_none().w(S.whoW).min_w(0).gap(T.sp.xs).items_center().overflow_hidden()
-      .child(div().flex_none().max_w(Math.round(S.whoW * 0.56)).truncate().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
+    .child(h_flex().flex_none().w(S.whoW).min_w(0).flex_wrap().gap(T.sp.xs).items_center()
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, agentTags((r.p.agents ?? []).find((x) => x.name === r.name), r.live), { compact: true })))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(r.text))
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
+    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
     .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
@@ -670,7 +700,7 @@ const HIST = (globalThis.__fvDashHist ??= { working: [], needs: [], at: 0 });
 function sample(G) {
   if (Date.now() - HIST.at < 5000) return;
   HIST.at = Date.now();
-  for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter((r) => !r.waiting).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
+  for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter(inNumber).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
 }
 // Events per day for each project. One project checked out on two machines is two spacedocks with one name
 // (local:FleetCommand and prince-desktop:FleetCommand) and one colour; it is one series, so the legend names each
@@ -816,28 +846,30 @@ export function tilesPerRow(cw, n, gap = 12) {
   const fit = Math.max(1, Math.min(n, Math.floor((cw + gap) / (TILE_MIN + gap))));
   return Math.ceil(n / Math.ceil(n / fit));
 }
-function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
+export function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
   return v_flex().id(id).w_full().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
-    .child(txt(T.text.xs, t.muted).font_medium().truncate().child(lab))
+    .child(txt(T.text.xs, t.muted).font_medium().whitespace_normal().child(lab))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_medium().text_color(color ?? t.foreground).truncate().child(String(value)))
-    .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
+    .child(txt(T.text.xs, t.dim).min_h(T.lh.xs).whitespace_normal().child(sub ?? ""))
     .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 // The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
 // counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
 // beside a list tab of 20).
 export function needsSub(needs) {
-  const counted = needs.filter((r) => !r.waiting);
+  const counted = needs.filter(inNumber);
   const n = (f) => counted.filter(f).length;
   const blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
   const dec = n((r) => r.decision);
-  const ask = counted.length - blk - rev - dec, wait = needs.length - counted.length;
-  return [dec && `${dec} decision${dec === 1 ? "" : "s"}`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, decisions";
+  const ask = counted.length - blk - rev - dec, rep = needs.filter((r) => r.reported).length, wait = needs.length - counted.length - rep;
+  return [dec && `${dec} decision${dec === 1 ? "" : "s"}`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, rep && `+${rep} reported`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, decisions";
 }
+// A row the sidebar's badge counts too: not an agent waiting in its terminal, and not a report (task P30.SS1.SH1.T70).
+const inNumber = (r) => !r.waiting && !r.reported;
 // The tile's number: the rows that wait, with the decisions counted as published, so an answer takes one off at once.
 function needsTotal(G) {
-  const mail = G.needs.filter((r) => !r.waiting && !r.decision).length;
+  const mail = G.needs.filter((r) => inNumber(r) && !r.decision).length;
   try { return mail + waitingCount(); } catch { return mail; }
 }
 // Null while a part was not read and nothing was found: "0" and "all clear" are said only of what was read (task P30.SS2.SH4.T6).
@@ -847,7 +879,7 @@ export const FIRST_STEP = "No project here yet. Start by adding the folder of a 
 // The list tab's number: the tile's count, and the waiting rows after a "+" (P8.SS1.SH1.T48).
 export function groupCount(g, rows) {
   if (g !== "needs") return String(rows.length);
-  const wait = rows.filter((r) => r.waiting).length;
+  const wait = rows.filter((r) => !inNumber(r)).length;
   return `${rows.length - wait}${wait ? ` +${wait}` : ""}`;
 }
 function blockedBy(list) {
@@ -891,6 +923,7 @@ function tileList(t, G, X, cx) {
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
   const least = plansPartNow() ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
+  const reported = needsMail.some((r) => r.reported); // listed with no number of its own: the line still names them
   const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   // 0 and "all landed" only after a read that worked (readstate.js, task P30.SS2.SH2.T1).
@@ -900,7 +933,7 @@ function tileList(t, G, X, cx) {
   return [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
@@ -1030,6 +1063,15 @@ function boardPanel(t, cw) {
     .child(head(t, "Board", `${total}${least} on the board · ${taskSets(S.projects).open}${least} open with backlog · ${S.projects.filter((p) => !p.loose).length} projects`))
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
+/** A machine's row: its name is always whole, and what is said of it wraps in the room left (task P30.SS2.SH3.T3). */
+export function machineLine(t, r, i, state) {
+  return h_flex().id(`mp-dk-mh-${i}`).min_h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
+    .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
+    .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
+    .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
+    .child(txt(T.text.xs, t.muted).flex_none().max_w(180).whitespace_normal().hover((s) => s.text_color(t.foreground)).child(r.m.label ?? r.m.name))
+    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_1().min_w(0).whitespace_normal().text_right().child(r.degraded ? `${state} · ${r.degraded}` : state));
+}
 function machinesPanel(t) {
   const stats = vmStats(), { list: M, online: up, degraded: weak } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
@@ -1041,12 +1083,7 @@ function machinesPanel(t) {
   const cells = rows.map((r) => ({ key: r.m.name, color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.degraded ? WARN : r.on === false ? BAD : null,
     tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"}${r.m.unjoined ? ` · ${NOT_JOINED}` : ""}`,
     onClick: () => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)) }));
-  const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
-    .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
-    .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
-    .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
-    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
-    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"));
+  const line = (r, i) => machineLine(t, r, i, r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking");
   return v_flex().gap(T.sp.md)
     .child(head(t, "Machines", M.length ? `${online}/${M.length} online${weak.length ? ` · ${weak.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
@@ -1160,11 +1197,11 @@ function waitPage(t, cw, cx, host = null) {
     ask: () => div().h(T.h.btn).overflow_hidden().child(by.size ? txt(T.text.sm, t.dim).px(T.sp.md).child("Reading the charts…") : greyLines(t, cx, { bars: 0, last })),
     money,
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
-    list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center()
+    list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
-      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).truncate().font_medium().child(String(r.name ?? "")))
-      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).truncate().child(`· ${r.who ?? ""}`))
-      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).truncate().child(String(r.text ?? "")))))
+      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
+      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`))
+      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).whitespace_normal().child(String(r.text ?? "")))))
       : txt(T.text.sm, t.dim).child("Reading what waits and what is at work…")),
   };
   const titles = { activity: ["Activity", P.chartH + 106], tokens: ["Tokens per day", P.small + 102], done: ["Tasks throughput", P.small + 102], board: ["Board", 366], side: ["Machines", 208] };
@@ -1198,7 +1235,7 @@ function pageOf(t, cw, X, G = dashboardRows()) {
   S.whoW = leftW >= 640 ? 200 : 150;
   return { t, look: JSON.stringify(t), G, X, cw, wide, leftW, chartH: cw >= 1800 ? 220 : 170, small: cw >= 1800 ? 140 : 110, plus: plansPartNow(), known: Boolean(S.projects.length) || demo() };
 }
-const subLine = (G) => { const n = needsKnown(G), ready = G.ready.length; return `${n ? `${n} need${n === 1 ? "s" : ""} you` : n === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`; };
+const subLine = (G) => { const n = needsKnown(G), ready = G.ready.length, rep = G.needs.filter((r) => r.reported).length; return `${n ? `${n} need${n === 1 ? "s" : ""} you${rep ? ` · +${rep} reported` : ""}` : rep ? `${rep} reported` : n === null ? "What needs you is not read yet" : "Nothing needs you"} ·${G.working.length} working${ready ? ` · ${ready} ready` : ""}`; };
 const askSig = () => { const sd = askProject(S.projects, A.slug, currentSlug()); return [A.pick, A.goal, A.busy, Boolean(liveHandle(A.input)), shared("mp.askFocus") ?? 0, sd && [sd.slug, sd.name, sd.fleet, fleetLabel(sd.fleet)], A.pick ? askProjects(S.projects).map((p) => [p.slug, p.name, fleetLabel(p.fleet)]) : 0]; };
 const moneySig = () => { const st = wholeSpend(); return [spendTile(st), spendWeek(st), spendMonth(st), spendSince(wholeHistory(), st)]; };
 function boardSig(P) {

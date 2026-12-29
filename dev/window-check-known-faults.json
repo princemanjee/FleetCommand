@@ -212,60 +212,6 @@
   {
     "page": "dashboard",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"· sample-shop\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"· sample-site\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Where should the empty email be caught?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -310,12 +256,6 @@
     "part": "view project/overview",
     "text": "a number in the page (project/overview) with no expected value: \"#m #s\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"# requests · through StarFleet Command\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-overview",
@@ -388,18 +328,6 @@
     "part": "view project/plan",
     "text": "a number in the page (project/plan) with no expected value: the row \"P2.SS1 · Bugs · * · {done:P2.SS1}/{tasks:P2.SS1} done\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B1: The cart total ignores the delivery cost\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-plan",
@@ -506,12 +434,6 @@
   {
     "page": "project-board",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -606,24 +528,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "project-epics",
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: \"Fix bug B1: The cart total ignores the delivery cost\"",
@@ -652,18 +556,6 @@
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B1: The cart total ignores the delivery cost\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "agent",
@@ -780,12 +672,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -882,18 +768,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "plan-map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "templates",
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
@@ -978,18 +852,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"P1.SS1.SH1.T1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -1018,12 +880,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions",
@@ -1104,58 +960,10 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"P1.SS1.SH1.T1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "machine-access",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "spend",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "tokens",
@@ -1310,66 +1118,6 @@
   {
     "page": "dashboard@plain",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Move the home pag…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Write the getting…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Add the contact form\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Check every link …\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -1562,12 +1310,6 @@
   {
     "page": "project-board@plain",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board@plain",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -1666,24 +1408,6 @@
     "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-epics@plain",
@@ -1830,12 +1554,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts@plain",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -1926,18 +1644,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "plan-map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "templates@plain",
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
@@ -2022,18 +1728,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"asks a question · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog@plain",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -2062,12 +1756,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions@plain",
@@ -2148,58 +1836,10 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "machine-access@plain",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "spend@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "settings@plain",
@@ -2348,78 +1988,6 @@
   {
     "page": "dashboard@dark",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Move the home pag…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Write the getting…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Add the contact form\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Check every link …\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"sample-mac\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"sample-pc\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -2612,12 +2180,6 @@
   {
     "page": "project-board@dark",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board@dark",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -2716,24 +2278,6 @@
     "part": "view project/agents",
     "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Deploy to staging on every merge · In Prog…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-agents@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux · In Pro…\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-epics@dark",
@@ -2880,12 +2424,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts@dark",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -2974,18 +2512,6 @@
     "part": "view artifacts/map",
     "text": "a number in the page (artifacts/map) with no expected value: the row \"Ad hoc · {done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "plan-map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "templates@dark",
@@ -3078,18 +2604,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"asks a question · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog@dark",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -3118,12 +2632,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions@dark",
@@ -3204,58 +2712,10 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "machine-access@dark",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "spend@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "settings@dark",
