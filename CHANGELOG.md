@@ -4,6 +4,9 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Long texts are read whole: Dashboard tiles, rows, chips and machine rows, Spend, an agent's current task, plan and epic titles, the Board's Targets, the plan Map, the Machines tab, the Ship's Log reply line and the Map's ship lines wrap; a title too long for its tree row shows whole when pointed at. The tag of a machine named like "sample-pc" reads PC (P30.SS2.SH3.T3).
+- `page:top` and `page:bottom` scroll the open page to its very top or bottom (P30.SS2.SH1.T21).
+- A Task held by an open decision no longer offers Start work, the Ship's Log header no longer shows 0 before the count is read, an agent's tokens say "not read" after a failed log read, and rows of the Templates list wrap (P30.SS2.SH6.T1).
 - Words seen in the window's pictures now read right: a permission prompt is named one, one machine is "1 machine", this computer keeps its name in the side list, the First Mate's space says why it is empty, the Map's counts no longer cover the list, "1 waiting for orders" opens the agent that waits, an agent's page and the Tasks board say "none" instead of a lone dash, and the status bar draws no stray dots (P30.SS1.SH1.T93).
 - After Pause the header says Paused and offers Resume; the Dashboard's Board and the Agents table show no lone dash; two agents of one name on Topology say their project; a machine's Services tab counts the live store it hosts (P30.SS2.SH6.T1).
 - Machine figures are filled in: a machine's page measures its Network, or leaves the tile out where it cannot; the Metrics tab draws CPU, memory, disk and network as lines over time; the status bar says a figure is being read, or leaves it out, instead of a dash, and a limit that is not known is left out; one failed reading no longer takes a machine's CPU away (P30.SS2.SH6.T1).
