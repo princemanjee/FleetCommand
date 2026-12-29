@@ -353,8 +353,10 @@ export function pagesFor(o: {
     const must = MUST[p.id];
     const lines = LINES[p.id]?.map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
+    const under = UNDER_ON[p.id];
     return {
       ...p,
+      ...(under === undefined ? {} : { under: { ...p.under, ...under } }),
       ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
@@ -564,6 +566,19 @@ const FIXED_ON: Record<string, RegExp[]> = {
   settings: [/^about every 30 s$/, /^every 15 s over SSH$/, /_ed25519\b/],
 };
 
+/**
+ * The true value's name for a figure after a word, on one page (PageSpec.under), by the row's id. On the Agents table
+ * the Machines count follows "Last active": "now", or an age in minutes.
+ */
+const UNDER_ON: Record<string, Record<string, string>> = {
+  "project-agents": Object.fromEntries(
+    ["now", ...Array.from({ length: 59 }, (_, i) => `${i + 1}m`)].map((age) => [
+      `view project/agents:${age}`,
+      "agentMachines",
+    ]),
+  ),
+};
+
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
   // The caps the driver wrote into the charter, and how many run by the list of agents.
@@ -611,7 +626,13 @@ const LINES: Record<string, string[][]> = {
     ],
     ["To Do", "{status:todo@all}"],
     ["In Progress", "{status:doing@all}"],
-    ["Review", "{status:review@all}", "—", "Blocked", "{status:blocked@all}"],
+    [
+      "Review",
+      "{status:review@all}",
+      "none",
+      "Blocked",
+      "{status:blocked@all}",
+    ],
     [
       "{plan:open@all} on the board · {plan:open@all} open with backlog · {projects} projects",
     ],
