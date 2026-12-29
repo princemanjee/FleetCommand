@@ -50,6 +50,8 @@ export const COPY_DIR = "owner-inputs";
 export const COPY_FILE = "copies.jsonl";
 /** Each input's first write, beside the copies, before anything else can fail (task P30.SS1.SH1.T24). */
 export const FIRST_FILE = "first.jsonl";
+/** The receipt that says a person typed an input that was kept with `certain: false` (src/typed-lines.ts). */
+export const TYPED_STEP = "typed";
 /** A folder standing in for the second machine (tests and try-its in a throwaway home). */
 export const COPY_DIR_ENV = "FLEET_OWNER_INPUTS_COPY_DIR";
 
@@ -260,7 +262,8 @@ function readCopyFile(dir: string): OwnerInput[] {
 /**
  * Every owner input this machine holds, from the backup, the first writes, another machine's copies and the ledger of
  * `root`, to tell whether words are the owner's (task P21.SS2.SH1.T2). A proof window's are left out as everywhere. What
- * cannot be read is left out too: it proves nothing.
+ * cannot be read is left out too: it proves nothing. So is one that is not certain to have been typed by a person
+ * (task P30.SS2.SH1.T19).
  */
 export function inputsHere(o: {
   root: string;
@@ -289,8 +292,19 @@ export function inputsHere(o: {
       // the other copies still tell
     }
   const place = { dir, env, fleetHome, root: o.root };
-  return out.filter((x) => !keptOutAsProof(x, place));
+  let typed = new Set<string>();
+  try {
+    typed = typedIds(readFirst(copies).receipts);
+  } catch {
+    // what is not certain stays out
+  }
+  return out.filter((x) => !keptOutAsProof(x, place) && !notCertain(x, typed));
 }
+
+const typedIds = (receipts: Receipt[]): Set<string> =>
+  new Set(receipts.filter((r) => r.step === TYPED_STEP).map((r) => r.receipt));
+const notCertain = (x: OwnerInput, typed: Set<string>): boolean =>
+  x.certain === false && !typed.has(x.id);
 
 /**
  * The second machine's side: appends each input whose id the copy does not hold yet, reads the file back, and returns
@@ -466,6 +480,8 @@ export interface ListRow {
   copy: boolean | null;
   /** When its reader had it (the window's receipt), else null. */
   delivered: string | null;
+  /** Only when it cannot be told that a person typed it. */
+  certain?: false;
   input: OwnerInput;
 }
 
@@ -510,6 +526,7 @@ export async function listOwnerInputs(o: {
   for (const r of [...b.receipts, ...first.receipts])
     if (r.step === "delivered" && !delivered.has(r.receipt))
       delivered.set(r.receipt, r.at);
+  const typed = typedIds([...b.receipts, ...first.receipts]);
   const since = o.since === undefined ? null : Date.parse(o.since);
   return [...all.values()]
     .filter(
@@ -532,6 +549,7 @@ export async function listOwnerInputs(o: {
       ledger: led === null ? null : led.has(x.id),
       copy: cpIds === null ? null : cpIds.has(x.id),
       delivered: delivered.get(x.id) ?? null,
+      ...(notCertain(x, typed) ? { certain: false as const } : {}),
       input: x,
     }));
 }
@@ -835,7 +853,7 @@ export async function runOwnerInputsCommand(
     const mark = (v: boolean | null) => (v === null ? "?" : v ? "✓" : "✗");
     for (const r of rows) {
       o.out(
-        `${r.at}  ${r.kind}${r.to ? ` → ${r.to}` : ""}${r.where ? ` (${r.where})` : ""}  [${r.id}]`,
+        `${r.at}  ${r.kind}${r.to ? ` → ${r.to}` : ""}${r.where ? ` (${r.where})` : ""}  [${r.id}]${r.certain === false ? "  not certain that a person typed it" : ""}`,
       );
       o.out(
         `  backup ${mark(r.backup)}  ledger ${mark(r.ledger)}  copy ${mark(r.copy)}  ${r.delivered ? `delivered ${r.delivered}` : "not yet delivered"}`,

@@ -8,6 +8,13 @@
 //
 // Claude Code calls everything typed into a terminal a person's, and FleetCommand types there too (wakes, nudges, launch
 // prompts). `ownersWords` leaves those out.
+//
+// So does a timer the agent set for itself (task P30.SS2.SH1.T19; on 29 Dec 2026 one was kept as the owner's words). The
+// hook input of its prompt has the same fields as a typed one, and the fired prompt is not in the transcript yet; the
+// call that set the timer is, and a job kept on disk is in `.claude/scheduled_tasks.json`. Words a timer has are not
+// kept at the prompt: if a person did type them, the transcript says so at the stop (`origin.kind` "human", which a
+// scheduled prompt has not) and they are kept then. When the timers cannot be read, the line is kept with
+// `certain: false`: not said in the chat and never an approval, until the stop shows that a person typed it.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,6 +31,7 @@ import {
   readBackup,
   readFirst,
   receiveOwnerInputs,
+  TYPED_STEP,
   writeFirst,
 } from "./owner-inputs.ts";
 
@@ -44,6 +52,7 @@ const PROGRAM_WORDS = [
   /^\[Request interrupted by user/,
   /^\[Screen: /, // the chat's own line: the window keeps it
   /^<[a-z][\w-]*[ >]/, // a task notification, a slash command and its output
+  /^<<autonomous-loop(?:-dynamic)?>>$/, // Claude Code's own loop timer
 ];
 
 /**
@@ -87,6 +96,8 @@ export interface TypedLine {
   key?: string;
   ts: string;
   text: string;
+  /** False when it cannot be told that a person typed it. */
+  certain?: boolean;
 }
 
 export interface TypedOptions {
@@ -153,6 +164,14 @@ export function keepTypedLine(
         )
         .sort((a, b) => gap(a) - gap(b))[0];
       id = same?.id;
+      // The transcript shows that a person typed the one that was not certain.
+      if (same?.certain === false && l.key !== undefined)
+        writeFirst(firstDir, {
+          v: 1,
+          receipt: same.id,
+          step: TYPED_STEP,
+          at: new Date().toISOString(),
+        });
       if (id === undefined) {
         const input: OwnerInput = {
           v: 1,
@@ -161,6 +180,7 @@ export function keepTypedLine(
           kind: "terminal",
           to: o.who,
           text: l.text,
+          ...(l.certain === false ? { certain: false } : {}),
         };
         const copyDir = env[COPY_DIR_ENV];
         if (
@@ -197,6 +217,8 @@ export function keepTypedLine(
       }
       if (l.key !== undefined) writeHeld(o.home, { ...held, [l.key]: id });
     }
+    // Not said as the owner's line until it is certain.
+    if (l.certain === false) return null;
     const had = sentForInput(o.root, id);
     if (had !== undefined) return had;
     let first: Message | undefined;
@@ -234,15 +256,73 @@ function copyLater(id: string, env: Record<string, string | undefined>): void {
   }
 }
 
+/** A file's text; "" when there is none. It throws when the file is there and cannot be read. */
+function textIfAny(file: string): string {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw e;
+  }
+}
+
+/** Every `prompt` anywhere in a value: the jobs file's shape is Claude Code's own. */
+function promptsIn(v: unknown): string[] {
+  if (v === null || typeof v !== "object") return [];
+  return Object.entries(v).flatMap(([k, x]) =>
+    k === "prompt" && typeof x === "string" ? [x] : promptsIn(x),
+  );
+}
+
+/** The prompts of the timers set in this session and of the jobs kept in its folder. It throws when it cannot tell. */
+function timerPrompts(transcript: unknown, cwd: unknown): string[] {
+  const out: string[] = [];
+  if (typeof transcript === "string" && transcript !== "")
+    for (const line of textIfAny(transcript).split("\n")) {
+      if (!/"(?:CronCreate|ScheduleWakeup)"/.test(line)) continue;
+      let content: unknown;
+      try {
+        content = (JSON.parse(line) as { message?: { content?: unknown } })
+          .message?.content;
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(content)) continue;
+      for (const b of content as { type?: string; name?: string }[])
+        if (
+          b?.type === "tool_use" &&
+          (b.name === "CronCreate" || b.name === "ScheduleWakeup")
+        )
+          out.push(...promptsIn(b));
+    }
+  if (typeof cwd === "string" && cwd !== "") {
+    const jobs = textIfAny(join(cwd, ".claude", "scheduled_tasks.json"));
+    if (jobs !== "") out.push(...promptsIn(JSON.parse(jobs)));
+  }
+  return out;
+}
+
 /** Claude Code's UserPromptSubmit hook input: the words are kept before the agent starts on them. */
 export async function keepPrompt(
-  input: { prompt?: unknown; session_id?: unknown },
+  input: {
+    prompt?: unknown;
+    session_id?: unknown;
+    transcript_path?: unknown;
+    cwd?: unknown;
+  },
   o: TypedOptions & { now?: () => number },
 ): Promise<Message | null> {
   const text = ownersWords(
     typeof input.prompt === "string" ? input.prompt : null,
   );
   if (text === null) return null;
+  let certain = true;
+  try {
+    const timers = timerPrompts(input.transcript_path, input.cwd);
+    if (timers.some((p) => withoutProgramWords(p) === text)) return null;
+  } catch {
+    certain = false;
+  }
   const ts = new Date((o.now ?? Date.now)()).toISOString();
-  return keepTypedLine({ ts, text }, o);
+  return keepTypedLine({ ts, text, certain }, o);
 }
