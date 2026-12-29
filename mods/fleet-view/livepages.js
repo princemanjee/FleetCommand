@@ -544,13 +544,15 @@ export function liveStatuses(values, { here } = {}) {
 }
 
 /** The ledger records of a spacedock per UTC day (the `activity` value), as the `{ ts }` list the Dashboard counts. */
-export function liveEvents(values, { here, sinceMs = 0 } = {}, project) {
+export function liveEvents(values, { here, sinceMs = 0, now = Date.now() } = {}, project) {
   const sd = token(project?.name);
   const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
   const v = obj(values.get("spacedocks", key(m, sd, "activity")));
   const out = [];
   for (const [day, kinds] of Object.entries(obj(v.days))) {
-    const ts = Date.parse(`${day}T12:00:00Z`);
+    // Noon of a UTC day that has begun may be tomorrow here: in the evening today's newest records were then on no day of the
+    // chart, which said "0 events" until midnight (task P30.SS2.SH2.T1). Nothing is recorded later than now.
+    const ts = Math.min(Date.parse(`${day}T12:00:00Z`), now);
     if (!Number.isFinite(ts) || ts < sinceMs) continue;
     const n = Object.values(obj(kinds)).reduce((t, x) => t + (Number(x) || 0), 0);
     // One record per day, shared by its count: a new object and date text per record ran past the runtime's limit on the
