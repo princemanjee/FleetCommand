@@ -87,6 +87,25 @@ describe("Agents, Templates", () => {
   });
 });
 
+describe("an agent's tokens, when the session logs could not be read", () => {
+  let was: Any;
+  afterEach(() => {
+    (globalThis as Any).__fvActivity.err = was;
+  });
+
+  it("says why in plain words", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const ws = await import("../mods/fleet-view/workspace.js");
+    const state = (globalThis as Any).__fvActivity;
+    was = state.err;
+    const err = "`/x/activity-resp.txt` is outside every granted read root";
+    state.err = err;
+    expect(ws.logsWhy()).toBe(
+      "FleetView is not allowed to open the folder it is kept in",
+    );
+  });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {

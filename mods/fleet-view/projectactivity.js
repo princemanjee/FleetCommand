@@ -19,7 +19,7 @@ import { openTaskPanel } from "./taskpanel.js";
 // "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
 const unread = (ws, p) => (ws.eventsOf !== p.slug ? "Reading the activity…" : chatUnread(p.slug));
 // A failed read is said in plain words, never as the program's own text (task P30.SS2.SH3.T5: "… is outside every granted read root").
-const whyNotRead = (err) => (/outside every granted/i.test(err) ? "FleetView is not allowed to open the folder it is kept in"
+export const whyNotRead = (err) => (/outside every granted/i.test(err) ? "FleetView is not allowed to open the folder it is kept in"
   : err.startsWith("parse:") ? "a session log holds something that cannot be read"
   : err.startsWith("save:") ? "what was read could not be saved"
   : err.startsWith("helper:") ? "fleetctl could not read this computer's session logs"
