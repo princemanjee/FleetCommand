@@ -29,7 +29,7 @@ import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
-import { decisionsView, loadDecisions } from "./decisions.js";
+import { decisionsView, loadDecisions, decisionsWaiting } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
@@ -103,6 +103,16 @@ const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity
 /** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
 const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
+// Task P30.SS1.SH1.T93: what the Overview says under "Needs you". `waits` holds the `prompts` among the decisions.
+export function needsSub(waits, prompts, needs) {
+  const say = (n, word) => (n > 0 ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
+  return [say(waits - prompts, "decision"), say(prompts, "permission prompt")].filter(Boolean).join(" · ") || (needs ? "open mailbox" : null);
+}
+// A machine whose figures were not read is written as a fault only when it is not Online, Reachable or being checked (T93).
+export const machineFault = (st, label) => Boolean(st && !st.ok && !["Online", "Reachable", "Checking"].includes(label));
+// The First Mate's space with no page to show, once its read ended: it stood as an empty loading page (T93).
+export const firstMateNote = (slug, loaded) => (loaded && isFirstMateSpace(slug)
+  ? "No agent of the First Mate's space is listed in this window. The chat is the First Mate's conversation." : null);
 
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
 export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
@@ -568,6 +578,8 @@ export class Workspace {
       if (known) { p = liveNewest(known); v = { ...v, slug: p.slug }; }
     }
     if (!p || p.slug !== v.slug) {
+      const note = firstMateNote(v.slug, this.loadedKey === this.key(v));
+      if (note) return emptyLine(t, "mp-fm-space-none", note, null);
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
       return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);
     }
@@ -643,6 +655,7 @@ export class Workspace {
     done = planDone(p, done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
+    const prompts = waits ? Math.min(waits, decisionsWaiting().groups.find((g) => g.ps.some((x) => x.slug === p.slug))?.prompts ?? 0) : 0;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", open === "…" ? (planStopped() ? "not all here" : "reading") : planOld(p) ? planOld(p) : review ? `${review} in review` : null),
@@ -650,7 +663,7 @@ export class Workspace {
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked && blocked !== "…" ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),
       // "Needs you": open Mailbox items for this project; click → Mailbox.
-      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", waits ? `${waits} decision${waits === 1 ? "" : "s"}` : needs ? "open mailbox" : null)
+      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", needsSub(waits, prompts, needs))
         .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { if (waits && waits === needs) setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); else openMailbox(); showCenter("mp-view"); }),
     ];
     // Six cells in one row; two rows of three when narrow. Dividers, not boxes.
@@ -782,7 +795,8 @@ export class Workspace {
     // The machine a spacedock lives on: this machine for this fleet's spacedocks, the Sector for another fleet's.
     const lives = !p.herdr && !p.fm && (isLocalFleet(p.fleet) ? Boolean(m?.here) : p.fleet === n);
     const attached = p.herdr || p.machines.includes(n);
-    const sub = st && !st.ok ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
+    const fault = machineFault(st, label);
+    const sub = fault ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
     return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
@@ -791,7 +805,7 @@ export class Workspace {
         .child(h_flex().gap(T.sp.xs).items_center().min_w(0)
           .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(n))
           .child(machineChip(t, m?.here ? null : n)))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(st && !st.ok ? BAD : t.muted).truncate().child(sub)))
+        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).truncate().child(sub)))
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()

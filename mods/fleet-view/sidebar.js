@@ -106,6 +106,8 @@ const KBS = new WeakMap();
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
 
 export const RAIL = 48;   // activity bar width
+// A machine by the name the Machines table gives it (task P30.SS1.SH1.T93: the side list said "windows").
+export const machineName = (m) => m.label ?? m.name;
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
 const ROW_TAGGED = 40;    // an agent's row: its name, with its machine, harness and model under it
@@ -554,17 +556,17 @@ export class Sidebar {
         icon: () => iconEl("server", t.muted, 13), open: () => { setShared("mp.view", { kind: "services" }); showCenter("mp-view"); } });
       for (const m of machines) {
         const st = m.unheard ? undefined : stats[m.name];
-        if (q && !hit(`${m.name} ${m.host} ${m.os ?? ""} ${st?.os ?? ""}`)) continue;
+        if (q && !hit(`${machineName(m)} ${m.name} ${m.host}${m.os ?? ""} ${st?.os ?? ""}`)) continue;
         const key = `m:${m.name}`;
         const open = this.isOpen(key);
         const here = v.kind === "vm" && v.name === m.name;
         const [label, color] = vmHealth(st, m);
         const lk = lockOf(m.name);
-        rows.push({ key, level: 1, label: m.name, sec, exp: open, sel: here && !open, ref: { kind: "machine", name: m.name },
+        rows.push({ key, level: 1, label: machineName(m), sec, exp: open, sel: here && !open, ref: { kind: "machine", name: m.name },
           icon: () => div().relative().flex_none().child(tile(m.name, { kind: "vm", size: 14, radius: 3 }))
             .child(div().absolute().right(-2).bottom(-2).size(T.dot).rounded_full().bg(color).border_1().border_color(t.chrome)),
           open: () => { openVm(m.name, here ? v.tab ?? "overview" : "overview"); showCenter("mp-view"); }, toggle: () => this.toggleOpen(key),
-          right: { text: st?.ok ? pct(st.cpu) : "–", lock: lk, mach: m.here ? null : m.name, machOn: true, tip: `${m.name} · ${label}${st?.ok ? ` · CPU ${pct(st.cpu)} · RAM ${pct(st.ram)} · Disk ${pct(st.disk)}` : st?.err ? " · " + st.err : ""}${lk ? "\n" + lockTip(lk) : ""}` } });
+          right: { text: st?.ok ? pct(st.cpu) : "–", lock: lk, mach: m.here ? null : m.name, machOn: true, tip: `${machineName(m)} · ${label}${st?.ok ? ` · CPU ${pct(st.cpu)} · RAM ${pct(st.ram)} · Disk ${pct(st.disk)}` : st?.err ? " · " + st.err : ""}${lk ? "\n" + lockTip(lk) : ""}` } });
         if (!open) continue;
         const child = (k, label, icon) => rows.push({ key: `${key}/${k}`, parent: key, level: 2, label, sec, exp: null, icon: () => iconEl(icon, t.muted, 13),
           sel: here && (v.tab ?? "overview") === k,

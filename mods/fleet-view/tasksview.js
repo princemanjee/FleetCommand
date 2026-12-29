@@ -14,6 +14,7 @@ import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
 import { pause, crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
+import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
@@ -41,6 +42,15 @@ export function agentsNow() {
   const crew = crewNow(liveProjectsNow()), sign = crewSign();
   if (NOW.sign !== sign || NOW.repos !== S.repos) Object.assign(NOW, { sign, repos: S.repos, rows: inOrder(crewRows(crew, S.repos)) });
   return NOW.rows;
+}
+// A permission prompt is stored under the title "Decision: …" (src/hold.ts); it is not one (task P30.SS1.SH1.T93).
+export const rowTitle = (title, prompt) => (prompt ? title.replace(/^Decision: /, "Permission prompt: ") : title);
+// The ids of a repo's permission prompts: from its own records, else from what the Decisions page read (the live store's rows
+// carry no kind).
+function promptsOf(r) {
+  const own = (r.tasks ?? []).filter((x) => x?.hold?.kind === "permission").map((x) => String(x.id));
+  const read = demo() ? [] : decisionsWaiting().groups.filter((g) => g.ps.some((p) => p.name === r.spacedock)).flatMap((g) => g.items).filter(isPrompt).map((d) => String(d.key));
+  return new Set([...own, ...read]);
 }
 /** What each Task is at this draw: "working" only while an agent of it works, else what it waits for (task P30.SS1.SH1.T63). */
 export function tasksNow(rows, agents = agentsNow()) {
@@ -230,12 +240,13 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     const shown = (S.shown ??= new Set()).has(k);
     const rows = tasksNow(shown ? all : open, agents);
     if (all.length && !open.length && !shown && r.holds !== null) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
+    const prompts = promptsOf(r);
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { openTaskTerminal(x); cx2.notify(); })
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(rowTitle(x.title, prompts.has(x.id))))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
     if (r.old) root.child(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
     if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));

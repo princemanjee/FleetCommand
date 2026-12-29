@@ -23,6 +23,7 @@ import { machineLimitsCard } from "./limitsview.js";
 import { netOf } from "./status.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
+export const machinesWord = (n) => `${n} machine${n === 1 ? "" : "s"}`;
 /** The agents working on a machine's row, from the one list every place counts (crew.js). */
 export const workingOn = (m, crew) => crew.working.filter((r) => (r.machine === null ? Boolean(m.here || m.local) : machKey(r.machine) === machKey(m.name)));
 function uptime(s) {
@@ -407,7 +408,7 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${rows.length} machines · ${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      .child(`${machinesWord(rows.length)} ·${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
