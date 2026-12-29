@@ -496,6 +496,23 @@ export function mergeDriverCommand(): string {
   return `${program} plan merge-driver %O %A %B`;
 }
 
+const DRIVERS_READ = [
+  "config",
+  "--local",
+  "--get-regexp",
+  "^merge\\..*\\.driver$",
+];
+const unmergedRead = () => [
+  "ls-files",
+  "-u",
+  "--",
+  OLD_PLAN_REL,
+  SHARED_PLAN_REL,
+];
+
+/** The first questions a plan's sync asks git, for a reader of many projects to ask side by side (P30.SS1.SH1.T125). */
+export const planShareReads = (): string[][] => [unmergedRead(), DRIVERS_READ];
+
 /** Name the merge driver for git in this checkout (config) and in the repository (`.fleet-plan/.gitattributes`). */
 export function ensureMergeDriver(root: string): void {
   for (const { dir, name } of MERGE_DRIVERS) {
@@ -508,12 +525,7 @@ export function ensureMergeDriver(root: string): void {
   if (driverDone.has(root)) return;
   driverDone.add(root);
   // Read once for every driver: a git start is slow on Windows, and bearings does this in each project.
-  const read = runGitHidden(root, [
-    "config",
-    "--local",
-    "--get-regexp",
-    "^merge\\..*\\.driver$",
-  ]);
+  const read = runGitHidden(root, DRIVERS_READ);
   const have = new Map(
     read.out.split(/\r?\n/).map((line) => {
       const [key = "", ...value] = line.split(" ");
@@ -744,13 +756,7 @@ export async function finishUnmergedPlan(
   o: { machine?: string; now?: string } = {},
 ): Promise<string | undefined> {
   // Asked once for both files first: nearly every time neither is unmerged, and a git start is slow on Windows.
-  const unmerged = runGitHidden(root, [
-    "ls-files",
-    "-u",
-    "--",
-    OLD_PLAN_REL,
-    SHARED_PLAN_REL,
-  ]);
+  const unmerged = runGitHidden(root, unmergedRead());
   if (unmerged.code !== 0 || unmerged.out === "") return undefined;
   // The file older builds know first: what one of them changed is then taken in with the shared plan.
   let line: string | undefined;

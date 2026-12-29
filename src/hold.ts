@@ -82,6 +82,7 @@ import {
   runPublishJob,
 } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { askGitAhead, withGitReads } from "./git-run.ts";
 import {
   CATEGORY_WORDS,
   type Category,
@@ -109,7 +110,7 @@ import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { expirePermissions } from "./permission.ts";
 import { planHome } from "./plan-home.ts";
-import { finishUnmergedPlan } from "./plan-share.ts";
+import { finishUnmergedPlan, planShareReads } from "./plan-share.ts";
 import {
   ANSWER_BY,
   type AnswerBy,
@@ -1980,7 +1981,14 @@ export async function runHoldCommand(
 }
 
 /** `fleetctl bearings`: the Fleet Admiral's decisions, by spacedock. */
-export async function runBearingsCommand(
+export function runBearingsCommand(
+  args: string[],
+  o: HoldCommandOptions & { fleetHome?: string },
+): Promise<number> {
+  return withGitReads(() => bearings(args, o));
+}
+
+async function bearings(
   args: string[],
   o: HoldCommandOptions & { fleetHome?: string },
 ): Promise<number> {
@@ -2010,6 +2018,12 @@ export async function runBearingsCommand(
     const answered: SpacedockAnswered[] = [];
     const landing: SpacedockLanding[] = [];
     const unsynced: SpacedockUnsynced[] = [];
+    // What every project is asked whatever it holds, side by side before the projects are read one by one.
+    await askGitAhead(
+      docks.flatMap((d) =>
+        planShareReads().map((args) => ({ cwd: d.path, args })),
+      ),
+    );
     for (const d of docks) {
       try {
         const waiting = landStatus(d.path, po).map((w) => ({
