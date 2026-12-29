@@ -1120,7 +1120,8 @@ function waitPage(t, cw, cx, host = null) {
   const P = { ...pageOf(t, cw, null, null), tiles: { length: TILE_NAMES.length }, lists: 1, strays: false, known: true };
   const rows = arr(last?.rows);
   const quiet = {
-    ask: () => div().h(T.h.btn),
+    // In the ask box's place, so nothing moves when the page is whole.
+    ask: () => div().h(T.h.btn).overflow_hidden().child(by.size ? txt(T.text.sm, t.dim).px(T.sp.md).child("Reading the charts…") : greyLines(t, cx, { bars: 0, last })),
     money,
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
     list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center()
@@ -1137,7 +1138,7 @@ function waitPage(t, cw, cx, host = null) {
     if (titles[name]) return blankPanel(t, name, titles[name][1], titles[name][0]).child(txt(T.text.xs, t.dim).child("Reading…"));
     return (name !== "ask" && by.get(name) ? by.get(name)(cx) : quiet[name]?.()) ?? div();
   };
-  return v_flex().w_full().gap(T.sp.sm).child(greyLines(t, cx, { bars: 0, last: by.size ? null : last })).child(layout(P, at));
+  return layout(P, at);
 }
 /** How long the grey lines only say "Reading"; after that the page says what it waits for (task P30.SS2.SH2.T1). */
 export const GREY_SAID_MS = 5000;
