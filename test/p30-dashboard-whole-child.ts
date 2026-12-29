@@ -197,10 +197,17 @@ ws.shortDraw = true;
 hostShared.set("mp.view", { kind: "dashboard" });
 page.dirty = true;
 let firstPlaces: ReturnType<typeof seen> | null = null;
+/** Whether the page says anything: its panels, or that it is reading. */
+const says = () => {
+  const s = seen();
+  return s.ids.includes("mp-dk") || s.text.some((x) => /^Reading/.test(x));
+};
+// A window nobody sees draws one frame and no other until a picture is taken: that frame must say something too.
+let emptyFrames = 0;
 await run(() => {
+  if (!says()) emptyFrames++;
   // The first frame with the places in it, whatever has a picture by then.
-  if (!firstPlaces && ws.parts?.places.get("page")?.front === 0)
-    firstPlaces = seen();
+  if (!firstPlaces && seen().ids.includes("mp-dk")) firstPlaces = seen();
 });
 const short = seen();
 const before = draws();
@@ -256,8 +263,30 @@ await run(() => {
 });
 const afterCuts = seen();
 
+// The page is made anew and the look that should make its frame is lost: it says "Reading", and asks again after a second.
+ws.parts = {
+  name: "dashboard",
+  places: new Map(),
+  queue: new Set(),
+  on: false,
+  look: null,
+  looking: Date.now() + 3_600_000,
+};
+page.dirty = true;
+frame();
+const lostSays = says();
+for (let i = 0; i < 400 && !seen().ids.includes("mp-dk"); i++) {
+  await new Promise((r) => setTimeout(r, 10));
+  frame();
+  if (!says()) emptyFrames++;
+}
+const lostCame = seen().ids.includes("mp-dk");
+
 process.stdout.write(
   JSON.stringify({
+    emptyFrames,
+    lostSays,
+    lostCame,
     firstPlaces,
     short,
     before,

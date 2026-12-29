@@ -84,6 +84,43 @@ export function partIs(host, name, sig, draw, { room = 80, blank = null, frame =
 const bare = (p, room) => div().w_full().h(p?.room ?? room);
 /** Panel `name` as a child of the page: its place, or as much room before there is one. */
 export const partAt = (host, name, room = 80) => { const p = host.places.get(name); return (p?.frame ? p.copies[0]?.entity : p?.entity) ?? bare(null, room); };
+/** How long a page in parts waits for its frame before it asks for it again. */
+export const FRAME_WAIT_MS = 1000;
+const FRAME_LOOK_MS = 50;
+/**
+ * The page's frame `name`; until that has its first picture, `reading()` with the frame beside it at no height. The frame is made
+ * only after the draw that asks for it, and that draw left the page empty: a window that is not seen draws no other by itself.
+ * A frame that does not come (a step was lost, there were no numbers yet) is asked for again every FRAME_WAIT_MS.
+ */
+export function pageAt(host, name, cx, reading) {
+  const p = host.places.get(name), entity = p?.copies[0]?.entity;
+  host.on = p?.front >= 0;
+  if (host.on) { host.waits = 0; return entity; }
+  host.waits ||= Date.now();
+  // One look at a time; one that was lost is not waited for.
+  if (!host.lookedAt || Date.now() - host.lookedAt > FRAME_WAIT_MS) {
+    const turn = (host.waitTurn = (host.waitTurn ?? 0) + 1);
+    const look = (cx) => {
+      if (host.waitTurn !== turn) return;
+      host.lookedAt = 0;
+      const now = host.places.get(name);
+      if (now?.front >= 0 || now?.copies[0]?.entity !== host.drawnWith) { cx.notify(); return; }
+      if (Date.now() - host.waits >= FRAME_WAIT_MS) {
+        host.waits = Date.now();
+        host.looking = 0;
+        host.look?.(cx);
+        cx.notify();
+      }
+      host.lookedAt = Date.now();
+      cx.timer.after(FRAME_LOOK_MS, look);
+    };
+    host.lookedAt = Date.now();
+    cx.timer.after(FRAME_LOOK_MS, look);
+  }
+  host.drawnWith = entity;
+  const el = div().relative().w_full().child(reading());
+  return entity ? el.child(div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().child(entity)) : el;
+}
 /** Every panel but `names` is gone from the page. */
 export function partsOff(host, names) { for (const p of host.places.values()) if (!p.frame && !names.has(p.name)) { p.off = true; host.queue.delete(p); } }
 
@@ -182,6 +219,8 @@ export function partsLook(host, cx, first) {
 /** The page left the window: its places and their copies go. */
 export function partsGone(host) {
   host.turn = (host.turn ?? 0) + 1;
+  host.waitTurn = (host.waitTurn ?? 0) + 1;
+  host.lookedAt = host.waits = 0;
   for (const p of host.places.values()) PLACES.by.delete(p.no);
   host.places.clear();
   host.queue.clear();
@@ -224,6 +263,8 @@ export function pageWords(host) {
   const all = [host.own];
   for (const p of host.places.values()) {
     const s = p.front >= 0 ? p.copies[p.front].said : null;
+    // A panel with no picture yet is still being read: a check waits for it, as for grey bars.
+    if (p.front < 0 && !p.off && !p.frame) all.push({ words: [], els: [], marks: ["skeleton"] });
     if (!s || p.off) continue;
     all.push({ words: s.words, els: s.els ?? [], marks: s.marks ?? [] });
     if (e.root && s.root) (s.root.__press ??= { kids: [] }).up = e.root;

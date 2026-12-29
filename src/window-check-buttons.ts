@@ -2777,6 +2777,20 @@ const editSecret = [
   at("view", "mp-sec-edit-sample-courier-token"),
 ];
 
+/**
+ * What is chosen in a new template's form before a control in it is pressed. The first of each choice is the one a new form
+ * has, and a press on it rightly changes nothing: such a press passed only where the form was still drawn short before it.
+ */
+export const BUILDER_FIRST: Record<string, Step[]> = {
+  "mp-bld-way-*": [at("view", "mp-bld-way-describe")],
+  "mp-bld-from-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-class-*": [at("view", "mp-bld-class-codex")],
+  "mp-bld-skill-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-tool-*": [at("view", "mp-bld-from-builder", { wait: 3 })],
+  "mp-bld-scope-*": [at("view", "mp-bld-scope-fleet")],
+  "mp-bld-reset": [at("view", "mp-bld-from-builder", { wait: 3 })],
+};
+
 const DASHBOARD: ButtonRule[] = [
   opensPage(
     "dashboard",
@@ -5412,7 +5426,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
       what,
       see,
       {},
-      { first: [at("view", "mp-tpl-new")] },
+      { first: [at("view", "mp-tpl-new"), ...(BUILDER_FIRST[name] ?? [])] },
     ),
   ),
   ...many("templates", "view", [

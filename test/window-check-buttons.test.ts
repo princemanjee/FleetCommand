@@ -612,6 +612,25 @@ describe("the written lines themselves", () => {
     expect(badRules()).toEqual([]);
   });
 
+  it("a choice of the new template's form is pressed after another one was chosen", () => {
+    // The first of each is the one a new form has: a press on it changes nothing, and passed only by a late draw.
+    for (const [name, other] of [
+      ["mp-bld-way-*", "mp-bld-way-describe"],
+      ["mp-bld-from-*", "mp-bld-from-builder"],
+      ["mp-bld-class-*", "mp-bld-class-codex"],
+      ["mp-bld-skill-*", "mp-bld-from-builder"],
+      ["mp-bld-tool-*", "mp-bld-from-builder"],
+      ["mp-bld-scope-*", "mp-bld-scope-fleet"],
+      ["mp-bld-reset", "mp-bld-from-builder"],
+    ]) {
+      const r = RULES.find((x) => x.page === "templates" && x.name === name);
+      expect(r?.first?.map((s) => s.name)).toEqual([
+        "mp-tpl-new",
+        other as string,
+      ]);
+    }
+  });
+
   it("a line that would excuse any button, stands twice, or holds nothing is refused", () => {
     expect(badRules([rule({ name: "*" })])).toHaveLength(1);
     expect(badRules([rule({}), rule({})])).toHaveLength(1);

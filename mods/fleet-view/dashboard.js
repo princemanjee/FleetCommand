@@ -32,7 +32,7 @@ import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSinc
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
-import { newParts, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
+import { newParts, pageAt, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 import { limitPanel } from "./limitstext.js";
@@ -1148,19 +1148,19 @@ export function dashboardView(ws, t, cx) {
   if (!S.at || dashUnread(S.projects)) return unread();
   const X = seriesNow(cx);
   if (!X || dashUnread(S.projects, X.of)) return unread();
-  S.greyFrom = 0;
   const cw = ws.contentW();
   if (here) {
+    S.greyFrom = 0;
     sample(G);
     const P = pageOf(t, cw, X, G), by = new Map(panels(P, cx).map(([name, , draw]) => [name, draw]));
     return layout(P, (name) => by.get(name)(cx));
   }
   const host = (ws.parts ??= newParts("dashboard"));
-  host.on = true;
   host.page = { t, cw };
   host.look = (cx) => lookAgain(host, cx);
   host.look(cx);
-  return partAt(host, "page", 900);
+  if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
+  return pageAt(host, "page", cx, () => greyLines(t, cx));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

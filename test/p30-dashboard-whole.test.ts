@@ -56,6 +56,16 @@ test("a tile that has no picture yet has its place and its name", () => {
   expect(missing(r.firstPlaces, TILES)).toEqual([]);
 });
 
+// Task P30.SS2.SH2.T1: a hidden window stood on a wholly empty Dashboard, the draw before the page's frame was made.
+test("no frame of the page is empty: it says Reading until its panels have their places", () => {
+  expect(r.emptyFrames).toBe(0);
+  expect(r.lostSays).toBe(true);
+});
+
+test("a frame that never came is asked for again", () => {
+  expect(r.lostCame).toBe(true);
+});
+
 test("a panel is drawn again only when what it shows changed", () => {
   expect(r.same).toEqual(r.before);
   const again = Object.keys(r.same).filter(

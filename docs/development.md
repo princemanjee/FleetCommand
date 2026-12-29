@@ -3697,6 +3697,7 @@ How long an answer may take, and when the link counts as down, is task P10.SS1.S
 
 **The Dashboard is drawn in parts** (task P30.SS2.SH2.T6). Herdr stops a view's draw after about 50 ms, but a view made with `cx.new` has 50 ms of its own, keeps what it drew, and is drawn again only when it is told to. So each tile and panel of the Dashboard is such a view (`mods/fleet-view/drawpace.js`: `partIs`, `partAt`, `partsLook`); the page itself holds only their places.
 
+- **Before the first picture** (task P30.SS2.SH2.T1). The page's frame is made only after the draw that asks for it. Until it has a picture `pageAt` gives "Reading…" with the frame beside it at no height, and asks for it again each second. That draw was empty before, and a hidden window draws only when a picture is asked for, so it stood on an empty page.
 - **A new panel** is one line in `panels()` of `dashboard.js`: its name, what it shows as text (`sig`), how it is drawn, its height and its title. Every value it draws must stand in its `sig`, or the panel stays as it was when that value changes. `layout()` says where it stands.
 - **Two copies.** A view that was cut off shows "This view could not be re-rendered" in place of its last picture. So a panel is drawn in a copy nobody sees, which takes the other's place once it is whole. Under the pointer, and while something is typed in it, the shown copy is drawn itself, unless it was slow or cut off lately.
 - **Without `cx.new`** (the screen check, most tests) the panels are drawn in the page.
