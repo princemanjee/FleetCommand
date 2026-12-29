@@ -90,16 +90,20 @@ const TRIALS = (
   flag("trials") ??
   "idle,work,plan,plan-work,artifacts-work,map-work,tasks-page-work"
 ).split(",");
-// A name ending in -dark asks for no frames: the window then draws only when it wants to by itself.
+// A name ending in -dark asks for no frames: the window then draws only when it wants to by itself. One ending in -still
+// stops the machines' heartbeat too (every 3 s otherwise), so the store has no change at all.
 const trialOf = (name: string) => {
-  const dark = name.endsWith("-dark");
-  const t = name.replace(/-dark$/, "");
+  const still = name.endsWith("-still");
+  const t0 = name.replace(/-still$/, "");
+  const dark = t0.endsWith("-dark");
+  const t = t0.replace(/-dark$/, "");
   const work = t === "work" || t.endsWith("-work");
   const page =
     t === "idle" || t === "work" ? "dashboard" : t.replace(/-work$/, "");
   if (!PAGES[page]) throw new Error(`no such page: ${page}`);
-  return { page, work, dark };
+  return { page, work, dark, still };
 };
+let still = false;
 for (const t of TRIALS) trialOf(t);
 
 const tree = mkdtempSync(join(tmpdir(), "t8h-"));
@@ -275,7 +279,8 @@ const alive = () => {
 
 /** Stands on `page` for `seconds`, working or not; the heap's least and most and where it ended. */
 async function trial(name: string, seconds: number) {
-  const { page, work: busy, dark } = trialOf(name);
+  const { page, work: busy, dark, still: quiet } = trialOf(name);
+  still = quiet;
   await run(["do", `fleet-view.${PAGES[page]}`]);
   const until = Date.now() + seconds * 1000;
   let least = Number.POSITIVE_INFINITY;
@@ -335,7 +340,7 @@ try {
   core = startCore(hc, home);
   env = { ...env, ...core.env, HERDR_APP_PATH: app, FLEET_HOME: home };
   fill();
-  beating = setInterval(beat, 3000);
+  beating = setInterval(() => still || beat(), 3000);
   const words: string[] = [];
   const code = runInstallCommand(["ui"], {
     out: (l) => words.push(l),
