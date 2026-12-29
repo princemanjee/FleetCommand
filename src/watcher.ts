@@ -187,7 +187,7 @@ import {
   VERIFY_KIND,
   verifySpacedock,
 } from "./pr-verify.ts";
-import { processAlive, processEnd } from "./proc.ts";
+import { processAlive, processEnd, processTreeEnd } from "./proc.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import {
   heldByLevels,
@@ -2727,9 +2727,26 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
 }
 
 /**
+ * How a watcher that did not end when asked is ended (task P30.SS2.SH1.T13). Windows: its whole tree, each process alone
+ * (`processTreeEnd`), where `taskkill` by parent number missed some. macOS and Linux: the watcher alone (`processEnd`,
+ * `SIGKILL`): a landing or a core it started goes on, as before.
+ */
+export function endWatcherProcess(
+  pid: number,
+  system: NodeJS.Platform = process.platform,
+  ends: { tree: (pid: number) => void; alone: (pid: number) => void } = {
+    tree: (p) => processTreeEnd(p),
+    alone: (p) => processEnd(p),
+  },
+): void {
+  if (system === "win32") ends.tree(pid);
+  else ends.alone(pid);
+}
+
+/**
  * Ask the running watcher to stop and wait until its process is gone; returns
- * false when none was running. The signal asks, `processEnd` (win32: `taskkill /F`,
- * POSIX: `SIGKILL`) ends it when the signal did not reach the detached process,
+ * false when none was running. The signal asks, `endWatcherProcess` (win32: its tree,
+ * POSIX: `SIGKILL` on the watcher alone) ends it when the signal did not reach the detached process,
  * and the lock is released only once the pid is dead, so a stop never reports
  * success while the watcher is still running.
  */
@@ -2750,7 +2767,7 @@ export async function stopWatcher(
   const deadline = Date.now() + timeoutMs;
   while (processAlive(holder.pid) && Date.now() < deadline) await sleep(50);
   if (processAlive(holder.pid)) {
-    processEnd(holder.pid);
+    endWatcherProcess(holder.pid);
     const end = Date.now() + 5_000;
     while (processAlive(holder.pid) && Date.now() < end) await sleep(50);
   }

@@ -37,8 +37,14 @@ import {
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
 import { syncDocs } from "./docs-publish-auto.ts";
 import { sendInbox } from "./inbox.ts";
-import { appendEvent } from "./ledger.ts";
-import { configTampering, runRepoCheck } from "./merge-guard.ts";
+import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
+import {
+  configTampering,
+  dropStaleIndexLock,
+  dropTrialCopies,
+  type LockDeps,
+  runRepoCheck,
+} from "./merge-guard.ts";
 import { type MergeTreeOutput, readMergeTree } from "./merge-tree.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -176,6 +182,93 @@ async function markDone(
       `${task} was merged but not marked done: ${(e as Error).message}`,
     );
   }
+}
+
+/**
+ * The Task's work is already on `branch` (a merge stopped halfway, or squashed before): finish what that merge
+ * did not, once and never with a second commit (P30.SS2.SH5.T15). The Task is marked done, the merge is recorded
+ * if the ledger has none, the Task's trial copies in `.fleet/merge-check` are removed, and an `index.lock` left
+ * in the checkout is removed when no git process is running.
+ */
+async function finishLanded(
+  root: string,
+  data: { ship: string; task: string; branch: string },
+  head: string,
+  tip: string,
+  where: string | undefined,
+  popts: { platform: Platform; home?: string },
+  result: MergeResult,
+  deps: LockDeps = {},
+): Promise<boolean> {
+  const { task } = data;
+  if (!ownWorkLanded(root, task, tip, popts)) return false;
+  await markDone(root, task, popts, result);
+  try {
+    // The record of this round: the same branch commit (an older round's record does not count).
+    const have = readLedger(ledgerPath(root, popts)).records.some(
+      (r) =>
+        r.kind === SHIP_MERGE_EVENT &&
+        r.data?.task === task &&
+        r.data?.branch === data.branch &&
+        (r.data?.commit === tip || r.data?.to === tip),
+    );
+    if (!have) {
+      await appendEvent(
+        root,
+        {
+          kind: SHIP_MERGE_EVENT,
+          actor: "fleetctl",
+          data: { ...data, from: head, to: head, commit: tip, finished: true },
+        },
+        popts,
+      );
+    }
+  } catch (e) {
+    result.warnings.push(`ledger record not written: ${(e as Error).message}`);
+  }
+  try {
+    dropTrialCopies(root, task);
+  } catch (e) {
+    result.warnings.push(`trial copy not removed: ${(e as Error).message}`);
+  }
+  if (where !== undefined) {
+    const dirty = git(where, ["status", "--porcelain", "--untracked-files=no"]);
+    if (dirty.status !== 0 || dirty.out !== "")
+      result.warnings.push(
+        `${where} was left with changes by a merge that stopped; nothing in it was touched, look at it with git status`,
+      );
+    else dropStaleIndexLock(where, deps);
+  }
+  return true;
+}
+
+/**
+ * Whether the Task's work, and not a branch with nothing of its own, is what the default branch holds: the owner
+ * accepted exactly this branch tip, and the branch's reflog shows a commit made on it.
+ */
+function ownWorkLanded(
+  root: string,
+  task: string,
+  tip: string,
+  popts: { platform: Platform; home?: string },
+): boolean {
+  try {
+    const { accepted } = findItem(requirePlan(root, popts), task);
+    if (accepted === undefined || accepted.commit !== tip) return false;
+  } catch {
+    return false;
+  }
+  const log = git(root, [
+    "reflog",
+    "show",
+    "--format=%gs",
+    `refs/heads/${TASK_BRANCH_PREFIX}${task}`,
+    "--",
+  ]);
+  return (
+    log.status === 0 &&
+    log.out.split("\n").some((l) => /^(commit|cherry-pick)\b/.test(l))
+  );
 }
 
 /**
@@ -549,6 +642,15 @@ async function mergeIntoDefault(
     git(root, ["merge-base", "--is-ancestor", theirs.out, old.out]).status === 0
   ) {
     result.outcome = "up-to-date";
+    await finishLanded(
+      root,
+      { ship: sprint, task, branch },
+      old.out,
+      theirs.out,
+      checkedOutAt(root, branch),
+      popts,
+      result,
+    );
     return result;
   }
   const unproven = notWhatWasAccepted(root, task, theirs.out, popts, result);
@@ -623,6 +725,22 @@ async function mergeIntoDefault(
     if (mt.status !== 0)
       throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
     const { tree } = mergedTree(mt.out);
+    // The branch's work is already in: a squash stopped before the Task was marked done (P30.SS2.SH5.T15).
+    if (
+      tree === git(root, ["rev-parse", `${old.out}^{tree}`]).out &&
+      (await finishLanded(
+        root,
+        guard,
+        old.out,
+        theirs.out,
+        where,
+        popts,
+        result,
+      ))
+    ) {
+      result.outcome = "up-to-date";
+      return result;
+    }
     next = need(
       root,
       policy === "squash"
@@ -711,6 +829,7 @@ async function mergeIntoDefault(
           branch,
           from: old.out,
           to: next,
+          commit: theirs.out,
           policy,
           ...(skip !== undefined ? { skip_check: skip } : {}),
         },
@@ -863,6 +982,24 @@ export async function mergeTask(
     git(root, ["merge-base", "--is-ancestor", theirs.out, old.out]).status === 0
   ) {
     result.outcome = "up-to-date";
+    if (
+      await finishLanded(
+        root,
+        { ship: sprint, task, branch },
+        old.out,
+        theirs.out,
+        undefined,
+        popts,
+        result,
+      )
+    )
+      try {
+        addMergedTask(root, sprint, task, popts);
+      } catch (e) {
+        result.warnings.push(
+          `bridge log not updated: ${(e as Error).message}`,
+        );
+      }
     return result;
   }
 
@@ -982,6 +1119,7 @@ export async function mergeTask(
           branch,
           from: old.out,
           to: commit,
+          commit: theirs.out,
           ...(o.skipCheck !== undefined ? { skip_check: o.skipCheck } : {}),
         },
       },
