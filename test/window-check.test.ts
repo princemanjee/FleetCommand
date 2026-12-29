@@ -974,7 +974,11 @@ describe("window check: a secret store of its own", () => {
     };
     walk(join(root, "src"));
     walk(join(root, "mods"));
-    expect(hits).toEqual([]);
+    // The one exception (task P30.SS2.SH1.T17): the store closes itself to a check's programs, whatever they loaded.
+    expect(hits).toEqual([join("src", "secret-store.ts")]);
+    expect(
+      readFileSync(join(root, "src", "secret-store.ts"), "utf8"),
+    ).not.toContain("FLEET_WINDOW_CHECK_HOST");
   });
 });
 
