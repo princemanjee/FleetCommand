@@ -68,7 +68,10 @@ export interface WasteReport {
 const COST =
   /^\s*(?:[-*+]\s+)?(?:\*\*)?Est\.\s*cost\s*:?\s*(?:\*\*)?\s*:?\s*~?\s*\$\s*([\d,]*\d(?:\.\d+)?)(.*)$/i;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const ISO = /(\d{4}-\d{2}-\d{2})(?:[ T]+(\d{1,2}:\d{2}))?/;
+// The time after a heading's date: " 04:05", ", 04:05" or " (04:05)", each also from-to ("03:31 to 03:49"); the start counts.
+const CLOCK = "(\\d{1,2}:\\d{2})(?:\\s*(?:to|-|–|—)\\s*\\d{1,2}:\\d{2})?";
+const TIME = `(?:\\s*\\(\\s*${CLOCK}\\s*\\)|(?:[ T]+|\\s*,\\s*)${CLOCK})?`;
+const ISO = new RegExp(`(\\d{4}-\\d{2}-\\d{2})${TIME}`);
 const MONTHS = [
   "january",
   "february",
@@ -89,7 +92,7 @@ const LONG = new RegExp(
 );
 // Day first: "28 Dec 2026", "28 December 2026 (18:20)", "5 Sept. 2026 18:20".
 const DAY_FIRST = new RegExp(
-  `\\b(\\d{1,2})\\s+(${MONTHS.map((m) => m.slice(0, 3)).join("|")})[a-z]*\\.?\\s+(\\d{4})\\b(?:\\s*\\(\\s*(\\d{1,2}:\\d{2})\\s*\\))?`,
+  `\\b(\\d{1,2})\\s+(${MONTHS.map((m) => m.slice(0, 3)).join("|")})[a-z]*\\.?\\s+(\\d{4})\\b${TIME}`,
   "i",
 );
 // The log's own notes, not failures.
@@ -114,8 +117,9 @@ export function logTotalOf(lines: string[]): number | null {
 }
 
 function headingDate(text: string): string | null {
+  const time = (t?: string) => (t ? ` ${t.padStart(5, "0")}` : "");
   const d = ISO.exec(text);
-  if (d) return `${d[1]}${d[2] ? ` ${d[2].padStart(5, "0")}` : ""}`;
+  if (d) return `${d[1]}${time(d[2] ?? d[3])}`;
   const l = LONG.exec(text);
   if (l) {
     const m = MONTHS.indexOf((l[1] ?? "").toLowerCase()) + 1;
@@ -125,7 +129,7 @@ function headingDate(text: string): string | null {
   if (f) {
     const m =
       MONTHS.findIndex((x) => x.startsWith((f[2] ?? "").toLowerCase())) + 1;
-    return `${f[3]}-${String(m).padStart(2, "0")}-${String(f[1]).padStart(2, "0")}${f[4] ? ` ${f[4].padStart(5, "0")}` : ""}`;
+    return `${f[3]}-${String(m).padStart(2, "0")}-${String(f[1]).padStart(2, "0")}${time(f[4] ?? f[5])}`;
   }
   return null;
 }

@@ -33,8 +33,9 @@ import {
 } from "./herdr/transport.ts";
 import { runRequestVerb } from "./secret-request.ts";
 import {
+  backendFor,
   checkSecretName,
-  osSecretBackend,
+  isTestFleet,
   readSecretRegistry,
   readSecretsSync,
   runSecretCommand,
@@ -58,6 +59,8 @@ export interface SecretEntry {
 export interface SecretPayload {
   entries: SecretEntry[];
   removed: Record<string, number>;
+  /** The sender is a test fleet: nothing it holds is taken. */
+  test?: boolean;
 }
 
 export interface MergeOutcome {
@@ -65,12 +68,21 @@ export interface MergeOutcome {
   changed: string[];
   /** Names held with a different value on both machines; the newest set was kept. */
   conflicts: string[];
+  /** Names with two values under one record: a value changed without it. Each machine keeps its own. */
+  unrecorded: string[];
   /** Names that could not be stored here, with no value in the reason. */
   failed: string[];
 }
 
+/**
+ * Whether this machine's own store belongs to a test fleet. A backend handed in stands for a real
+ * store; only with the product's own does the fleet home say what the fleet is.
+ */
+const ownTestFleet = (o: SecretOptions) =>
+  o.backend === undefined && isTestFleet(getFleetHome(o));
+
 function backendOf(o: SecretOptions) {
-  return o.backend ?? osSecretBackend;
+  return backendFor(o, getFleetHome(o));
 }
 
 /** This machine's whole store as a payload; a value that cannot be read is simply left out. */
@@ -86,11 +98,20 @@ export async function collectPayload(
     } catch {}
     entries.push(value === undefined ? { record } : { record, value });
   }
-  return { entries, removed: readSecretsSync(homeDir).removed ?? {} };
+  const test = ownTestFleet(o);
+  return {
+    entries,
+    removed: readSecretsSync(homeDir).removed ?? {},
+    ...(test ? { test } : {}),
+  };
 }
 
 export function parsePayload(raw: unknown): SecretPayload {
-  const j = (raw ?? {}) as { entries?: unknown; removed?: unknown };
+  const j = (raw ?? {}) as {
+    entries?: unknown;
+    removed?: unknown;
+    test?: unknown;
+  };
   const entries: SecretEntry[] = [];
   if (Array.isArray(j.entries))
     for (const e of j.entries as SecretEntry[]) {
@@ -128,7 +149,7 @@ export function parsePayload(raw: unknown): SecretPayload {
   if (j.removed && typeof j.removed === "object")
     for (const [n, ms] of Object.entries(j.removed as Record<string, unknown>))
       if (typeof ms === "number") removed[n] = ms;
-  return { entries, removed };
+  return { entries, removed, ...(j.test === true ? { test: true } : {}) };
 }
 
 /**
@@ -148,6 +169,10 @@ export async function mergePayload(
   const changed = new Set<string>();
   const conflicts = new Set<string>();
   const failed: string[] = [];
+  const unrecorded = new Set<string>();
+  // Two test fleets (a check's two made-up machines) still share between themselves.
+  if (incoming.test === true && !ownTestFleet(o))
+    return { changed: [], conflicts: [], unrecorded: [], failed };
 
   for (const [name, ms] of Object.entries(incoming.removed)) {
     if ((removed[name] ?? -1) < ms) removed[name] = ms;
@@ -179,10 +204,9 @@ export async function mergePayload(
       if (e.value !== undefined) {
         const have = await backend.get(secretKey(name)).catch(() => null);
         const differs = have !== null && have !== e.value;
-        if (differs) conflicts.add(name);
-        const theirsWins =
-          theirs > mine || (theirs === mine && differs && e.value > have);
-        if (theirsWins) {
+        // One record, two values: neither is the newer set, so neither replaces the other.
+        if (differs) (theirs === mine ? unrecorded : conflicts).add(name);
+        if (theirs > mine) {
           if (have === null || differs)
             await backend.set(secretKey(name), e.value);
           local.kind = r.kind;
@@ -213,6 +237,7 @@ export async function mergePayload(
   return {
     changed: [...changed].sort(),
     conflicts: [...conflicts].sort(),
+    unrecorded: [...unrecorded].sort(),
     failed,
   };
 }
@@ -225,7 +250,8 @@ export type SecretSender = (
   machine: string,
   payload: SecretPayload,
 ) => Promise<
-  { payload: SecretPayload; conflicts: string[] } | { reason: string }
+  | { payload: SecretPayload; conflicts: string[]; unrecorded?: string[] }
+  | { reason: string }
 >;
 
 /** How long another machine's merge may take. */
@@ -263,10 +289,14 @@ export function execSecretSender(
       const j = JSON.parse(Buffer.from(r.stdout).toString("utf8")) as {
         payload?: unknown;
         conflicts?: unknown;
+        unrecorded?: unknown;
       };
       return {
         payload: parsePayload(j.payload),
         conflicts: Array.isArray(j.conflicts) ? (j.conflicts as string[]) : [],
+        unrecorded: Array.isArray(j.unrecorded)
+          ? (j.unrecorded as string[])
+          : [],
       };
     } catch {
       return { reason: "its fleetctl did not answer with a secret store" };
@@ -288,6 +318,8 @@ export interface ReplicateResult {
   conflicts: string[];
   /** Names that changed on this machine from what the others held. */
   changed: string[];
+  /** `<name> on <machine>`: two values under one record, so nothing was replaced. */
+  unrecorded: string[];
 }
 
 /**
@@ -323,6 +355,7 @@ export async function replicateSecrets(
   const shared = new Set<string>();
   const changed = new Set<string>();
   const conflicts = new Set<string>();
+  const unrecorded = new Set<string>();
   const held = new Map<string, Record<string, number>>();
   let targets = reachable;
   for (let round = 0; round < 2 && targets.length > 0; round++) {
@@ -344,10 +377,17 @@ export async function replicateSecrets(
           unreached.push({ name: m.name, reason: a.reason });
         continue;
       }
+      if (a.payload.test === true && !ownTestFleet(o)) {
+        if (!unreached.some((u) => u.name === m.name))
+          unreached.push({ name: m.name, reason: "it is a test fleet" });
+        continue;
+      }
       shared.add(m.name);
       for (const c of a.conflicts) conflicts.add(c);
       const out = await mergePayload(a.payload, o);
       for (const c of out.conflicts) conflicts.add(c);
+      for (const c of [...out.unrecorded, ...(a.unrecorded ?? [])])
+        unrecorded.add(`${c} on ${m.name}`);
       for (const c of out.changed) changed.add(c);
       if (out.changed.length > 0) learned = true;
       const names: Record<string, number> = {};
@@ -395,6 +435,7 @@ export async function replicateSecrets(
     unreached,
     conflicts: [...conflicts].sort(),
     changed: [...changed].sort(),
+    unrecorded: [...unrecorded].sort(),
   };
 }
 
@@ -407,6 +448,10 @@ export function replicateLines(r: ReplicateResult): string[] {
     lines.push(
       `secrets: ${n} differed between machines; the newest set was kept`,
     );
+  for (const n of r.unrecorded)
+    lines.push(
+      `secrets: ${n} holds another value: it changed without its record, so neither was replaced; set it again with: fleetctl secret set ${n.split(" ")[0]} -`,
+    );
   for (const u of r.unreached)
     lines.push(
       `secrets: not reached: ${u.name}: ${u.reason} (it catches up when it is next reachable)`,
@@ -418,7 +463,7 @@ export function replicateLines(r: ReplicateResult): string[] {
 // Pulling a missing value
 
 /**
- * Fetch one value from a machine that has it (`secret get` there, through herdr-core) and keep it
+ * Fetch one value from a machine that has it (`secret merge` there, through herdr-core) and keep it
  * in this machine's store. Returns the machine it came from.
  */
 export async function pullSecret(
@@ -443,18 +488,18 @@ export async function pullSecret(
         ? "no machine is connected"
         : `${o.from} is not a connected machine`,
     );
-  const program = remoteProgram(o.env ?? process.env);
+  // Asked as a sync asks, with nothing to merge: the answer says when the sender is a test fleet.
+  const send = (o.send ?? ((c) => execSecretSender(c, o.env ?? process.env)))(
+    client,
+  );
   for (const m of candidates) {
-    const r = await execOnSector(
-      client,
-      [await fleetctlOn(client, m.name, program), "secret", "get", name],
-      { on: m.name, timeout: 60 },
-    ).catch(() => undefined);
-    if (r === undefined || r.code !== 0 || r.timedOut) continue;
-    const value = Buffer.from(r.stdout)
-      .toString("utf8")
-      .replace(/\r?\n$/, "");
-    if (value === "") continue;
+    const a = await send(m.name, { entries: [], removed: {} }).catch(
+      () => undefined,
+    );
+    if (a === undefined || "reason" in a) continue;
+    if (a.payload.test === true && !ownTestFleet(o)) continue;
+    const value = a.payload.entries.find((e) => e.record.name === name)?.value;
+    if (value === undefined) continue;
     await backendOf(o).set(secretKey(name), value);
     return m.name;
   }
@@ -559,6 +604,7 @@ export async function runSecretCli(
       JSON.stringify({
         payload: await collectPayload(opts),
         conflicts: outcome.conflicts,
+        unrecorded: outcome.unrecorded,
         failed: outcome.failed,
       }),
     );
@@ -603,6 +649,7 @@ export async function runSecretCli(
         ...opts,
         env: o.env,
         from,
+        send: o.send,
       });
       o.out(`pulled ${names[0]} from ${got}`);
       return 0;

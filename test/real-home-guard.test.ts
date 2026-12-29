@@ -102,6 +102,18 @@ describe("the preload's real-fleet-home guard", () => {
     expect(changedFiles(real.home, before)).toEqual([]);
   });
 
+  // The running fleet opens this lock to read the limits (src/limits.ts); it stopped a landing on 29 Dec 2026.
+  test("is quiet when limits.lock and its journal appear or go", () => {
+    const real = realFleet("fleet-d-limits");
+    const names = ["limits.lock", "limits.lock-journal"];
+    const empty = snapshotFiles(real.home);
+    for (const n of names) writeFileSync(join(real.home, n), "x");
+    expect(changedFiles(real.home, empty)).toEqual([]);
+    const held = snapshotFiles(real.home);
+    for (const n of names) rmSync(join(real.home, n));
+    expect(changedFiles(real.home, held)).toEqual([]);
+  });
+
   test("ignores a window's live-last temp files and the shared screen-reads.json, while still catching other new files", () => {
     const real = realFleet("fleet-d-window");
     const before = snapshotFiles(real.home);
