@@ -16,7 +16,7 @@ import {
   standIn,
   VM_STAT,
 } from "../dev/window-check-preload.ts";
-import { pythonsToTry } from "../dev/window-check-read.ts";
+import { pythonsToTry, readersFor } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
@@ -1284,5 +1284,16 @@ describe("the sample session logs", () => {
       expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
       expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
     }
+  });
+});
+
+describe("how many text readers run at once", () => {
+  test("follow the free memory, shared by the halves of a split run, never under 1", () => {
+    expect(readersFor(16, 30, 1)).toBe(4);
+    expect(readersFor(16, 30, 2)).toBe(3);
+    expect(readersFor(16, 16, 2)).toBe(1);
+    expect(readersFor(16, 8, 2)).toBe(1);
+    expect(readersFor(16, 2, 1)).toBe(1);
+    expect(readersFor(4, 100, 1)).toBe(1);
   });
 });

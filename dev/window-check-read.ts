@@ -5,9 +5,10 @@
 // every page is NOT PROVEN, which the report says.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
+import { thisShare } from "./window-check-split.ts";
 
 export interface Reader {
   /**
@@ -63,6 +64,21 @@ function pythonReader(): string[] | { none: string } {
   };
 }
 
+/**
+ * How many readers to run at once (Windows and Linux). A quarter of the cores, as before; and no more than
+ * (free GB - 6) / 4, for one reader takes about 3.3 GB: that is shared by the `halves` of a split run, which each
+ * read at the end. Never under 1.
+ */
+export function readersFor(
+  cores: number,
+  freeGb: number,
+  halves: number,
+): number {
+  const byCores = Math.floor(cores / 4);
+  const byMemory = Math.floor((freeGb - 6) / 4 / Math.max(1, halves));
+  return Math.max(1, Math.min(byCores, byMemory));
+}
+
 /** The reader of this machine, built into `dir`; or why there is none. */
 export function pictureReader(dir: string): Reader | { none: string } {
   if (process.platform !== "darwin") {
@@ -70,7 +86,14 @@ export function pictureReader(dir: string): Reader | { none: string } {
     // Two threads to a reader (window-check-read.py), and half the computer's left for its other work.
     return "none" in argv
       ? argv
-      : readerOf(argv, Math.max(1, Math.floor(availableParallelism() / 4)));
+      : readerOf(
+          argv,
+          readersFor(
+            availableParallelism(),
+            freemem() / 1024 ** 3,
+            thisShare()?.of ?? 1,
+          ),
+        );
   }
   const bin = join(dir, "read-picture");
   if (!existsSync(bin)) {
