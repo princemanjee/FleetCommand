@@ -99,6 +99,30 @@ describe("answers shared by every window on one machine", () => {
     expect(reads).toBe(2);
   });
 
+  test("with a timer that never fires, the next call on the file gives up a read older than 3 s", async () => {
+    let now = 1_000_000;
+    const w = SR.createSharedReads({
+      read: () => new Promise(() => {}),
+      write: async () => {},
+      now: () => now,
+      after: () => true, // the window's lent timer after a look switch: taken, never run
+    });
+    const own = async () => ({ ok: true, json: "own" });
+    const within = (p: Promise<unknown>) =>
+      Promise.race([
+        p,
+        new Promise((r) => setTimeout(() => r("never settled"), 500)),
+      ]);
+    const first = w.get("stats", 10000, own);
+    await new Promise((r) => setTimeout(r, 5));
+    now += 3000;
+    expect(await within(w.get("stats", 10000, own))).toEqual({
+      ok: true,
+      json: "own",
+    });
+    expect(await within(first)).toEqual({ ok: true, json: "own" });
+  });
+
   test("a write of the shared file that never returns does not hold the answer", async () => {
     const w = SR.createSharedReads({
       read: async () => null,
