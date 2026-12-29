@@ -10,7 +10,7 @@ import {
   fmtBytes, pct, hpCmd, installKey, grid, gridCols, sshAlias, OK, WARN, BAD, INFO, colorFor, agentAvatar, liveAgent,
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
-  agentMachine, machineChip, tagChips, machineShort,
+  agentMachine, machineChip, tagChips, machineShort, shortAgentName,
   crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, } from "./lib.js";
 import { isFirstMate, shownTags } from "./activityview.js";
 import { shared } from "herdr";
@@ -262,8 +262,9 @@ export function vmView(ws, t, v, cx) {
           .children(projects.map((p) => h_flex().id(`mp-vm-ov-p-${p.slug}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer().hover((st) => st.bg(t.hover)).on_click(() => selectProject(p.slug, "overview"))
             .child(tile(p.name, { kind: "project", size: 16, color: p.color })).child(div().flex_1().text_size(T.text.sm).child(p.name)))))
         .child(div().px(12).child(section(t, "Agents with access", { count: agents.length })))
-        .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center()
-          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true }))
+        .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center().tooltip(a.name)
+          // The short id, as the other narrow lists write it: beside the chips the whole name was cut to a few letters.
+          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(shortAgentName(a.name))).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true }))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(p.loose ? "loose" : p.name)))))));
 }
 
