@@ -3281,7 +3281,11 @@ const treeOf = (
     '"Show Targets"',
     "The plan is open down to the Targets.",
     {},
-    { first: [...deepest, at("view", `mp-pt-${ns}-col`)] },
+    {
+      first: [...deepest, at("view", `mp-pt-${ns}-col`)],
+      // Last of its page: a plan picked for it stays picked.
+      ...(deepest.length ? { late: 1 } : {}),
+    },
   ),
   choice(
     page,
@@ -5577,7 +5581,10 @@ const PAGE_RULES: ButtonRule[] = [
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),
-  ...treeOf("plan-tree", "a:*", [at("view", "mp-art-i-sd-local-sample-shop")]),
+  ...treeOf("plan-tree", "a:*", [
+    at("view", "mp-art-i-sd-local-sample-shop"),
+    at("view", "mp-art-tab-tree"),
+  ]),
   ...fleets("topology", "mp-topo-fleet", "cmd-p1.ss1.sh1.t3", "sample-site"),
   ...MAILBOX,
   ...SHIPSLOG,

@@ -50,8 +50,16 @@ describe("what is pressed first brings the control onto the page", () => {
     // sample-docs, which the page opens on, has none.
     expect(firstOf("plan-tree", "mp-pt-a:*-to-item")).toEqual([
       "mp-art-i-sd-local-sample-shop",
+      // Picking a plan goes to its cards: back to the tree.
+      "mp-art-tab-tree",
       "mp-pt-a:*-col",
     ]);
+    // Last of its page: the plan it picks stays picked.
+    expect(
+      RULES.find(
+        (r) => r.page === "plan-tree" && r.name === "mp-pt-a:*-to-item",
+      )?.late,
+    ).toBe(1);
     expect(firstOf("project-epics", `mp-pt-${SHOP}-to-item`)).toEqual([
       `mp-pt-${SHOP}-col`,
     ]);
