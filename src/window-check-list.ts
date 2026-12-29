@@ -736,12 +736,6 @@ export const UNDRAWN: [
   ],
   [
     "mapview",
-    "mp-map-blocked-x",
-    "Hide the list of the blocked on the map",
-    "The list is gone; the objects stay.",
-  ],
-  [
-    "mapview",
     "mp-map-result-x",
     "Close a result on the map",
     "The result is gone.",
