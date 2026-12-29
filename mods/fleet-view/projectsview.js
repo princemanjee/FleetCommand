@@ -641,7 +641,9 @@ export function projectsView(ws, t, cx) {
   // Who runs is known at once: the cards are worked out again from what is read, never after the slow reads below (task
   // P30.SS1.SH1.T63: a card said "Working on" a Task whose Commander had ended half a minute before).
   const sign = live && !waiting ? crewSign() : P.crew;
-  if (P.crew !== sign) { P.crew = sign; if (P.rows && D.fulls.size) cx.spawn(async (cx) => { await publish(() => cx.notify()); cx.notify(); }); }
+  // Kept as seen only once it was worked out from: a Commander listed before any copy was read was forgotten, and the page
+  // said 1 works where 2 did (task P30.SS2.SH3.T1).
+  if (P.crew !== sign && P.rows && D.fulls.size) { P.crew = sign; cx.spawn(async (cx) => { await publish(() => cx.notify()); cx.notify(); }); }
   if (due && !waiting && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
       try { await loadProjectsPage(() => cx.notify()); } catch {}
