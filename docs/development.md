@@ -4555,6 +4555,15 @@ The check is `bun test test/t27-true-counts.test.ts test/b7-dashboard-totals.tes
 
 Chat news (`src/fleet-news.ts`): the page comes from the files the Task changes (the merge in the ledger, else its branch, else the `Files:` line of its description), mapped by `gatedFiles` in `src/window-proof.ts`. A shared file reads "on every page" and carries no picture. The picture is the row of that page in the check's result of the merged commit; it is attached like a file added in the chat, with a thumbnail under herdr-app's home on the machine that told it. Another machine shows its name and size only.
 
+## No Codex on Windows for now (task P30.SS1.SH1.T134)
+
+`launchAgent` refuses every start of Codex on Windows, whatever the route, and says why: its sandbox opens the user folder to its own accounts. The switch is `codexOnWindows` in `src/adapters.ts`; with `allowed: true` the next section holds again. Reading Codex's limits and sign-in is no start and stays. Test: `test/p30-t134-codex-shell.test.ts`.
+
+## The Mailbox's draw and an answer whose project is gone (task P30.SS2.SH2.T1)
+
+- **One draw has about 50 ms.** `mailbox.js` gathers the done marks once (`doneSetNow`), works out what an item says by itself in the load and in slices (`factsFor`), and draws `PAGE_ROWS` rows at a time. `bun dev/p30-sh2-t1-mailbox-window.ts <out folder>` (about 35 s) shows a hidden window with 3000 marks and 1000 items and fails when a part of the picture is broken: the window's log says nothing of a draw that was cut off.
+- **An answer no try can deliver** (`ownerkeep.js` `projectGone`): its project is a test project in a temporary folder, or `lib.js` `projectListed` says that no machine lists it. It is marked superseded with that reason, never deleted. A list that failed, is late or is empty is not known, and the answer goes on being retried.
+
 ## Starting Codex on Windows without an unsent paste (task P30.SS1.SH1.T130)
 
 On Windows, pasting a multi-kilobyte brief into Codex 0.172 over ConPTY left `[Pasted Content N chars]` sitting in the prompt box (`terminal.keys` sends the Kitty CSI-u Enter `\x1b[13u`, which ConPTY drops), so dispatch returned while the agent stood idle and the first supervisor message landed behind the unsent brief. Single-line `fleetctl inbox send` orders around 250 characters could also sit unsent in Codex's prompt box because Codex's `paste_burst` detector swallowed the trailing Enter over ConPTY.

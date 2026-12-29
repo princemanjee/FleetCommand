@@ -10,7 +10,8 @@ What changed in each FleetCommand release. The newest release comes first.
 - Projects: a project held only by a test container or a machine that is away is no longer called "No plan yet" with "0 of 0 done". Its card says it is reading until every copy has answered (P30.SS2.SH2.T1).
 - Projects: a Commander at work on a project of a test container is counted, also when its Task waits on a decision (P30.SS2.SH2.T1).
 - Mailbox: "All open" counts and lists the waiting decisions, as "Needs you" does, and a Commander's name has room for its Task's number (P30.SS2.SH2.T1).
-- Mailbox: with many marks (771 were enough) the page is no longer cut off by Herdr; its marks are gathered once and not for every item (P30.SS2.SH2.T1).
+- FleetCommand starts no Codex on Windows, on any route, and says why (P30.SS1.SH1.T134).
+- Mailbox: with many marks (771 were enough) the page is no longer cut off by Herdr; its marks are gathered once and not for every item. A long list is shown 50 rows at a time with Previous and Next, the done ones too, of which only the first 150 could be reached (P30.SS2.SH2.T1).
 - Decisions: an answer for a test project, or for a project no machine lists any more, is no longer retried for ever in red. It is kept, with the reason; a list that could not be read never counts as gone (P30.SS2.SH2.T1).
 - Clipboard: a snippet marked with the keys shows its Edit and Delete too, not only the one under the pointer (P30.SS2.SH2.T1).
 - The chat and the side list no longer stop halfway when they slide open or shut (P30.SS2.SH2.T1).
