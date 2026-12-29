@@ -18,7 +18,7 @@ export interface Reader {
 }
 
 /** The sizes of a second look (src/window-check-proof.ts secondLook). One alone read a cut text as whole now and then. */
-export const LOOK_AGAIN = [1.25, 1.5];
+export const LOOK_AGAIN = [1.25, 1.5, 1.75];
 
 /** The Python that has the reader's package, with the reader's file: ready to be given pictures. Or why there is none. */
 function pythonReader(): string[] | { none: string } {
