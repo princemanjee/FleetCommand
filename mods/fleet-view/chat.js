@@ -1265,7 +1265,7 @@ export class Chat {
     // Task P30.SS1.SH1.T98: the list is made when something it is made of changed, not at every draw (and more than once in
     // one). The window's own lines change in place, so what counts of them is written out.
     const p = this.project, mine = this.fmTo ? localChat(`fm:${this.fmTo.name}`) : NONE;
-    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? ["*"]
+    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? ["*", FIRST_MATE_SPACE_SLUG, p?.slug]
       : isFirstMateHomeProject(p) ? [FIRST_MATE_SPACE_SLUG, this.fmTo ? null : p.slug] : !this.fmTo && p ? [p.slug] : []);
     return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine, this.mateBox,
       mine.map((l) => l.ids?.join() ?? "").join("|"), typed, this.tab, this.pair?.join("|"), this.filter, this.boxInbox?.[this.filter]?.lines],

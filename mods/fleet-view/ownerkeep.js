@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, projectListed, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, projectListed, isHerdrSlug, liveAgent, sendToAgent, UNSURE, unsureText } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -234,8 +234,9 @@ export function typedLines(wheres) {
   let proofWindow = false;
   try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
   const list = [...S.states.values()]
-    // Task P30.SS2.SH1.T13: "*" is every place: the First Mate's conversation lists the lines typed into any agent's terminal.
-    .filter((s) => s.input?.kind === "terminal" && (set.has("*") || set.has(String(s.input.where))) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
+    // Task P30.SS2.SH1.T13: "*" is every project: the First Mate's conversation lists the lines typed into any agent's terminal.
+    // A plain Herdr space has a chat of its own, and its lines are no part of that conversation (task P30.SS1.SH1.T91).
+    .filter((s) => s.input?.kind === "terminal" && ((set.has("*") && !isHerdrSlug(s.input.where)) || set.has(String(s.input.where))) && (!s.superseded || s.superseded === UNSURE) && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map(typedLine);
   TYPED.key = key;
