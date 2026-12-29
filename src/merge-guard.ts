@@ -8,7 +8,13 @@
 // The check worktree lives under the repository's own `.fleet/`, never in the system temp
 // folder (owner rule: nothing runs on C: or in the profile).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, win32 } from "node:path";
 import {
@@ -1032,30 +1038,54 @@ export function dropTrialCopies(root: string, task: string): void {
   dropLeftovers(root, task);
 }
 
-/** Whether a `git` process is running on this machine; true when that cannot be told. */
-function gitRunning(): boolean {
-  const r =
-    process.platform === "win32"
-      ? spawnSync(
-          "tasklist",
-          ["/FI", "IMAGENAME eq git.exe", "/NH", "/FO", "CSV"],
-          { encoding: "utf8", windowsHide: true },
-        )
-      : spawnSync("pgrep", ["-x", "git"], { encoding: "utf8" });
-  if (r.error !== undefined || r.stdout === null) return true;
-  if (process.platform === "win32") return /"git\.exe"/i.test(r.stdout);
-  return r.status === 0;
+/** Whether a `git` process is running on this machine; undefined when that cannot be told. */
+function gitRunning(): boolean | undefined {
+  const win = process.platform === "win32";
+  const r = win
+    ? spawnSync(
+        "tasklist",
+        ["/FI", "IMAGENAME eq git.exe", "/NH", "/FO", "CSV"],
+        { encoding: "utf8", windowsHide: true },
+      )
+    : spawnSync("pgrep", ["-x", "git"], { encoding: "utf8" });
+  if (r.error !== undefined || r.stdout === null) return undefined;
+  if (win) return r.status === 0 ? /"git\.exe"/i.test(r.stdout) : undefined;
+  return r.status === 0 ? true : r.status === 1 ? false : undefined;
 }
 
+/** What `dropStaleIndexLock` asks of the machine; a test gives its own. */
+export interface LockDeps {
+  /** Whether a git process runs now; undefined when that cannot be told. */
+  gitRunning?: () => boolean | undefined;
+  /** The time now, in ms. */
+  now?: () => number;
+}
+
+/** A lock younger than this may belong to a git that is just starting. */
+export const LOCK_MIN_AGE_MS = 2 * 60_000;
+
 /**
- * Remove the `index.lock` a stopped fast-forward left in the checkout `dir`. A lock file is only removed when
- * no git process is running, since git writes no pid into it; true when one was removed (P30.SS2.SH5.T15).
+ * Remove the `index.lock` a stopped fast-forward left in the checkout `dir`. git writes no pid into it, so it is
+ * removed only when it is older than two minutes and the machine says no git process is running; when that cannot
+ * be told the lock stays. True when one was removed (P30.SS2.SH5.T15).
  */
-export function dropStaleIndexLock(dir: string): boolean {
-  const p = git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"]);
+export function dropStaleIndexLock(dir: string, deps: LockDeps = {}): boolean {
+  const p = git(dir, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "index.lock",
+  ]);
   if (p.status !== 0) return false;
   const lock = p.out.trim();
-  if (!existsSync(lock) || gitRunning()) return false;
+  if (!existsSync(lock)) return false;
+  try {
+    const age = (deps.now ?? Date.now)() - statSync(lock).mtimeMs;
+    if (age < LOCK_MIN_AGE_MS) return false;
+  } catch {
+    return false;
+  }
+  if ((deps.gitRunning ?? gitRunning)() !== false) return false;
   try {
     rmSync(lock, { force: true });
     return true;
