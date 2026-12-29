@@ -43,6 +43,37 @@ describe("a text cut by its box with no dots", () => {
   });
 });
 
+describe("a row the reader stopped half way along", () => {
+  const row = "admiral · claude-code · opus · high";
+  const every = [row, "admiral", "admiral · claude-code · opus · medium"];
+  const half = (k: number) =>
+    read([line("admiral • claude-code", 455, 225, 180)], k);
+  const after = (again: ReturnType<typeof read>) => {
+    const one = half(1);
+    return secondLook(
+      textsInPicture(one, [row], [], every),
+      [row],
+      [half(1.25), again],
+      [],
+      every,
+      one,
+    ).cut;
+  };
+
+  test("is whole when one size reads all of it at its place", () => {
+    expect(after(read([line(row, 455, 225, 370)], 1.5))).toEqual([]);
+  });
+
+  test("is cut when the whole row is read somewhere else", () => {
+    expect(after(read([line(row, 455, 600, 370)], 1.5))).toEqual([row]);
+  });
+
+  test("is cut when another text that begins the same is read there", () => {
+    const other = "admiral · claude-code · opus · medium";
+    expect(after(read([line(other, 455, 225, 390)], 1.5))).toEqual([row]);
+  });
+});
+
 describe("a line at its piece's edge", () => {
   const atEdge = mergeRead({
     width: 1900,

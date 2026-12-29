@@ -8,7 +8,7 @@ export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
 // Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
 // A Task (id ending .T7) that carries an answered hold is still a Task: 464 of them were left out of Plan, Epics and Artifacts
 // (694 where the Tasks board said 1,158; task P30.SS2.SH3.T1). A decision's own id ends .D<n>.
-export const isDecision = (x) => (x?.hold != null || Boolean(x?.held)) && !(x?.hold?.state !== "open" && /\.T\d+$/.test(String(x?.id ?? "")));
+export const isDecision = (x) => (x?.hold != null || Boolean(x?.held)) && !((x?.hold?.state ?? x?.held) !== "open" && /\.T\d+$/.test(String(x?.id ?? "")));
 /** Degraded: a machine with a reason, or one whose row says so. The one rule for every page (task P30.SS2.SH3.T1). */
 export const isDegraded = (reason, health) => Boolean(reason) || health === "Degraded";
 /** The decisions' part of "Needs you" (shared "mp.decisions"): undefined while it is old, or failed with none found. */

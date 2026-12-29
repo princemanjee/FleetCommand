@@ -667,6 +667,7 @@ export function provePicture(
     o.again ?? [],
     o.hidden,
     o.all,
+    o.place ?? read,
   );
   out.once = once;
   const gone = cut.length + covered.length + unseen.length;
@@ -1024,8 +1025,43 @@ export function secondLook(
   again: Read[],
   hide: string[] = [],
   every: string[] = words,
+  /** The first reading itself, to know where its cut lines stand. */
+  read?: Read,
 ): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
   const once: string[] = [];
+  // The reader also stops half way along a row it could read at another size. A text that is really cut can never be
+  // read whole at its own place, so the text itself, every letter of it, read there at any size beats a size that reads
+  // it cut. A whole copy elsewhere, or another text that begins the same, shows nothing.
+  const readWholeThere = (w: string): boolean => {
+    const p = plain(w);
+    // A line that is wholly another text of the window (a template's name over its row) is that text, not this one's start.
+    const others = new Set(every.map(plain).filter((q) => q !== p));
+    const starts = (read?.lines ?? []).filter((l) => {
+      const t = plain(l.text);
+      // Only what textsInPicture takes for a cut: it stops in a word, or holds at least half of the text.
+      return (
+        t.length >= 5 &&
+        t !== p &&
+        p.startsWith(t) &&
+        (p[t.length] !== " " || t.length >= p.length / 2) &&
+        !others.has(t)
+      );
+    });
+    return (
+      starts.length > 0 &&
+      starts.every((l) =>
+        again.some((r) => {
+          const k = r.width / (read as Read).width;
+          return r.lines.some(
+            (m) =>
+              Math.abs(m.x / k - l.x) < 2 * l.h &&
+              Math.abs(m.y / k - l.y) < l.h &&
+              plain(m.text).includes(p),
+          );
+        }),
+      )
+    );
+  };
   const wholeInAll = (w: string): boolean =>
     again.length > 0 &&
     again.every((r) => {
@@ -1042,8 +1078,13 @@ export function secondLook(
     return false;
   };
   const cutOnce = keep("cut off");
+  const stillCut = (w: string): boolean => {
+    if (!readWholeThere(w)) return cutOnce(w);
+    once.push(`"${short(w)}" was read as cut off`);
+    return false;
+  };
   return {
-    cut: first.cut.filter(cutOnce),
+    cut: first.cut.filter(stillCut),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];

@@ -95,6 +95,8 @@ export interface ButtonRule {
   each?: boolean;
   /** Why it is not pressed. */
   skip?: string;
+  /** The check's window never draws it (skip says why): it is not looked for. */
+  notDrawn?: boolean;
   /** The platform on which the app draws no such control: there it is not looked for. */
   absentOn?: NodeJS.Platform;
   /** Pressed after the others of its page, the higher the later: it uses itself up, or leaves something open. */
@@ -2079,6 +2081,7 @@ const FRAME: ButtonRule[] = [
     { at: "status", shows: ["limit"] },
     {
       skip: "no limit is read in the check's window (the real programs are not asked), and the bar leaves an unknown limit out",
+      notDrawn: true,
     },
   ),
   frame(
@@ -3010,7 +3013,8 @@ const PROJECT_TASKS: ButtonRule[] = [
     "Only the Tasks with the text stay.",
     {
       at: "view",
-      shows: ["The cart total ignores the delivery cost"],
+      // The start of the title: in a narrow window the card ends it in "…".
+      shows: ["The cart total ignores"],
       lacks: ["Check for outdated packages every night"],
     },
     { text: "cart total" },
@@ -5657,7 +5661,7 @@ const WINDOW_CONTROLS: ButtonRule[] = (
 export const lookedFor = (
   r: ButtonRule,
   platform: NodeJS.Platform = process.platform,
-): boolean => r.skip !== undefined && r.absentOn !== platform;
+): boolean => r.skip !== undefined && !r.notDrawn && r.absentOn !== platform;
 
 export const RULES: ButtonRule[] = [
   ...DECISIONS,

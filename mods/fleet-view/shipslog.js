@@ -415,7 +415,8 @@ function applyScope() {
   const missingFleet = wantedFleets.some((f) => !S.fleetSources.has(f));
   S.partial = !S.pickedSd && (scopeErrors.length > 0 || missingFleet);
   if (S.selected !== OWNER && !S.log.nodes.some((n) => n.id === S.selected)) S.selected = OWNER;
-  const n = needsYouNow() ?? 0; // the badge's own number (task P30.SS2.SH3.T1)
+  // The badge's own number (task P30.SS2.SH3.T1); before it has been read, the log's own waiting lines, never 0.
+  const n = needsYouNow() ?? waitingOnOwner(S.log).length;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
@@ -461,7 +462,7 @@ export async function loadShipsLog() {
   const here = livePageReady(); // read before the log's lines were in: empty, and read again once they are
   await readLog();
   S.readWhole = here;
-  const n = needsYouNow() ?? 0;
+  const n = needsYouNow() ?? waitingOnOwner(S.log).length;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
