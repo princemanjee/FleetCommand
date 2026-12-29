@@ -1925,7 +1925,7 @@
   <tbody>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">fleetctl agent ls [--all] [--json]</code></td>
-      <td>The terminals that carry a <code class="language-plaintext highlighter-rouge">fleet.class</code> label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of “Who works” above; REPORT is what the agent last said and how long ago. <code class="language-plaintext highlighter-rouge">--all</code> includes ended ones.</td>
+      <td>The terminals that carry a <code class="language-plaintext highlighter-rouge">fleet.class</code> label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of “Who works” above; REPORT is what the agent last said and how long ago. TURN is the turn the agent is on: the turns that ended, plus one while it works (<code class="language-plaintext highlighter-rouge">--json</code> keeps the core’s own count of ended turns). <code class="language-plaintext highlighter-rouge">--all</code> includes ended ones.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">fleetctl agent launch &lt;class&gt; [--name N] [--cwd DIR] [--model M] [--message TEXT]</code></td>
