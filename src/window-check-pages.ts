@@ -538,8 +538,21 @@ const SINCE = [
   "estimate · {spendSources} source",
 ];
 
+/** Where the plan and the rules name the live store's row. */
+const LIVE_STORE_WORDS = [
+  /\(epic P26\)/,
+  /^the live store runs on the Mac in Docker \(.*$/,
+];
+/** A network rate: a live reading of the computer the check runs on, so it has no true value to hold it against. */
+const RATE = String.raw`[\d.]+ [KMG]?B\/s`;
+
 /** Texts of the product that hold a digit, on one page (PageSpec.fixed), by the row's id. */
 const FIXED_ON: Record<string, RegExp[]> = {
+  machine: [
+    new RegExp(`^${RATE}$`),
+    new RegExp(`^↓ ${RATE}\\s+·\\s+↑ ${RATE}$`),
+  ],
+  "machine-services": LIVE_STORE_WORDS,
   // the legend of the load colours
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
@@ -548,8 +561,7 @@ const FIXED_ON: Record<string, RegExp[]> = {
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
-  // where the plan and the rules name the live store's row
-  services: [/\(epic P26\)/, /^the live store runs on the Mac in Docker \(.*$/],
+  services: LIVE_STORE_WORDS,
   // how often the figures of a machine are read, and the kind of a key in its file's name
   settings: [/^about every 30 s$/, /^every 15 s over SSH$/, /_ed25519\b/],
 };
