@@ -17,6 +17,7 @@ const load = (f: string): Promise<Mod> =>
       .href
   );
 const counts = await load("counts.js");
+const dash = await load("dashboard.js");
 const spend = await load("spendview.js");
 const bugs = await load("bugsview.js");
 const mailbox = await load("mailbox.js");
@@ -76,6 +77,35 @@ describe("a plan's Tasks", () => {
     expect(cols.blocked).toEqual([]);
     expect(cols.done).toHaveLength(2);
     expect(counts.boardFacts(PLAN).quick.blocked).toBe(0);
+  });
+});
+
+describe("30 days of activity", () => {
+  it("counts 88,000 events in short steps, and reads none of them again", async () => {
+    let read = 0;
+    const stamp = new Date().toISOString();
+    const events = Array.from({ length: 88_000 }, () => ({
+      get ts() {
+        read++;
+        return stamp;
+      },
+    }));
+    const steps: number[] = [];
+    let last = 0;
+    await dash.countEvents([events], async () => {
+      steps.push(read - last);
+      last = read;
+    });
+    expect(Math.max(...steps, read - last)).toBeLessThanOrEqual(1000);
+    expect(read).toBe(88_000);
+    const [series] = dash.activityByProject(
+      [{ name: "a", slug: "a", events }],
+      30,
+      () => -1,
+      dash.daysOfEvents,
+    );
+    expect(series.v[29]).toBe(88_000);
+    expect(read).toBe(88_000);
   });
 });
 
