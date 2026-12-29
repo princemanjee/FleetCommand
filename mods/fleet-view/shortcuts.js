@@ -5,6 +5,7 @@
 // letter, J/K lists, Ctrl+K), Raycast (→ shows an item's actions).
 import { shared, setShared, run, spaces, panes } from "herdr";
 import { view, openTab, listProjects, selectProject, openProjectSpace, showCenter, currentSlug, centerShown, terminalButton, loadProject } from "./lib.js";
+import { followFirstMate } from "./activityview.js";
 
 export const SHORTCUTS = [
   ["Anywhere", [
@@ -157,6 +158,7 @@ export function runNav(c) {
   // On an agent's page it is the header button there: that agent's terminal (another machine's opens look-only).
   if (c === "toggle-terminals") {
     const v = view();
+    followFirstMate();
     if (v?.kind === "project" && v.tab === "agent" && v.agent && centerShown() !== "mp-terms") {
       loadProject(v.slug).catch(() => null).then((p) => { if (terminalButton(p, v) === "shown" && centerShown() === "mp-terms") focusTerminal(); }).catch(() => {});
       return true;

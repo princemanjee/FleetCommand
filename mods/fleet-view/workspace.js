@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
+  liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, firstMateTerminal,listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
 import { readState, stateText as readText } from "./readstate.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
@@ -46,7 +46,7 @@ import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
-import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags } from "./activityview.js";
+import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags, firstMatePage } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
@@ -883,9 +883,18 @@ export class Workspace {
   // or "loose", actions), one property strip (risk, auto-restart, model, machines, tokens, last active), then
   // full-width sections on one left edge: Now (task, action, queue), Machine access, Recent activity (runs).
   agentPage(t, p, name, cx) {
-    const a = p.agents.find((x) => x.name === name);
+    let a = p.agents.find((x) => x.name === name);
     if (!a && !agentsRead()) return emptyLine(t, "mp-ag-reading", READING_AGENT);
     if (!a) return emptyLine(t, "mp-ag-gone", `${name} is not in ${p.name} any more.`, ["Open Agents", () => setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" })]);
+    // The First Mate's own terminal, opened under its tab's name: the First Mate's page (task P30.SS2.SH3.T3).
+    const own = firstMatePage(this.projects ?? [], p, a, liveAgent(p, name)?.address, firstMateTerminal());
+    if (own && own.p.slug !== p.slug) return this.agentPage(t, own.p, own.a.name, cx);
+    if (own) {
+      const row = a;
+      a = own.a;
+      name = a.name;
+      p = { ...p, agents: p.agents.includes(a) ? p.agents : p.agents.map((x) => (x === row ? own.a : x)) };
+    }
     const f = agentFacts(this, p, a);
     const live = f.live;
     const W = this.contentW();
@@ -979,7 +988,8 @@ export class Workspace {
       .child(actions);
 
     // ---- property strip: every cell the same height, label above value.
-    const tk = actTokens(p.slug, name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    // A row read as the First Mate keeps its tab's name; its sessions are filed under the First Mate's.
+    const tk = actTokens(p.slug, own && !isFirstMate({ name }) ? "first-mate" : name), tokRead = demo() || actHasData(p.slug) || logsRead();
     // "none" only after a read that worked: a round that failed leaves them unknown.
     const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];
