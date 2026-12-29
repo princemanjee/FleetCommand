@@ -96,6 +96,7 @@ import {
   type Control,
   findAll,
   judgePress,
+  lookedFor,
   named,
   type Pressed,
   RULES,
@@ -2910,7 +2911,7 @@ local_allowed = false
         for (const rule of RULES)
           if (
             rule.page === id &&
-            rule.skip !== undefined &&
+            lookedFor(rule) &&
             !row.skipped.some((s) => s.rule === rule)
           )
             row.notSeen.push(rule);

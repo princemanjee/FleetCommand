@@ -1,6 +1,17 @@
 // P30.SS2.SH1.T14: the whole-app check reaches the controls it listed as not on the page.
 import { describe, expect, test } from "bun:test";
-import { ruleFor } from "../src/window-check-buttons.ts";
+import { lookedFor, RULES, ruleFor } from "../src/window-check-buttons.ts";
+
+describe("the window's own buttons", () => {
+  const own = RULES.filter((r) =>
+    /^(lcars-win-|mp-h-(min|max|close)$)/.test(r.name),
+  );
+  test("are not looked for on a Mac, which draws its own", () => {
+    expect(own.length).toBe(6);
+    expect(own.filter((r) => lookedFor(r, "darwin"))).toEqual([]);
+    expect(own.filter((r) => lookedFor(r, "win32")).length).toBe(6);
+  });
+});
 
 const SHOP = "p:local:sample-shop";
 

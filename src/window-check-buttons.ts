@@ -95,6 +95,8 @@ export interface ButtonRule {
   each?: boolean;
   /** Why it is not pressed. */
   skip?: string;
+  /** The platform on which the app draws no such control: there it is not looked for. */
+  absentOn?: NodeJS.Platform;
   /** Pressed after the others of its page, the higher the later: it uses itself up, or leaves something open. */
   late?: number;
 }
@@ -5621,8 +5623,15 @@ const WINDOW_CONTROLS: ButtonRule[] = (
     ],
   ] as const
 ).map(([part, name, what, see]) =>
-  frame(part, name, what, see, {}, { skip: OWN_WINDOW }),
+  // On a Mac the system draws these, outside the app's window (lcars.js, toolbar.js: `window().buttons`).
+  frame(part, name, what, see, {}, { skip: OWN_WINDOW, absentOn: "darwin" }),
 );
+
+/** A line that is never pressed is still looked for, so it cannot name a control that is gone. */
+export const lookedFor = (
+  r: ButtonRule,
+  platform: NodeJS.Platform = process.platform,
+): boolean => r.skip !== undefined && r.absentOn !== platform;
 
 export const RULES: ButtonRule[] = [
   ...DECISIONS,

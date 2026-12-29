@@ -43,42 +43,6 @@
   },
   {
     "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-min\" (The button \"MIN\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-max\" (The button \"MAX\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-close\" (The button \"CLOSE\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-min\" (The yellow dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-max\" (The green dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-close\" (The red dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-cr-*P1.SS1.SH1.T1\" (An agent that ended, on the strip) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
