@@ -426,7 +426,7 @@ export interface PlanRow {
  * (`plan:epic`), the Tasks under each item and how many of them are done (`tasks:P1`, `done:P1`), the Tasks in each
  * state (`status:doing`) and each Task's number (`ref:P1.SS1.SH1.T1`). A decision is kept as a Task of its own
  * ("P1.SS1.SH1.T2.D1"); the plan's pages count the Tasks of the work, so those are counted here, and the decisions
- * apart (`plan:decision`, `status:blocked+decisions`).
+ * apart (`plan:decision`).
  */
 export function planFacts(rows: PlanRow[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -462,11 +462,9 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
   ).length;
   for (const s of ["backlog", "todo", "doing", "review", "blocked", "done"])
     out[`status:${s}`] = tasks.filter((t) => t.status === s).length;
-  out["status:blocked+decisions"] = rows.filter(
-    (r) => r.level === "task" && r.status === "blocked",
-  ).length;
   out["priority:high+"] = tasks.filter(
-    (t) => t.priority === "high" || t.priority === "urgent",
+    (t) =>
+      t.status !== "done" && (t.priority === "high" || t.priority === "urgent"),
   ).length;
   for (const r of rows) {
     if (r.id === undefined) continue;
@@ -806,17 +804,14 @@ const LINES: Record<string, string[][]> = {
     ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   "project-tasks": [
-    ["Blocked", "{status:blocked+decisions}", "Waiting"],
+    // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
+    ["Blocked", "{status:blocked}", "Waiting"],
     ["High+", "{priority:high+}"],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
     ["Review", "{status:review}"],
-    [
-      "Blocked",
-      "{status:blocked+decisions}",
-      "Decision: where should the empty email be caught?",
-    ],
+    ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
     ...SAMPLE_TASKS.map(([id, title]) => [
