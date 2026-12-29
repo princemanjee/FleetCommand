@@ -227,6 +227,10 @@ export function foldPlan(
       const mark = laterMark(match.authorized, x.authorized);
       if (mark !== undefined && stable(mark) !== stable(match.authorized))
         newer = { ...newer, authorized: mark };
+      // And the press of Start work on a Planet, Space Station or Ship (task P30.SS2.SH1.T18).
+      const go = laterMark(match.go, x.go);
+      if (go !== undefined && stable(go) !== stable(match.go))
+        newer = { ...newer, go };
       if (newer !== match) edits.set(match.id, newer);
       // The same id for the same work needs no word to the First Mate; only a join under another id is news.
       // (Every such join was listed, and each run of a fold listed the items it had added before: the 1,400-odd

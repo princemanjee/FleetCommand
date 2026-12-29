@@ -13,12 +13,14 @@ import {
 } from "./herdr/transport.ts";
 import { makeRouting } from "./launch-route.ts";
 import { reportFiler } from "./memory-filing.ts";
+import { readPlan } from "./plan-store.ts";
 import {
   type ResumeDeps,
   type Resumed,
   ResumeError,
   resumeTask,
 } from "./resume.ts";
+import { waitingLines } from "./stuck.ts";
 import { readHandoffText } from "./supervisor.ts";
 import {
   rebuildTaskMap,
@@ -177,7 +179,15 @@ export async function runTeardownCommand(
       });
       if (!flags.has("resume")) {
         if (json) o.out(JSON.stringify(rows, null, 2));
-        else for (const line of mapLines(rows)) o.out(line);
+        else {
+          for (const line of mapLines(rows)) o.out(line);
+          // Authorized Tasks that have not started (task P30.SS2.SH1.T18).
+          for (const line of waitingLines(
+            readPlan(repo, { home: o.home }),
+            Date.now(),
+          ))
+            o.out(line);
+        }
         return 0;
       }
       // `recover --resume`: every Task that stopped responding and whose session is ready comes

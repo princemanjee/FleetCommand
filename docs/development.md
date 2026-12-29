@@ -1148,7 +1148,7 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of "Who works" above; REPORT is what the agent last said and how long ago. `--all` includes ended ones. |
+| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of "Who works" above; REPORT is what the agent last said and how long ago. TURN is the turn the agent is on: the turns that ended, plus one while it works (`--json` keeps the core's own count of ended turns). `--all` includes ended ones. |
 | `fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT]` | Start the class and wait until it is idle; send the message if one is given. |
 | `fleetctl agent close <terminal>` | End the program and everything it started, and remove its terminal. Says `closed` only when a look at the machine afterwards found nothing of it running; otherwise it names what still runs and exits 1. |
 | `fleetctl agent stop <terminal> [--json]` | End the program and everything it started; the finished terminal stays. FleetView's Stop, Restart and Remove run this. Says `stopped` on the same condition; `--json` gives `state`, `checked`, `left` (what still runs) and `line`. Refused for the watcher's and the supervisor's terminal and for the caller's own; an agent may stop only the helpers it started itself. |

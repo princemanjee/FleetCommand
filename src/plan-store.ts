@@ -182,6 +182,13 @@ export interface PlanItem {
   accepted?: Acceptance;
   /** Tasks only: the owner's word that its work may start (`task authorize`, task P30.SS1.SH1.T109). */
   authorized?: Authorization;
+  /**
+   * Planets, Space Stations and Ships only: the owner's press of Start work on it (task P30.SS2.SH1.T18). Every Task
+   * inside with no mark of its own takes it, one added later too. A key of its own, so an older build keeps it.
+   */
+  go?: Go;
+  /** Tasks only: closed with nothing merged (`task withdraw`). Only that command writes it. */
+  withdrawn?: { why: string; at: string };
   /** Tasks only: its Captain's word that the Director may start it, and what its agent is given (`task prepare`). */
   prepared?: Preparation;
   /** Tasks only: "rea" marks a REA task (screen name Assimilation); a task with no kind is an ordinary task. */
@@ -258,7 +265,11 @@ export interface Authorization {
   waits?: string;
   /** When the Director last changed `waits`. */
   checked?: string;
+  /** Since when it has lacked what `waits` names, when the Director tells how long it waits. */
+  since?: string;
 }
+
+export type Go = Pick<Authorization, "at" | "off">;
 
 /** Whether the owner's word that its work may start stands. */
 export const isAuthorized = (i: Pick<PlanItem, "authorized">): boolean =>
@@ -404,6 +415,7 @@ const TASK_KEYS = [
   "notes",
   "accepted",
   "authorized",
+  "withdrawn",
   "prepared",
   "kind",
   "program",
@@ -852,6 +864,8 @@ export function validatePlan(value: unknown): string[] {
 const WRITES_ACCEPTANCE = Symbol("writes acceptance");
 /** Set only through `answeringDecision`: the write that answers a decision. */
 const WRITES_ANSWER = Symbol("writes answer");
+/** Set only by `withdrawTask`: the write that closes a Task with nothing merged. */
+const WRITES_WITHDRAWAL = Symbol("writes withdrawal");
 
 /** The options for the write that answers a decision (`fleetctl hold answer`, src/hold.ts). */
 export function answeringDecision(o: PlanOptions): PlanOptions {
@@ -862,6 +876,7 @@ export interface PlanOptions
   extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
   [WRITES_ACCEPTANCE]?: boolean;
   [WRITES_ANSWER]?: boolean;
+  [WRITES_WITHDRAWAL]?: boolean;
   platform?: Platform;
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
@@ -1288,7 +1303,7 @@ export function serializePlan(plan: Plan): string {
 function acceptanceProblems(
   before: Plan | undefined,
   after: Plan,
-  writes: { acceptance: boolean; answer: boolean },
+  writes: { acceptance: boolean; answer: boolean; withdrawal: boolean },
 ): string[] {
   const out: string[] = [];
   // Only where no plan file exists at all: an emptied plan is checked like any other.
@@ -1315,9 +1330,16 @@ function acceptanceProblems(
     )
       out.push(`${item.id}: only fleetctl hold answer answers a decision`);
     if (
+      !writes.withdrawal &&
+      item.withdrawn !== undefined &&
+      item.withdrawn.at !== old?.withdrawn?.at
+    )
+      out.push(`${item.id}: only fleetctl task withdraw withdraws a Task`);
+    if (
       item.status === "done" &&
       old?.status !== "done" &&
       item.accepted === undefined &&
+      item.withdrawn === undefined &&
       item.hold?.state !== "answered"
     )
       out.push(`${item.id} cannot be done: ${notAccepted(item.id)}`);
@@ -1381,7 +1403,11 @@ export async function updatePlan<T>(
     const plan =
       changed === undefined
         ? undefined
-        : settleAbove(current, closeItemsOfNewlyDone(current, changed, at), at);
+        : settleAbove(
+            current,
+            closeItemsOfNewlyDone(current, spreadGo(current, changed, at), at),
+            at,
+          );
     if (plan === undefined) {
       // Nothing changed here; a plan never shared yet is shared now.
       if (
@@ -1401,6 +1427,7 @@ export async function updatePlan<T>(
       const refused = acceptanceProblems(current, plan, {
         acceptance: o[WRITES_ACCEPTANCE] === true,
         answer: o[WRITES_ANSWER] === true,
+        withdrawal: o[WRITES_WITHDRAWAL] === true,
       });
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
@@ -2221,6 +2248,7 @@ export function stampStatus(
   if (status === "done") next.completed = at;
   else delete next.completed;
   if (status !== "blocked") delete next.blocked_reason;
+  if (status !== "done") delete next.withdrawn;
   // A done task that is reopened needs the owner's acceptance again.
   if (before.status === "done" && status !== "done") {
     delete next.accepted;
@@ -2261,6 +2289,180 @@ const startedSince = (i: PlanItem): boolean =>
   ["doing", "review", "done"].includes(i.status) ||
   (i.status === "blocked" && (i.started ?? "") > (i.authorized?.at ?? ""));
 
+/** The owner's latest press or take back on `i` or anything above it; undefined when there is none. */
+export function goOver(
+  byId: ReadonlyMap<string, PlanItem>,
+  i: PlanItem,
+): Go | undefined {
+  let latest: Go | undefined;
+  const seen = new Set<string>();
+  for (let x: PlanItem | undefined = i; x && !seen.has(x.id); ) {
+    seen.add(x.id);
+    if (x.go !== undefined && (latest === undefined || x.go.at > latest.at))
+      latest = x.go;
+    x = x.parent === null ? undefined : byId.get(x.parent);
+  }
+  return latest;
+}
+
+/**
+ * Every Task under a standing go that has no mark of its own takes it, with the press's own time, so two machines
+ * give the same mark (task P30.SS2.SH1.T18). A Task opened again takes a take back instead: it needs a new press.
+ * Returns the plan given when nothing changed.
+ */
+export function spreadGo(
+  before: Plan | undefined,
+  plan: Plan,
+  at: string,
+): Plan {
+  if (!plan.items.some((i) => i.go !== undefined)) return plan;
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const done = new Set(
+    before?.items.filter((i) => i.status === "done").map((i) => i.id),
+  );
+  let changed = false;
+  const items = plan.items.map((i) => {
+    if (i.level !== "task" || i.authorized !== undefined) return i;
+    const go = goOver(byId, i);
+    if (go === undefined || go.off === true) return i;
+    const reopened = i.status !== "done" && done.has(i.id);
+    if (!reopened && notAuthorizable(i) !== undefined) return i;
+    changed = true;
+    return {
+      ...i,
+      authorized: reopened ? markAt(i, at, true) : { at: go.at },
+    };
+  });
+  return changed ? { ...plan, items } : plan;
+}
+
+/**
+ * The presses made before a Planet, Space Station or Ship kept its own (task P30.SS2.SH1.T18): the Tasks of one press
+ * share its time, and the lowest item that holds them all is what was pressed. It takes that press as its go, once: an
+ * item with a go is left as it is. A take back of several Tasks at once is read the same way, and a press with no Task
+ * of it left to start and a later take back inside counts as taken back. Returns the plan given when nothing changed.
+ */
+export function goFromMarks(plan: Plan): Plan {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const above = (i: PlanItem): PlanItem[] => {
+    const up: PlanItem[] = [];
+    for (let x = i.parent; x !== null && up.length < LEVELS.length; ) {
+      const p = byId.get(x);
+      if (p === undefined) break;
+      up.push(p);
+      x = p.parent;
+    }
+    return up;
+  };
+  // A Task opened again or withdrawn has a take back nobody pressed.
+  const marked = plan.items.filter(
+    (i) =>
+      i.level === "task" &&
+      i.authorized !== undefined &&
+      !(
+        i.authorized.off === true &&
+        (i.authorized.at === i.started || i.withdrawn !== undefined)
+      ),
+  );
+  const presses = new Map<string, PlanItem[]>();
+  for (const i of marked) {
+    const a = i.authorized as Authorization;
+    const key = `${a.at} ${a.off === true}`;
+    presses.set(key, [...(presses.get(key) ?? []), i]);
+  }
+  const found = new Map<string, Go>();
+  for (const tasks of presses.values()) {
+    if (tasks.length < 2) continue;
+    const { at, off } = tasks[0]?.authorized as Authorization;
+    const [first, ...rest] = tasks.map(above);
+    const top = first?.find((p) => rest.every((up) => up.includes(p)));
+    if (top === undefined || top.go !== undefined) continue;
+    const over = goOver(byId, top);
+    if (over !== undefined && over.at >= at) continue;
+    const takenBack =
+      off !== true &&
+      tasks.every((i) => notAuthorizable(i) !== undefined) &&
+      marked.some(
+        (i) =>
+          i.authorized?.off === true &&
+          i.authorized.at > at &&
+          above(i).includes(top),
+      );
+    if (takenBack) continue;
+    const had = found.get(top.id);
+    if (had === undefined || at > had.at)
+      found.set(top.id, off === true ? { at, off: true } : { at });
+  }
+  if (found.size === 0) return plan;
+  return {
+    ...plan,
+    items: plan.items.map((i) => {
+      const go = found.get(i.id);
+      return go === undefined ? i : { ...i, go };
+    }),
+  };
+}
+
+/**
+ * Give each Task the go of what it is in, where a write of its own has not: one that came from another machine, or
+ * that was added under a press made before the item kept it. Writes only when something changes.
+ */
+export async function giveGo(root: string, o: PlanOptions = {}): Promise<void> {
+  await updatePlan<null>(root, o, (current) => {
+    if (current === undefined) return { plan: undefined, result: null };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const next = spreadGo(current, goFromMarks(current), at);
+    return { plan: next === current ? undefined : next, result: null };
+  });
+}
+
+/**
+ * Close a Task with nothing merged (`fleetctl task withdraw`, task P30.SS2.SH1.T18). Its branch is not touched, and
+ * no acceptance stays, so no landing takes it. Returns the Tasks that come after it and are still open.
+ */
+export async function withdrawTask(
+  root: string,
+  id: string,
+  why: string,
+  o: PlanOptions = {},
+): Promise<{ changed: boolean; followers: string[] }> {
+  if (why.trim() === "")
+    throw new PlanError("withdraw needs the reason, in plain words");
+  type Done = { changed: boolean; followers: string[] };
+  return updatePlan<Done>(
+    root,
+    { ...o, [WRITES_WITHDRAWAL]: true },
+    (current) => {
+      if (current === undefined) throw new PlanError(NO_PLAN);
+      const before = requireTaskItem(current, id);
+      if (before.withdrawn !== undefined)
+        return { plan: undefined, result: { changed: false, followers: [] } };
+      if (before.hold !== undefined)
+        throw new PlanError(`${id} is a decision; it is answered or closed`);
+      if (before.status === "done")
+        throw new PlanError(`${id} is done; there is nothing to withdraw`);
+      const at = (o.planNow?.() ?? new Date()).toISOString();
+      const item: PlanItem = {
+        ...stampStatus(before, "done", at),
+        withdrawn: { why: why.trim(), at },
+      };
+      delete item.accepted;
+      delete item.lands_with;
+      if (isAuthorized(before)) item.authorized = markAt(before, at, true);
+      const followers = current.items
+        .filter((i) => i.status !== "done" && i.after?.includes(id))
+        .map((i) => i.id);
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === id ? item : i)),
+        },
+        result: { changed: true, followers },
+      };
+    },
+  );
+}
+
 /**
  * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
  * anything above one every Task inside that is not done. A work item stands for its Task, which is then also given back
@@ -2289,31 +2491,52 @@ export async function authorizeItems(
       else for (const k of kids.get(i.id) ?? []) walk(k);
     };
     walk(top);
+    // A Planet, Space Station or Ship keeps the press itself, for the Tasks added to it later (P30.SS2.SH1.T18).
+    const group = top.level !== "task";
+    const over = goOver(new Map(current.items.map((i) => [i.id, i])), top);
+    const standing = group && over !== undefined && over.off !== true;
     let wanted: PlanItem[];
     if (on) {
-      const why = top.level === "task" ? notAuthorizable(top) : undefined;
+      const why = group ? undefined : notAuthorizable(top);
       if (why !== undefined) throw new PlanError(`${top.id} ${why}`);
       const open = inside.filter((i) => notAuthorizable(i) === undefined);
-      if (open.length === 0) throw new PlanError(`${id} has no Task to start`);
+      const pressed = inside.some(
+        (i) => isAuthorized(i) && i.status !== "done",
+      );
+      if (open.length === 0 && !standing && !pressed)
+        throw new PlanError(`${id} has no Task to start`);
       wanted = open.filter((i) => !isAuthorized(i));
     } else {
       const given = inside.filter(isAuthorized);
       wanted = given.filter((i) => !startedSince(i));
-      if (given.length > 0 && wanted.length === 0)
+      if (given.length > 0 && wanted.length === 0 && !standing)
         throw new PlanError(
           `${top.id} is not taken back: an agent has started on ${given.length === 1 ? "it" : "every authorized Task in it"}`,
         );
     }
     const tasks = wanted.map((i) => i.id);
-    if (tasks.length === 0)
+    const goes = group && standing !== on;
+    if (tasks.length === 0 && !goes)
       return { plan: undefined, result: { tasks, ...of } };
     const at = (o.planNow?.() ?? new Date()).toISOString();
+    // Later than any press it answers, even when a clock is behind.
+    const goAt =
+      over !== undefined && over.at >= at
+        ? new Date(Date.parse(over.at) + 1).toISOString()
+        : at;
     return {
       plan: {
         ...current,
-        items: current.items.map((i) =>
-          wanted.includes(i) ? { ...i, authorized: markAt(i, at, !on) } : i,
-        ),
+        items: current.items.map((i) => {
+          if (goes && i.id === top.id)
+            return {
+              ...i,
+              go: on ? { at: goAt } : { at: goAt, off: true as const },
+            };
+          return wanted.includes(i)
+            ? { ...i, authorized: markAt(i, at, !on) }
+            : i;
+        }),
       },
       result: { tasks, ...of },
     };
@@ -2406,10 +2629,16 @@ export async function prepareTask(
   });
 }
 
+/** What a Task waits for, with since when where the Director tells how long. */
+export type Waits = string | { waits: string; since: string };
+
+export const waitsText = (w: Waits | undefined): string | undefined =>
+  typeof w === "object" ? w.waits : w;
+
 /** The Director's word on authorized Tasks: what each waits for, or undefined when nothing holds it any more. */
 export async function sayWaits(
   root: string,
-  said: ReadonlyMap<string, string | undefined>,
+  said: ReadonlyMap<string, Waits | undefined>,
   o: PlanOptions = {},
 ): Promise<void> {
   await updatePlan<null>(root, o, (current) => {
@@ -2418,7 +2647,8 @@ export async function sayWaits(
     const items = (current?.items ?? []).map((i) => {
       if (!said.has(i.id) || i.authorized === undefined || !isAuthorized(i))
         return i;
-      const waits = said.get(i.id);
+      const word = said.get(i.id);
+      const waits = waitsText(word);
       if (i.authorized.waits === waits) return i;
       changed = true;
       return {
@@ -2426,6 +2656,7 @@ export async function sayWaits(
         authorized: {
           at: i.authorized.at,
           ...(waits === undefined ? {} : { waits }),
+          ...(typeof word === "object" ? { since: word.since } : {}),
           checked,
         },
       };

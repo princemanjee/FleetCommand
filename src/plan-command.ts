@@ -87,6 +87,7 @@ import {
   listItems,
   moveItem,
   noteItem,
+  openHoldsFor,
   type Plan,
   PlanError,
   type PlanItem,
@@ -112,12 +113,15 @@ import {
   statusWords,
   syncPlan,
   updatePlan,
+  withdrawTask,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
+import { closeNotNeeded } from "./hold.ts";
+import { waitingWords } from "./stuck.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
@@ -394,6 +398,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   note: ["by", "text", "at", "input"],
   comments: [],
   authorize: [],
+  withdraw: [],
   accept: ["despite-clash", "retro-override"],
   reject: [],
   assign: ["for"],
@@ -470,6 +475,7 @@ export const PLAN_USAGE = [
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
+  '       fleetctl task withdraw <id> "<why>"   (close a Task that is not wanted: nothing is merged, its branch stays, and its open questions are closed; never from an agent\'s isolated copy or terminal)',
   "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
@@ -772,8 +778,12 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   lines.push(`desc: ${item.desc}`);
   if (item.authorized !== undefined && isAuthorized(item))
     lines.push(
-      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (waits for ${item.authorized.waits})`}`,
+      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (${waitingWords(item, Date.now())})`}`,
     );
+  if (item.go !== undefined && item.go.off !== true)
+    lines.push(`start work: pressed ${item.go.at}; a Task added here has it`);
+  if (item.withdrawn !== undefined)
+    lines.push(`withdrawn: ${item.withdrawn.at}: ${item.withdrawn.why}`);
   if (item.prepared !== undefined) {
     const { at, model, read, try: steps } = item.prepared;
     lines.push(
@@ -1093,6 +1103,34 @@ async function runBackfillAgents(
   return failed ? 1 : 0;
 }
 
+/** How each Task inside `id` that is not done stands. */
+function standingLines(
+  root: string,
+  id: string,
+  so: { platform: Platform; home?: string },
+): string[] {
+  const plan = requirePlan(root, so);
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const inside = (i: PlanItem): boolean =>
+    i.id === id ||
+    (i.parent !== null &&
+      byId.has(i.parent) &&
+      inside(byId.get(i.parent) as PlanItem));
+  return plan.items
+    .filter((i) => i.level === "task" && i.status !== "done" && inside(i))
+    .map((i) => {
+      const stands =
+        i.status === "doing"
+          ? "working"
+          : i.status === "review"
+            ? "waits for review"
+            : isAuthorized(i)
+              ? waitingWords(i, Date.now())
+              : "not authorized";
+      return `${i.id} "${i.title}": ${stands}`;
+    });
+}
+
 /** Run one `plan` or `task` command; returns the exit code. */
 export async function runPlanCommand(
   group: Group,
@@ -1112,6 +1150,7 @@ export async function runPlanCommand(
     "lands-with",
     "prepare",
     "authorize",
+    "withdraw",
     "accept",
     "reject",
   ];
@@ -1951,6 +1990,47 @@ export async function runPlanCommand(
           );
         else if (off) o.out(`taken back for ${n}: ${tasks.join(", ")}`);
         else o.out(`authorized ${n} to start: ${tasks.join(", ")}`);
+        // A second press changes nothing: it says what each Task waits for (task P30.SS2.SH1.T18).
+        if (!off && tasks.length === 0)
+          for (const line of standingLines(root, of?.id ?? id, so)) o.out(line);
+        return 0;
+      }
+      case "withdraw": {
+        expectPositional(p, verb, 2);
+        await refuseAgent("withdraws a Task", { ...o, cwd, platform });
+        const [id, why] = p.positional as [string, string];
+        const before = requireTaskItem(requirePlan(root, so), id);
+        if (before.withdrawn !== undefined) {
+          o.out(`no change: ${id} is already withdrawn`);
+          return 0;
+        }
+        // Refused before any question is closed.
+        if (why.trim() === "")
+          throw new PlanError("withdraw needs the reason, in plain words");
+        if (before.status === "done" || before.hold !== undefined)
+          await withdrawTask(root, id, why, so);
+        const questions = openHoldsFor(requirePlan(root, so), id);
+        for (const q of questions)
+          await closeNotNeeded(
+            root,
+            q.id,
+            `${id} is withdrawn: ${why.trim()}`,
+            so,
+          );
+        const { followers } = await withdrawTask(root, id, why, so);
+        o.out(`withdrawn ${id}: nothing is merged, and its branch stays`);
+        if (questions.length > 0)
+          o.out(
+            `closed its questions: ${questions.map((q) => q.id).join(", ")}`,
+          );
+        if (followers.length > 0)
+          o.out(
+            `these came after it and no longer wait for it: ${followers.join(", ")}`,
+          );
+        if (before.status === "doing" || before.status === "review")
+          o.out(
+            `its agent may still run: fleetctl teardown ${id} ends it and keeps the branch`,
+          );
         return 0;
       }
       case "note": {

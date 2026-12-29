@@ -170,6 +170,9 @@ export function openChat(cx) {
   if (chatState() === "open") return;
   rememberLayout("right", "open");
   setChat("open", cx);
+  // Task P30.SS2.SH1.T12: where the page would be squeezed between the two columns, the explorer gives way whole.
+  const w = windowWidth();
+  if (w > 0 && !isCollapsed(LEFT) && w - LEFT.open - RIGHT.open < MIN_CENTER) togglePanel(LEFT, cx);
 }
 /**
  * The chat full width, or back to its column (its button, the button on its strip, the command "chat-full"): from any page
@@ -196,8 +199,12 @@ export function toggleFullChat() {
 export const MIN_CENTER = 420;
 // The window's width, as the status bar (which spans it) last measured it; 0 until then.
 export const windowWidth = () => Number(shared("mp.winW")) || 0;
-export function fitPanels(want, width) {
+// The full-width chat covers the page, so the page asks for no room: the chat stays (a restart and a smaller window folded
+// it, and its width was forgotten), and the explorer folds where the chat would be left narrower than this (task P30.SS2.SH1.T12).
+const MIN_FULL = 560;
+export function fitPanels(want, width, full = false) {
   if (!(width > 0)) return want;
+  if (full && want.right === "open") return width - LEFT.open < MIN_FULL && want.left === "open" ? { ...want, left: "rail" } : want;
   const px = (l, r) => (l === "rail" ? LEFT.rail : LEFT.open) + (r === "hidden" ? 0 : r === "rail" ? RIGHT.rail : RIGHT.open);
   let { left, right } = want;
   if (width - px(left, right) < MIN_CENTER && right === "open") right = "rail";
@@ -205,7 +212,7 @@ export function fitPanels(want, width) {
   return { ...want, left, right };
 }
 // Puts the explorer and the chat the way the mode wants them (defaults + remembered overrides), folded to fit the window.
-export function wantedLayout(mode) { return fitPanels({ ...(MODES[mode] ?? MODES.dash), ...((shared("mp.modeLayout") ?? {})[mode] ?? {}) }, windowWidth()); }
+export function wantedLayout(mode) { return fitPanels({ ...(MODES[mode] ?? MODES.dash), ...((shared("mp.modeLayout") ?? {})[mode] ?? {}) }, windowWidth(), Boolean(shared("mp.chatFull"))); }
 // `right` overrides the chat column (a task panel opened with the move needs it open).
 export function applyMode(mode, cx, right) {
   const want = wantedLayout(mode);
@@ -240,6 +247,7 @@ export function forceMode(mode) {
     setShared("mp.chatHidden", false);
     run("layout.show", { id: RIGHT.id });
     run("layout.resize", { id: RIGHT.id, px: want.right === "rail" ? RIGHT.rail : RIGHT.open });
+    globalThis.__fvChatRefull = true; // a full-width chat takes its width again at its next draw (chat.js syncFull)
   }
 }
 // A manual change of a panel: remembered for the mode of the open view.

@@ -4,6 +4,13 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Templates text boxes keep their text after a change of look (P30.SS2.SH4.T16).
+- Fixed: at full width "Earlier" keeps your place, the chat keeps its width over a restart, and a small window folds the side list instead (P30.SS2.SH1.T12).
+- One press of Start work is enough: Tasks added later have the go, and work pressed before needs no new press; machine macos or windows means any machine with that system; a missing file list is told again every 30 minutes; `fleetctl task withdraw <id> "why"` is new (P30.SS2.SH1.T18).
+- The Orchestrator is told when authorized work stands still, and comes back by itself when its program ends (P30.SS2.SH1.T18).
+- An agent's page names its real model, what it does now, every machine the First Mate can use with why one is Degraded, and its latest runs first with their day; one First Mate in the side list; no ended agent under Agents with access (P30.SS2.SH3.T2).
+- TURN in `fleetctl agent ls` is the turn an agent is on, and the First Mate's session logs are filed under it (P30.SS2.SH3.T2).
+
 - **The Dashboard shows its figures within 3 seconds (P30.SS2.SH2.T4).** The last figures are drawn at once with their time, also right after an update, and each tile fills on its own: a slow read of the machines, landings or mailbox holds back nothing else. Projects and Topology show their last cards and tree the same way.
 - Dollars wasted: a failure whose heading gives its time in brackets or after a comma, such as "2026-12-29 (03:31 to 03:49)", is read with that time, so the newest failure named is the newest one (P30.SS2.SH2.T4).
 - **Pages no longer say "nothing" before they have read (P30.SS2.SH2.T1).** Artifacts and its Breakdown, the Map, an agent's page, Decisions, Bugs, Assimilations and the Dashboard say "Reading…" until a read worked, say why when one failed, and give the time of the last good read when it is old. "None" and 0 appear only after a read that worked.

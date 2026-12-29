@@ -156,7 +156,8 @@ describe("agent ls REPORT column", () => {
     expect(t.out[1]).toMatch(
       /^t1\s+a1\s+claude-code\s+waiting for orders\s+blocked 5m ago\s+-\s+0\s+/,
     );
-    expect(t.out[2]).toMatch(/^t2\s+a2\s+codex\s+working\s+-\s+-\s+0\s+/);
+    // TURN is the turn it is on: a working agent's first reads 1 (ticket D2).
+    expect(t.out[2]).toMatch(/^t2\s+a2\s+codex\s+working\s+-\s+-\s+1\s+/);
     expect(t.out[3]).toMatch(
       /^t3\s+a3\s+codex\s+waiting for orders\s+-\s+-\s+0\s+/,
     );
