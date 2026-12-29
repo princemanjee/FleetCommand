@@ -143,6 +143,39 @@ describe("this computer's figures", () => {
     expect(asked).toBe(1);
   });
 
+  // Task P30.SS1.SH1.T93: after a change of look a bar's own read may never return, so no bar depends on another's.
+  test("a bar draws the newest figures any bar kept", () => {
+    const bar = new status.Status();
+    bar.init({ ...cx, spawn: () => {} });
+    const s = { cpu: 50, ramUsed: 1, ramTotal: 2, diskUsed: 1, diskTotal: 4 };
+    bar.s = { ...s, cpu: 7, at: Date.now() - 60_000 };
+    lib.keepLists({
+      local: {
+        s: { ...s, at: Date.now() },
+        local: { cpu: [], ram: [], disk: [] },
+      },
+    });
+    expect(figures(bar)[0]).toBe("CPU 50%");
+  });
+
+  test("the bar on screen asks itself when the kept figures are over 15 s old", () => {
+    const bar = new status.Status();
+    bar.init({ ...cx, spawn: () => {} });
+    let asked = 0;
+    bar.probeLocal = () => asked++;
+    const s = { cpu: 7, ramUsed: 1, ramTotal: 2, diskUsed: 1, diskTotal: 4 };
+    bar.localAt = Date.now() - 60_000;
+    bar.s = { ...s, at: Date.now() - 5_000 };
+    bar.freshen(cx);
+    expect(asked).toBe(0);
+    bar.s = { ...s, at: Date.now() - 16_000 };
+    bar.freshen(cx);
+    expect(asked).toBe(1);
+    bar.localAt = Date.now(); // just asked: a drawing does not ask again at once
+    bar.freshen(cx);
+    expect(asked).toBe(1);
+  });
+
   test("an old figure keeps its place with its age", () => {
     const bar = new status.Status();
     bar.init({ ...cx, spawn: () => {} });

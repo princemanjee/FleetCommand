@@ -26,6 +26,7 @@ const VM_EVERY = 15000;
 const QUICK_EVERY = 500, QUICK_TRIES = 20;
 // A figure older than this says when it was read (an unfocused window reads every 30 s).
 const STALE_MS = 90000;
+const FIGURES_OLD_MS = 15000; // older than this, the bar on screen asks for them itself
 
 // A failed probe keeps a machine's last figures this long: one slow answer took its CPU away (ticket H1).
 const KEEP_GOOD_MS = 60000;
@@ -234,7 +235,12 @@ export class Status {
     // claim for all the bar made last took the others' loops, so the bar switched back to showed figures 86 to 98 s old.
     const alive = isCurrentBuild;
     this.probeLocal(cx);
-    repeat(cx, LOCAL_EVERY, (cx) => this.probeLocal(cx), alive);
+    // One round serves all the bars: a bar asks only when no figure as young as this round is kept.
+    repeat(cx, LOCAL_EVERY, (cx) => {
+      const s = this.newest();
+      if (s && Date.now() - s.at < LOCAL_EVERY - 1000) cx.notify();
+      else this.probeLocal(cx);
+    }, alive);
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
       // A list read before the copy is in names this machine alone, and the next round is 10 s away: wait for it.
@@ -256,6 +262,21 @@ export class Status {
       globalThis.__fvVmRound = Date.now();
       this.probeVms(cx);
     }, alive);
+  }
+
+  // The newest figures any bar kept. After a change of look a bar's own read may never return (task P30.SS1.SH1.T93),
+  // so none waits for another: each draws these, and the one on screen asks itself once they are old.
+  newest() {
+    const k = keptLists().local;
+    if (k?.s && k.s.at > (this.s?.at ?? 0)) ({ s: this.s, local: this.local } = k);
+    return this.s;
+  }
+
+  freshen(cx) {
+    const s = this.newest();
+    if (s && Date.now() - s.at <= FIGURES_OLD_MS) return;
+    if (Date.now() - (this.localAt ?? 0) <= FIGURES_OLD_MS) return; // asked a moment ago: no ask at every drawing
+    this.probeLocal(cx, true);
   }
 
   // `quick`: asked again because no figure has come yet, so the slower pace of an unfocused window does not apply.
@@ -492,6 +513,7 @@ export class Status {
     }
     if (KS(this).fh) (globalThis.__fvFH ??= {}).status = KS(this).fh;
     const kbOn = Boolean(KS(this).fh?.is_focused?.());
+    this.freshen(cx); // only a bar that is drawn gets here: the one on screen
     const items = this.items(t);
     seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
     KS(this).items = items;
