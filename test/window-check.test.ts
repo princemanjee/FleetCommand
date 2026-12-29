@@ -1343,13 +1343,14 @@ describe("the rules of a platform", () => {
       "mp-set-ed-*-vim",
       "mp-set-ed-*-auto",
       "mp-set-sandbox-on",
-      "mp-set-sandbox-off",
     ]) {
       expect(ALL_RULES.some((r) => r.name === n)).toBe(true);
       expect(names("win32")).not.toContain(n);
       expect(names("darwin")).toContain(n);
     }
     expect(names("win32")).toContain("mp-set-ed-*");
+    // "Off" is drawn everywhere: it is pressed without "On" where that is not there.
+    expect(names("win32")).toContain("mp-set-sandbox-off");
   });
 });
 

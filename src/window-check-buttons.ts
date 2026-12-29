@@ -5110,7 +5110,8 @@ const MORE_OF_PAGES: ButtonRule[] = [
     'The sandbox "Off"',
     "The choice is lit and kept.",
     {},
-    { first: [at("view", "mp-set-sandbox-on")], absentOn: "win32" },
+    // Where "On" is not drawn (Windows), "Off" stands alone and is pressed without it.
+    { first: [at("view", "mp-set-sandbox-on", { maybe: true })] },
   ),
   on("settings")(
     "view",
