@@ -341,6 +341,11 @@ export class Sidebar {
 
   reload(cx) {
     cx.spawn(async (cx) => {
+      // The tour is over: the owner's own lists as they were kept (never the made-up ones), at once. The read below may
+      // take its time: the made-up projects stood there for 8 seconds and more in the window (task P30.SS2.SH2.T1).
+      const kept = this.madeUp && !demo() ? keptLists() : {};
+      this.madeUp = demo();
+      if (kept.projects) { this.projects = kept.projects; this.machines = kept.machines ?? this.machines; cx.notify(); }
       // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
       const read = await everyPageReady(cx);
       const made = demo(), list = await listAllProjects();

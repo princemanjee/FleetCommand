@@ -28,12 +28,17 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let lib: Mod;
 let tour: Mod;
 let sidebar: Mod;
+const g = globalThis as Mod;
+let kept: Mod = {};
+let watching = new Set<unknown>();
 beforeAll(async () => {
   setReadTextFileHandler(async () => null);
   setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
   lib = await load("lib.js");
   tour = await load("tour.js");
   sidebar = await load("sidebar.js");
+  kept = { ...g.__fvLists };
+  watching = new Set(g.__fvCopyWatch);
 });
 beforeEach(() => {
   sharedStore.delete("mp.demo");
@@ -41,6 +46,11 @@ beforeEach(() => {
 afterAll(() => {
   for (const k of ["mp.demo", "mp.tourPrevDemo", "mp.view", "mp.tourStep"])
     sharedStore.delete(k);
+  // The window's kept lists and the readers that wait for a wake live on the window itself: the files after this one share it.
+  for (const k of Object.keys(g.__fvLists)) delete g.__fvLists[k];
+  Object.assign(g.__fvLists, kept);
+  for (const w of [...g.__fvCopyWatch])
+    if (!watching.has(w)) g.__fvCopyWatch.delete(w);
   forgetLive(lib, sharedStore);
 });
 
@@ -109,6 +119,30 @@ describe("the side list when the tour begins or ends", () => {
     setReadTextFileHandler(async () => null);
     expect(flipped).toBe(true);
     expect(sb.projects).toBe(own);
+  });
+
+  it("has the owner's own projects back at once, while the new read still waits for a program", async () => {
+    const own = [{ slug: "own", name: "own" }];
+    lib.keepLists({ projects: own });
+    const sb = Object.create(sidebar.Sidebar.prototype);
+    sharedStore.set("mp.demo", true);
+    sb.reload(cx);
+    await wait(60);
+    expect(sb.projects.map((x: Mod) => x.name)).toContain("AI Research");
+    let answer = (_: null) => {};
+    setReadTextFileHandler(
+      () =>
+        new Promise<null>((r) => {
+          answer = r;
+        }),
+    );
+    sharedStore.set("mp.demo", false);
+    sb.reload(cx);
+    await wait(20);
+    expect(sb.projects).toBe(own);
+    setReadTextFileHandler(async () => null);
+    answer(null);
+    await wait(20);
   });
 
   it("says no old list failure while the made-up data is on", async () => {
