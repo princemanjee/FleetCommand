@@ -11,8 +11,11 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -24,7 +27,13 @@ import * as gitRun from "../src/git-run.ts";
 import { runBearingsCommand } from "../src/hold.ts";
 import { type Plan, planPath } from "../src/plan-store.ts";
 
-const { askGitAhead, gitStartCount, runGitHidden, withGitReads } = gitRun;
+const {
+  askGitAhead,
+  gitStartCount,
+  keepGitReadsIn,
+  runGitHidden,
+  withGitReads,
+} = gitRun;
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-t125-")));
@@ -119,16 +128,87 @@ describe("a repeated git question", () => {
     const root = repo();
     const tip = ["log", "-1", "--format=%s", "main"];
     const remote = ["remote", "get-url", "origin"];
+    const file = join(base, "reads-next.json");
     const read = () =>
-      withGitReads(async () => [
-        runGitHidden(root, tip).out,
-        runGitHidden(root, remote).code,
-      ]);
+      withGitReads(async () => {
+        keepGitReadsIn(file, [root]);
+        return [runGitHidden(root, tip).out, runGitHidden(root, remote).code];
+      });
     expect(await read()).toEqual(["start", 2]);
     expect(await starts(read)).toBe(0);
     git(root, "commit", "-q", "--allow-empty", "-m", "next");
     git(root, "remote", "add", "origin", base);
     expect(await read()).toEqual(["next", 0]);
+  });
+
+  /** One read that asks `args` of `root`, leaving its answers in `file`. */
+  const readOnce = (
+    file: string,
+    root: string,
+    args: string[],
+    listed = [root],
+  ) =>
+    withGitReads(async () => {
+      keepGitReadsIn(file, listed);
+      return runGitHidden(root, args).out;
+    });
+  const URL_READ = ["remote", "get-url", "origin"];
+
+  test("is never kept for a repository whose config includes another file", async () => {
+    const root = repo();
+    const extra = join(base, "extra.config");
+    writeFileSync(extra, "[user]\n\tname = First\n");
+    git(root, "config", "--unset", "user.name");
+    git(root, "config", "include.path", extra);
+    const file = join(base, "reads-include.json");
+    const name = ["config", "--includes", "--get", "user.name"];
+    expect(await readOnce(file, root, name)).toBe("First");
+    writeFileSync(extra, "[user]\n\tname = Second\n");
+    expect(await readOnce(file, root, name)).toBe("Second");
+    expect(readFileSync(file, "utf8")).toBe("{}");
+  });
+
+  test("never leaves an address with a login in the file", async () => {
+    const root = repo();
+    git(
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://me:hunter2@example.invalid/r",
+    );
+    const file = join(base, "reads-login.json");
+    await readOnce(file, root, REFS);
+    expect(await readOnce(file, root, URL_READ)).toContain("hunter2");
+    expect(existsSync(file) ? readFileSync(file, "utf8") : "").not.toContain(
+      "hunter2",
+    );
+  });
+
+  test("drops a project no longer listed, and keeps a listed one this read did not ask", async () => {
+    const [a, b] = [repo(), repo()];
+    const file = join(base, "reads-listed.json");
+    const projects = () => Object.keys(JSON.parse(readFileSync(file, "utf8")));
+    await readOnce(file, a, REFS, [a, b]);
+    await readOnce(file, b, REFS, [a, b]);
+    expect(projects()).toEqual([a, b]);
+    await readOnce(file, b, REFS, [b]);
+    expect(projects()).toEqual([b]);
+  });
+
+  test("is simply not kept where the file cannot be written", async () => {
+    const root = repo();
+    const missing = join(base, "no-home", "git-reads.json");
+    const folder = join(base, "reads-folder.json");
+    mkdirSync(folder);
+    for (const file of [missing, folder]) {
+      expect(await readOnce(file, root, REFS)).toBe("refs/heads/main");
+      expect(await starts(() => readOnce(file, root, REFS))).toBe(1);
+    }
+    expect(existsSync(join(base, "no-home"))).toBe(false);
+    expect(
+      readdirSync(base).filter((f) => f.startsWith("reads-folder")),
+    ).toEqual(["reads-folder.json"]);
   });
 
   test("is not kept outside one read, nor for a question that writes or reads the working files", async () => {
@@ -189,6 +269,34 @@ describe("fleetctl bearings", () => {
     } finally {
       off.mockRestore();
     }
+  });
+
+  test("keeps git's answers in the fleet home, and writes none into a project", async () => {
+    await read();
+    const file = join(fleetHome, "git-reads.json");
+    expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toHaveLength(3);
+    for (const root of roots)
+      expect(
+        readdirSync(join(root, ".git")).filter((f) => f.includes("git-reads")),
+      ).toEqual([]);
+  });
+
+  test("two at once leave a whole file", async () => {
+    const file = join(fleetHome, "git-reads.json");
+    rmSync(file, { force: true });
+    const cli = join(import.meta.dir, "..", "src", "cli.ts");
+    const one = () =>
+      Bun.spawn([process.execPath, cli, "bearings", "--json"], {
+        env: { ...process.env, FLEET_HOME: fleetHome },
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      }).exited;
+    expect(await Promise.all([one(), one()])).toEqual([0, 0]);
+    expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toHaveLength(3);
+    expect(
+      readdirSync(fleetHome).filter((f) => f.startsWith("git-reads")),
+    ).toEqual(["git-reads.json"]);
   });
 
   test("shows a changed plan on the next read", async () => {

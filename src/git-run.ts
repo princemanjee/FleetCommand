@@ -27,8 +27,8 @@ interface GitAnswer {
 }
 
 // The answers a read such as `fleetctl bearings` got (task P30.SS1.SH1.T125), each used again only while what it rests
-// on in the repository is as it was when it was asked, within the read and by the next one. They are kept in the
-// repository's own `.git` folder. Outside `withGitReads` nothing is kept or read.
+// on in the repository is as it was when it was asked, within the read and, in the file `keepGitReadsIn` names, by
+// the next one. Nothing is written into a repository. Outside `withGitReads` nothing is kept or read.
 interface Kept {
   state: string;
   answer: GitAnswer;
@@ -39,9 +39,18 @@ interface Repo {
   /** What this read asked: all that is left for the next one. */
   now: Map<string, Kept>;
 }
-let kept: Map<string, Repo> | undefined;
+interface Reads {
+  repos: Map<string, Repo>;
+  /** Where the answers are left for the next read, for these projects only. */
+  file?: string;
+  listed: string[];
+  text: string;
+  saved: Record<string, Record<string, Kept>>;
+}
+let kept: Reads | undefined;
 
-const KEPT_FILE = "fleetctl-git-reads.json";
+/** An address with a user or password in it is never kept. */
+const LOGIN = /:\/\/[^/\s]*@/;
 
 /** Whether git's answer follows from the refs, the config, the index and stored objects alone, and asking writes nothing. */
 function repeatable(args: string[]): boolean {
@@ -86,6 +95,13 @@ function repoState(cwd: string, cmd = ""): string | undefined {
   if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory())
     return undefined;
   if (stamp(join(dir, "reftable")) !== "-") return undefined;
+  // A file the config includes can change with nothing here changing.
+  try {
+    if (/^\s*\[\s*include/im.test(readFileSync(join(dir, "config"), "utf8")))
+      return undefined;
+  } catch {
+    return undefined;
+  }
   const files = ["config", "HEAD", "packed-refs", "shallow"];
   // Only these can name what is in the index, or an object a fetch brought without moving a ref.
   if (cmd === "ls-files" || cmd === "rev-parse") files.push("index");
@@ -109,20 +125,33 @@ function repoState(cwd: string, cmd = ""): string | undefined {
   return parts.join("|");
 }
 
-function repoOf(into: Map<string, Repo>, cwd: string): Repo {
-  let repo = into.get(cwd);
+function repoOf(into: Reads, cwd: string): Repo {
+  let repo = into.repos.get(cwd);
   if (repo === undefined) {
-    let before = new Map<string, Kept>();
-    try {
-      const text = readFileSync(join(cwd, ".git", KEPT_FILE), "utf8");
-      before = new Map(Object.entries(JSON.parse(text) as object));
-    } catch {
-      // none yet, or unreadable: every question is asked
-    }
+    const before = new Map(Object.entries(into.saved[cwd] ?? {}));
     repo = { before, now: new Map() };
-    into.set(cwd, repo);
+    into.repos.set(cwd, repo);
   }
   return repo;
+}
+
+/**
+ * Leave this read's answers in `file` for the next one, for the projects `listed` only, and take up what the last one
+ * left there. Only inside {@link withGitReads}. A file that cannot be read or written means nothing is kept between
+ * reads, never an error.
+ */
+export function keepGitReadsIn(file: string, listed: string[]): void {
+  if (kept === undefined) return;
+  kept.file = file;
+  kept.listed = listed;
+  try {
+    const text = readFileSync(file, "utf8");
+    kept.saved = JSON.parse(text) ?? {};
+    kept.text = text;
+  } catch {
+    // none yet, or unreadable: every question is asked
+  }
+  kept.repos.clear();
 }
 
 /** The kept answer to a question whose repository is still in `state`. */
@@ -135,22 +164,31 @@ function known(repo: Repo, key: string, state: string): GitAnswer | undefined {
 
 /** git says 0, 1 or 2 when it has answered; anything else may answer differently the next time. */
 function keep(repo: Repo, key: string, state: string, answer: GitAnswer): void {
-  if (answer.code <= 2) repo.now.set(key, { state, answer: { ...answer } });
+  if (answer.code > 2 || LOGIN.test(answer.out) || LOGIN.test(answer.err))
+    return;
+  repo.now.set(key, { state, answer: { ...answer } });
 }
 
-function store(all: Map<string, Repo>): void {
-  for (const [cwd, { before, now }] of all) {
-    const same =
-      before.size === now.size &&
-      [...now].every(([k, v]) => before.get(k)?.state === v.state);
-    if (same) continue;
-    const path = join(cwd, ".git", KEPT_FILE);
-    const tmp = `${path}.${process.pid}`;
+/** Written whole, by rename, so a read at the same time finds the old file or the new one. */
+function store({ file, listed, repos, saved, text }: Reads): void {
+  if (file === undefined) return;
+  const next: Reads["saved"] = {};
+  for (const path of listed) {
+    const read = repos.get(path);
+    const answers = read ? Object.fromEntries(read.now) : saved[path];
+    if (answers !== undefined) next[path] = answers;
+  }
+  const whole = JSON.stringify(next);
+  if (whole === text) return;
+  const tmp = `${file}.${process.pid}`;
+  try {
+    writeFileSync(tmp, whole);
+    renameSync(tmp, file);
+  } catch {
     try {
-      writeFileSync(tmp, JSON.stringify(Object.fromEntries(now)));
-      renameSync(tmp, path);
+      rmSync(tmp, { force: true });
     } catch {
-      rmSync(tmp, { force: true }); // the next read asks again
+      // nothing of ours to remove
     }
   }
 }
@@ -158,7 +196,7 @@ function store(all: Map<string, Repo>): void {
 /** Run `read` with repeatable git questions asked only when their answer can have changed. */
 export async function withGitReads<T>(read: () => Promise<T>): Promise<T> {
   if (kept !== undefined) return read();
-  const mine = new Map<string, Repo>();
+  const mine: Reads = { repos: new Map(), listed: [], text: "", saved: {} };
   kept = mine;
   try {
     return await read();
