@@ -371,10 +371,10 @@ export function agentsTab(ws, t, p) {
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "A")).child("select all")));
 }
 
-// The report's dot and words; nothing where the agent has made none.
+// The report's dot and words, whole: a long line wraps and the row grows. Nothing where the agent has made none.
 const reportLine = (t, f) => h_flex().gap(T.sp.sm).items_center().min_w(0)
   .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
-  .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(f.report));
+  .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(f.report));
 
 function row(ws, t, p, f, cols, on, toggle) {
   const a = f.a;
@@ -418,9 +418,9 @@ function row(ws, t, p, f, cols, on, toggle) {
     }
     return div();
   };
-  const tip = (c) => c[0] === "report" ? f.report || null : c[0] === "status" ? f.status :c[0] === "task" ? (f.now ? f.now.text : f.task) :c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
+  const tip = (c) => c[0] === "status" ? f.status :c[0] === "task" ? (f.now ? f.now.text : f.task) :c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
     : c[0] === "machines" ? (f.machines.length ? f.machines.join(", ") : "No machines") : c[0] === "risk" ? r[2] : c[0] === "engine" ? `${f.engine}${f.model ? " · " + f.model : ""}` : null;
-  const el = h_flex().id(`mp-agt-r-${id}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
+  const el = h_flex().id(`mp-agt-r-${id}`).min_h(T.h.rowTall).py(T.sp.xs).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
     .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { open(); cx.notify(); })
     // Another machine's copy: its page opens, and it is not acted on in bulk from here.

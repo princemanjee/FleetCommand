@@ -490,7 +490,8 @@ function ghost(t, id, [label, fn]) {
 function row(t, r, i) {
   const k = `mp-dk-r-${r.key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const sel = S.sel === i, hot = S.hover === r.key || sel;
-  const el = h_flex().id(k).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+  // A report is read whole, without hovering: its row grows with its line (task P30.SS1.SH1.T70).
+  const el = h_flex().id(k).when(!r.reported, (e) => e.h(T.h.row)).when(Boolean(r.reported), (e) => e.min_h(T.h.row).py(T.sp.xs)).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
     .bg(sel ? t.hover : clear).hover((s) => s.bg(t.hover))
     .on_hover((h, cx) => { const nk = h ? r.key : S.hover === r.key ? null : S.hover; if (nk !== S.hover) { S.hover = nk; cx.notify(); } })
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
@@ -500,7 +501,7 @@ function row(t, r, i) {
       .child(div().flex_none().max_w(Math.round(S.whoW * 0.56)).truncate().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, agentTags((r.p.agents ?? []).find((x) => x.name === r.name), r.live), { compact: true })))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(r.text))
+    .child(div().flex_1().min_w(0).when(!r.reported, (e) => e.truncate()).when(Boolean(r.reported), (e) => e.whitespace_normal()).text_size(T.text.sm).text_color(t.muted).child(r.text))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
     .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
