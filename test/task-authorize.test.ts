@@ -31,6 +31,10 @@ const OFF = ownerCharter().replace("start = true", "start = false");
 const READY = (file: string) =>
   `Build it. Try it: 1. Look at it.\nFiles: ${file}`;
 
+/** What a second press says of a Task the Director has not looked at yet. */
+const UNSTARTED =
+  'T1 "Stand-in task 1": waits for the Director, which has not started it yet (waiting 0 min)';
+
 let fleet: StandinFleet | undefined;
 afterEach(() => {
   fleet?.cleanup();
@@ -250,7 +254,7 @@ describe("fleetctl task authorize", () => {
     expect(item(f, "T1").authorized?.off).toBeUndefined();
     expect(item(f, "T2").authorized?.off).toBe(true);
     expect((await command(f, ["authorize", "T1"])).out).toBe(
-      "no change: T1 is already authorized",
+      `no change: T1 is already authorized\n${UNSTARTED}`,
     );
     expect((await command(f, ["show", "T1"])).out).toContain("authorized: ");
   });
@@ -263,7 +267,9 @@ describe("fleetctl task authorize", () => {
     const say = async (...a: string[]) =>
       (await command(f, ["authorize", "TG1", ...a])).out;
     expect(await say()).toBe(`authorized ${its}, to start`);
-    expect(await say()).toBe(`no change: ${its} is already authorized`);
+    expect(await say()).toBe(
+      `no change: ${its} is already authorized\n${UNSTARTED}`,
+    );
     expect(await say("--off")).toBe(`taken back for ${its}`);
   });
 

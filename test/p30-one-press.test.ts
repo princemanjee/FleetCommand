@@ -9,6 +9,7 @@ import {
   type StandinFleet,
 } from "../scripts/director-standin.ts";
 import { runDirectorPass } from "../src/director.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
 import { addHold } from "../src/hold.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -22,6 +23,7 @@ import {
   validatePlan,
 } from "../src/plan-store.ts";
 import { waitingLines } from "../src/stuck.ts";
+import { runTeardownCommand } from "../src/teardown-cli.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 
 const OFF = ownerCharter().replace("start = true", "start = false");
@@ -194,6 +196,34 @@ describe("a Task without its file list", () => {
     expect(lines[0]).toContain('T1 "Stand-in task 1"');
     expect(lines[0]).toContain("waiting 1 h 15 min");
   });
+});
+
+test("fleetctl recover names an authorized Task that has not started", async () => {
+  const f = await off();
+  await authorizeItems(f.repo, "T1", true);
+  // A core with no terminal and no machine.
+  const core = {
+    request: (method: string) =>
+      Promise.resolve(
+        method === "hello"
+          ? { generation: 1, core: {}, features: [], methods: [] }
+          : { terminals: [], machines: [] },
+      ),
+    close: () => {},
+  } as unknown as HcSession;
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runTeardownCommand("recover", ["--repo", f.repo], {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    home: f.fleetHome,
+    connect: async () => core,
+  });
+  expect(err).toEqual([]);
+  expect(code).toBe(0);
+  expect(out.join("\n")).toContain(
+    'T1 "Stand-in task 1": waits for the Director, which has not started it yet (waiting 0 min)',
+  );
 });
 
 describe("fleetctl task withdraw", () => {
