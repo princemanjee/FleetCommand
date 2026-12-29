@@ -48,6 +48,9 @@ import {
   USAGE_TOKENS_KIND,
   writeTokenRecords,
 } from "../src/token-ledger.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
+
+allowCodexOnWindows();
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-fork-")));

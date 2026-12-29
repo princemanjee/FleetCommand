@@ -50,6 +50,9 @@ import {
 } from "../src/plan-store.ts";
 import { SKILLS_DIR_ENV, skillsLibraryDirs } from "../src/skills.ts";
 import { lintSkillText, runSkillsLint } from "../src/skills-lint.ts";
+import { allowCodexOnWindows } from "./codex-on-windows.ts";
+
+allowCodexOnWindows();
 
 setDefaultTimeout(60_000);
 

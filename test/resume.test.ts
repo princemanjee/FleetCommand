@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildArgv,
+  CODEX_WINDOWS_REFUSAL,
   findShipClass,
   type LaunchOptions,
   type ShipClass,
@@ -433,6 +434,19 @@ describe("fleetctl resume", () => {
     expect(none.err.join(" ")).toContain("not_dispatched");
     expect(f.runs).toHaveLength(0);
   });
+
+  test.skipIf(process.platform !== "win32")(
+    "a Codex Commander is not started again on Windows, and the sentence says why (task P30.SS1.SH1.T134)",
+    async () => {
+      const { repo, berth } = await dispatchedRepo("codex");
+      const c = core(berth);
+      // The real launch, not the fake: it is what refuses.
+      const r = await cli("resume", [TASK, "--repo", repo], c, {});
+      expect(r.code).toBe(1);
+      expect([...r.err, ...r.out].join(" ")).toContain(CODEX_WINDOWS_REFUSAL);
+      expect(c.left().filter((t) => t.state === "live")).toEqual([]);
+    },
+  );
 
   test("an inbox message delivered but not completed is not typed again", async () => {
     const { repo, berth } = await dispatchedRepo();
