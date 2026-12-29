@@ -85,7 +85,7 @@ export function topologyRows(fleets) {
       const note = [d.exists ? "" : "missing", strayNote].filter(Boolean).join(" · ");
       rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note, stray: strays.length > 0 });
       const agent = (a, depth, role) => rows.push({
-        kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state),
+        kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state), project: d.name,
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: does(a),
       });
       for (const a of arr(d.admirals)) agent(a, 2, `Admiral${a.planet ? ` of ${a.planet}` : ""}`);
@@ -105,6 +105,10 @@ export function topologyRows(fleets) {
       for (const a of arr(d.loose)) agent(a, 2, a.rank === "first-mate" ? "First Mate" : a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
     }
   }
+  // A Task's number is one project's own: an agent's name that two projects share says which project.
+  const seen = new Map();
+  for (const r of rows) if (r.kind === "agent") seen.set(r.text, (seen.get(r.text) ?? 0) + 1);
+  for (const r of rows) if (r.kind === "agent" && r.project && seen.get(r.text) > 1) r.text = `${r.text} · ${r.project}`;
   return rows;
 }
 

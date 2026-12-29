@@ -1008,12 +1008,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "topology",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -2076,12 +2070,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "topology@plain",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "shipslog@plain",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -3142,12 +3130,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "topology@dark",
-    "part": "view topology",
-    "text": "the page (topology) shows \"Commander P1.SS1.SH1.T1\" 2 times: one name for 2 agents",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "shipslog@dark",
