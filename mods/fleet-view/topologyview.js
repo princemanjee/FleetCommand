@@ -6,10 +6,12 @@
 // `fleetctl spacedock ls --json`. View kind: { kind: "topology" } (shared "mp.view").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents } from "herdr";
+import { agents, shared } from "herdr";
+import { asOfText } from "./chatsaved.js";
+import { noteLater } from "./drawpace.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, demo } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
@@ -106,6 +108,27 @@ export function topologyRows(fleets) {
   return rows;
 }
 
+// Task P30.SS2.SH2.T4: the tree as it was last read, drawn with its time until the new one is in, as the Dashboard's figures are.
+export const TOPO_KEY = "mp.topoLast";
+const KEEP_EVERY_MS = 30000;
+/** More rows than a window shows. */
+const KEPT_ROWS = 60;
+/** Keep the tree of `fleets`, as the fleet picked shows it; at most twice a minute, and never this machine's part alone. */
+export function keepTopology(fleets, now = Date.now()) {
+  if (demo() || liveDown() && topoLast() || now - (S.keptAt ?? 0) < KEEP_EVERY_MS) return;
+  const pick = selectedFleet(), rows = topologyRows(topologyFleets(topologyWithCrew(fleets), pick));
+  if (!rows.length) return;
+  S.keptAt = now;
+  noteLater(TOPO_KEY, { at: now, pick, rows: rows.slice(0, KEPT_ROWS) });
+}
+/** The tree kept for the fleet picked now, or null. */
+function topoLast() {
+  try {
+    const s = demo() ? null : shared(TOPO_KEY);
+    return s && Number.isFinite(s.at) && s.pick === selectedFleet() && Array.isArray(s.rows) && s.rows.length ? s : null;
+  } catch { return null; }
+}
+
 async function refresh(cx) {
   // Out of the drawing pass first: a spawn body starts at once, and the live branch below notified while the page drew
   // ("cx.notify() is not allowed during the render phase", the PC's proof window, task P30.SS1.SH1.T13).
@@ -115,6 +138,7 @@ async function refresh(cx) {
     if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
     S.fleets = [...topologyWithFleet(liveTopologyNow())].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.at = Date.now(); S.loading = 0;
+    keepTopology(S.fleets);
     cx.notify();
     return;
   }
@@ -128,7 +152,7 @@ async function refresh(cx) {
   S.loading = 0;
   S.at = Date.now();
   // Task P10.SS1.SH1.T93: the one order of fleets on every machine, not this machine first.
-  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = [...topologyWithFleet(r.json.fleets)].sort((a, b) => fleetOrder(a?.name, b?.name)); S.error = null; }
+  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = [...topologyWithFleet(r.json.fleets)].sort((a, b) => fleetOrder(a?.name, b?.name)); S.error = null; keepTopology(S.fleets); }
   else S.error = r.error?.message ?? r.err ?? "fleetctl topology failed";
   cx.notify();
 }
@@ -149,7 +173,8 @@ export function openTopologyAgent(r) {
 export function topologyView(ws, t, cx) {
   if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
   // The agents in it are the crew's at this draw (task P30.SS1.SH1.T63); the tree itself is read every 8 s.
-  const rows = topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
+  const last = S.at || S.error ? null : topoLast();
+  const rows = last ? last.rows : topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
   const working = S.at && terminalsKnown() ? crewNow().working.length : null;
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     h_flex().gap(T.sp.md).items_baseline()
@@ -157,7 +182,8 @@ export function topologyView(ws, t, cx) {
       .when(working !== null, (e) => e.child(div().id("mp-topology-working").text_size(T.text.sm).text_color(t.dim).child(`${working} agent${working === 1 ? "" : "s"} working`))),
   ).child(fleetBar(t, cx, "mp-topo-fleet"));
   if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
-  if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Loading…"));
+  if (last) root.child(div().id("mp-topology-last").text_size(T.text.sm).text_color(t.dim).child(`The last tree, ${asOfText(last.at)}. Reading the fleets…`));
+  if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Reading the fleets…"));
   for (const r of rows) {
     const row = h_flex().id(`mp-topo-${r.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).pl(r.depth * 16).min_w(0);
     if (r.kind === "agent") {
