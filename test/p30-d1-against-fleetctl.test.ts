@@ -22,6 +22,7 @@ const load = (f: string): Promise<Any> =>
 const counts = await load("counts.js");
 const planmodel = await load("planmodel.js");
 const projects = await load("projectsmodel.js");
+const artifacts = await load("artifacts.js");
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-d1-")));
 const home = join(base, "home");
@@ -144,6 +145,25 @@ describe("the pages' counts and fleetctl's", () => {
       expect([s, board[s].length]).toEqual([s, of(s)]);
     // Plan, Epics and Artifacts.
     expect(items.filter(planmodel.isTaskItem)).toHaveLength(tasks.length);
+    // Artifacts' own figures: the plan's file, and a Planet on the map.
+    const entry = artifacts.spacedockPlanEntry(
+      { name: "repo", path: repo, slug: "repo", fleet: "local" },
+      items,
+    );
+    expect(entry.body.text).toContain(
+      `${of("done")} of ${tasks.length} Tasks done`,
+    );
+    expect(
+      artifacts.mapSum(
+        items.find((x) => x.id === "P1"),
+        items.filter(planmodel.isCounted),
+      ),
+    ).toMatchObject({
+      n: tasks.length,
+      d: of("done"),
+      a: of("doing") + of("review"),
+      b: of("blocked"),
+    });
     // Projects.
     const card = projects.projectSummary({ name: "repo", plan: items });
     expect(card.progress).toMatchObject({

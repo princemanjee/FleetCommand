@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem, isCounted, tallied, treeOf } from "./planmodel.js";
-import { isClosedDuplicate } from "./counts.js";
+import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
@@ -83,7 +83,7 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   const counts = (names) => LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
     .map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
   const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
-  const done = all.filter((x) => x.status === "done").length - twice;
+  const { done } = taskTally(all);
   const tasks = all.length - twice;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
@@ -382,7 +382,7 @@ function mapFacts(view) {
     return under.get(x.id);
   };
   const sum = (x) => { if (!sums.has(x.id)) sums.set(x.id, mapSum(x, tasksOf(x).filter(isCounted))); return sums.get(x.id); };
-  f = { tasksOf, sum, all, attacked: all.filter((x) => x.status === "doing" || x.status === "review"), done: all.filter((x) => x.status === "done").length };
+  f = { tasksOf, sum, all, attacked: all.filter((x) => x.status === "doing" || x.status === "review"), done: taskTally(all).done };
   MAP_FACTS.set(view, f);
   return f;
 }
@@ -400,8 +400,7 @@ const itemPic = (id) => `item-${pick(id, 5)}`;
 // secured exactly when its rolled status is done (bug B33): the same word as the tree and `fleetctl plan list`,
 // even with no Task under it or with stale Tasks left open when it was closed.
 export function mapSum(x, ts) {
-  const hot = (s) => s === "doing" || s === "review";
-  const d = ts.filter((y) => y.status === "done").length, a = ts.filter((y) => hot(y.status)).length, b = ts.filter((y) => y.status === "blocked").length;
+  const { done: d, doing, review, blocked: b } = taskTally(ts), a = doing + review;
   const state = x.status === "done" ? "done" : a ? "attack" : b ? "blocked" : d ? "part" : "idle";
   return { n: ts.length, d, a, b, state };
 }
@@ -431,7 +430,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const selX = sel ? byId.get(sel) : null;
   const selShip = !selX ? null : selX.level === "task" ? byId.get(selX.parent) : tasksOf(selX).length ? selX : null;
   const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX).filter(isCounted) : [];
-  const panel = openPanel(o, t, selTasks.length ? doneText(selTasks.filter((x) => x.status === "done").length, selTasks.length) : "");
+  const panel = openPanel(o, t, selTasks.length ? doneText(taskTally(selTasks).done, selTasks.length) : "");
 
   // ---- geometry: one cell for each Planet
   // The real width comes from the probe below (sizes arrive in window units: divide by the app zoom).
@@ -566,7 +565,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       els.push(at(h_flex().justify_center().child(div().max_w(step - 12).truncate().px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").text_size(T.text.xs).text_color("#ffd6ec").child(x.title)), tx, ty + 36, step - 8, 18));
     });
   }
-  const nBlk = allTasks.filter((x) => x.status === "blocked").length, stuck = [nBlk ? `${nBlk} blocked` : "", held.length ? `${held.length} held for your call` : ""].filter(Boolean).join(" · ");
+  const nBlk = taskTally(allTasks).blocked, stuck = [nBlk ? `${nBlk} blocked` : "", held.length ? `${held.length} held for your call` : ""].filter(Boolean).join(" · ");
   const legendItem = (pic, w, h, label) => h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(image(PIC(pic)).w(w).h(h)).child(label);
   const legend = h_flex().gap(T.sp.lg).items_center().flex_wrap()
     .child(legendItem("planet", 30, 21, name("epic")))
