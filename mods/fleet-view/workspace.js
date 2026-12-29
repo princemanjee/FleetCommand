@@ -977,7 +977,7 @@ export class Workspace {
       cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "–" : "…",
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "none" : "…",
         tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
       cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
@@ -1458,7 +1458,7 @@ export class Workspace {
       const shown = items.slice(0, cap);
       return v_flex().id(`mp-col-${s}`).flex_none().w(colW).min_w(0).gap(dense ? 4 : 6)
         .child(colHead(s, total))
-        .when(total === 0, (el) => el.child(div().h(T.h.row).px(T.sp.xs).pt(T.sp.sm).text_size(T.text.xs).text_color(t.dim).child(filtered ? "No matches" : "—")))
+        .when(total === 0, (el) => el.child(div().h(T.h.row).px(T.sp.xs).pt(T.sp.sm).text_size(T.text.xs).text_color(t.dim).child(filtered ? "No matches" : "none")))
         .children(shown.map((x) => this.navMark(card_(x), { key: `t:${x.id}`, col: ci, open: () => openTaskPanel(p.slug, x.id), ref: { kind: "task", slug: p.slug, id: x.id } }, true)))
         .when(total > cap, (el) => el.child(more(`mp-col-more-${s}`, `+${total - cap} more`, () => { this.colShow[s] = cap + 30; })))
         .when(cap > COL_SHOW && total > COL_SHOW, (el) => el.child(more(`mp-col-less-${s}`, "Show less", () => { delete this.colShow[s]; })));

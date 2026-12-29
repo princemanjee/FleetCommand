@@ -125,6 +125,19 @@ describe("a press on 'waiting for orders' in the bottom bar", () => {
   });
 });
 
+describe("no lone dash on the project's pages", () => {
+  const source = () =>
+    Bun.file(
+      join(import.meta.dir, "..", "mods", "fleet-view", "workspace.js"),
+    ).text();
+  it("an empty column of the Tasks board says none", async () => {
+    expect(await source()).toContain('filtered ? "No matches" : "none"');
+  });
+  it("an agent with no tokens says none", async () => {
+    expect(await source()).toContain('tokRead ? "none" : "…"');
+  });
+});
+
 describe("the First Mate's space with nothing to show", () => {
   it("says so once the read has ended, never an empty loading page", () => {
     expect(workspace.firstMateNote("herdr-fleet-hq", true)).toContain(
