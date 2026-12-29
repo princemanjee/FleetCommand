@@ -942,7 +942,8 @@ export class Workspace {
           .child(h_flex().min_w(0).gap(T.sp.sm).items_center()
             .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
             .child(tagChips(t, shownTags(p.slug, a, live), { size: T.text.sm }))
-            .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`${f.engine}${a.role ? " · " + a.role : ""}`))
+            .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)// Also the name its terminal goes by, where that is another: the bars and the side list call it so (T93).
+            .child(`${f.engine}${a.role ? " · " + a.role : ""}${live?.name && live.name !== name ? " · " + live.name : ""}`))
             .child(badge))))
       .child(actions);
 

@@ -509,7 +509,8 @@ export class Status {
       .when(Boolean(x.icon), (el) => el.child(iconEl(x.icon, t.dim, 12)))
       .when(Boolean(x.dot), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(x.dot)))
       .child(div().when(gives > 0, (el) => el.flex_shrink_1().min_w(0).truncate()).text_size(T.text.xs).text_color(x.color ?? t.muted).child(x.text))
-      .when(Boolean(x.bars), (el) => el.child(liveBars(`mp-sb-bars-${x.id}`, x.bars[0]?.length > 1 ? x.bars[0] : [0, 0], x.bars[1], 20, 10, { max: 100 })));
+      // No graph before there are two readings: its stand-in of two noughts drew stray dots between the figures (T93).
+      .when(x.bars?.[0]?.length > 1, (el) => el.child(liveBars(`mp-sb-bars-${x.id}`, x.bars[0], x.bars[1], 20, 10, { max: 100 })));
     return h_flex().id("mp-status").size_full().pl(T.sp.sm).pr(T.sp.sm).gap(T.sp.xxs).items_center().bg(t.chrome).border_t_1().border_color(t.border)
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.

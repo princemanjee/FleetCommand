@@ -19,12 +19,6 @@
   },
   {
     "page": "frame",
-    "part": "status",
-    "text": "\"mp-sb-wait\" (\"1 waiting for orders\" in the bottom bar) was pressed: \"cmd-docs-1\" is not shown after the press",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-chat-to-terminal\" (The \"To\" button of the agent whose terminal is open) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -670,12 +664,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Fix bug B2: The order page shows no date on a phone\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "agent",
-    "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
   },
   {
     "page": "agent",
@@ -1736,12 +1724,6 @@
   {
     "page": "agent@plain",
     "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
-  },
-  {
-    "page": "agent@plain",
-    "part": "view project/agent",
     "text": "a number in the page (project/agent) with no expected value: \"# runs\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -2794,12 +2776,6 @@
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: the row \"Space Station · Bugs · {done:P2.SS1}/{tasks:P2.SS1}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "agent@dark",
-    "part": "view project/agent",
-    "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
-    "task": "P30.SS2.SH3.T2"
   },
   {
     "page": "agent@dark",
