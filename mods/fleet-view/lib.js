@@ -1266,6 +1266,28 @@ export function projectsWithoutStopped(list) {
   STOP_SEEN.src = list; STOP_SEEN.at = STOP_SEEN.ver; STOP_SEEN.out = out;
   return out;
 }
+// A machine just attached or detached here (task P30.SS2.SH4.T15): the watcher has not renewed the window's copy yet,
+// so a read back said "not attached" straight after the engine had written it. What was written stands until the copy
+// shows it, or ten minutes.
+const HELD = (globalThis.__fvAttachHeld ??= new Map()); // "slug\nmachine" -> { slug, machine, on, until }
+const HOLD_MS = 10 * 60 * 1000;
+export function holdAttach(slug, machine, on, now = Date.now()) {
+  HELD.set(`${slug}\n${machine}`, { slug, machine, on, until: now + HOLD_MS });
+}
+/** `list` with what is held laid over it. `copy`: the list is the live copy's own, which ends a hold once it agrees. */
+export function withHeldAttach(list, copy = false, now = Date.now()) {
+  if (!HELD.size) return list;
+  for (const [k, h] of HELD) if (now > h.until) HELD.delete(k);
+  return arr(list).map((p) => {
+    let machines = arr(p?.machines);
+    for (const [k, h] of HELD) {
+      if (h.slug !== p?.slug) continue;
+      if (machines.includes(h.machine) === h.on) { if (copy) HELD.delete(k); continue; }
+      machines = h.on ? [...machines, h.machine] : machines.filter((m) => m !== h.machine);
+    }
+    return machines === p?.machines || (!p?.machines && !machines.length) ? p : { ...p, machines };
+  });
+}
 // An answer read after a remove that no longer lists the agent ends the hiding.
 function settleGone(v) {
   if (!GONE.size || !v) return;
@@ -1924,7 +1946,7 @@ export function liveRevNow() {
   return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
-export function liveProjectsNow() { return projectsWithoutStopped(liveProjectsAll()); }
+export function liveProjectsNow() { return withHeldAttach(projectsWithoutStopped(liveProjectsAll()), true); }
 function liveProjectsAll() {
   const c = LIVE.proj;
   const rev = pageRev();
@@ -4078,7 +4100,7 @@ export async function loadProject(slug) {
   if (S) ST.built.set(S, { machine: fleet, view });
   // One stopped from here has left the list (ticket W5); a roster member stays, with its Start button.
   out.agents = withoutStopped(out);
-  return out;
+  return withHeldAttach([out])[0];
 }
 export const loadSpacedock = loadProject;
 

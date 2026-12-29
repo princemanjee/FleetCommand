@@ -11,7 +11,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, tagChips, machineShort, shortAgentName,
-  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, } from "./lib.js";
+  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, holdAttach, livePollNow, } from "./lib.js";
 import { isFirstMate, shownTags } from "./activityview.js";
 import { shared } from "herdr";
 import { machKey } from "./crew.js";
