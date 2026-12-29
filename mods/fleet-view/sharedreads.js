@@ -51,27 +51,18 @@ export function createSharedReads({ read, write, now = Date.now, after = (ms, fn
   let floor = 0; // answers that ended before this are not used (dropReads, resetReads)
   let restUntil = 0; // the file did not answer: it is not touched before this
   const resting = () => now() < restUntil;
-  const waiting = new Set(); // the calls on the file not yet back
   // One call on the file, given up after FILE_WAIT_MS; what it answers later is ignored.
   const bounded = (call) => new Promise((resolve, reject) => {
-    const one = { since: now() };
-    const end = (fn, v) => { if (waiting.delete(one)) fn(v); };
-    one.giveUp = () => {
-      if (!waiting.has(one)) return;
+    let over = false;
+    const end = (fn, v) => { if (!over) { over = true; fn(v); } };
+    call().then((v) => end(resolve, v), (e) => end(reject, e));
+    after(FILE_WAIT_MS, () => {
+      if (over) return;
       restUntil = now() + FILE_REST_MS;
       end(reject, new Error(`${SHARED_FILE} did not answer`));
-    };
-    waiting.add(one);
-    call().then((v) => end(resolve, v), (e) => end(reject, e));
-    after(FILE_WAIT_MS, one.giveUp);
+    });
   });
-  // The window's timer can be as dead as the file call (after a look switch it was taken and never ran), so each
-  // later use of the file also gives up what is overdue.
-  const giveUpOverdue = () => {
-    for (const one of [...waiting]) if (now() - one.since >= FILE_WAIT_MS) one.giveUp();
-  };
   const load = async () => {
-    giveUpOverdue();
     let text = null;
     if (!resting()) try { text = await bounded(async () => read()); } catch { text = null; }
     return { text: text ?? null, all: parse(text) };
