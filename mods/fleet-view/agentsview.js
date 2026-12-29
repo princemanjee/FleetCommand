@@ -371,6 +371,11 @@ export function agentsTab(ws, t, p) {
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "A")).child("select all")));
 }
 
+// The report's dot and words; nothing where the agent has made none.
+const reportLine = (t, f) => h_flex().gap(T.sp.sm).items_center().min_w(0)
+  .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
+  .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(f.report));
+
 function row(ws, t, p, f, cols, on, toggle) {
   const a = f.a;
   const id = f.own === false ? `${p.slug}-${a.name}` : a.name;
@@ -392,18 +397,19 @@ function row(ws, t, p, f, cols, on, toggle) {
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
-      case "report": return h_flex().gap(T.sp.sm).items_center().min_w(0)
-        .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
-        .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.report ? t.foreground : t.dim).child(f.report));
+      case "report": return reportLine(t, f);
       case "engine": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(f.model ? `${f.engine} · ${f.model}` : f.engine);
       case "risk": return div().min_w(0).truncate().text_size(T.text.sm).text_color(f.risk === "balanced" ? t.muted : r[3]).child(r[1]);
       case "task": {
         const k = f.now ? KIND[f.now.kind] ?? KIND.tool : null;
-        return h_flex().gap(T.sp.sm).items_center().min_w(0)
+        const line = h_flex().gap(T.sp.sm).items_center().min_w(0)
           .when(Boolean(k), (el) => el.child(iconEl(k[0], k[1], 12)))
           .when(f.cur?.status === "blocked", (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(BAD)))
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim)
             .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
+        // Too narrow for the Report column: the report stands under the task (task P30.SS1.SH1.T70).
+        if (!f.report || cols.some((x) => x[0] === "report")) return line;
+        return v_flex().min_w(0).gap(1).child(line).child(reportLine(t, f));
       }
       case "active": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
         .child(f.live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "");
