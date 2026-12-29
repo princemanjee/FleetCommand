@@ -95,6 +95,8 @@ export interface ButtonRule {
   each?: boolean;
   /** Why it is not pressed. */
   skip?: string;
+  /** The platform on which the app draws no such control: there it is not looked for. */
+  absentOn?: NodeJS.Platform;
   /** Pressed after the others of its page, the higher the later: it uses itself up, or leaves something open. */
   late?: number;
 }
@@ -160,6 +162,27 @@ export function ruleFor(
     rules.find((r) => r.page === page && fits(r)) ??
     rules.find((r) => sisters(page, r.page) && fits(r)) ??
     rules.find((r) => r.page === "frame" && fits(r))
+  );
+}
+
+/**
+ * Whether this line's press may go to this control: it is the control's line, or the control's line is its namesake.
+ * Lines of one name differ only in what is pressed before (the dialog a "mp-f-ok" stands in), so the first of them
+ * would otherwise have the button for all.
+ */
+export function takes(
+  rule: ButtonRule,
+  page: string,
+  part: string,
+  control: Control,
+): boolean {
+  const r = ruleFor(page, part, control);
+  return (
+    r !== undefined &&
+    r.page === rule.page &&
+    r.part === rule.part &&
+    r.name === rule.name &&
+    r.label === rule.label
   );
 }
 
@@ -2149,14 +2172,6 @@ const FRAME: ButtonRule[] = [
   // ---- the command list
   frame(
     "palette",
-    "hvpl-*",
-    "A line of the command list",
-    "It is carried out and the list closes.",
-    { closes: "palette" },
-    { first: [palette] },
-  ),
-  frame(
-    "palette",
     "key:hv_pal_down",
     "The arrow down in the command list",
     "The next line is marked.",
@@ -2226,6 +2241,15 @@ const FRAME: ButtonRule[] = [
     "What can be done with it is listed.",
     { opens: "palette", changes: "palette" },
     { first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })] },
+  ),
+  // After "Actions", whose name it also fits.
+  frame(
+    "palette",
+    "hvpl-*",
+    "A line of the command list",
+    "It is carried out and the list closes.",
+    { closes: "palette" },
+    { first: [palette] },
   ),
   frame(
     "palette",
@@ -3251,14 +3275,18 @@ const treeOf = (page: string, ns: string): ButtonRule[] => [
     "The arrow before a line",
     "What is under it is shown or hidden.",
   ),
+];
+
+// The row's priority chip. Its name also fits the menu it opens, and the first line that fits a control has it, so
+// this one stands after the menu's own lines (planPanel).
+const rowPriority = (page: string, ns: string): ButtonRule =>
   choice(
     page,
     `mp-pe-${ns}-row-prio-*`,
     "The priority of a line",
     "A small menu with the four priorities.",
     { at: "view", shows: ["Urgent"] },
-  ),
-];
+  );
 
 const mailboxLine = on("mailbox");
 const MAILBOX: ButtonRule[] = [
@@ -3637,7 +3665,14 @@ const MACHINE: ButtonRule[] = [
 
 // ---- what the list of the drawn controls asked for beside the lines above
 /** What a line of a plan opens beside it. */
-const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
+// `move` opens a line that has another after it: the move buttons of an only or a last line are greyed out, and a
+// greyed button is no control.
+const planPanel = (
+  page: string,
+  ns: string,
+  open: Step[],
+  move: Step[] = open,
+): ButtonRule[] => [
   ...many(page, "view", [
     [
       `mp-pe-${ns}-panel-prio-*-menu`,
@@ -3717,19 +3752,19 @@ const planPanel = (page: string, ns: string, open: Step[]): ButtonRule[] => [
       `mp-pe-${ns}-down`,
       '"Move down"',
       "The line moves one place down.",
-      [...open],
+      [...move],
     ],
     [
       `mp-pe-${ns}-up`,
       '"Move up"',
       "The line moves one place up.",
-      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
     ],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
-      [...open, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
     ],
     [
       `mp-pe-${ns}-close`,
@@ -3927,10 +3962,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     { skip: AGENT },
   ),
-  ...planPanel("project-epics", "p:local:sample-shop", [
-    at("view", "mp-pt-p:local:sample-shop-exp"),
-    at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T3"),
-  ]),
+  ...planPanel(
+    "project-epics",
+    "p:local:sample-shop",
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T3"),
+    ],
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
+    ],
+  ),
   ...many("project-epics", "view", [
     [
       "mp-pt-p:local:sample-shop-P*",
@@ -3938,16 +3981,21 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "It opens beside the plan.",
     ],
   ]),
-  ...planPanel("plan-tree", "a:*", [
-    at("view", "mp-pt-a:*-exp"),
-    at("view", "mp-pt-a:*-P1.SS1.SH1.T1"),
-  ]),
+  ...planPanel(
+    "plan-tree",
+    "a:*",
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
+  ),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],
   ]),
-  ...planPanel("plan-map", "m:*", [at("view", "mp-pm-m:*-t-*")]).filter(
-    (r) => !r.name.includes("-row-prio-"),
-  ),
+  ...planPanel(
+    "plan-map",
+    "m:*",
+    [at("view", "mp-pm-m:*-t-*")],
+    [at("view", "mp-pm-m:*-s-*")],
+  ).filter((r) => !r.name.includes("-row-prio-")),
   ...many("plan-map", "view", [
     [
       "mp-pm-m:*-up",
@@ -5548,6 +5596,8 @@ const PAGE_RULES: ButtonRule[] = [
   ...ASSIMILATIONS,
   ...MACHINE,
   ...MORE_OF_PAGES,
+  rowPriority("project-epics", "p:local:sample-shop"),
+  rowPriority("plan-tree", "a:*"),
 ];
 
 // The window's own buttons: MIN, MAX and CLOSE at the top right, and the three dots at the top left of a page. Each is
@@ -5595,8 +5645,15 @@ const WINDOW_CONTROLS: ButtonRule[] = (
     ],
   ] as const
 ).map(([part, name, what, see]) =>
-  frame(part, name, what, see, {}, { skip: OWN_WINDOW }),
+  // On a Mac the system draws these, outside the app's window (lcars.js, toolbar.js: `window().buttons`).
+  frame(part, name, what, see, {}, { skip: OWN_WINDOW, absentOn: "darwin" }),
 );
+
+/** A line that is never pressed is still looked for, so it cannot name a control that is gone. */
+export const lookedFor = (
+  r: ButtonRule,
+  platform: NodeJS.Platform = process.platform,
+): boolean => r.skip !== undefined && r.absentOn !== platform;
 
 export const RULES: ButtonRule[] = [
   ...DECISIONS,

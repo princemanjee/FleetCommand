@@ -43,42 +43,6 @@
   },
   {
     "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-min\" (The button \"MIN\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-max\" (The button \"MAX\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-top",
-    "text": "\"lcars-win-close\" (The button \"CLOSE\" at the top right) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-min\" (The yellow dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-max\" (The green dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "header",
-    "text": "\"mp-h-close\" (The red dot at the top left of the page) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-cr-*P1.SS1.SH1.T1\" (An agent that ended, on the strip) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -109,18 +73,6 @@
   },
   {
     "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps the snippet) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps a new Task, with a title) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-c-qr-*\" (\"Reject\" under a question in the chat) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -142,12 +94,6 @@
     "part": "sidebar",
     "text": "\"mp-tr-p:*/agents/ended\" (\"Ended\" under a project) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "dashboard",
-    "part": "view dashboard",
-    "text": "the page shows no words after 3 seconds (grey bars)",
-    "task": "P30.SS2.SH2.T4"
   },
   {
     "page": "dashboard",
@@ -750,24 +696,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-epics",
-    "part": "view",
-    "text": "\"mp-pe-p:local:sample-shop-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "agent",
     "part": "view project/agent",
     "text": "the page (project/agent) shows a dash for a value after 10 seconds: \"Tokens today · 7d\"",
@@ -960,36 +888,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-menu\" (The priority on a line, with its list open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-row-prio-*-*\" (A priority in a line's list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pe-a:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
     "page": "plan-map",
     "part": "view artifacts/map",
     "text": "a number in the page (artifacts/map) with no expected value: \"Assimilation\" \"#/#\"",
@@ -1030,24 +928,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-down\" (\"Move down\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-up\" (\"Move up\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "\"mp-pe-m:*-top\" (\"To top\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "templates",
@@ -1210,12 +1090,6 @@
     "part": "view decisions",
     "text": "a number in the page (decisions) with no expected value: \"Waiting on me\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "decisions",
-    "part": "form",
-    "text": "\"mp-f-ok\" (\"Record decision\" for a decision of the second machine, with own words) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "bugs",
