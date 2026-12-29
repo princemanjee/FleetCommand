@@ -92,6 +92,9 @@ export function netOf(m, st, cx, run = exec) {
       Object.assign(e, { busy: false, at: Date.now(), failed: !r, value: r });
       if (r) { e.since ??= e.at; e.history.push(r.rx + r.tx); if (e.history.length > HISTORY) e.history.shift(); }
       cx.notify();
+      // The page draws again when the next reading is due: it drew only when something else changed, and the line
+      // never got its second point. A page left is not drawn, so the reading ends with it.
+      if (r) cx.timer.after(NET_EVERY, (cx) => cx.notify());
     });
   }
   if (e.value) return { state: "ok", ...e.value, history: [...e.history], since: e.since };

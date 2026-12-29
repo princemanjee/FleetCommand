@@ -89,6 +89,23 @@ describe("Network is measured where it can be", () => {
     );
   });
 
+  test("the page is drawn again when the next reading is due", async () => {
+    const due: number[] = [];
+    const page = { ...cx, timer: { after: (ms: number) => due.push(ms) } };
+    const spawning = {
+      ...page,
+      spawn: (f: Any) => void pending.push(Promise.resolve(f(page))),
+    };
+    status.netOf(
+      { name: "here", local: true },
+      GOOD,
+      spawning,
+      answer(TWO_READINGS),
+    );
+    await settle();
+    expect(due).toEqual([15000]);
+  });
+
   test("a reading is kept for the tile and the line", async () => {
     const m = { name: "here", local: true };
     const run = answer(TWO_READINGS);

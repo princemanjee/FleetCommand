@@ -40,8 +40,9 @@ function lineCard(t, id, title, value, history, since, color, w, max) {
   return card(t, id).child(cardHeader(t, title))
     .child(v_flex().px(12).pb(12).gap(T.sp.sm)
       .child(div().text_size(T.text.lg).font_semibold().child(value))
-      .child(history.length < 2 ? div().h(96).text_size(T.text.sm).text_color(t.dim).child("Reading… the line starts with the second reading.")
-        : spark(`${id}-line`, history, color, w, 96, max ? { max } : {}))
+      // Low enough that all four cards stand in a window without scrolling.
+      .child(history.length < 2 ? div().h(64).text_size(T.text.sm).text_color(t.dim).child("Reading… the line starts with the second reading.")
+        : spark(`${id}-line`, history, color, w, 64, max ? { max } : {}))
       .when(history.length >= 2, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`over the last ${min} min`))));
 }
 
@@ -76,13 +77,25 @@ export function attachState(p, m) {
   }
   return { on: arr(p.machines).includes(m.name), fixed: null, why: "" };
 }
+/**
+ * The one line of why, out of what a failed program wrote (task P30.SS2.SH4.T15). A crash prints the source around it
+ * first, and the notice showed "644 | ): void {" for a reason. A notice cuts each of its lines at some 40 letters, so
+ * the error's code and a file's folders are left out.
+ */
+export function failureReason(text) {
+  const lines = String(text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const said = lines.find((l) => /^(E[A-Z]{3,}|error|[A-Za-z]*Error):/.test(l)) ?? lines.find((l) => !/^(\d+ \||\^|at )/.test(l));
+  return said ? said.replace(/^(E[A-Z]{3,}|error):\s*/, "").replace(/, \w+ '[^']*?([^'/\\]+)'/, ": $1") : "The engine gave no reason.";
+}
+
 // One click on an "Attached to" chip. Engine projects go through hp (project attach/detach);
 // firstmate projects and Herdr spaces through attached-machines.json in the fleet home. Either way the project is read back
 // (what the page will show) before the toast, so the toast reports the real state, not the intent.
 // Returns { title, body, level } for a toast.
 export async function toggleAttach(p, m) {
   const st = attachState(p, m), on = st.on, verb = on ? "detach" : "attach", rel = on ? "from" : "to";
-  if (st.fixed) return { title: `${p.name} stays on ${m.name}`, body: st.why, level: "info" };
+  // The whole reason is the chip's tooltip; a notice cuts a line that long (task P30.SS2.SH4.T15).
+  if (st.fixed) return { title: `${p.name} stays on ${m.name}`, body: st.fixed === "lives here" ? "It lives there; it cannot be detached." : "Not in the SSH list; cannot detach.", level: "info" };
   if (demo()) return { title: `Not ${on ? "detached" : "attached"}`, body: "Demo mode: nothing was changed.", level: "info" };
   const real = projectKind(p) === "real";
   if (real && m.herdr && !on && !engineHas("project", "attach")) return { title: `Cannot attach ${m.name} to ${p.name}`, body: `${m.name} is connected through Herdr, not in Fleet-View's SSH list. Add it with Add Machine first.`, level: "info" };
@@ -94,7 +107,7 @@ export async function toggleAttach(p, m) {
       holdAttach(p.slug, m.name, !on);
       livePollNow();
     } else await setLocalAttach(p.slug, m.name, !on);
-  } catch (e) { return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: String(e?.message ?? e), level: "error" }; }
+  } catch (e) { return { title: `Could not ${verb} ${p.name}`, body: failureReason(e?.message ?? e), level: "error" }; }
   const q = await loadProject(p.slug).catch(() => null);
   const now = q ? arr(q.machines).includes(m.name) : null;
   if (now === !on) return { title: on ? "Detached" : "Attached", body: `${m.name} ${on ? "detached from" : "attached to"} ${p.name}.`, level: "success" };

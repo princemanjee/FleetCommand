@@ -16,6 +16,30 @@ const list = (machines: string[]) => [
 const of = (projects: Any[]) => projects.map((p) => p.machines);
 afterEach(() => (globalThis as Any).__fvAttachHeld.clear());
 
+// @ts-expect-error plain JS module of the FleetView mod
+const vm: Any = await import("../mods/fleet-view/vmview.js");
+
+describe("why an attach failed", () => {
+  test("a crash is said in its one line of reason, not the source around it", () => {
+    const crash = `644 | ): void {
+649 |   writeFileSync(file, text);
+        ^
+EACCES: permission denied, open '/made/up/fleet/spacedocks.json'
+    path: "/made/up/fleet/spacedocks.json",
+      at writeSpacedockRegistry (/made/up/src/fleet-home.ts:649:3)
+
+Bun v1.5.0 (macOS arm64)`;
+    expect(vm.failureReason(crash)).toBe("permission denied: spacedocks.json");
+  });
+
+  test("a plain answer is said as it is", () => {
+    expect(vm.failureReason("no spacedock named shop")).toBe(
+      "no spacedock named shop",
+    );
+    expect(vm.failureReason("")).toBe("The engine gave no reason.");
+  });
+});
+
 describe("what the window has just written stands until the copy shows it", () => {
   test("an attached machine is attached on the next read, and only there", () => {
     const old = list(["pc"]);
