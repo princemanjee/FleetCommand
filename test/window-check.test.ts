@@ -16,7 +16,11 @@ import {
   standIn,
   VM_STAT,
 } from "../dev/window-check-preload.ts";
-import { pythonsToTry, readersFor } from "../dev/window-check-read.ts";
+import {
+  pythonsToTry,
+  readerOf,
+  readersFor,
+} from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
@@ -1296,6 +1300,34 @@ describe("the sample session logs", () => {
       const at = sampleLogTimes(now);
       expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
       expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
+    }
+  });
+});
+
+describe("a picture that got no answer", () => {
+  test("is read once more, and an answered one is not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wc-read-"));
+    try {
+      // Notes each of its runs; says nothing the first time it is given "slow".
+      const stub = join(dir, "reader.js");
+      writeFileSync(
+        stub,
+        `const fs = require("node:fs");
+const file = process.argv.at(-1), mark = require("node:path").join(__dirname, file + ".runs");
+fs.appendFileSync(mark, "x");
+if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
+  console.log(JSON.stringify({ file, width: 1, height: 1, lines: [] }));
+`,
+      );
+      const read = await readerOf([process.execPath, stub], 2).read([
+        "quick",
+        "slow",
+      ]);
+      expect([...read.keys()].sort()).toEqual(["quick", "slow"]);
+      expect(readFileSync(join(dir, "slow.runs"), "utf8")).toBe("xx");
+      expect(readFileSync(join(dir, "quick.runs"), "utf8")).toBe("x");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

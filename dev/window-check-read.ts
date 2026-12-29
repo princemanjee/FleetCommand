@@ -110,8 +110,11 @@ export function pictureReader(dir: string): Reader | { none: string } {
   return readerOf([bin], 6);
 }
 
-/** Reads with the program `argv`, a picture to each run of it and `many` runs at a time. */
-function readerOf(argv: string[], many: number): Reader {
+/**
+ * Reads with the program `argv`, a picture to each run of it and `many` runs at a time. A picture with no answer is then
+ * read once more, alone: with several readers at once a busy computer left some unanswered.
+ */
+export function readerOf(argv: string[], many: number): Reader {
   return {
     async read(files, scale = 1) {
       const how = scale === 1 ? [] : ["--scale", String(scale)];
@@ -131,31 +134,37 @@ function readerOf(argv: string[], many: number): Reader {
           clearTimeout(stop);
         }
       };
+      const take = (said: string) => {
+        for (const line of said.split("\n")) {
+          if (!line.trim()) continue;
+          try {
+            const j = JSON.parse(line) as Read & {
+              file: string;
+              error?: string;
+            };
+            if (j.error === undefined && Array.isArray(j.lines))
+              // The reader's three readings of the picture, joined into one.
+              out.set(
+                j.file,
+                mergeRead({
+                  width: j.width,
+                  height: j.height,
+                  lines: j.lines,
+                }),
+              );
+          } catch {
+            // a line that is not an answer
+          }
+        }
+      };
       const left = [...files];
-      const said: string[] = [];
       await Promise.all(
         Array.from({ length: many }, async () => {
           for (let f = left.shift(); f !== undefined; f = left.shift())
-            said.push(await one(f));
+            take(await one(f));
         }),
       );
-      for (const line of said.join("\n").split("\n")) {
-        if (!line.trim()) continue;
-        try {
-          const j = JSON.parse(line) as Read & {
-            file: string;
-            error?: string;
-          };
-          if (j.error === undefined && Array.isArray(j.lines))
-            // The reader's three readings of the picture, joined into one.
-            out.set(
-              j.file,
-              mergeRead({ width: j.width, height: j.height, lines: j.lines }),
-            );
-        } catch {
-          // a line that is not an answer
-        }
-      }
+      for (const f of files) if (!out.has(f)) take(await one(f));
       return out;
     },
   };
