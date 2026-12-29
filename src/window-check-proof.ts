@@ -104,7 +104,8 @@ export function mergeRead(raw: {
     width: raw.width,
     height: raw.height,
     lines,
-    texts: ok.map((l) => l.text),
+    // Also of a line at its piece's edge: what a piece read is in the picture, wherever the piece ends.
+    texts: raw.lines.map((l) => l.text).filter((t) => t.trim() !== ""),
     whole: ok
       .filter((l) => (l.pass ?? "whole") === "whole")
       .map((l) => ({
@@ -666,6 +667,7 @@ export function provePicture(
     o.again ?? [],
     o.hidden,
     o.all,
+    o.place ?? read,
   );
   out.once = once;
   const gone = cut.length + covered.length + unseen.length;
@@ -1020,8 +1022,42 @@ export function secondLook(
   again: Read[],
   hide: string[] = [],
   every: string[] = words,
+  /** The first reading itself, to know where its cut lines stand. */
+  read?: Read,
 ): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
   const once: string[] = [];
+  // The reader also stops half way along a row it could read at another size. A text that is really cut can be read
+  // whole at no size at that place, so one whole reading that starts where the cut line starts shows the reader's miss.
+  // A whole copy elsewhere in the picture shows nothing.
+  const readWholeThere = (w: string): boolean => {
+    const p = plain(w);
+    // A line that is wholly another text of the window (a template's name over its row) is that text, not this one's start.
+    const others = new Set(every.map(plain).filter((q) => q !== p));
+    const starts = (read?.lines ?? []).filter((l) => {
+      const t = plain(l.text);
+      return t.length >= 5 && p.startsWith(t) && !others.has(t);
+    });
+    return (
+      starts.length > 0 &&
+      starts.every((l) =>
+        again.some((r) => {
+          const k = r.width / (read as Read).width;
+          return r.lines.some(
+            (m) =>
+              Math.abs(m.x / k - l.x) < 2 * l.h &&
+              Math.abs(m.y / k - l.y) < l.h &&
+              textsInPicture(
+                { ...r, lines: [m], texts: [m.text], whole: [] },
+                [w],
+                hide,
+                every,
+              ).unseen.length === 0 &&
+              plain(m.text).length >= p.length - 2,
+          );
+        }),
+      )
+    );
+  };
   const wholeInAll = (w: string): boolean =>
     again.length > 0 &&
     again.every((r) => {
@@ -1038,8 +1074,13 @@ export function secondLook(
     return false;
   };
   const cutOnce = keep("cut off");
+  const stillCut = (w: string): boolean => {
+    if (!readWholeThere(w)) return cutOnce(w);
+    once.push(`"${short(w)}" was read as cut off`);
+    return false;
+  };
   return {
-    cut: first.cut.filter(cutOnce),
+    cut: first.cut.filter(stillCut),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];
