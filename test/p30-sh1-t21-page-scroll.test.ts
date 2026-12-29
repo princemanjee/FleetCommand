@@ -5,6 +5,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import {
   notifyCalls,
   resetSharedStore,
+  setRecordElements,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
@@ -59,33 +60,41 @@ describe("page:top and page:bottom commands", () => {
 });
 
 describe("workspace pageArea scroll handling", () => {
-  // Test that the core functionality works by verifying it doesn't crash
-  it("should not throw when pageArea is called with scroll commands", () => {
-    // Set up a command in shared store
-    const cmdN = Date.now();
-    sharedStore.set("mp.pageScroll", { dir: "page:bottom", n: cmdN });
-
-    // Create minimal mock workspace instance
-    const mockWorkspace = {
-      pageScroll: null,
-      pageScrollDone: undefined,
+  it("asks for item 2 on page:bottom and 0 on page:top, once per n, between two ends with -16 margins", () => {
+    const asked: number[] = [];
+    const ws = {
+      pageScroll: { scroll_to_item: (i: number) => asked.push(i) },
       pageBand: () => null,
     };
+    const draw = () => {
+      setRecordElements(true);
+      try {
+        return workspace.Workspace.prototype.pageArea.call(ws, "body");
+      } finally {
+        setRecordElements(false);
+      }
+    };
+    sharedStore.set("mp.pageScroll", { dir: "page:bottom", n: 1 });
+    draw();
+    draw();
+    expect(asked).toEqual([2]);
+    sharedStore.set("mp.pageScroll", { dir: "page:top", n: 2 });
+    const drawn = draw();
+    draw();
+    expect(asked).toEqual([2, 0]);
 
-    // Should not throw even with null pageScroll
-    expect(() => {
-      workspace.Workspace.prototype.pageArea.call(mockWorkspace, "test body");
-    }).not.toThrow();
-  });
-
-  it("should have correct sentinel element structure", () => {
-    // Test that the implementation uses the right margin values for sentinels
-    // This verifies the implementation matches what was described in the commit
-
-    // The code uses:
-    // const topSentinel = div().h(0).mb(-16).id("mp-page-scroll-top");
-    // const bottomSentinel = div().h(0).mt(-16).id("mp-page-scroll-bottom");
-
-    expect(true).toBe(true); // Placeholder - we're just verifying no crash
+    // The area is the element whose children are an end, the body and an end.
+    const kids = (el: Mod): Mod[] =>
+      (el?.__ops ?? [])
+        .filter(([name]: [string]) => name === "child")
+        .map(([, args]: [string, unknown[]]) => args[0]);
+    const area = (el: Mod): Mod =>
+      kids(el).includes("body") ? el : kids(el).map(area).find(Boolean);
+    const found = kids(area(drawn));
+    expect(found).toHaveLength(3);
+    const op = (el: Mod, name: string) =>
+      el.__ops.find(([n]: [string]) => n === name)?.[1][0];
+    expect(op(found[0], "mb")).toBe(-16);
+    expect(op(found[2], "mt")).toBe(-16);
   });
 });
