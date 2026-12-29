@@ -179,12 +179,13 @@ export class Workspace {
   // The page's own scroll. Followed on every page, for all of them share it: one that was followed on some pages only stood in two
   // places, and a page opened where the reader had left another one.
   pageArea(body) {
-    // Sentinel elements for scrolling: empty, zero height, one-sided margin to pull the gap together
-    const topSentinel = div().h(0).mb(-16).id("mp-page-scroll-top");
-    const bottomSentinel = div().h(0).mt(-16).id("mp-page-scroll-bottom");
-    
+    // The ends a scroll command reveals. Each is the page's padding at that end, so that revealing it shows the very end
+    // (as padding of the area it stayed out of sight); the one-sided margin takes the gap back.
+    const topSentinel = div().h(16).flex_none().mb(-16).id("mp-page-scroll-top");
+    const bottomSentinel = div().h(24).flex_none().mt(-16).id("mp-page-scroll-bottom");
+
     // Build the area with sentinels: top sentinel, page body, bottom sentinel
-    const area = v_flex().px(24).pt(16).pb(24).gap(16)
+    const area = v_flex().px(24).gap(16)
       .child(topSentinel)
       .child(body)
       .child(bottomSentinel);
