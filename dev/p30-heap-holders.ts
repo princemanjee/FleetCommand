@@ -90,12 +90,15 @@ const TRIALS = (
   flag("trials") ??
   "idle,work,plan,plan-work,artifacts-work,map-work,tasks-page-work"
 ).split(",");
-const trialOf = (t: string) => {
+// A name ending in -dark asks for no frames: the window then draws only when it wants to by itself.
+const trialOf = (name: string) => {
+  const dark = name.endsWith("-dark");
+  const t = name.replace(/-dark$/, "");
   const work = t === "work" || t.endsWith("-work");
   const page =
     t === "idle" || t === "work" ? "dashboard" : t.replace(/-work$/, "");
   if (!PAGES[page]) throw new Error(`no such page: ${page}`);
-  return { page, work };
+  return { page, work, dark };
 };
 for (const t of TRIALS) trialOf(t);
 
@@ -272,7 +275,7 @@ const alive = () => {
 
 /** Stands on `page` for `seconds`, working or not; the heap's least and most and where it ended. */
 async function trial(name: string, seconds: number) {
-  const { page, work: busy } = trialOf(name);
+  const { page, work: busy, dark } = trialOf(name);
   await run(["do", `fleet-view.${PAGES[page]}`]);
   const until = Date.now() + seconds * 1000;
   let least = Number.POSITIVE_INFINITY;
@@ -285,7 +288,7 @@ async function trial(name: string, seconds: number) {
       work();
       nextWork += EVERY;
     }
-    if (Date.now() >= nextFrame) {
+    if (!dark && Date.now() >= nextFrame) {
       void run(["shot", join(appHome, "f.png")]);
       nextFrame += 1000;
     }
