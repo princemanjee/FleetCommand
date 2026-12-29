@@ -23,7 +23,7 @@ import { startWatcherLook } from "./watcherdown.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { startLiveStore } from "./livestart.js";
 import { startBeacon } from "./beacon.js";
-import { DRAWS, drawTook, noteLater, flushNotes, wasCut, lightLeft } from "./drawpace.js";
+import { DRAWS, drawTook, noteLater, flushNotes, wasCut, lightLeft, pageWords, partsGone } from "./drawpace.js";
 // Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
 import { startOwnerInputs } from "./ownerkeep.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
@@ -68,6 +68,7 @@ export default class MacProjects extends View {
     // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
     // socket and reconnect loop running, and the one before it its hc read timer).
     try { this.part?.gone?.(cx); } catch {}
+    if (this.part?.parts) partsGone(this.part.parts);
     DRAWS.open.delete(this);
     wordsGone(this);
   }
@@ -81,8 +82,12 @@ export default class MacProjects extends View {
     const d = drawBegins(this, cx);
     const left = lightLeft(this);
     this.part.shortDraw = left > 0;
+    if (this.part.parts) this.part.parts.on = false;
     const el = this.part.render(cx);
     wordsEnd(this, this.drawing || this.roleName);
+    // A page in parts (the Dashboard): its words are those of its panels too.
+    const parts = this.part.parts;
+    if (parts?.on) { parts.view = this; pageWords(parts); }
     drawEnds(this, d);
     // Drawn short: all of it comes when that time is over.
     if (left > 0 && !this.fullAt) {
@@ -147,10 +152,11 @@ export function sayDraws() {
   const left = [...DRAWS.open].filter(([v]) => v.drawing).map(([v]) => v.drawing);
   // A write draws every view: a longest draw that grew by a few ms is no news.
   const slow = Object.entries(DRAWS.slow).map(([k, ms]) => [k, Math.floor(ms / 10)]);
-  const text = JSON.stringify([DRAWS.cut, slow, left, DRAWS.never]);
+  const parts = Object.entries(DRAWS.parts).map(([k, p]) => [k, Math.floor(p.ms / 10), p.cut]);
+  const text = JSON.stringify([DRAWS.cut, slow, left, DRAWS.never, parts]);
   if (text === DRAWS.said) return;
   DRAWS.said = text;
-  noteLater("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow }, left, never: { ...DRAWS.never } });
+  noteLater("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow }, left, never: { ...DRAWS.never }, parts: { ...DRAWS.parts } });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

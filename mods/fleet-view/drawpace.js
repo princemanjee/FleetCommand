@@ -2,7 +2,10 @@
 // view it cut off says "could not be re-rendered". Every write of a shared value draws every view again, and the start wrote
 // a dozen notes for proofs (its steps, their times) one by one, so a loaded PC drew the whole window for each of them just
 // while its first data came in. Now a note waits for the next redraw, and redraws are as far apart as draws are slow.
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
+import { wordsBegin, wordsEnd, wordsGone } from "./words.js";
 
 /** `cut`, `slow`, `never`: counts by view; `open`: views whose last draw did not end; `recent`: the slow draws of late. */
 export const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
@@ -37,6 +40,198 @@ export function wasCut(v, now = Date.now()) {
 }
 /** How long `v` still draws short (ms), 0 when it draws all. */
 export const lightLeft = (v, now = Date.now(), opened = globalThis.__fvOpenedAt) => Math.max(0, opened + LIGHT_OPEN_MS - now, (v.lightUntil ?? 0) - now);
+
+// A page in parts (task P30.SS2.SH2.T6). A page too long for one draw was drawn by halves, for up to 30 minutes, and the owner
+// saw a Dashboard with most of its tiles gone. Now each panel is a view of its own inside the page: the runtime gives every view
+// its own 50 ms, keeps what it drew, and draws it again only when it is told to. So the page itself has only the places.
+//
+//   place  stands in the page for good, and keeps the room of a panel that has no picture yet.
+//   copy   draws the panel. A place has two: what the runtime cut off shows "could not be re-rendered" instead of its last
+//          picture, so new values are drawn in the copy nobody sees, and it takes the other's place once it is whole.
+//          Under the pointer the shown copy is drawn itself, or a press would lose the button it began on, and while something is typed in it (`stay`); not a slow one.
+//
+// The page says with `partIs` what each panel shows (`sig`: its values as text) and how it is drawn; what changed is drawn a
+// few panels a frame. A host without `cx.new` (the screen check, most tests) draws the panels in the page (`partsHere`).
+const PLACES = (globalThis.__fvPlaces ??= { n: 0, by: new Map() });
+/** What one frame may take of panels, by their last times. */
+export const FRAME_MS = 40;
+/** A panel that took this long last time is drawn out of sight, under the pointer too. */
+export const PART_SLOW_MS = 20;
+const PART_CUT_MS = 10 * 60000;
+/** An asked draw that never came (a window nobody sees draws none) may be asked for again after this. */
+const ASKED_MS = 2000;
+const PART_RETRY_MAX_MS = 1000;
+/** The copies' times and cut-off draws, by "<page>#<panel>". */
+DRAWS.parts ??= {};
+
+export const partsHere = (cx) => typeof cx?.new !== "function";
+export const newParts = (name) => ({ name, places: new Map(), queue: new Set(), on: false, look: null });
+
+/** What panel `name` shows from now on. `draw(cx)` gives its element, until the first picture its place
+ * is `room` high and has what `blank()` gives (the panel with its title: an empty place looked like a missing one). A `frame`
+ * holds the places of the others: it has one copy, for a place can stand in one only, and is a few elements to draw. */
+export function partIs(host, name, sig, draw, { room = 80, blank = null, frame = false, stay = false } = {}) {
+  let p = host.places.get(name);
+  if (!p) { p = { no: ++PLACES.n, name, host, copies: [], front: -1, back: -1, over: false, ms: 0, cutAt: 0, cutRow: 0, asked: 0, frame }; host.places.set(name, p); PLACES.by.set(p.no, p); }
+  p.room = room;
+  p.blank = blank;
+  p.stay = stay;
+  p.off = false;
+  p.want = { sig, draw };
+  if (p.front < 0 || p.copies[p.front].bad || p.copies[p.front].sig !== sig) host.queue.add(p);
+  else host.queue.delete(p);
+}
+const bare = (p, room) => div().w_full().h(p?.room ?? room);
+/** Panel `name` as a child of the page: its place, or as much room before there is one. */
+export const partAt = (host, name, room = 80) => { const p = host.places.get(name); return (p?.frame ? p.copies[0]?.entity : p?.entity) ?? bare(null, room); };
+/** Every panel but `names` is gone from the page. */
+export function partsOff(host, names) { for (const p of host.places.values()) if (!p.frame && !names.has(p.name)) { p.off = true; host.queue.delete(p); } }
+
+/** Draws what changed, as many panels as fit a frame; the rest when those are done. Not from inside a draw. */
+export function drawParts(host, cx, now = Date.now()) {
+  let made = false;
+  for (const p of host.places.values()) if (!p.entity && !p.frame) { p.entity = cx.new(Place, { no: p.no }); made = true; }
+  for (const p of host.places.values()) if (p.asked && now - p.asked < ASKED_MS) return made;
+  let ms = 0;
+  for (const p of [...host.queue].sort((a, b) => Number(b.frame) - Number(a.frame))) {
+    if (p.notBefore > now) continue;
+    const cost = p.ms || 5;
+    if (ms > 0 && ms + cost > FRAME_MS) break;
+    ms += cost;
+    host.queue.delete(p);
+    if (askPart(p, cx, now)) made = true;
+  }
+  return made;
+}
+function askPart(p, cx, now) {
+  const slow = p.ms > PART_SLOW_MS || now - p.cutAt < PART_CUT_MS;
+  const here = p.frame || (p.front >= 0 && (p.over || p.stay) && !slow && !p.copies[p.front].bad);
+  const i = p.frame ? 0 : here ? p.front : p.front === 0 ? 1 : 0;
+  p.asked = now;
+  if (!here) p.back = i;
+  const c = p.copies[i];
+  if (c) cx.notify(c.entity);
+  else { const made = (p.copies[i] = { p, i, sig: null, open: false, bad: false }); made.entity = cx.new(Copy, { no: p.no, i }); }
+  if (!here) cx.notify(p.entity);
+  return p.frame && !c;
+}
+/** After a copy's draw, by a timer set as it began: a draw cut off sets nothing itself. */
+function partDrawn(c, cx) {
+  const p = c.p, host = p.host, now = Date.now(), asked = p.asked > 0;
+  const said = (DRAWS.parts[`${host.name}#${p.name}`] ??= { ms: 0, cut: 0 });
+  p.asked = 0;
+  if (c.open) {
+    c.open = false;
+    c.bad = true;
+    said.cut++;
+    wordsEnd(c, "?"); wordsGone(c);
+    p.cutAt = now;
+    const wait = p.cutRow ? Math.min(PART_RETRY_MAX_MS, 50 * 2 ** (p.cutRow - 1)) : 1;
+    p.cutRow = Math.min(10, p.cutRow + 1);
+    p.notBefore = now + wait;
+    host.queue.add(p);
+    cx.timer.after(wait + 1, (cx) => drawParts(host, cx));
+  } else {
+    said.ms = Math.max(said.ms, c.ms);
+    drawTook(c.ms);
+    p.ms = c.ms;
+    p.cutRow = 0;
+    p.notBefore = 0;
+    if (p.frame) p.front = 0;
+    else if (p.back === c.i) { p.front = c.i; p.back = -1; cx.notify(p.entity); }
+    if (c.sig !== p.want.sig) host.queue.add(p);
+    pageWords(host);
+    // Drawn because something in it was pressed: what that changed may stand in other panels too.
+    if (!asked) host.look?.(cx);
+  }
+  drawParts(host, cx);
+}
+
+const LOOK_MS = 12;
+/**
+ * Works out what the panels show, after the draw that asks for it, then draws what changed. `first(cx)` is the first step; a
+ * step may give a list of steps to be done next. The next turn is set before each: the runtime ends a turn that ran too long
+ * without a word, and the step it was at is then tried again.
+ */
+export function partsLook(host, cx, first) {
+  if (host.looking && Date.now() - host.looking < 1000) { host.again = true; return; }
+  const turn = (host.turn = (host.turn ?? 0) + 1), left = [first];
+  let tries = 0;
+  host.looking = Date.now();
+  host.again = false;
+  const step = (cx) => {
+    if (host.turn !== turn) return;
+    if (!left.length) {
+      host.looking = 0;
+      if (drawParts(host, cx)) cx.notify();
+      if (host.again) partsLook(host, cx, first);
+      return;
+    }
+    cx.timer.after(1, step);
+    host.looking = Date.now();
+    for (const to = Date.now() + LOOK_MS; left.length && Date.now() < to; ) {
+      if (++tries > 3) { left.shift(); tries = 0; continue; }
+      const more = left[0](cx);
+      left.shift();
+      tries = 0;
+      if (Array.isArray(more)) left.unshift(...more);
+    }
+  };
+  cx.timer.after(1, step);
+}
+/** The page left the window: its places and their copies go. */
+export function partsGone(host) {
+  host.turn = (host.turn ?? 0) + 1;
+  for (const p of host.places.values()) PLACES.by.delete(p.no);
+  host.places.clear();
+  host.queue.clear();
+}
+
+export class Place extends View {
+  init(props) { this.p = PLACES.by.get(props?.no); }
+  render() {
+    const p = this.p;
+    const el = div().id(`fv-part-${p.name}`).relative().w_full().min_w(0).on_hover((h) => { p.over = Boolean(h); });
+    // The copies in turn, each by its own entity; the one being drawn stands beside the shown one with no height.
+    if (p.front >= 0) el.child(p.copies[p.front].entity); else el.child(p.blank?.() ?? bare(p));
+    if (p.back >= 0 && p.back !== p.front) el.child(div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().child(p.copies[p.back].entity));
+    return el;
+  }
+}
+export class Copy extends View {
+  init(props) { this.c = PLACES.by.get(props?.no)?.copies[props?.i]; this.no = props?.no; this.i = props?.i; }
+  render(cx) {
+    const c = (this.c ??= PLACES.by.get(this.no).copies[this.i]), { sig, draw } = c.p.want;
+    const from = Date.now();
+    c.open = true;
+    cx.timer.after(1, (cx) => partDrawn(c, cx));
+    wordsBegin(c, div, h_flex, v_flex);
+    const el = draw(cx);
+    wordsEnd(c, "?");
+    const W = globalThis.__fvWords;
+    if (W?.on) { c.said = W.parts.get(c); c.said.root = el; wordsGone(c); }
+    c.sig = sig;
+    c.ms = Date.now() - from;
+    c.open = c.bad = false;
+    return el;
+  }
+}
+/** In a check's own window the page's words and controls are those of its panels too (words.js, press.js). */
+export function pageWords(host) {
+  const W = globalThis.__fvWords, e = W?.on && host.view ? W.parts.get(host.view) : null;
+  if (!e || !host.on) return;
+  if (e.words !== host.joined) host.own = { words: e.words, els: e.els ?? [], marks: e.marks ?? [] };
+  const all = [host.own];
+  for (const p of host.places.values()) {
+    const s = p.front >= 0 ? p.copies[p.front].said : null;
+    if (!s || p.off) continue;
+    all.push({ words: s.words, els: s.els ?? [], marks: s.marks ?? [] });
+    if (e.root && s.root) (s.root.__press ??= { kids: [] }).up = e.root;
+  }
+  e.words = host.joined = all.flatMap((x) => x.words);
+  e.els = all.flatMap((x) => x.els);
+  e.marks = [...new Set(all.flatMap((x) => x.marks))];
+}
 
 const NOTES = (globalThis.__fvNotes ??= new Map());
 /** Keep a value no view draws from (a step's time, a proof's count) until the next redraw. */

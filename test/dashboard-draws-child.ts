@@ -5,13 +5,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  allText,
-  hostShared,
-  idOf,
-  opsOf,
-  walk,
-} from "../src/screen-check-host.ts";
+import { allText, hostShared, idOf, walk } from "../src/screen-check-host.ts";
 import { headlessCx, loadFleetView } from "../src/screen-check-render.ts";
 import { fixtureExec } from "./screen-check-fixture.ts";
 
@@ -94,15 +88,9 @@ const ranApart = m.dash.seriesCount() - before;
 const next = draw();
 Date.now = realNow;
 
-// Short draws (drawpace.js, task P30.SS1.SH1.T64): the top half, the other half after a click on its link, the whole page.
+// A short draw (drawpace.js) has the whole page too (task P30.SS2.SH2.T6).
 ws.shortDraw = true;
-const top = draw();
-const half = walk(ws.render(h.cx)).find((n) => idOf(n) === "mp-dk-half");
-const click = opsOf(half).find(([n]) => n === "on_click") as Mod;
-click[1][0]({}, h.cx);
-const lower = draw();
-ws.shortDraw = false;
-const whole = draw();
+const short = draw();
 
 process.stdout.write(
   JSON.stringify({
@@ -111,9 +99,7 @@ process.stdout.write(
     afterLoad,
     ranApart,
     next,
-    top,
-    lower,
-    whole,
+    short,
   }),
 );
 process.exit(0);
