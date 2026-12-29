@@ -342,6 +342,7 @@ const MAX_PX = 4000;
 // EARLIER_LEAD older lines above it.
 const EARLIER_STEP = 40;
 const EARLIER_LEAD = 3;
+const PLACE_TRIES = 50; // looks of 60 ms for a scroll request to show
 const sameLine = (a, b) => (a.id != null ? a.id === b.id : a.ts === b.ts && a.text === b.text);
 const ease = (x) => 1 - Math.pow(1 - x, 3);
 
@@ -1200,7 +1201,7 @@ export class Chat {
     // New lines take the oldest off the page, and what a reader who scrolled up reads would move: the page keeps its first
     // line (`held`) for them, up to HELD_MORE lines more (task P30.SS2.SH4.T10).
     const from = this.held && !this.back ? list.findIndex((e) => (this.held.id ? e.id === this.held.id : e === this.held)) : -1;
-    const size = this.shortDraw && !this.back ? PAGE_LIGHT : this.first ? this.span : from < 0 ? PAGE : Math.min(PAGE + HELD_MORE, Math.max(PAGE, list.length - from));
+    const size = this.first ? this.span : this.shortDraw && !this.back ? PAGE_LIGHT : from < 0 ? PAGE : Math.min(PAGE + HELD_MORE, Math.max(PAGE, list.length - from));
     const page = chatPage(list, this.back, size);
     if (this.back && !this.first) { this.first = page.lines[0]; this.span = page.lines.length; }
     this.page = page;
@@ -1219,20 +1220,34 @@ export class Chat {
     const all = Chat.prototype.lines.call(this);
     const from = this.page.earlier, top = from + Chat.prototype.topLine.call(this);
     const start = Math.max(0, from - EARLIER_STEP);
-    const size = Math.min(PAGE * 2, Math.max(PAGE, top + 10 - start));
+    // Room under the line on top for a screenful, so what was on screen stays in the page.
+    const size = Math.min(PAGE * 2, Math.max(PAGE, top + 30 - start));
     this.first = all[start];
     this.span = Math.min(size, all.length - start);
     this.back = Math.max(0, all.length - start - size);
     this.held = null; this.jumped = null; this.selMsg = null; this.hoverMsg = null;
     this.endWas = { y: 0, end: false };
-    const target = Math.max(0, top - start - EARLIER_LEAD);
-    // The list only scrolls as far as it must to show a line: from its end, the one asked for comes to the top.
-    cx.timer.after(50, (cx) => {
-      try { this.scroll.scroll_to_item(this.span); } catch {}
-      cx.notify();
-      cx.timer.after(50, (cx) => { try { this.scroll.scroll_to_item(target); } catch {} cx.notify(); });
-    });
+    this.placing = { line: Math.max(0, top - start - EARLIER_LEAD), all: scrollPlace(this.scroll)?.all ?? 0, asked: false, tries: 0 };
+    Chat.prototype.placeLine.call(this, cx);
     cx.notify();
+  }
+  // The list only scrolls as far as it must to show a line: from its end, the one asked for comes to the top. So it is taken
+  // to the end first, and each request is waited for, since a second one in the same frame takes the first one's place.
+  // While `placing` is set the list is not held at its end (lineEls, stayAtEnd), though it still reaches the newest line.
+  placeLine(cx) {
+    cx.timer.after(60, (cx) => {
+      const move = this.placing, now = scrollPlace(this.scroll);
+      if (!move) return;
+      const late = ++move.tries > PLACE_TRIES; // a busy or unseen window draws late
+      try {
+        if (!move.asked) {
+          if (!now || late || (now.all > move.all && nearEnd(now, 16))) { this.scroll.scroll_to_item(move.line); move.asked = true; move.tries = 0; }
+          else this.scroll.scroll_to_item(this.page.lines.length);
+        } else if (!now || late || !nearEnd(now, 16)) this.placing = null;
+      } catch { this.placing = null; }
+      cx.notify();
+      if (this.placing) Chat.prototype.placeLine.call(this, cx);
+    });
   }
   // The lines of `list` as the list's children: those near the part on screen drawn, a room for each other one (lineRooms).
   lineEls(t, cx, list, read) {
@@ -1243,7 +1258,7 @@ export class Chat {
     // The heights the last draw's lines came to. A place whose height did not change says nothing, so it is read from the place.
     const was = this.linesWas, placeH = (this.linePlaceH ??= []);
     if (was && now - was.at > 30) was.keys.forEach((k, i) => { if (was.rooms[i] == null && placeH[i] > 0) this.lineH.set(k, placeH[i]); });
-    const picked = globalThis.__fvSelect, end = !this.back && atListEnd(this);
+    const picked = globalThis.__fvSelect, end = !this.back && !this.placing && atListEnd(this);
     const keep = (e, i) => { const id = `mp-c-md-${e.id ?? e.ts}`; return this.hoverMsg === i || this.selMsg === i || picked?.sel?.has(id) || picked?.menu?.id === id; };
     const { rooms, keys, hs, top, more, fresh } = lineRooms(list, this.lineH, at, end, keep);
     const since = new Map(keys.flatMap((k, i) => (rooms[i] == null ? [[k, was?.since.get(k) ?? now]] : [])));
@@ -1280,7 +1295,7 @@ export class Chat {
     cx.timer?.after?.(END_LOOKS_MS[this.endLooks++], (cx) => {
       this.endLook = false;
       const now = scrollPlace(this.scroll);
-      if (!now) return;
+      if (!now || this.placing) return;
       const end = atListEnd(this), key = `${now.y}|${now.all}|${now.seen}`;
       this.endWas = { ...now, end };
       if (end) this.held = null;
