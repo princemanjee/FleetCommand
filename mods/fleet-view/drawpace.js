@@ -48,7 +48,7 @@ export const lightLeft = (v, now = Date.now(), opened = globalThis.__fvOpenedAt)
 //   place  stands in the page for good, and keeps the room of a panel that has no picture yet.
 //   copy   draws the panel. A place has two: what the runtime cut off shows "could not be re-rendered" instead of its last
 //          picture, so new values are drawn in the copy nobody sees, and it takes the other's place once it is whole.
-//          Under the pointer the shown copy is drawn itself, or a press would lose the button it began on; not a slow one.
+//          Under the pointer the shown copy is drawn itself, or a press would lose the button it began on, and while something is typed in it (`stay`); not a slow one.
 //
 // The page says with `partIs` what each panel shows (`sig`: its values as text) and how it is drawn; what changed is drawn a
 // few panels a frame. A host without `cx.new` (the screen check, most tests) draws the panels in the page (`partsHere`).
@@ -70,11 +70,12 @@ export const newParts = (name) => ({ name, places: new Map(), queue: new Set(), 
 /** What panel `name` shows from now on. `draw(cx)` gives its element, until the first picture its place
  * is `room` high and has what `blank()` gives (the panel with its title: an empty place looked like a missing one). A `frame`
  * holds the places of the others: it has one copy, for a place can stand in one only, and is a few elements to draw. */
-export function partIs(host, name, sig, draw, { room = 80, blank = null, frame = false } = {}) {
+export function partIs(host, name, sig, draw, { room = 80, blank = null, frame = false, stay = false } = {}) {
   let p = host.places.get(name);
   if (!p) { p = { no: ++PLACES.n, name, host, copies: [], front: -1, back: -1, over: false, ms: 0, cutAt: 0, cutRow: 0, asked: 0, frame }; host.places.set(name, p); PLACES.by.set(p.no, p); }
   p.room = room;
   p.blank = blank;
+  p.stay = stay;
   p.off = false;
   p.want = { sig, draw };
   if (p.front < 0 || p.copies[p.front].bad || p.copies[p.front].sig !== sig) host.queue.add(p);
@@ -104,7 +105,7 @@ export function drawParts(host, cx, now = Date.now()) {
 }
 function askPart(p, cx, now) {
   const slow = p.ms > PART_SLOW_MS || now - p.cutAt < PART_CUT_MS;
-  const here = p.frame || (p.front >= 0 && p.over && !slow && !p.copies[p.front].bad);
+  const here = p.frame || (p.front >= 0 && (p.over || p.stay) && !slow && !p.copies[p.front].bad);
   const i = p.frame ? 0 : here ? p.front : p.front === 0 ? 1 : 0;
   p.asked = now;
   if (!here) p.back = i;

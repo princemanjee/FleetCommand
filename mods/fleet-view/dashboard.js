@@ -1064,6 +1064,7 @@ function sideSig() {
   return [M.map((m) => { const st = m.unheard ? null : stats[m.name]; return [m.name, m.label, m.unheard, m.state, m.unjoined, machineOnline(m, stats), machineDegraded(m) ?? m.degraded, st?.ok, st?.ok && [st.cpu, st.ram, st.disk].map(Math.round)]; }), online.length, degraded.length,
     limitPanel(shared("mp.limits"), { canRead: engineHas("limits") })];
 }
+const sidePanel = (t) => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
 /** A panel that has no picture yet: its frame, its title and the room it takes. */
 const blankPanel = (t, name, room, title) => panel(t, `mp-dk-blank-${name}`).w_full().h(room).child(txt(T.text.xs, t.muted).font_medium().truncate().child(title));
 /** The panels in the order they stand: [name, sig, draw, room, title]. Each `sig` is a step of its own; `P` is pageOf's. */
@@ -1084,7 +1085,7 @@ function panels(P, cx) {
   out.push(["tokens", () => [P.small, X.labels, X.claude, X.codex, X.other, X.gemini, X.agy], () => tokensPanel(t, X, P.small), P.small + 102, "Tokens per day"]);
   out.push(["done", () => [P.small, P.plus, X.labels, X.done, X.created], () => throughputPanel(t, X, P.small), P.small + 102, "Tasks throughput"]);
   out.push(["board", () => boardSig(P), () => boardPanel(t, P.wide ? P.cw - 340 : P.cw), 366, "Board"]);
-  out.push(["side", sideSig, () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t)), 208, "Machines"]);
+  out.push(["side", sideSig, () => sidePanel(t), 208, "Machines"]);
   const strays = projectsWithStrays(S.projects);
   P.strays = strays.length > 0;
   if (P.strays) out.push(["strays", () => strays, () => straysPanel(t), 80, "Duplicate clones"]);
@@ -1125,7 +1126,7 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = panels(P, cx), names = new Set(list.map(([name]) => name));
       return [
-        ...list.map(([name, sig, draw, room, title]) => () => say(name, sig(), draw, { room, blank: title ? () => blankPanel(t, name, room, title) : null })),
+        ...list.map(([name, sig, draw, room, title]) => () => say(name, sig(), draw, { room, blank: title ? () => blankPanel(t, name, room, title) : null, stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
       ];
     }];
