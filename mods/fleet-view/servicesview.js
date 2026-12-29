@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, dropReads, liveState, OK, WARN, BAD } from "./lib.js";
+import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, dropReads, liveState, loadMachines, OK, WARN, BAD } from "./lib.js";
 import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
@@ -23,6 +23,14 @@ export function canonicalHost(name, thisHost = null) {
   if (typeof name !== "string" || !name) return null;
   if (thisHost && name.toLowerCase() === "macos") return thisHost;
   return name;
+}
+
+/** This computer's machine name: what `services list` calls it, but never the system's own word "macos" when the
+ *  machine list has a name for it. Null when neither says. */
+export function thisComputer(json, machines) {
+  const said = typeof json?.this_host === "string" ? json.this_host : "";
+  if (said && said.toLowerCase() !== "macos") return said;
+  return said ? arr(machines).find((m) => m.local)?.name ?? null : null;
 }
 
 /** The services `fleetctl services list --json` printed, as the page's rows, in fleetctl's order. */
@@ -184,7 +192,7 @@ export function servicesRefresh(cx, force = false) {
       if (arr(kept?.rows).length && !SV.at) { SV.rows = kept.rows; SV.at = 1; cx.notify(); }
     }
     const own = await read("local");
-    const knownHost = CH.here && CH.here.toLowerCase() !== "macos" ? CH.here : (own.json?.this_host && own.json.this_host.toLowerCase() !== "macos" ? own.json.this_host : SV.thisHost);
+    const knownHost = CH.here && CH.here.toLowerCase() !== "macos" ? CH.here : thisComputer(own.json, await loadMachines().catch(() => [])) ?? SV.thisHost;
     if (knownHost) SV.thisHost = knownHost;
     if (own.ok) { const m = mergeServices([own], SV.thisHost); SV.rows = m.rows; SV.err = ""; SV.at = Date.now(); cx.notify(); } // at once; the others follow
     // A machine reached through another (the Linux containers) keeps no list of its own.
@@ -411,13 +419,16 @@ export function machineServices(ws, t, m, cx) {
   servicesRefresh(cx);
   const mine = hostedOn(SV.rows, m.name);
   const note = loadingOrError(t, "mp-sv-m-note", SV.rows);
-  const row = (r) => h_flex().id(`mp-sv-m-${r.name}`).w_full().min_h(T.h.row).px(T.sp.md).gap(T.sp.lg).items_center().rounded(T.r.ctrl).hover((s) => s.bg(t.hover))
+  // The lock's reason has its own line, the full width: beside the row it pushed the Keeper's words off.
+  const row = (r) => v_flex().id(`mp-sv-m-${r.name}`).w_full().px(T.sp.md).rounded(T.r.ctrl).hover((s) => s.bg(t.hover))
+    .child(rowMain(r))
+    .when(Boolean(r.locked), (e) => e.child(h_flex().w_full().pb(T.sp.sm).child(lockLine(t, `mp-sv-m-${r.name}`, r.locked))));
+  const rowMain = (r) => h_flex().w_full().min_h(T.h.row).gap(T.sp.lg).items_center()
     .child(h_flex().w(COL.state).flex_none().child(pill(t, STATE_LABEL[r.state], stateColor(t, r.state))))
     .child(v_flex().w(230).flex_none().min_w(0).child(div().truncate().text_size(T.text.sm).font_medium().child(r.name))
-      .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(r.what)))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(r.what)))
     .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.xs).text_color(t.dim).child("Keeper"))
-      .child(div().truncate().text_size(T.text.xs).text_color(t.muted).child(r.keeper ?? "none")))
-    .when(Boolean(r.locked), (e) => e.child(h_flex().w(260).flex_none().min_w(0).child(lockLine(t, `mp-sv-m-${r.name}`, r.locked))));
+      .child(div().text_size(T.text.xs).text_color(t.muted).child(r.keeper ?? "none")));
   return v_flex().gap(16)
     .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length})`, null, SV.at ? `from fleetctl services list${keptOn(SV.rows)}` : ""))
       .child(v_flex().px(T.sp.sm).pb(T.sp.md)

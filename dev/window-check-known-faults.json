@@ -1158,12 +1158,6 @@
     "task": "P30.SS2.SH3.T3"
   },
   {
-    "page": "machine-services",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 2, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "machine-access",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
