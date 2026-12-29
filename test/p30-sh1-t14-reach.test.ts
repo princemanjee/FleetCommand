@@ -1,6 +1,31 @@
 // P30.SS2.SH1.T14: the whole-app check reaches the controls it listed as not on the page.
 import { describe, expect, test } from "bun:test";
-import { lookedFor, RULES, ruleFor } from "../src/window-check-buttons.ts";
+import {
+  lookedFor,
+  RULES,
+  ruleFor,
+  takes,
+} from "../src/window-check-buttons.ts";
+
+describe("rules that differ only in what is done first", () => {
+  const ok = RULES.filter((r) => r.name === "mp-f-ok");
+  test("each takes the button it opened", () => {
+    expect(ok.length).toBeGreaterThan(3);
+    for (const r of ok)
+      expect(
+        takes(r, r.page, "form", { kind: "control", name: "mp-f-ok" }),
+      ).toBe(true);
+  });
+  test("a button with a line of its own is not taken", () => {
+    const chip = RULES.find(
+      (r) => r.name === `mp-pe-${SHOP}-row-prio-*-*`,
+    ) as (typeof RULES)[number];
+    const menu = `mp-pe-${SHOP}-row-prio-P1-menu`;
+    expect(
+      takes(chip, "project-epics", "view", { kind: "control", name: menu }),
+    ).toBe(false);
+  });
+});
 
 describe("the window's own buttons", () => {
   const own = RULES.filter((r) =>

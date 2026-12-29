@@ -73,18 +73,6 @@
   },
   {
     "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps the snippet) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "form",
-    "text": "\"mp-f-ok\" (The button that keeps a new Task, with a title) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
     "part": "chat",
     "text": "\"mp-c-qr-*\" (\"Reject\" under a question in the chat) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -1108,12 +1096,6 @@
     "part": "view decisions",
     "text": "a number in the page (decisions) with no expected value: \"Waiting on me\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "decisions",
-    "part": "form",
-    "text": "\"mp-f-ok\" (\"Record decision\" for a decision of the second machine, with own words) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "bugs",

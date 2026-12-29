@@ -165,6 +165,27 @@ export function ruleFor(
   );
 }
 
+/**
+ * Whether this line's press may go to this control: it is the control's line, or the control's line is its namesake.
+ * Lines of one name differ only in what is pressed before (the dialog a "mp-f-ok" stands in), so the first of them
+ * would otherwise have the button for all.
+ */
+export function takes(
+  rule: ButtonRule,
+  page: string,
+  part: string,
+  control: Control,
+): boolean {
+  const r = ruleFor(page, part, control);
+  return (
+    r !== undefined &&
+    r.page === rule.page &&
+    r.part === rule.part &&
+    r.name === rule.name &&
+    r.label === rule.label
+  );
+}
+
 /** The first control on these parts a step names. */
 export function findControl(
   parts: Part[],
