@@ -10,6 +10,9 @@
 // page costs. The machine's load is logged beside them. Both plan trees have all their branches open, the most rows they make.
 //   --mod   measures another build with this same script (main's, for the times before)
 //   --end   each page is also drawn scrolled to its middle and to its end, and pictured there
+//   --charts <n>  (task P30.SS2.SH2.T5) no pages: <n> times the look is switched away and back, the window is left quiet for
+//           10 s and pictured once, as the window check does it. A picture that still says "Reading" fails, and what the
+//           Dashboard and its frame did is written to trace-<n>.json.
 //   --load  that many busy programs run meanwhile (at most as many as there are processors)
 // Exit 1 when a draw was cut off or a page was never drawn.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -33,6 +36,7 @@ import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { brokenViews } from "./broken-view.ts";
+import { pictureReader } from "./window-check-read.ts";
 import { startCore } from "./dev-gate.ts";
 import { madeUpPlan, writeMadeUpProject } from "./made-up-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -49,6 +53,7 @@ const root = resolve(import.meta.dir, "..");
 const look = flag("look") ?? "standard";
 const WINDOWS = Number(flag("windows") ?? 3);
 const DWELL = Number(flag("dwell") ?? 2500);
+const CHARTS = Number(flag("charts") ?? 0);
 const LOAD = Math.min(availableParallelism(), Number(flag("load") ?? 0));
 const ENDS = process.argv.includes("--end");
 const from = resolve(flag("mod") ?? join(root, "mods", "fleet-view"));
@@ -203,7 +208,7 @@ function measured(dir: string): void {
     ],
     [
       "slowestMs: { ...DRAWS.slow }",
-      "slowestMs: { ...DRAWS.slow }, every: globalThis.__t3 ?? {}",
+      "slowestMs: { ...DRAWS.slow }, every: globalThis.__t3 ?? {}, trace: (globalThis.__t5 ?? []).slice(-200)",
     ],
     ["  if (text === DRAWS.said) return;\n", ""],
     [
@@ -211,6 +216,35 @@ function measured(dir: string): void {
       "cx.timer.every(1000, () => { sayDraws();",
     ],
   ]);
+  // What the Dashboard and its frame did, and when (--charts).
+  const t5 = (what: string) =>
+    `(globalThis.__t5 ??= []).push([Date.now() % 1000000, ${what}]);`;
+  if (CHARTS) {
+    change("dashboard.js", [
+      [
+        "  const unread = () => { if",
+        `  const unread = () => { ${t5('"unread", S.at, dashUnread(S.projects), SER.days ? SER.of : "no series", SER_RUN.on, host?.places.get("page")?.front ?? "no frame"')} if`,
+      ],
+      [
+        "  host.look(cx);\n  if (host.places",
+        `  host.look(cx);\n  ${t5('"draw", host.places.get("page")?.front ?? "no frame"')}\n  if (host.places`,
+      ],
+    ]);
+    change("drawpace.js", [
+      [
+        "  p.asked = now;\n",
+        `  p.asked = now;\n  if (p.frame) ${t5('"frame asked", Boolean(p.copies[i])')}\n`,
+      ],
+      [
+        "  p.asked = 0;\n  if (c.open) {",
+        `  p.asked = 0;\n  if (p.frame) ${t5('"frame drawn", c.open ? "cut" : c.ms')}\n  if (c.open) {`,
+      ],
+      [
+        "      const now = host.places.get(name);\n",
+        `      const now = host.places.get(name);\n      ${t5('"look", now?.front ?? "no frame"')}\n`,
+      ],
+    ]);
+  }
   change("artifacts.js", [
     [
       'open[x.id] ?? (x.level === "epic")',
@@ -455,7 +489,38 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
         windowsHide: true,
       }),
     );
-  for (const [name, cmd] of PAGES) {
+  const reader = CHARTS ? pictureReader(join(tree, "reader")) : undefined;
+  if (reader && "none" in reader) throw new Error(reader.none);
+  const layout = (name: string) =>
+    run(wins[0] as Win, ["do", "layout.switch", "--name", name]);
+  const mine = look === "standard" ? "fleet-view" : "fleet-view-lcars";
+  const other = look === "standard" ? "fleet-view-lcars" : "fleet-view";
+  for (let n = 1; n <= CHARTS && reader && !("none" in reader); n++) {
+    const w = wins[0] as Win;
+    await layout(other);
+    await sleep(3000);
+    await layout(mine);
+    await sleep(10_000);
+    const from = Date.now() % 1000000;
+    const file = join(out, `charts-${n}.png`);
+    await run(w, ["shot", file]);
+    const read = (await reader.read([file])).get(file);
+    const text = (read?.lines ?? []).map((l) => l.text).join(" | ");
+    const still = /Reading (the|what)/.exec(text)?.[0];
+    if (!read || still) failed++;
+    note(
+      `${!read || still ? "FAIL" : "PASS"} charts ${n}: ${read ? (still ? text.slice(text.indexOf(still), text.indexOf(still) + 60) : "the page is whole") : "the picture was not read"} (load ${loadavg()[0]?.toFixed(1)})`,
+    );
+    await sleep(1500);
+    writeFileSync(
+      join(out, `trace-${n}.json`),
+      JSON.stringify({
+        pictured: from,
+        ...(shared(w)["mp.drawCuts"] as object),
+      }),
+    );
+  }
+  for (const [name, cmd] of CHARTS ? [] : PAGES) {
     for (const c of cmd.split(" ; ")) await go(c);
     await frames(DWELL);
     await shot(name);
