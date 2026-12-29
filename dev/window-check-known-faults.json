@@ -536,12 +536,6 @@
   {
     "page": "project-tasks",
     "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "project-tasks",
-    "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -1039,12 +1033,6 @@
   },
   {
     "page": "shipslog",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "shipslog",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
     "task": "P30.SS2.SH1.T11"
@@ -1136,12 +1124,6 @@
   {
     "page": "machine",
     "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
-  },
-  {
-    "page": "machine",
-    "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"# GB / # GB\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -1206,28 +1188,10 @@
     "task": "P30.SS2.SH3.T1"
   },
   {
-    "page": "machine-services",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look)",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services",
-    "part": "view",
-    "text": "the page did not give the same answer when visited again (plain look, dark mode)",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
     "page": "machine-access",
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine-access",
-    "part": "view",
-    "text": "\"mp-vm-p-*\" (A project of the other machine) was pressed: nothing changed on the view",
-    "task": "P30.SS2.SH4.T15"
   },
   {
     "page": "spend",
@@ -1660,12 +1624,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-tasks@plain",
-    "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "project-tasks@plain",
@@ -2155,12 +2113,6 @@
   },
   {
     "page": "shipslog@plain",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "shipslog@plain",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
     "task": "P30.SS2.SH1.T11"
@@ -2252,12 +2204,6 @@
   {
     "page": "machine@plain",
     "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"# GB / # GB\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -2314,18 +2260,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine-services@plain",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services@plain",
-    "part": "view",
-    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "machine-access@plain",
@@ -2770,12 +2704,6 @@
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-tasks@dark",
-    "part": "view project/tasks",
-    "text": "the page (project/tasks) shows a dash for a value after 10 seconds: \"Backlog\", \"Review\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "project-tasks@dark",
@@ -3265,12 +3193,6 @@
   },
   {
     "page": "shipslog@dark",
-    "part": "header",
-    "text": "waiting on you, in the header: the window says 2, and fleetctl says 4",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "shipslog@dark",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
     "task": "P30.SS2.SH1.T11"
@@ -3362,12 +3284,6 @@
   {
     "page": "machine@dark",
     "part": "view vm/overview",
-    "text": "the page (vm/overview) shows a dash for a value after 10 seconds: \"Network\"",
-    "task": "P30.SS2.SH6.T1"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"# GB / # GB\"",
     "task": "P30.SS2.SH1.T11"
   },
@@ -3424,18 +3340,6 @@
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
     "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine-services@dark",
-    "part": "view vm/services",
-    "text": "Hosted on sample-mac: the window says 0, and the made-up fleet has 3",
-    "task": "P30.SS2.SH3.T1"
-  },
-  {
-    "page": "machine-services@dark",
-    "part": "view",
-    "text": "the page does not show what the made-up fleet has: \"sample-gateway\", \"sample-pc-link\"",
-    "task": "P30.SS2.SH3.T1"
   },
   {
     "page": "machine-access@dark",
