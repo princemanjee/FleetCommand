@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { stripBom } from "./paths.ts";
+import { tryLock } from "./publish-lock.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const MARKS_FILE = "mailbox.json";
@@ -69,12 +70,45 @@ export type MarkChange =
   | { kind: "snooze"; until: string }
   | { kind: "unsnooze" };
 
+/** How long a change waits for another writer's to end. */
+const LOCK_MS = 5000;
+
+/**
+ * Two machines' marks reach the home at the same moment: each read the file, and the second write dropped the
+ * first one's mark (task P30.SS2.SH3.T1). One writer at a time.
+ */
+function locked<T>(o: FleetHomeOptions, ms: number, run: () => T): T {
+  const file = join(getFleetHome(o), "mailbox.lock");
+  refuseRealWrite(file, "the real fleet home");
+  const until = Date.now() + ms;
+  let release = tryLock(file);
+  while (!release) {
+    if (Date.now() >= until) throw new Error("the mailbox marks are busy");
+    Bun.sleepSync(20);
+    release = tryLock(file);
+  }
+  try {
+    return run();
+  } finally {
+    release();
+  }
+}
+
 /** Apply one change to some ids and write the file whole (a temporary file renamed into place). */
 export function changeMarks(
   ids: string[],
   change: MarkChange,
-  o: FleetHomeOptions = {},
+  o: FleetHomeOptions & { lockMs?: number } = {},
   now = Date.now(),
+): MailboxMarks {
+  return locked(o, o.lockMs ?? LOCK_MS, () => write(ids, change, o, now));
+}
+
+function write(
+  ids: string[],
+  change: MarkChange,
+  o: FleetHomeOptions,
+  now: number,
 ): MailboxMarks {
   const m = readMarks(o, now);
   const done = new Set(m.done);

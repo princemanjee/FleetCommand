@@ -71,9 +71,11 @@ export function spendErrors(bad) {
 }
 // The body of the banner: the error fleetctl printed, which carries what to run.
 export const spendBannerText = (err) => String(err ?? "");
-export const spendBanner = (t, err) =>
+// "Spend cannot be read" only when no spend is shown (task P30.SS2.SH3.T1: it stood over ~$289 spent today).
+export const spendKicker = (st) => (st.panel || st.logs?.tokens ? "Some spend is not read" : "Spend cannot be read");
+export const spendBanner = (t, err, st = S) =>
   card(t, "mp-sp-err")
-    .child(cardHeader(t, spendErrorTitle(err), null, "Spend cannot be read"))
+    .child(cardHeader(t, spendErrorTitle(err), null, spendKicker(st)))
     .child(empty(t, spendBannerText(err)));
 // The big number of the total card: dollars, or the plain word for an empty day.
 export const spendTotalText = (panel) =>
@@ -215,6 +217,7 @@ function refresh(cx, S) {
     const bad = got.filter((g) => !g.ok);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.unreported = liveUsable() ? names.filter(usageMissing) : [];
+    S.outsidePending = !liveJoined() && ok.length > 0 && !S.outsideRaw;
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
     S.err = bad.length ? spendErrors(bad) : null;
@@ -233,6 +236,7 @@ function refresh(cx, S) {
     // At most OUTSIDE_EVERY ms old: read every 30 s it took the Dashboard over its fleetctl starts a minute (plan task 157).
     // From the copy the read costs nothing, and one made before a machine's usage was in stood for five minutes as "$0".
     S.outsideRaw = await outsideReports(ok.map((g) => g.fleet));
+    S.outsidePending = false;
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
     const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
@@ -413,7 +417,9 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
-export const spendTile = (st = S) => known(st, tileOf(st));
+export const spendTile = (st = S) => known(st, unfinished(st, tileOf(st)));
+// The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
+const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
 export const spendWeek = (st = S) => known(st, weekOf(st));
 export const spendMonth = (st = S) => known(st, monthOf(st));
 function tileOf(st) {
@@ -630,8 +636,8 @@ export function spendView(ws, t, cx) {
     .child(bar)
     .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
-    .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
-    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} UTC · through StarFleet Command`))
+    // One figure for today (task P30.SS2.SH3.T1): the strip above says it; this card is only the part through StarFleet Command.
+    .child(card(t, "mp-sp-total").child(cardHeader(t, "Through StarFleet Command today", null, `${p.day} UTC · part of "Spent today" above`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))

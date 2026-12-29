@@ -8,7 +8,8 @@ import { theme, exec, shared, setShared, spaces, panes, window as win } from "he
 import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
-import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
+import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, machineDegraded } from "./lib.js";
+import { isDegraded } from "./counts.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -316,6 +317,8 @@ export class Status {
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
     const offline = count.offline.map((m) => m.name);
+    // The Machines page's own rule (task P30.SS2.SH3.T1): every row marked Degraded, one not connected too.
+    count.degraded = count.list.filter((m) => isDegraded(machineDegraded(m) ?? m.degraded, vmHealth(m.unheard ? undefined : stats[m.name], m)[0]));
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });

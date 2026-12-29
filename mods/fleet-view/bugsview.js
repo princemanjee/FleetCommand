@@ -13,6 +13,7 @@ import {
  fleetLabel, liveJoined, liveUsable, liveBugsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { feedState, readState } from "./readstate.js";
+import { bugsSummary } from "./counts.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -181,8 +182,7 @@ export function openBugs() { setShared("mp.view", { kind: "bugs" }); showCenter(
 export function bugsHeader() {
   const means = emptyMeans();
   if (B.at && means && means !== "none") return { sub: means === "reading" ? "reading the list" : "not read" };
-  const open = B.rows.filter((b) => b.state !== "closed").length;
-  return { sub: B.at ? `${open} open · ${B.rows.length} reported${B.waits?.length ? ` · still reading ${B.waits.join(", ")}` : ""}` :"Report a bug; its Intake is made at once" };
+  return { sub: B.at ? `${bugsSummary(B.rows)}${B.waits?.length ? ` · still reading ${B.waits.join(", ")}` : ""}` :"Report a bug; its Intake is made at once" };
 }
 
 // Opens the fix Task of a bug: its project's Tasks tab with the Task's panel.

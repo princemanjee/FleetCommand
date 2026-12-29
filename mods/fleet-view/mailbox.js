@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, markIds, replyThread, provedForOwner } from "./counts.js";
+import { needsYouItems, waitsOnYou, waitsOnOwner,isPlanet, answeredLater, asksSomething, markIds, replyThread, provedForOwner, decisionsPart } from "./counts.js";
 import { oneLine } from "./answershape.js";
 import { asksForYes } from "./onechat.js";
 import { T } from "./tokens.js";
@@ -38,8 +38,30 @@ export async function readLocalState({ prime = true } = {}) {
   const text = await readTextFile(file()).catch(() => null);
   try {
     const o = text ? JSON.parse(text.replace(/^﻿/, "")) ?? {} : {};
-    return { text, done: o.done ?? [], notify: o.notify !== false, snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {} };
-  } catch { return { text, done: [], notify: true, snooze: {} }; }
+    return { text, done: o.done ?? [], notify: o.notify !== false, snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {}, unsent: o.unsent && typeof o.unsent === "object" ? o.unsent : {} };
+  } catch { return { text, done: [], notify: true, snooze: {}, unsent: {} }; }
+}
+/**
+ * The plan home's marks with this machine's marks it never got on top (`unsent`: { id: { flag, until } }), so a mark made
+ * while the home was away is not lost (task P30.SS2.SH3.T1: the owner answered two closed questions again).
+ */
+export function withUnsent({ done, snooze }, unsent) {
+  const d = new Set(done), s = { ...snooze };
+  for (const [id, { flag, until }] of Object.entries(unsent ?? {})) {
+    if (flag === "--done") d.add(id);
+    else if (flag === "--open") d.delete(id);
+    else if (flag === "--snooze") s[id] = until;
+    else delete s[id];
+  }
+  return { done: [...d], snooze: s };
+}
+// Sends the home what it never got; what it takes is no longer kept as unsent.
+async function sendUnsent(home, unsent) {
+  for (const [id, { flag, until }] of Object.entries(unsent ?? {})) {
+    const r = await fleetctlFor(home, ["mailbox", "mark", id, flag, ...(until ? [until] : [])], {}, 20000).catch(() => null);
+    if (!r?.ok) return; // still away: tried again at the next read
+    await changeFile((o) => { const u = { ...o.unsent }; if (u[id]?.flag === flag) delete u[id]; return { ...o, unsent: u }; });
+  }
 }
 // Task P10.SS1.SH1.T91: one set of done and snoozed marks for the fleet, kept in the plan home's mailbox.json. On
 // another machine they are read and written there (`fleetctl --fleet <home> mailbox marks|mark`); the bell stays
@@ -51,7 +73,9 @@ async function readState() {
   const r = await fleetctlFor(home, ["mailbox", "marks"], { json: true }, 20000).catch(() => null);
   const o = r?.ok && r.json && typeof r.json === "object" ? r.json : null;
   if (!o) return local;
-  return { ...local, done: Array.isArray(o.done) ? o.done : [], snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {}, home };
+  const merged = withUnsent({ done: Array.isArray(o.done) ? o.done : [], snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {} }, local.unsent);
+  sendUnsent(home, local.unsent).catch(() => {});
+  return { ...local, ...merged, home };
 }
 // Task P30.SS1.SH1.T13: the marks for a list read from the local copy: this machine's file, and the plan home's as last read.
 // The home is asked beside it, at most once a minute, and never waited for: the list draws with the store or the network gone.
@@ -63,7 +87,7 @@ export async function readMarksNow() {
   }
   const local = await readLocalState();
   const h = HOME_MARKS.last;
-  return h ? { ...local, done: [...new Set([...h.done, ...local.done])], snooze: { ...local.snooze, ...h.snooze } } : local;
+  return h ? { ...local, ...withUnsent({ done: [...new Set([...h.done, ...local.done])], snooze: { ...local.snooze, ...h.snooze } }, local.unsent) } : local;
 }
 // A mark made here goes to the plan home's file too (when it is another machine): true when it was kept there.
 async function markAtHome(ids, flag, until) {
@@ -72,14 +96,20 @@ async function markAtHome(ids, flag, until) {
   const kept = HOME_MARKS.last;
   if (kept && (flag === "--open" || flag === "--unsnooze")) { if (flag === "--open") kept.done = kept.done.filter((x) => !ids.includes(x)); else for (const x of ids) delete kept.snooze[x]; }
   const r = await fleetctlFor(home, ["mailbox", "mark", ...ids.map(String), flag, ...(until ? [until] : [])], {}, 20000).catch(() => null);
+  // Kept as unsent until the home takes it; a mark it takes now ends an older unsent one of the same id.
+  await changeFile((o) => {
+    const unsent = { ...o.unsent };
+    for (const id of ids.map(String)) { if (r?.ok) delete unsent[id]; else unsent[id] = { flag, ...(until ? { until } : {}) }; }
+    return { ...o, unsent };
+  });
   return Boolean(r?.ok);
 }
 // Read-modify-write with the snapshot check writeTextFile gives us (same as clipboard.js).
 async function changeFile(fn) {
   for (let i = 0; i < 3; i++) {
-    const { text, done, notify, snooze } = await readLocalState(); // this machine's file; the home's is marked apart
-    const next = fn({ done, notify, snooze });
-    const out = { done: [...next.done].slice(-3000), notify: next.notify, snooze: live(next.snooze) }; // expired snoozes dropped
+    const { text, done, notify, snooze, unsent } = await readLocalState(); // this machine's file; the home's is marked apart
+    const next = fn({ done, notify, snooze, unsent });
+    const out = { done: [...next.done].slice(-3000), notify: next.notify, snooze: live(next.snooze), ...(Object.keys(next.unsent ?? {}).length ? { unsent: next.unsent } : {}) }; // expired snoozes dropped
     try { await writeTextFile(file(), JSON.stringify(out, null, 2), text ?? null); return true; } catch {}
   }
   return false;
@@ -633,7 +663,7 @@ export function mailboxView(ws, t, cx) {
   const openN = countOf("open"), needsN = countOf("needs");
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
   if (S.at > 0 && !S.failed) publishCount(needsN);
-  const decN = shared("mp.decisions")?.old ? 0 : shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
+  const decN = decisionsPart(shared("mp.decisions")) ?? 0; // the other part of "Needs you": answered on the Decisions page
   const snoozedN = countOf("snoozed"), doneN = countOf("done");
   // A nought is said only of what was read: until then, and when the read failed, a dash and no "nothing" (task P30.SS2.SH4.T6).
   const read = S.at > 0 && !S.failed, count = (n) => (read || n ? n : "–");
