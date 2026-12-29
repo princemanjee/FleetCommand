@@ -860,6 +860,14 @@ function morePanel(t) {
         .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(170).truncate().text_size(T.text.xs).text_color(t.muted).child(f.why)))));
 }
+/** A press on the Ion Nebula with no blocked Task to list says so, once the plans are read; it did nothing (task P30.SS2.SH2.T1). */
+function noneBlocked(t, G, st, name) {
+  const [x0, y0] = ZONES.blocked.rect;
+  return h_flex().id("mp-map-blocked-none").absolute().left(Math.round(G.ox + x0 * G.iw + T.sp.md)).top(Math.round(Math.max(60, G.oy + y0 * G.ih + 40)))
+    .h(30).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.panel).bg(alpha(t.surface, "f2")).border_1().border_color(t.border).on_mouse_down("left", stopDown)
+    .child(div().text_size(T.text.xs).text_color(t.foreground).child(stateText(st, { what: "the Tasks", none: `Nothing is blocked${name ? ` in ${name}` : ""}` })))
+    .child(iconButton(t, "mp-map-blocked-x", "x", (_e, cx) => { S.blList = false; cx.notify(); }, "Close", { size: 18 }));
+}
 function blockedPanel(t, G, list) {
   const [x0, y0, x1] = ZONES.blocked.rect;
   const ROW = 24, HEAD = 30;
@@ -1155,6 +1163,7 @@ export function mapView(ws, t, cx) {
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
     .when(Boolean(assimOpen()), (e) => e.child(assimilationScreen(t, G, assimOpen())))
     .when(Boolean(S.blList) && blockedShown.length > 0, (e) => e.child(blockedPanel(t, G, blockedShown)))
+    .when(Boolean(S.blList) && blockedShown.length === 0, (e) => e.child(noneBlocked(t, G, zc.blockedLeast ? { is: "reading" } : fleetState(0), fpB?.name)))
     .child(legend(t))
     .when(Boolean(sel) && !S.drag?.moved, (e) => e.child(card(t, G, sel)))
     .when(Boolean(S.confirm), (e) => e.child(confirmBar(t)))

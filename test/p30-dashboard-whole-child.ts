@@ -15,7 +15,7 @@ import { fixtureExec } from "./screen-check-fixture.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
 type Mod = any;
-const { m } = await loadFleetView({
+const { m, modDir } = await loadFleetView({
   modDir: join(import.meta.dir, "..", "mods", "fleet-view"),
   appHome: mkdtempSync(join(tmpdir(), "t6-app-")),
   exec: fixtureExec([]),
@@ -197,10 +197,17 @@ ws.shortDraw = true;
 hostShared.set("mp.view", { kind: "dashboard" });
 page.dirty = true;
 let firstPlaces: ReturnType<typeof seen> | null = null;
+/** Whether the page says anything: its panels, or that it is reading. */
+const says = () => {
+  const s = seen();
+  return s.ids.includes("mp-dk") || s.text.some((x) => /^Reading/.test(x));
+};
+// A window nobody sees draws one frame and no other until a picture is taken: that frame must say something too.
+let emptyFrames = 0;
 await run(() => {
+  if (!says()) emptyFrames++;
   // The first frame with the places in it, whatever has a picture by then.
-  if (!firstPlaces && ws.parts?.places.get("page")?.front === 0)
-    firstPlaces = seen();
+  if (!firstPlaces && seen().ids.includes("mp-dk")) firstPlaces = seen();
 });
 const short = seen();
 const before = draws();
@@ -256,8 +263,57 @@ await run(() => {
 });
 const afterCuts = seen();
 
+// In a check's window the page's words are those of the panels on the picture: one drawn since then is still "reading".
+const W = (globalThis as Mod).__fvWords;
+const wasOn = W.on;
+W.on = true;
+ws.parts.view = ws;
+ws.parts.on = true;
+const own = { words: ["own"], els: [], marks: [] as string[] };
+W.parts.set(ws, own);
+const tile = ws.parts.places.get("tile0");
+for (const c of tile.copies) c.said = { words: ["the tile's words"] };
+const placeOf = held.get(tile.entity) as Held;
+const front = tile.front;
+tile.front = -1;
+drawOne(placeOf);
+const notShown = { words: [...own.words], marks: [...own.marks] };
+tile.front = front;
+const pace: Mod = await import(join(modDir, "drawpace.js"));
+pace.pageWords(ws.parts);
+const drawnSince = { words: [...own.words], marks: [...own.marks] };
+drawOne(placeOf);
+const shownNow = [...own.words];
+W.on = wasOn;
+W.parts.delete(ws);
+
+// The page is made anew and the look that should make its frame is lost: it says "Reading", and asks again after a second.
+ws.parts = {
+  name: "dashboard",
+  places: new Map(),
+  queue: new Set(),
+  on: false,
+  look: null,
+  looking: Date.now() + 3_600_000,
+};
+page.dirty = true;
+frame();
+const lostSays = says();
+for (let i = 0; i < 400 && !seen().ids.includes("mp-dk"); i++) {
+  await new Promise((r) => setTimeout(r, 10));
+  frame();
+  if (!says()) emptyFrames++;
+}
+const lostCame = seen().ids.includes("mp-dk");
+
 process.stdout.write(
   JSON.stringify({
+    notShown,
+    drawnSince,
+    shownNow,
+    emptyFrames,
+    lostSays,
+    lostCame,
     firstPlaces,
     short,
     before,

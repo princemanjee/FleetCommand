@@ -34,6 +34,7 @@ import {
   rowVerdict,
   SIDE_LIST,
   sameTwice,
+  sampleLogTimes,
   stoppedShort,
   tabsAgainstRows,
   totalsAgainstRows,
@@ -1230,5 +1231,22 @@ describe("window check: the report", () => {
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");
+  });
+});
+
+describe("the sample session logs", () => {
+  test("have an entry for today and each of the six days before, at any hour", () => {
+    for (const [h, m] of [
+      [0, 0],
+      [0, 14],
+      [1, 5],
+      [12, 0],
+      [23, 59],
+    ] as const) {
+      const now = new Date(2026, 11, 29, h, m);
+      const at = sampleLogTimes(now);
+      expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
+      expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
+    }
   });
 });

@@ -137,6 +137,13 @@ export const fmtDay = (d) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d ?? ""));
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
 };
+/** The gateway's days as a tile has room for: "23–29 Dec UTC", "28 Nov–4 Dec UTC". Both dates in full were cut off beside the chat. */
+export const utcSpan = (from, to) => {
+  const [a, b] = [from, to].map((d) => fmtDay(d).split(" "));
+  if (!a[0] || !b[0]) return `${from} to ${to} UTC`;
+  if (from === to) return `${b[0]} ${b[1]} UTC`;
+  return `${a[0]}${a[1] === b[1] ? "" : ` ${a[1]}`}–${b[0]} ${b[1]} UTC`;
+};
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
   r.tokens === 0 ? "No usage in the logs today"
@@ -437,7 +444,7 @@ function weekOf(st) {
     const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days", W, st.unread);
     if (both) return both;
     const n = p.week.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${utcSpan(p.week.since, p.week.until)} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (W && (st.err || p)) {
     const text = logSpendText(W);
@@ -455,7 +462,7 @@ function monthOf(st) {
     const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month", M, st.unread);
     if (both) return both;
     const n = p.month.total?.requests ?? 0;
-    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${utcSpan(p.month.since, p.month.until)} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
   if (M && (st.err || p)) {
     const text = logSpendText(M);
@@ -624,7 +631,7 @@ export function spendView(ws, t, cx) {
     .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
     .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
-    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
+    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} UTC · through StarFleet Command`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))

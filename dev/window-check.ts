@@ -82,6 +82,7 @@ import {
   SECONDS,
   SIDE_LIST,
   sameTwice,
+  sampleLogTimes,
   stoppedShort,
   type Truth,
   waitingValues,
@@ -1266,15 +1267,13 @@ local_allowed = false
     let mid = 0;
     for (const a of sample.agents.filter((x) => x.class === "claude-code")) {
       const lines: string[] = [];
-      for (let day = 6; day >= 0; day--) {
+      for (const at of sampleLogTimes(new Date())) {
         const share = Math.round(a.tokens / 7);
         lines.push(
           JSON.stringify({
             type: "assistant",
             cwd: shop,
-            timestamp: new Date(
-              Date.now() - day * 86_400_000 - 3_600_000,
-            ).toISOString(),
+            timestamp: at.toISOString(),
             message: {
               id: `sample-msg-${++mid}`,
               model: models[a.model] ?? a.model,
@@ -1771,12 +1770,7 @@ local_allowed = false
         const cutHere = () =>
           Object.entries(cuts()).some(
             ([k, n]) => k.startsWith("view") && n > (was[k] ?? 0),
-          ) ||
-          shot.parts.some(
-            (p) =>
-              p.part.startsWith("view") &&
-              (p.drawing || p.controls?.some((c) => c.name === "mp-dk-half")),
-          );
+          ) || shot.parts.some((p) => p.part.startsWith("view") && p.drawing);
         for (let t = 0; t < 3 && second >= LIMITS.complete && cutHere(); t++) {
           was = cuts();
           await sleep(11_000);
@@ -2394,6 +2388,7 @@ local_allowed = false
       ...(() => {
         type Totals = { requests?: number; cost_usd?: number };
         type Panel = {
+          day?: string;
           total?: Totals;
           week?: { total?: Totals } | null;
           month?: { total?: Totals } | null;
@@ -2412,6 +2407,8 @@ local_allowed = false
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),
+          // The UTC day the gateway counts: in the evening here it is tomorrow's.
+          routerDay: panels[0]?.day ?? "",
           routerToday: sum(day, "cost_usd").toFixed(2),
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
@@ -2653,12 +2650,6 @@ local_allowed = false
             { page, part: "view", name: "mp-pe-*-close" },
           ],
         ),
-        {
-          page: "dashboard",
-          part: "view",
-          name: "mp-dk-half",
-          label: "Show the top",
-        },
         { page: "dashboard", part: "view", name: "mp-dk-none-act" },
         { page: "dashboard", part: "view", name: "mp-dk-act-all" },
         { page: "machines", part: "view", name: "mp-mo-none-act" },
@@ -2807,6 +2798,13 @@ local_allowed = false
               if (step.note !== undefined)
                 note(`${id}: before ${name}: ${step.note}`);
               await sleep(step.wait === undefined ? 300 : step.wait * 1000);
+              // The Dashboard is drawn in parts, a picture or more after the press: the picture before the next press
+              // showed it as it was before this one.
+              if (id === "dashboard")
+                for (let n = 0; n < 4; n++) {
+                  await look();
+                  await sleep(200);
+                }
               continue;
             }
             if (rule.each && name === rule.name && found.length > 1) {

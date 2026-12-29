@@ -16,7 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
-  agentsText, planSlugOf,
+  agentsText, planSlugOf, setDemo,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -70,7 +70,7 @@ export const ACTIONS = [
   { cmd: "focus-chat", title: "Focus chat composer", icon: "messages", words: "chat message type", go: () => runNav("focus-chat") },
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
   { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => modOf("tour", () => import("./tour.js")).then((m) => m.startTour()) },
-  { cmd: "demo", title: () => (demo() ? "Turn demo off" : "Turn demo on"), icon: "flask", words: "demo sample data preview", go: () => setShared("mp.demo", !demo()) },
+  { cmd: "demo", title: () => (demo() ? "Turn demo off" : "Turn demo on"), icon: "flask", words: "demo sample data preview", go: () => setDemo(!demo()) },
   { cmd: "colors-none", title: "Bridge colours: None (default)", icon: "layout", words: "theme color colour appearance default reset", go: () => applyBridgeColour("none") },
   { cmd: "colors-nightdrive", title: "Bridge colours: Nightdrive", icon: "layout", words: "theme color colour appearance synthwave purple", go: () => applyBridgeColour("nightdrive") },
   { cmd: "colors-lcars", title: "Bridge colours: LCARS", icon: "layout", words: "theme color colour appearance starfleet amber orange", go: () => applyBridgeColour("lcars") },

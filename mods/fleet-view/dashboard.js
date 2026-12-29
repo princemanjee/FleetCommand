@@ -32,7 +32,7 @@ import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSinc
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
-import { newParts, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
+import { newParts, pageAt, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 import { limitPanel } from "./limitstext.js";
@@ -841,7 +841,7 @@ function tileList(t, G, X, cx) {
     { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
-    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
+    { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
     { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
@@ -1148,19 +1148,19 @@ export function dashboardView(ws, t, cx) {
   if (!S.at || dashUnread(S.projects)) return unread();
   const X = seriesNow(cx);
   if (!X || dashUnread(S.projects, X.of)) return unread();
-  S.greyFrom = 0;
   const cw = ws.contentW();
   if (here) {
+    S.greyFrom = 0;
     sample(G);
     const P = pageOf(t, cw, X, G), by = new Map(panels(P, cx).map(([name, , draw]) => [name, draw]));
     return layout(P, (name) => by.get(name)(cx));
   }
   const host = (ws.parts ??= newParts("dashboard"));
-  host.on = true;
   host.page = { t, cw };
   host.look = (cx) => lookAgain(host, cx);
   host.look(cx);
-  return partAt(host, "page", 900);
+  if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
+  return pageAt(host, "page", cx, () => greyLines(t, cx));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

@@ -337,6 +337,12 @@ export const UNDRAWN: [
   truth?: string,
 ][] = [
   [
+    "sidebar",
+    "mp-tr-fl:*:listerr",
+    "The line that says a list could not be read, there only when a read failed",
+    "Nothing: it is a message.",
+  ],
+  [
     "decisions",
     "mp-dec-pb-*",
     '"Open task" on a planned decision',
@@ -733,12 +739,6 @@ export const UNDRAWN: [
     "mp-map-more-x",
     "Close the list of more on the map",
     "The list is gone.",
-  ],
-  [
-    "mapview",
-    "mp-map-blocked-x",
-    "Hide the list of the blocked on the map",
-    "The list is gone; the objects stay.",
   ],
   [
     "mapview",

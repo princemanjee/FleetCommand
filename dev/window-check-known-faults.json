@@ -314,12 +314,6 @@
   {
     "page": "dashboard",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"# blocked · # in review · # backlog · read #\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
     "task": "P30.SS2.SH3.T3"
   },
@@ -388,12 +382,6 @@
     "part": "view project/overview",
     "text": "a number in the page (project/overview) with no expected value: \"#m #s\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#-#-# to #-#-# · # requests\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "project-overview",

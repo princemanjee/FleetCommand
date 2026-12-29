@@ -52,8 +52,31 @@ test("with the short draw on, every tile and panel is on the page and no link as
   expect(r.short.text.join("\n")).not.toMatch(/Show the (top|rest) of this/);
 });
 
+test("the line under Open tasks is its counts only, short enough for its tile", () => {
+  const line = r.short.text.find((x: string) => / in review · /.test(x));
+  expect(line).toMatch(/^\d+\+? blocked · \d+\+? in review · \d+\+? backlog$/);
+});
+
 test("a tile that has no picture yet has its place and its name", () => {
   expect(missing(r.firstPlaces, TILES)).toEqual([]);
+});
+
+// Task P30.SS2.SH2.T1: a hidden window stood on a wholly empty Dashboard, the draw before the page's frame was made.
+test("no frame of the page is empty: it says Reading until its panels have their places", () => {
+  expect(r.emptyFrames).toBe(0);
+  expect(r.lostSays).toBe(true);
+});
+
+test("a check reads the words of the panels on the picture, not of one drawn since", () => {
+  for (const s of [r.notShown, r.drawnSince]) {
+    expect(s.words).not.toContain("the tile's words");
+    expect(s.marks).toContain("skeleton");
+  }
+  expect(r.shownNow).toContain("the tile's words");
+});
+
+test("a frame that never came is asked for again", () => {
+  expect(r.lostCame).toBe(true);
 });
 
 test("a panel is drawn again only when what it shows changed", () => {

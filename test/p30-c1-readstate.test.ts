@@ -233,6 +233,22 @@ describe("the pages", () => {
       expect(draw()).toContain("Could not read the fleet: no list");
       expect(draw()).not.toMatch(/No agent/);
     });
+    it("a press on the Ion Nebula says that nothing is blocked, only once that is read", () => {
+      const now = Date.now();
+      Object.assign(g.__fvMap, none, { at: now, okAt: now, blList: true });
+      try {
+        lib.setLivePending(true);
+        expect(draw()).toContain("Reading the Tasks…");
+        expect(draw()).not.toContain("Nothing is blocked");
+        lib.setLivePending(false);
+        expect(draw()).toContain("Nothing is blocked");
+        g.__fvMap.blList = false;
+        expect(draw()).not.toContain("Nothing is blocked");
+      } finally {
+        lib.setLivePending(false);
+        g.__fvMap.blList = false;
+      }
+    });
     it("nor while the window's copy is on its way, though a draw came first", () => {
       Object.assign(g.__fvMap, none, { at: Date.now(), okAt: Date.now() });
       lib.setLivePending(true);
@@ -575,6 +591,8 @@ describe("the pages", () => {
     });
     it("the Dashboard's grey lines say what is read from the first moment", () => {
       const quiet = { ...cx, spawn: () => {}, notify: () => {} };
+      // While the store is waited for the page starts no read: one never run would stay "busy" for the files after this one.
+      lib.setLivePending(true);
       expect(said(() => dash.dashboardView({}, theme, quiet))).toContain(
         "Reading the projects…",
       );

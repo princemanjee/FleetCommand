@@ -214,6 +214,20 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+
+/**
+ * When each of the sample session logs' seven days was, the oldest first: an hour ago and the same time on the days before.
+ * In the first hour of a day that was yesterday, so the pages rightly said 0 tokens today: then it is the day's first moment.
+ */
+export function sampleLogTimes(now: Date): Date[] {
+  const first = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const last = new Date(Math.max(now.getTime() - 3_600_000, first.getTime()));
+  return [6, 5, 4, 3, 2, 1, 0].map((day) => {
+    const at = new Date(last);
+    at.setDate(at.getDate() - day);
+    return at;
+  });
+}
 /** The side list's widths, folded and open (mods/fleet-view/toolbar.js LEFT). */
 export const SIDE_LIST = { folded: 48, open: 268 };
 /** Whether the side list stands between its two widths: a slide that did not reach its end. */
@@ -651,7 +665,7 @@ export const READINGS: Reading[] = [
   },
   {
     what: "requests through the router in the last 7 days",
-    find: /^(?:\d{4}-\d\d-\d\d) to (?:\d{4}-\d\d-\d\d) · (\d+) requests?$/,
+    find: /^(?:\d{1,2}(?: [A-Z][a-z]{2})?–)?\d{1,2} [A-Z][a-z]{2} UTC · (\d+) requests?$/,
     truth: ["routerWeekRequests"],
   },
 ];
