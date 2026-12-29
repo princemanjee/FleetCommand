@@ -139,14 +139,15 @@ const REPORT_COLOR = { blocked: BAD, failed: BAD, "needs-decision": WARN, unknow
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
 const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
-  ["status", "Status", 210, false, (f) => f.statusRank, 0],
-  ["report", "Report", 220, false, (f) => (f.reported ? REPORT_RANK[f.reported] ?? 8 : 9), 0],
+  ["status", "Status", 150, false, (f) => f.statusRank, 0],
+  // Below 1090 there is no room for it beside the task (task P30.SS1.SH1.T70).
+  ["report", "Report", 210, false, (f) => (f.reported ? REPORT_RANK[f.reported] ?? 8 : 9), 1090],
   ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1420],
-  ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 1180],
+  ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
-  ["active", "Last active", 76, true, (f) => -(f.live?.status === "working" ? Date.now() : f.lastT), 1280],
-  ["tok7", "Tokens 7d", 72, true, (f) => -f.tok7, 1080],
-  ["machines", "Machines", 64, true, (f) => -f.machines.length, 1520],
+  ["active", "Last active", 76, true, (f) => -(f.live?.status === "working" ? Date.now() : f.lastT), 880],
+  ["tok7", "Tokens 7d", 72, true, (f) => -f.tok7, 680],
+  ["machines", "Machines", 64, true, (f) => -f.machines.length, 1120],
 ];
 const visibleCols = (W) => COLS.filter((c) => W >= c[5]);
 
@@ -393,7 +394,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
       case "report": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .when(Boolean(f.report), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(REPORT_COLOR[f.reported] ?? INFO)))
-        .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.report ? t.foreground : t.dim).child(f.report || "–"));
+        .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.report ? t.foreground : t.dim).child(f.report));
       case "engine": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(f.model ? `${f.engine} · ${f.model}` : f.engine);
       case "risk": return div().min_w(0).truncate().text_size(T.text.sm).text_color(f.risk === "balanced" ? t.muted : r[3]).child(r[1]);
       case "task": {
@@ -411,7 +412,7 @@ function row(ws, t, p, f, cols, on, toggle) {
     }
     return div();
   };
-  const tip = (c) => c[0] === "report" ? f.report || "No report" : c[0] === "task" ? (f.now ? f.now.text : f.task) :c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
+  const tip = (c) => c[0] === "report" ? f.report || null : c[0] === "status" ? f.status :c[0] === "task" ? (f.now ? f.now.text : f.task) :c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
     : c[0] === "machines" ? (f.machines.length ? f.machines.join(", ") : "No machines") : c[0] === "risk" ? r[2] : c[0] === "engine" ? `${f.engine}${f.model ? " · " + f.model : ""}` : null;
   const el = h_flex().id(`mp-agt-r-${id}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
     .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))

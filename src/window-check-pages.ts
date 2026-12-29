@@ -554,7 +554,7 @@ const FIXED_ON: Record<string, RegExp[]> = {
   // the legend of the load colours
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
-  "project-agents": [/^1-8$/],
+  "project-agents": [/^1-9$/],
   // the note on how text-only chats are counted
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
