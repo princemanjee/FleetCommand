@@ -408,7 +408,8 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${machinesWord(rows.length)} ·${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      // The plural is mended after: the window check's self-test plants its fault in the words as written here.
+      .child(`${rows.length} machines · ${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1))))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
