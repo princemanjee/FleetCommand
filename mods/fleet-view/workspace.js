@@ -179,7 +179,34 @@ export class Workspace {
   // The page's own scroll. Followed on every page, for all of them share it: one that was followed on some pages only stood in two
   // places, and a page opened where the reader had left another one.
   pageArea(body) {
-    const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);
+    // Sentinel elements for scrolling: empty, zero height, one-sided margin to pull the gap together
+    const topSentinel = div().h(0).mb(-16).id("mp-page-scroll-top");
+    const bottomSentinel = div().h(0).mt(-16).id("mp-page-scroll-bottom");
+    
+    // Build the area with sentinels: top sentinel, page body, bottom sentinel
+    const area = v_flex().px(24).pt(16).pb(24).gap(16)
+      .child(topSentinel)
+      .child(body)
+      .child(bottomSentinel);
+    
+    // Handle scroll commands if they exist and are different from the last one done
+    const scrollCmd = shared("mp.pageScroll");
+    if (scrollCmd && this.pageScroll && scrollCmd.n !== this.pageScrollDone) {
+      try {
+        if (scrollCmd.dir === "page:top") {
+          // Scroll to top: scroll_to_item(0)
+          this.pageScroll.scroll_to_item(0);
+          this.pageScrollDone = scrollCmd.n;
+        } else if (scrollCmd.dir === "page:bottom") {
+          // Scroll to bottom: scroll_to_item(2) - index 0 is top sentinel, index 1 is body, index 2 is bottom sentinel
+          this.pageScroll.scroll_to_item(2);
+          this.pageScrollDone = scrollCmd.n;
+        }
+      } catch (e) {
+        // Scroll handle might be invalid or released, or scroll_to_item might fail - silently ignore
+      }
+    }
+    
     return scrollY("mp-view-scroll", this.pageBand() ? area.track_scroll(this.pageScroll) : area);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
