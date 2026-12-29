@@ -13,13 +13,13 @@ import {
   ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, stopNote, stopNoteShown, fmRefresh,
   sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
-  agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
+  agentMachine, machineChip, agentTags, tagChips, modelName, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort, everyPageRead } from "./lib.js";
 import { readState, stateText as readText } from "./readstate.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
-import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
-import { KIND } from "./activityview.js";
+import { actCurrent, actTokens } from "./activity.js";
+import { KIND, isFirstMate, namesOfAgent, stepsOf, sessionModel, shownTags } from "./activityview.js";
 import { lastLineFrom } from "./counts.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
 import { openAgentPage } from "./toolbar.js";
@@ -42,22 +42,24 @@ const linkedTask = (p, a) => (a?.task != null ? taskWithId(p.tasks, a.task) : nu
 // One row of data per agent (everything the table shows and sorts by).
 export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   const cur = currentTask(p, a.name);
-  const now = live ? actCurrent(p.slug, a.name) : null;
-  const items = actItems(p.slug, a.name);
-  const lastEv = lastLineFrom(ws.events, a.name);
+  const names = namesOfAgent(a);
+  const now = live ? names.map((n) => actCurrent(p.slug, n)).find(Boolean) : null;
+  const items = stepsOf(p.slug, a);
+  // The newest thing known of it: a step in this computer's session logs, or a line it wrote.
+  const said = names.map((n) => lastLineFrom(ws.events, n)).filter(Boolean)
+    .map((e) => ({ t: new Date(e.ts).getTime() || 0, text: String(e.text ?? "").replace(/\s+/g, " ") }));
+  const last = [...said, ...(items[0] ? [{ t: items[0].t, text: items[0].l }] : [])].sort((x, y) => y.t - x.t)[0] ?? null;
   const linked = linkedTask(p, a), next = cur || linked ? null : nextTask(p, a.name);
-  const lastT = Math.max(items[0]?.t ?? 0, lastEv ? new Date(lastEv.ts).getTime() || 0 : 0);
+  const lastT = last?.t ?? 0;
   const tk = actTokens(p.slug, a.name);
   // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
   const tags = agentTags(a, live);
-  const sess = items.find((x) => x.s && x.s !== "hp");
-  const sessModel = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
   const tagModel = tags?.model && tags.model !== "default model" ? tags.model : "";
-  const model = tagModel || sessModel;
+  const model = tagModel || modelName(sessionModel(p.slug, a));
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
   return {
-    a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
+    a, live, cur, now: now && !now.done ? now : null, last, lastT, model, risk: riskOf(a),
     engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
     status: stateText(p, a, live), word: wordOf(p, a, live),
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
@@ -106,6 +108,11 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
   const all = !(a?.machines ?? []).length;
   const pm = arr(p?.machines);
   const ms = arr(allMachines);
+  // The First Mate commands every machine of the fleet, not only its spacedock's (ticket D2). Its terminal row names the one
+  // machine it runs on, which is no list of what it may use; a roster row's own list is.
+  if (isFirstMate(a)) {
+    return Object.fromEntries(ms.map((m) => [m.name, { on: Boolean(a.term) || all || a.machines.includes(m.name), sudo: arr(a.sudo).includes(m.name) }]));
+  }
   if (p?.loose) {
     const names = ms.map((m) => m.name);
     const runM = agentMachine(p, a, live);
@@ -373,7 +380,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead"))))
           .child(h_flex().gap(3).items_center().min_w(0).overflow_hidden()
             .child(machineChip(t, agentMachine(p, a, f.live)))
-            .child(tagChips(t, agentTags(a, f.live)))));
+            .child(tagChips(t, shownTags(p.slug, a, f.live)))));
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
@@ -441,7 +448,7 @@ export function agentsSummary(ws, t, p) {
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(f.p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16, f.p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(f.p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
+          .child(agentAvatar(t, f.a.name, f.live, 16, f.p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(f.p, f.a, f.live))).child(tagChips(t, shownTags(f.p.slug, f.a, f.live), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.p.slug}:${f.a.name}`, open: () => openAgentPage(f.p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: f.p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)

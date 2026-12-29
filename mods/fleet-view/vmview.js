@@ -10,8 +10,9 @@ import {
   fmtBytes, pct, hpCmd, installKey, grid, gridCols, sshAlias, OK, WARN, BAD, INFO, colorFor, agentAvatar, liveAgent,
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
-  agentMachine, machineChip, agentTags, tagChips, machineShort,
-  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
+  agentMachine, machineChip, tagChips, machineShort,
+  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, } from "./lib.js";
+import { isFirstMate, shownTags } from "./activityview.js";
 import { shared } from "herdr";
 import { machKey } from "./crew.js";
 import { moneyStrip } from "./spendview.js";
@@ -120,13 +121,37 @@ function strip(ws, t, id, cells) {
       .children(r.map((c, ci) => (ci > 0 ? c.border_l_1().border_color(t.border) : c)))));
 }
 
+/**
+ * Why a machine reads Degraded, or "": what the fleet says of it, else which of its figures is nearly full (ticket D2: two rows
+ * said Degraded and gave no reason). The limits are vmHealth's.
+ */
+export function degradedReason(st, m) {
+  const said = m ? machineDegraded(m) ?? m.degraded : null;
+  if (said) return said;
+  if (!st?.ok) return "";
+  return [["CPU", st.cpu, 90], ["memory", st.ram, 92], ["disk", st.disk, 92]].filter(([, v, max]) => v > max).map(([n, v]) => `${n} ${Math.round(v)}% full`).join(" · ");
+}
+
+/**
+ * Of a machine's agents, the ones that have not ended (ticket D2): running, asleep, on a machine not heard from, or sent out a
+ * moment ago. The First Mate is one, and it commands every machine.
+ */
+function livingAgents(rows, allProjects) {
+  if (demo()) return rows;
+  const crew = crewNow(allProjects);
+  const alive = new Set([...crew.running.flatMap((r) => [r.a, ...r.rows]), ...crew.asleep.map((r) => r.a), ...crew.away.flatMap((m) => m.rows.map((r) => r.a))]);
+  const out = rows.filter(({ a, p }) => !isFirstMate(a) && (alive.has(a) || a.starting || a.startReq?.state === "pending" || liveAgent(p, a.name)));
+  const mate = crew.running.find((r) => isFirstMate(r.a));
+  return mate ? [{ a: mate.a, p: mate.p }, ...out] : out;
+}
+
 // Projects and agents belonging to one machine, watchers left out (bug B11).
 export function machineScope(allProjects, m) {
   const attachable = arr(allProjects).filter((p) => !isWatcherProject(p));
   // A spacedock lives on its fleet's machine (this fleet's on this machine), besides those attached by hand.
   const attached = attachable.filter((p) => arr(p.machines).includes(m.name) || (!p.loose && !p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)));
   const projects = attached.filter((p) => !p.loose);
-  const agents = attached.flatMap((p) => arr(p.agents).filter((a) => !isWatcher(a) && (!arr(a.machines).length || arr(a.machines).includes(m.name))).map((a) => ({ a, p })));
+  const agents = livingAgents(attached.flatMap((p) => arr(p.agents).filter((a) => !isWatcher(a) && (!arr(a.machines).length || arr(a.machines).includes(m.name))).map((a) => ({ a, p }))), arr(allProjects));
   return { attachable, attached, projects, agents };
 }
 
@@ -202,10 +227,10 @@ export function vmView(ws, t, v, cx) {
           }))))
       .child(card(t, "mp-vm-agents").child(cardHeader(t, `Agents with access (${agents.length})`))
         .child(v_flex().px(12).pb(12)
-          .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", "No agent can use this machine.")))
+          .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", everyPageRead() ? "No agent can use this machine." : "Reading the agents…")))
           .children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-a-${i}`).h(T.h.rowDense).gap(8).items_center()
             .child(agentAvatar(t, a.name, liveAgent(p, a.name), 18))
-            .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, agentTags(a, liveAgent(p, a.name)), { compact: true })).child(div().flex_1())
+            .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name)), { compact: true })).child(div().flex_1())
             .when((a.sudo ?? []).includes(m.name), (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("sudo")))
             .child(div().text_size(T.text.xs).text_color(t.muted).child(p.loose ? "loose agent" : p.name))))));
   }
@@ -238,7 +263,7 @@ export function vmView(ws, t, v, cx) {
             .child(tile(p.name, { kind: "project", size: 16, color: p.color })).child(div().flex_1().text_size(T.text.sm).child(p.name)))))
         .child(div().px(12).child(section(t, "Agents with access", { count: agents.length })))
         .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center()
-          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, agentTags(a, liveAgent(p, a.name)), { compact: true }))
+          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name)), { compact: true }))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(p.loose ? "loose" : p.name)))))));
 }
 
@@ -301,7 +326,7 @@ export function machinesOverview(ws, t, cx) {
     // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
     const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
-    return { m, st, on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null, health: vmHealth(st, m), projects, lock: lockOf(m.name), working: workingOn(m, crew).length };
+    return { m, st, on: machineOnline(m, stats), degraded: degradedReason(st, m) || null, health: vmHealth(st, m), projects, lock: lockOf(m.name), working: workingOn(m, crew).length };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
   const q = MS.q;

@@ -16,13 +16,13 @@ import { pause,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, agentStopping, saidStopped, stoppingButton, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
+  agentMachine, machineChip, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
   liveUsable, liveNewest, cachedSpacedock, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, planSlugOf, isFirstMateSpace, everyPageRead, chatUnread, } from "./lib.js";
 import { readState, stateText as readText } from "./readstate.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
-import { vmView, machinesOverview, msInput } from "./vmview.js";
+import { vmView, machinesOverview, msInput, degradedReason } from "./vmview.js";
 import { servicesOverview } from "./servicesview.js";
 import { loadSecretRequests } from "./secretrequests.js";
 import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "./secrets.js";
@@ -46,7 +46,7 @@ import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
-import { usageCard as actUsageCard, KIND } from "./activityview.js";
+import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
@@ -844,10 +844,10 @@ export class Workspace {
     const ref = p.loose ? { kind: "loose", slug: p.slug, label: name } : { kind: "agent", slug: p.slug, name };
     // Editable access state (kept while the page is open; saved on every change). Loose agents: every machine
     // is listed; switching one on attaches it to the agent's own project.
-    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${this.machines.map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
+    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${machinesNow(this.machines).map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
     if (this.accessFor !== accessKey) {
       this.accessFor = accessKey;
-      this.agentAccess = agentMachineAccess(p, a, live, this.machines);
+      this.agentAccess = agentMachineAccess(p, a, live, machinesNow(this.machines));
     }
     // A scripted switch flip (palette access-flip:<spacedock>/<agent>/<machine>[/sudo]) runs once, as a click does.
     // cx comes from projectView (render); without it the flip waits for a render that has one.
@@ -924,7 +924,7 @@ export class Workspace {
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
           .child(h_flex().min_w(0).gap(T.sp.sm).items_center()
             .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
-            .child(tagChips(t, agentTags(a, live), { size: T.text.sm }))
+            .child(tagChips(t, shownTags(p.slug, a, live), { size: T.text.sm }))
             .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`${f.engine}${a.role ? " · " + a.role : ""}`))
             .child(badge))))
       .child(actions);
@@ -958,7 +958,7 @@ export class Workspace {
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
       cell("mp-ag-p-model", "Model", f.model || f.engine, `${f.engine}${f.model ? " · " + f.model : ""}`),
-      cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${!p.loose && f.allMachines ? " (all)" : ""}` : "None",
+      cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
       cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "–" : "…",
         tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokRead ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
@@ -1001,13 +1001,14 @@ export class Workspace {
         .child(div().flex_none().w(120).child(meter(t, f.cur.progress ?? 0, null, 4)))
         .child(div().flex_none().w(36).text_right().text_size(T.text.xs).text_color(t.muted).child(`${f.cur.progress ?? 0}%`))
       : h_flex().w_full().h(T.h.rowTall).px(T.pad.card).items_center().text_size(T.text.sm).text_color(t.dim)
-        .child(p.loose ? (live ? "Talking with you in the chat." : agentsRead() ? `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.` : READING_AGENT)
-          : live ? f.task || agentNoTask(p, a) : agentsRead() ? `${stateText(p, { ...f.a, name }, live)} · no task in progress.` : READING_AGENT);
+        .child(isFirstMate(a) && live ? "The First Mate takes its orders from you and works no Task."
+          : p.loose ? (live ? "Talking with you in the chat." : agentsRead() ? `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.` : READING_AGENT)
+            : live ? f.task || agentNoTask(p, a) : agentsRead() ? `${stateText(p, { ...f.a, name }, live)} · no task in progress.` : READING_AGENT);
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : agentWord(p, { ...f.a, name }, live)))
-      .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
+        .child(f.now ? f.now.text : f.last?.text ? `${agentWord(p, { ...f.a, name }, live)} · last: ${f.last.text}` : agentWord(p, { ...f.a, name }, live)))
+      .when(Boolean(f.now?.t ?? f.last?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now?.t ?? f.last.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
     return v_flex().w_full()
@@ -1038,10 +1039,13 @@ export class Workspace {
       const x = acc[n];
       const m = machines.find((y) => y.name === n);
       const [label, color] = vmHealth(stats[n], m);
+      const why = label === "Degraded" ? degradedReason(stats[n], m) : "";
       const sudoAvail = Boolean(m?.sudo);
       return h_flex().id(`mp-ag-acc-${i}`).h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center()
         .child(tile(n, { kind: "vm", size: 16, radius: 4 }))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(x.on ? t.foreground : t.muted).child(n))
+        .when(Boolean(why), (e) => e.child(h_flex().id(`mp-ag-acc-why-${i}`).flex_1().min_w(0).tooltip(why)
+          .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(WARN).child(why))))
         .child(h_flex().flex_none().w(110).gap(T.sp.sm).items_center().child(div().size(T.dot).rounded_full().bg(color)).child(div().text_size(T.text.xs).text_color(t.dim).child(label)))
         .child(h_flex().flex_none().w(52).justify_center()
           .child(switchEl(t, `mp-ag-acc-on-${i}`, x.on, (cx) => { x.on = !x.on; if (!x.on) x.sudo = false; save(cx); cx.notify(); })))
@@ -1052,9 +1056,11 @@ export class Workspace {
 
   // Recent activity: the agent's last 5 runs; "All runs" opens the project's Activity filtered to it.
   agentRuns(t, p, name) {
-    const runs = projectRuns(this, p, name);
+    // Either of the First Mate's names: its steps and its messages may carry different ones.
+    const names = namesOfAgent(p.agents.find((x) => x.name === name) ?? { name }).map((n) => n.toLowerCase());
+    const runs = projectRuns(this, p, null).filter((r) => (r.names ?? [r.a]).some((n) => names.includes(String(n).toLowerCase())));
     return v_flex().w_full()
-      .child(section(t, "Recent activity", { count: runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : null,
+      .child(section(t, "Recent activity", { count: runs.length > 5 ? `5 latest of ${runs.length} runs` : runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : null,
         right: runs.length ? h_flex().id("mp-ag-runs-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openProjectActivity(this, p.slug, { agent: name }); cx.notify(); })
           .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).child("All runs")).child(iconEl("chevron-right", t.accent, 11)) : null }))
       .child(card(t, "mp-ag-runs").p(T.sp.xs)

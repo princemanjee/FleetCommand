@@ -27,6 +27,7 @@ import { limitWindows, limitFigure } from "./limitstext.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
+import { isFirstMate, shownTags } from "./activityview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
@@ -214,8 +215,13 @@ export const herdrAgents = (projects, crewList = projects) => {
   try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
   for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
-  for (const r of crewNow(crewList).running) claimed.add(r.address);
-  return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
+  const running = crewNow(crewList).running;
+  for (const r of running) claimed.add(r.address);
+  // There is one First Mate (ticket D2): listed with the fleet's agents, the window's own entry of one on that machine is not
+  // listed again under its space. Its sub-agents, which sit in that space, stay.
+  const mates = new Set(running.filter((r) => isFirstMate(r.a)).map((r) => r.machine ?? ""));
+  const again = (a) => isFirstMate({ name: herdrLabel(a) }) && mates.has(String(a.address).includes("/") ? String(a.address).split("/")[0] : "");
+  return live.filter((a) => !claimed.has(a.address) && !again(a) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
 
@@ -511,7 +517,7 @@ export class Sidebar {
               key: `a:${p.slug}:${a.name}`, parent, level, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name, addr: la?.address ?? null,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${said} · on ${agentMachine(p, a, la) ?? "this computer"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${said} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
           };
           if (agOpen && q && agentHit.length) for (const a of agentHit) agentRow(a, 4, agKey);
@@ -608,7 +614,7 @@ export class Sidebar {
           rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel, addr: la?.address ?? null,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { if (!r.listed) return showAgentTerminal(p, a.name, la); openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
         }
       }
       // Started by hand: `fleetctl agent ls` does not list them, so they are in no count.
@@ -623,7 +629,7 @@ export class Sidebar {
         rows.push({ key: `ag:${p.slug}:${a.name}`, parent: "agp:*hand", level: 2, label: a.name, sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && (p.loose || v.agent === a.name),
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
       }
       const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
       const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));
