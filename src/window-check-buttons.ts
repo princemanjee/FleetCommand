@@ -2646,16 +2646,6 @@ const FRAME: ButtonRule[] = [
     {},
     { skip: UNDER_TOUR },
   ),
-  frame(
-    "sidebar",
-    "mp-tr-fl:*:listerr",
-    "The line that says a list could not be read",
-    "Nothing: it is a message.",
-    {},
-    {
-      skip: "it is there only when a read failed, and does nothing when pressed",
-    },
-  ),
   // ---- the notice
   frame(
     "toast",

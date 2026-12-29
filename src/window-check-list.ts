@@ -337,6 +337,12 @@ export const UNDRAWN: [
   truth?: string,
 ][] = [
   [
+    "sidebar",
+    "mp-tr-fl:*:listerr",
+    "The line that says a list could not be read, there only when a read failed",
+    "Nothing: it is a message.",
+  ],
+  [
     "decisions",
     "mp-dec-pb-*",
     '"Open task" on a planned decision',
