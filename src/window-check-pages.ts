@@ -426,7 +426,7 @@ export interface PlanRow {
  * (`plan:epic`), the Tasks under each item and how many of them are done (`tasks:P1`, `done:P1`), the Tasks in each
  * state (`status:doing`) and each Task's number (`ref:P1.SS1.SH1.T1`). A decision is kept as a Task of its own
  * ("P1.SS1.SH1.T2.D1"); the plan's pages count the Tasks of the work, so those are counted here, and the decisions
- * apart (`plan:decision`, `status:blocked+decisions`).
+ * apart (`plan:decision`).
  */
 export function planFacts(rows: PlanRow[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -462,11 +462,9 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
   ).length;
   for (const s of ["backlog", "todo", "doing", "review", "blocked", "done"])
     out[`status:${s}`] = tasks.filter((t) => t.status === s).length;
-  out["status:blocked+decisions"] = rows.filter(
-    (r) => r.level === "task" && r.status === "blocked",
-  ).length;
   out["priority:high+"] = tasks.filter(
-    (t) => t.priority === "high" || t.priority === "urgent",
+    (t) =>
+      t.status !== "done" && (t.priority === "high" || t.priority === "urgent"),
   ).length;
   for (const r of rows) {
     if (r.id === undefined) continue;
@@ -538,8 +536,21 @@ const SINCE = [
   "estimate · {spendSources} source",
 ];
 
+/** Where the plan and the rules name the live store's row. */
+const LIVE_STORE_WORDS = [
+  /\(epic P26\)/,
+  /^the live store runs on the Mac in Docker \(.*$/,
+];
+/** A network rate: a live reading of the computer the check runs on, so it has no true value to hold it against. */
+const RATE = String.raw`[\d.]+ [KMG]?B\/s`;
+
 /** Texts of the product that hold a digit, on one page (PageSpec.fixed), by the row's id. */
 const FIXED_ON: Record<string, RegExp[]> = {
+  machine: [
+    new RegExp(`^${RATE}$`),
+    new RegExp(`^↓ ${RATE}\\s+·\\s+↑ ${RATE}$`),
+  ],
+  "machine-services": LIVE_STORE_WORDS,
   // the legend of the load colours
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
@@ -548,8 +559,7 @@ const FIXED_ON: Record<string, RegExp[]> = {
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
-  // where the plan and the rules name the live store's row
-  services: [/\(epic P26\)/, /^the live store runs on the Mac in Docker \(.*$/],
+  services: LIVE_STORE_WORDS,
   // how often the figures of a machine are read, and the kind of a key in its file's name
   settings: [/^about every 30 s$/, /^every 15 s over SSH$/, /_ed25519\b/],
 };
@@ -794,17 +804,14 @@ const LINES: Record<string, string[][]> = {
     ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   "project-tasks": [
-    ["Blocked", "{status:blocked+decisions}", "Waiting"],
+    // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
+    ["Blocked", "{status:blocked}", "Waiting"],
     ["High+", "{priority:high+}"],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
     ["Review", "{status:review}"],
-    [
-      "Blocked",
-      "{status:blocked+decisions}",
-      "Decision: where should the empty email be caught?",
-    ],
+    ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
     ...SAMPLE_TASKS.map(([id, title]) => [

@@ -1274,11 +1274,26 @@ const HOLD_MS = 10 * 60 * 1000;
 export function holdAttach(slug, machine, on, now = Date.now()) {
   HELD.set(`${slug}\n${machine}`, { slug, machine, on, until: now + HOLD_MS });
 }
+// The same for a pause or a resume: the header went on saying "2 working" with Pause beside it.
+const STATUS = (globalThis.__fvStatusHeld ??= new Map()); // slug -> { status, until }
+export function holdStatus(slug, status, now = Date.now()) {
+  STATUS.set(slug, { status, until: now + HOLD_MS });
+}
+function withHeldStatus(list, copy, now) {
+  if (!STATUS.size) return list;
+  for (const [k, h] of STATUS) if (now > h.until) STATUS.delete(k);
+  return arr(list).map((p) => {
+    const h = STATUS.get(p?.slug);
+    if (!h) return p;
+    if (p.status === h.status) { if (copy) STATUS.delete(p.slug); return p; }
+    return { ...p, status: h.status };
+  });
+}
 /** `list` with what is held laid over it. `copy`: the list is the live copy's own, which ends a hold once it agrees. */
 export function withHeldAttach(list, copy = false, now = Date.now()) {
-  if (!HELD.size) return list;
+  if (!HELD.size) return withHeldStatus(list, copy, now);
   for (const [k, h] of HELD) if (now > h.until) HELD.delete(k);
-  return arr(list).map((p) => {
+  return withHeldStatus(list, copy, now).map((p) => {
     let machines = arr(p?.machines);
     for (const [k, h] of HELD) {
       if (h.slug !== p?.slug) continue;
