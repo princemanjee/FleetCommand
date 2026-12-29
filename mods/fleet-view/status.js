@@ -273,6 +273,7 @@ export class Status {
   }
 
   freshen(cx) {
+    if (!cx?.spawn) return;
     const s = this.newest();
     if (s && Date.now() - s.at <= FIGURES_OLD_MS) return;
     if (Date.now() - (this.localAt ?? 0) <= FIGURES_OLD_MS) return; // asked a moment ago: no ask at every drawing
