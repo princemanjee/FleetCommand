@@ -53,6 +53,22 @@ describe("the Dashboard cuts no words", () => {
     whole(drawn, sub);
   });
 
+  it("a machine's row keeps its name beside a long state", () => {
+    const state = "Not connected · its tunnel has been down since this morning";
+    const drawn = draw(() =>
+      dash.machineLine(
+        t,
+        { m: { name: "prince-rog", unheard: true }, on: false },
+        0,
+        state,
+      ),
+    );
+    whole(drawn, "prince-rog");
+    const name = drawn.find(([s]) => s === "prince-rog")?.[1];
+    // It never gives up its room to the state: the state wraps instead.
+    expect(name?.ops.map(([op]) => op)).toContain("flex_none");
+  });
+
   it("a row's agent name, project and line are whole", () => {
     const text = "The staging certificate ends on Friday. May I renew it?";
     const drawn = draw(() =>

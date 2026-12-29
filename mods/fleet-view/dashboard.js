@@ -1063,6 +1063,15 @@ function boardPanel(t, cw) {
     .child(head(t, "Board", `${total}${least} on the board · ${taskSets(S.projects).open}${least} open with backlog · ${S.projects.filter((p) => !p.loose).length} projects`))
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
+/** A machine's row: its name is always whole, and what is said of it wraps in the room left (task P30.SS2.SH3.T3). */
+export function machineLine(t, r, i, state) {
+  return h_flex().id(`mp-dk-mh-${i}`).min_h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
+    .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
+    .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
+    .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
+    .child(txt(T.text.xs, t.muted).flex_none().max_w(180).whitespace_normal().hover((s) => s.text_color(t.foreground)).child(r.m.label ?? r.m.name))
+    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_1().min_w(0).whitespace_normal().text_right().child(r.degraded ? `${state} · ${r.degraded}` : state));
+}
 function machinesPanel(t) {
   const stats = vmStats(), { list: M, online: up, degraded: weak } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
@@ -1074,12 +1083,7 @@ function machinesPanel(t) {
   const cells = rows.map((r) => ({ key: r.m.name, color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.degraded ? WARN : r.on === false ? BAD : null,
     tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"}${r.m.unjoined ? ` · ${NOT_JOINED}` : ""}`,
     onClick: () => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)) }));
-  const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
-    .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
-    .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
-    .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
-    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
-    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"));
+  const line = (r, i) => machineLine(t, r, i, r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking");
   return v_flex().gap(T.sp.md)
     .child(head(t, "Machines", M.length ? `${online}/${M.length} online${weak.length ? ` · ${weak.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
