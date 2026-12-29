@@ -1,0 +1,383 @@
+// Task P30.SS2.SH2.T8, part one: what fills the window's script heap. One hidden Herdr window (dev/proof-window.ts) over a
+// made-up fleet of the owner's size (dev/made-up-fleet.ts: about 2,900 plan items, 27 projects, 10 machines), its live store
+// in this program's memory (test/fake-live-store.ts), and a fleet home, a herdr-core and a window home that are throwaway
+// folders. Nothing of the owner's is read, sent to or shown.
+//
+//   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
+//       [--every 4000] [--mod <another copy's mods/fleet-view>]
+//
+// Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
+// state, its plan file is written again and the store gets the change and a log line, every --every ms), and reads the heap
+// all the while (dev/script-heap.ts): the least it held (what is live after the collector) and the most (the peak), apart.
+// A window nobody sees draws only when asked, so a frame is asked for every second, as an open window draws.
+// The trials run --rounds times in the same order: a cause counts only when the memory comes with it and not without it.
+// Results go to <out>/heap.txt as they come.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { writeJoin } from "../src/livestore-health.ts";
+import { planChanges } from "../src/livestore-keys.ts";
+import { desiredState } from "../src/livestore-rebuild.ts";
+import { Summaries } from "../src/livestore-summary.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { getVersion } from "../src/version.ts";
+import { FakeStore } from "../test/fake-live-store.ts";
+import { startCore } from "./dev-gate.ts";
+import { madeUpPlan, madeUpRecords, writeMadeUpProject } from "./made-up-fleet.ts";
+import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { type HeapReader, mib, openHeap } from "./script-heap.ts";
+
+const flag = (n: string): string | undefined => {
+  const i = process.argv.indexOf(`--${n}`);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+if (process.argv[2] === undefined || process.argv[2].startsWith("--"))
+  throw new Error("give an out folder");
+const out = resolve(process.argv[2]);
+mkdirSync(out, { recursive: true });
+const root = resolve(import.meta.dir, "..");
+const SECONDS = Number(flag("seconds") ?? 60);
+const ROUNDS = Number(flag("rounds") ?? 2);
+const EVERY = Number(flag("every") ?? 4000);
+const FAR = Number(flag("far") ?? 32);
+const HERE = "pc64";
+const AWAY = Array.from({ length: 9 }, (_, i) => `away${i + 1}`);
+const DOCK = "Harbour";
+const app = findHerdrApp({ includeDefault: true }) as string;
+const platform = process.platform as Platform;
+const hc = resolveProgram("hc", {
+  platform,
+  pathEnv: process.env.PATH ?? "",
+  isFile: fsIsFile(platform),
+}) as string;
+process.env.FLEETCTL_NO_ALERTS = "1";
+process.env.FLEETCTL_NO_ICON = "1";
+process.env.FLEETCTL_NO_ROSTER_SYNC = "1";
+
+const said: string[] = [];
+const note = (s: string) => {
+  said.push(s);
+  console.log(s);
+  writeFileSync(join(out, "heap.txt"), `${said.join("\n")}\n`);
+};
+
+// What a trial does: the page it stands on, and whether work goes on.
+const PAGES: Record<string, string> = {
+  dashboard: "go:dashboard",
+  plan: `go:project:local:${DOCK}@plan`,
+  epics: `go:project:local:${DOCK}@epics`,
+  tasks: `go:project:local:${DOCK}@tasks`,
+  overview: `go:project:local:${DOCK}@overview`,
+  agents: `go:project:local:${DOCK}@agents`,
+  artifacts: "go:artifacts",
+  map: "go:map",
+  decisions: "go:decisions",
+  projects: "projects-page",
+  "tasks-page": "tasks-page",
+  machines: "go:machines",
+  spend: "go:spend",
+};
+const TRIALS = (
+  flag("trials") ?? "idle,work,plan,plan-work,artifacts-work,map-work,tasks-page-work"
+).split(",");
+const trialOf = (t: string) => {
+  const work = t === "work" || t.endsWith("-work");
+  const page = t === "idle" || t === "work" ? "dashboard" : t.replace(/-work$/, "");
+  if (!PAGES[page]) throw new Error(`no such page: ${page}`);
+  return { page, work };
+};
+for (const t of TRIALS) trialOf(t);
+
+const tree = mkdtempSync(join(tmpdir(), "t8h-"));
+const home = join(tree, "home");
+const repo = join(tree, DOCK);
+const appHome = join(tree, "herdr");
+mkdirSync(join(home, "live-store"), { recursive: true });
+mkdirSync(repo);
+let env: Record<string, string | undefined> = {
+  ...process.env,
+  FLEET_HOME: home,
+  FLEET_OWNER_INPUTS_COPY_DIR: join(tree, "second-machine"),
+};
+process.env.FLEET_OWNER_INPUTS_COPY_DIR = env.FLEET_OWNER_INPUTS_COPY_DIR;
+
+const plan = madeUpPlan(DOCK, Number(flag("tasks") ?? 900));
+const store = new FakeStore();
+const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (req, srv) =>
+    srv.upgrade(req, { data: { s: store.connect() } })
+      ? undefined
+      : new Response("a store for a proof", { status: 400 }),
+  websocket: {
+    idleTimeout: 0,
+    open(ws) {
+      void (async () => {
+        let ready: Uint8Array[] = [];
+        for (;;) {
+          const b = await ws.data.s.read();
+          if (b === null) return;
+          ready.push(b);
+          if (ready.length > 1) continue;
+          setImmediate(() => {
+            ws.send(Buffer.concat(ready));
+            ready = [];
+          });
+        }
+      })();
+    },
+    message: (ws, m) =>
+      void ws.data.s.write(
+        typeof m === "string" ? m : new TextDecoder().decode(m),
+      ),
+    close: (ws) => ws.data.s.close(),
+  },
+});
+const put = (id: string, v: unknown) => {
+  const cut = id.indexOf("/");
+  store.put(id.slice(0, cut), id.slice(cut + 1), v);
+};
+const beat = () => {
+  for (const m of [HERE, ...AWAY])
+    put(`fleet/${m}._.machine`, {
+      reachable: true,
+      version: getVersion(),
+      os: "x",
+      watcher: { lastPassAt: new Date().toISOString() },
+    });
+};
+let items = plan.items.length;
+function fill(): void {
+  const { values, log } = desiredState(HERE, [{ name: DOCK, path: repo }]);
+  for (let i = 1; i <= 26; i++) {
+    const name = `Far${i}`;
+    const m = AWAY[i % AWAY.length] as string;
+    const p = madeUpPlan(name, FAR);
+    items += p.items.length;
+    values.set(`spacedocks/${m}.${name}.listing`, {
+      name,
+      path: `/far/away/${name}`,
+    });
+    for (const c of planChanges({ machine: m, spacedock: name }, null, p))
+      if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  }
+  const sums = new Summaries(() => Date.now());
+  for (const [id, v] of values) {
+    const cut = id.indexOf("/");
+    sums.note(id.slice(0, cut), id.slice(cut + 1), v);
+  }
+  for (const c of sums.changes())
+    if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  for (const [id, v] of values) {
+    const cut = id.indexOf("/");
+    const s = store.stream(id.slice(0, cut));
+    s.msgs.push({
+      seq: ++s.last,
+      subject: `$KV.${id.slice(0, cut)}.${id.slice(cut + 1)}`,
+      data: JSON.stringify(v),
+      del: false,
+    });
+  }
+  for (const [key, v] of log) store.log(key, v);
+  beat();
+  note(
+    `the store holds ${values.size} values and ${log.size} log lines; ${items} plan items in 27 projects on ${AWAY.length + 1} machines`,
+  );
+}
+
+// Work going on, as an agent's reports and the watcher make it: a Task changes state, its plan is written again, the store
+// gets the change and a log line.
+const records = madeUpRecords(plan);
+let worked = 0;
+function work(): void {
+  const tasks = plan.items.filter((x) => x.level === "task");
+  const before = structuredClone(plan);
+  const t = tasks[(worked * 37) % tasks.length] as Record<string, unknown>;
+  t.status = t.status === "doing" ? "review" : "doing";
+  t.updated = new Date().toISOString();
+  writeMadeUpPlanOnly();
+  for (const c of planChanges({ machine: HERE, spacedock: DOCK }, before, plan))
+    if (c.op === "put") store.put(c.bucket, c.key, c.value);
+  const r = records[worked % records.length] as Record<string, unknown>;
+  store.log(`${HERE}.${DOCK}.t8-${worked}`, {
+    ...r,
+    id: `t8-${worked}`,
+    ts: new Date().toISOString(),
+  });
+  worked++;
+}
+function writeMadeUpPlanOnly(): void {
+  writeFileSync(
+    join(repo, ".fleet", "ledger", "plan.json"),
+    JSON.stringify(plan),
+  );
+}
+
+let core: ReturnType<typeof startCore> | undefined;
+let beating: ReturnType<typeof setInterval> | undefined;
+let win: ProofWindow | undefined;
+let heap: HeapReader | undefined;
+let failed = 0;
+const wenv = () => ({ ...env, HERDR_APP_HOME: appHome });
+const run = (a: string[]) =>
+  Bun.spawn([app, ...a], {
+    env: wenv() as Record<string, string>,
+    stdout: "ignore",
+    stderr: "ignore",
+    windowsHide: true,
+    timeout: 30_000,
+  }).exited;
+async function stop() {
+  clearInterval(beating);
+  heap?.close();
+  try {
+    win?.close();
+  } catch {}
+  await sleep(500);
+  core?.stop();
+  void server.stop(true);
+  rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+}
+for (const sig of ["SIGINT", "SIGTERM"] as const)
+  process.on(sig, () => void stop().then(() => process.exit(2)));
+const alive = () => {
+  try {
+    process.kill(win?.pid as number, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Stands on `page` for `seconds`, working or not; the heap's least and most and where it ended. */
+async function trial(name: string, seconds: number) {
+  const { page, work: busy } = trialOf(name);
+  await run(["do", `fleet-view.${PAGES[page]}`]);
+  const until = Date.now() + seconds * 1000;
+  let least = Number.POSITIVE_INFINITY;
+  let most = 0;
+  let last = Number.NaN;
+  let nextWork = Date.now();
+  let nextFrame = Date.now();
+  while (Date.now() < until && alive()) {
+    if (busy && Date.now() >= nextWork) {
+      work();
+      nextWork += EVERY;
+    }
+    if (Date.now() >= nextFrame) {
+      void run(["shot", join(appHome, "f.png")]);
+      nextFrame += 1000;
+    }
+    heap ??= openHeap(win?.pid as number);
+    last = heap.bytes();
+    if (!Number.isNaN(last)) {
+      if (last < least) least = last;
+      if (last > most) most = last;
+    }
+    await sleep(20);
+  }
+  const told = Number.isFinite(least);
+  note(
+    `${name.padEnd(18)} least ${told ? mib(least) : "unknown"}, most ${told ? mib(most) : "unknown"}, at the end ${Number.isNaN(last) ? `unknown (${heap?.why()})` : mib(last)}${alive() ? "" : "; THE WINDOW ENDED"}`,
+  );
+  if (!alive()) throw new Error(`the window ended in ${name}`);
+}
+
+try {
+  writeJoin(home, {
+    machine: HERE,
+    hub: AWAY[0] as string,
+    host: "127.0.0.1",
+    tcpPort: 1,
+    wsPort: server.port as number,
+    joinedAt: new Date().toISOString(),
+  });
+  spawnSync("git", ["init", "-q"], { cwd: repo, windowsHide: true });
+  spawnSync(
+    "git",
+    "-c user.name=proof -c user.email=proof@example.invalid commit -q --allow-empty -m init".split(
+      " ",
+    ),
+    { cwd: repo, windowsHide: true },
+  );
+  const made = spawnSync(
+    process.execPath,
+    [join(root, "src", "cli.ts"), "commission", "."],
+    { cwd: repo, encoding: "utf8", env, windowsHide: true },
+  );
+  if (made.status !== 0)
+    throw new Error(`commission: ${made.stdout}${made.stderr}`);
+  writeMadeUpProject(repo, plan);
+  core = startCore(hc, home);
+  env = { ...env, ...core.env, HERDR_APP_PATH: app, FLEET_HOME: home };
+  fill();
+  beating = setInterval(beat, 3000);
+  const words: string[] = [];
+  const code = runInstallCommand(["ui"], {
+    out: (l) => words.push(l),
+    err: (l) => words.push(l),
+    herdrHome: appHome,
+    env: wenv(),
+    srcDir: join(root, "src"),
+    execPath: process.execPath,
+    ask: () => false,
+  });
+  if (code !== 0) throw new Error(`install ui: ${words.join("\n")}`);
+  const mod = join(appHome, "mods", "fleet-view");
+  const other = flag("mod");
+  if (other) cpSync(resolve(other), mod, { recursive: true, force: true });
+  const standIn = join(tree, "fleetctl.ts");
+  writeFileSync(
+    standIn,
+    `import { spawnSync } from "node:child_process";
+const a = process.argv.slice(2);
+if (a.includes("secret") && a.includes("get")) console.log("made-up");
+else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src", "cli.ts"))}, ...a], { stdio: "inherit", windowsHide: true }).status ?? 1);
+`,
+  );
+  writeFileSync(
+    join(mod, "fleetctl.json"),
+    JSON.stringify({ command: process.execPath, args: [standIn] }),
+  );
+  writeFileSync(
+    join(appHome, "shared.json"),
+    JSON.stringify({
+      "frame.welcomed": "finished",
+      "mp.project": `local:${DOCK}`,
+      layout: "fleet-view",
+    }),
+  );
+  writeFileSync(
+    join(appHome, "window.json"),
+    JSON.stringify({ state: "windowed", bounds: [0, 0, 2000, 1300] }),
+  );
+  win = openProofWindow({
+    app,
+    env: wenv(),
+    appHome,
+    name: `fc-t8-heap-${process.pid}`,
+  });
+  for (let i = 0; (await run(["status"])) !== 0; i++) {
+    if (i > 200) throw new Error("the window does not answer");
+    await sleep(150);
+  }
+  note(`window ${win.pid}; trials of ${SECONDS} s, ${ROUNDS} rounds: ${TRIALS.join(", ")}`);
+  await trial("idle", Number(flag("settle") ?? 60)).catch((e) => {
+    throw e;
+  });
+  note("(the first trial above is the opening)");
+  for (let r = 1; r <= ROUNDS; r++) {
+    note(`round ${r}`);
+    for (const t of TRIALS) await trial(t, SECONDS);
+  }
+} catch (e) {
+  failed++;
+  note(`ERROR ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+} finally {
+  await stop();
+}
+process.exit(failed ? 1 : 0);
