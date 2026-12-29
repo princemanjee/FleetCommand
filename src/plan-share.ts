@@ -73,6 +73,7 @@ import {
 import {
   type Plan,
   PlanError,
+  type PlanItem,
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
@@ -361,11 +362,22 @@ function withLocalEdits(
       if (m === undefined || m.level !== i.level || other(i.id)) return i;
       const out = withNewerEdits(i, m);
       const mark = laterMark(out.authorized, m.authorized);
-      return stable(mark) === stable(out.authorized)
-        ? out
-        : { ...out, authorized: mark };
+      return withLaterGo(
+        stable(mark) === stable(out.authorized)
+          ? out
+          : { ...out, authorized: mark },
+        m.go,
+      );
     }),
   };
+}
+
+/** `i` with the later of its own press of Start work and `go` (task P30.SS2.SH1.T18). */
+function withLaterGo(i: PlanItem, go: PlanItem["go"]): PlanItem {
+  const later = laterMark(i.go, go);
+  return later === undefined || stable(later) === stable(i.go)
+    ? i
+    : { ...i, go: later };
 }
 
 export function thisMachine(): string {
@@ -467,7 +479,21 @@ export function incoming(
     shared,
     { ...opts, oursName: "this machine", theirsName: "the shared plan" },
   );
-  const plan = stripConflicts(merge.plan);
+  const merged = stripConflicts(merge.plan);
+  // Where both copies changed a press of Start work, the later one stands, as for a Task's own mark.
+  const presses = new Map(
+    [...local.items, ...shared.items].flatMap((i) =>
+      i.go === undefined ? [] : [[i.id, [] as PlanItem["go"][]] as const],
+    ),
+  );
+  for (const i of [...local.items, ...shared.items])
+    presses.get(i.id)?.push(i.go);
+  const plan: Plan = {
+    ...merged,
+    items: merged.items.map((i) =>
+      (presses.get(i.id) ?? []).reduce(withLaterGo, i),
+    ),
+  };
   const problems = validatePlan(plan);
   if (problems.length > 0)
     throw new PlanError(

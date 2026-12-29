@@ -1,0 +1,272 @@
+// Task P30.SS2.SH1.T18: one press of Start work is enough. A Task added after the press has the go, a machine named by its
+// system is placed, a Task that lacks its file list is told again and named with its waiting time, and a Task can be
+// withdrawn.
+import { afterEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import {
+  makeStandinFleet,
+  ownerCharter,
+  type StandinFleet,
+} from "../scripts/director-standin.ts";
+import { runDirectorPass } from "../src/director.ts";
+import { addHold } from "../src/hold.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
+import {
+  addItem,
+  authorizeItems,
+  findItem,
+  type PlanItem,
+  requirePlan,
+  setItem,
+  updatePlan,
+  validatePlan,
+} from "../src/plan-store.ts";
+import { waitingLines } from "../src/stuck.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+
+const OFF = ownerCharter().replace("start = true", "start = false");
+const READY = (file: string) =>
+  `Build it. Try it: 1. Look at it.\nFiles: ${file}`;
+
+let fleet: StandinFleet | undefined;
+afterEach(() => {
+  fleet?.cleanup();
+  fleet = undefined;
+});
+
+async function off(n = 1): Promise<StandinFleet> {
+  fleet = await makeStandinFleet({ tasks: n, charter: OFF, prepared: false });
+  for (let i = 1; i <= n; i++)
+    await setItem(fleet.repo, `T${i}`, { desc: READY(`src/t${i}.ts`) });
+  return fleet;
+}
+const item = (f: StandinFleet, id: string): PlanItem =>
+  findItem(requirePlan(f.repo), id);
+const started = (f: StandinFleet) => f.starts.map((s) => s.start.task.id);
+const add = (f: StandinFleet, id: string, more: Record<string, unknown> = {}) =>
+  addItem(f.repo, {
+    level: "task",
+    id,
+    parent: "SH1",
+    title: `Added ${id}`,
+    desc: READY(`src/${id}.ts`),
+    ...more,
+  });
+async function command(f: StandinFleet, args: string[], role?: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runPlanCommand("task", [...args, "--root", f.repo], {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    cwd: f.repo,
+    callerRole: async () => role,
+    env: {},
+  });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+describe("a Task added after the press", () => {
+  for (const top of ["P1", "SS1", "SH1"])
+    test(`has the go of ${top} by itself, and starts`, async () => {
+      const f = await off();
+      await authorizeItems(f.repo, top, true);
+      await add(f, "T9");
+      expect(item(f, "T9").authorized?.off).toBeUndefined();
+      expect(item(f, "T9").authorized?.at).toBeDefined();
+      await f.pass();
+      expect(started(f).sort()).toEqual(["T1", "T9"]);
+      expect(validatePlan(requirePlan(f.repo))).toEqual([]);
+    });
+
+  test("has none once the go is taken off, even with every Task at work", async () => {
+    const f = await off();
+    await authorizeItems(f.repo, "P1", true);
+    await f.pass();
+    await authorizeItems(f.repo, "P1", false);
+    await add(f, "T9");
+    expect(item(f, "T9").authorized).toBeUndefined();
+  });
+
+  test("gets it in the Director's pass when it came in without one, as from an older build", async () => {
+    const f = await off();
+    await authorizeItems(f.repo, "SH1", true);
+    await add(f, "T9");
+    await updatePlan(f.repo, {}, (current) => {
+      if (current === undefined) throw new Error("no plan");
+      // Under a Ship with no go for the write, as a plan carried in from elsewhere.
+      const items = current.items.map((i) => {
+        if (i.id === "T9") {
+          const { authorized: _, ...rest } = i;
+          return { ...rest, parent: "SH1" };
+        }
+        return i;
+      });
+      return { plan: { ...current, items }, result: null };
+    });
+    await f.pass();
+    expect(item(f, "T9").authorized?.at).toBeDefined();
+    expect(started(f)).toContain("T9");
+  });
+
+  test("a single Task taken back stays back", async () => {
+    const f = await off(2);
+    await authorizeItems(f.repo, "SH1", true);
+    await authorizeItems(f.repo, "T2", false);
+    await add(f, "T9");
+    expect(item(f, "T2").authorized?.off).toBe(true);
+  });
+
+  test("a done Task opened again needs a new press", async () => {
+    const f = await off();
+    await authorizeItems(f.repo, "SH1", true);
+    await setItem(f.repo, "T0", { status: "todo" });
+    expect(item(f, "T0").authorized?.off).toBe(true);
+  });
+});
+
+describe("a second press", () => {
+  test("changes nothing and says what each Task waits for", async () => {
+    const f = await off(2);
+    await setItem(f.repo, "T2", { after: ["T1"] });
+    await command(f, ["authorize", "SH1"]);
+    await f.pass();
+    const before = JSON.stringify(requirePlan(f.repo));
+    const r = await command(f, ["authorize", "SH1"]);
+    expect(r.code).toBe(0);
+    expect(JSON.stringify(requirePlan(f.repo))).toBe(before);
+    expect(r.out).toContain("no change");
+    expect(r.out).toContain('T2 "Stand-in task 2": waits for T1');
+  });
+});
+
+describe("a machine named by its system", () => {
+  for (const [word, names] of [
+    ["macos", ["mac"]],
+    ["windows", ["rog", "pc"]],
+  ] as const)
+    test(`${word} is a charter machine with that system`, async () => {
+      const f = await off();
+      f.deps.systemOf = async (core) =>
+        core === "windows" || core === "rog" ? "windows" : "macos";
+      await setItem(f.repo, "T1", { machine: word });
+      await authorizeItems(f.repo, "T1", true);
+      await f.pass();
+      expect(started(f)).toEqual(["T1"]);
+      expect(names as readonly string[]).toContain(
+        f.starts[0]?.start.machine as string,
+      );
+    });
+
+  test("a name that is neither is still unknown", async () => {
+    const f = await off();
+    await setItem(f.repo, "T1", { machine: "laptop" });
+    await authorizeItems(f.repo, "T1", true);
+    await f.pass();
+    expect(item(f, "T1").authorized?.waits).toContain(
+      "the charter does not name",
+    );
+  });
+});
+
+describe("a Task without its file list", () => {
+  test("is told again every 30 minutes and named with its waiting time", async () => {
+    const f = await off();
+    await setItem(f.repo, "T1", { desc: "Build it." });
+    await authorizeItems(f.repo, "T1", true);
+    const t0 = Date.now();
+    const pass = async (minutes: number) => {
+      f.deps.now = t0 + minutes * 60_000;
+      await runDirectorPass(f.runtime, f.deps);
+    };
+    const wakes = () => listPending(wakeQueuePaths(f.fleetHome)).length;
+    await pass(0);
+    await pass(29);
+    expect(wakes()).toBe(1);
+    await pass(31);
+    await pass(45);
+    expect(wakes()).toBe(2);
+    expect(item(f, "T1").authorized?.waits).toContain("waiting 30 min");
+    await pass(61);
+    expect(wakes()).toBe(3);
+    expect(item(f, "T1").authorized?.waits).toContain("waiting 1 h");
+    const lines = waitingLines(requirePlan(f.repo), t0 + 75 * 60_000);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('T1 "Stand-in task 1"');
+    expect(lines[0]).toContain("waiting 1 h 15 min");
+  });
+});
+
+describe("fleetctl task withdraw", () => {
+  test("closes the Task, keeps its branch, ends its open questions", async () => {
+    const f = await off(2);
+    execFileSync("git", ["branch", "fleet/T1"], { cwd: f.repo });
+    await updatePlan(f.repo, {}, (current) => {
+      if (current === undefined) throw new Error("no plan");
+      const r = addHold(current, {
+        origin: "T1",
+        prompt: "Which way?",
+        options: ["a", "b"],
+        reasons: "a is simpler",
+      });
+      return { plan: r.plan, result: null };
+    });
+    const r = await command(f, ["withdraw", "T1", "not wanted"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const t = item(f, "T1");
+    expect(t.status).toBe("done");
+    expect(t.withdrawn?.why).toBe("not wanted");
+    expect(t.accepted).toBeUndefined();
+    const holds = requirePlan(f.repo).items.filter(
+      (i) => i.hold?.origin === "T1",
+    );
+    expect(holds.map((h) => h.hold?.state)).toEqual(["answered"]);
+    expect(
+      execFileSync("git", ["branch", "--list", "fleet/T1"], {
+        cwd: f.repo,
+      }).toString(),
+    ).toContain("fleet/T1");
+    const again = await command(f, ["withdraw", "T1", "not wanted"]);
+    expect(again.out).toContain("no change");
+  });
+
+  test("an agent may not, a done Task is refused, and a reason is needed", async () => {
+    const f = await off();
+    expect((await command(f, ["withdraw", "T1", "x"], "commander")).code).toBe(
+      1,
+    );
+    expect((await command(f, ["withdraw", "T0", "x"])).err).toContain("done");
+    expect((await command(f, ["withdraw", "T1", " "])).code).toBe(1);
+  });
+
+  test("opened again it is no longer withdrawn", async () => {
+    const f = await off();
+    await command(f, ["withdraw", "T1", "no"]);
+    await setItem(f.repo, "T1", { status: "todo" });
+    expect(item(f, "T1").withdrawn).toBeUndefined();
+  });
+
+  test("no other write marks a Task withdrawn", async () => {
+    const f = await off();
+    await expect(
+      updatePlan(f.repo, {}, (current) => {
+        if (current === undefined) throw new Error("no plan");
+        return {
+          plan: {
+            ...current,
+            items: current.items.map((i) =>
+              i.id === "T1"
+                ? {
+                    ...i,
+                    status: "done" as const,
+                    withdrawn: { why: "x", at: new Date().toISOString() },
+                  }
+                : i,
+            ),
+          },
+          result: null,
+        };
+      }),
+    ).rejects.toThrow("task withdraw");
+  });
+});

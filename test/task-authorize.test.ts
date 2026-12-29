@@ -378,7 +378,7 @@ describe("the Director with start = false", () => {
     await f.pass();
     expect(started(f)).toEqual([]);
     expect(item(f, "T1").authorized?.waits).toBe(
-      "its file list and try-it steps; the First Mate was asked to add them",
+      "its file list and try-it steps; the First Mate was asked to add them (waiting under 30 min)",
     );
     const wakes = listPending(wakeQueuePaths(f.fleetHome));
     expect(wakes).toHaveLength(1);
