@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
@@ -388,6 +388,31 @@ function decisionRows(cx) {
   });
 }
 const blockedKey = ({ x, p }) => `${projectBase(p)}\t${x.id}`;
+/**
+ * Task P30.SS1.SH1.T70: a row for each Commander whose newest report (`term.report`, from `screen fleet`) says it
+ * is blocked or needs a decision, unless its Task or its question is already a row: a mailbox item, a Task blocked
+ * on the Decisions page, or a report with options, which is held there.
+ */
+export function reportNeeds(P, liveOf, mail, decided) {
+  const rows = [], seen = new Set();
+  const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
+  for (const p of P) for (const a of p.agents ?? []) {
+    const rep = a.term?.report;
+    if (!rep || (rep.state !== "blocked" && rep.state !== "needs-decision") || rep.held || once.get(a) !== p) continue;
+    const live = liveOf(p, a.name);
+    if (!live) continue;
+    const task = p.loose ? null : currentTask(p, a.name) ?? taskWithId(p.tasks, a.term.task);
+    const id = task?.id ?? a.term.task ?? a.name;
+    if (seen.has(id) || mail.some((it) => (it.kind === "task" ? task && it.taskId === task.id : it.slug === p.slug && it.from === a.name))) continue;
+    if (task && decided.some((d) => d.title === `Blocked: ${task.title}`)) continue;
+    seen.add(id);
+    const said = ["Reported " + rep.state, rep.line].filter(Boolean).join(" · ");
+    rows.push({ key: `r:${p.slug}:${a.name}`, reported: true, rank: rep.state === "blocked" ? 3 : 2, dot: rep.state === "blocked" ? BAD : WARN,
+      name: a.name, p, live, ts: rep.at ?? null, text: task ? `${said} · #${task.id} ${task.title}` : said, act: ["Jump", jump(p, a.name, live)] });
+  }
+  return rows;
+}
+
 export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, decided = S.decRows ?? []) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [];
@@ -412,6 +437,8 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
       approve: canApprove ? (cx) => approve(cx, it) : null,
       open: (cx) => startReply(cx, it) });
   }
+  const reports = reportNeeds(P, liveAgent, mail.filter((it) => !gone.has(it.id)), decided);
+  needs.push(...reports);
   // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a working agent was a row per spacedock.
   const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
   for (const p of P) {
@@ -421,7 +448,8 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
       if (!live) continue;
       const task = p.loose ? null : currentTask(p, a.name);
       if (live.status === "blocked") {
-        if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
+        // Its question, or its report (task P30.SS1.SH1.T70), is already a row.
+        if (asked.has(`${p.slug}\t${a.name}`) || reports.some((r) => r.name === a.name && r.p === p)) continue;
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
           text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
       }
@@ -670,7 +698,7 @@ const HIST = (globalThis.__fvDashHist ??= { working: [], needs: [], at: 0 });
 function sample(G) {
   if (Date.now() - HIST.at < 5000) return;
   HIST.at = Date.now();
-  for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter((r) => !r.waiting).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
+  for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter(inNumber).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
 }
 // Events per day for each project. One project checked out on two machines is two spacedocks with one name
 // (local:FleetCommand and prince-desktop:FleetCommand) and one colour; it is one series, so the legend names each
@@ -828,16 +856,18 @@ function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onC
 // counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
 // beside a list tab of 20).
 export function needsSub(needs) {
-  const counted = needs.filter((r) => !r.waiting);
+  const counted = needs.filter(inNumber);
   const n = (f) => counted.filter(f).length;
   const blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
   const dec = n((r) => r.decision);
-  const ask = counted.length - blk - rev - dec, wait = needs.length - counted.length;
-  return [dec && `${dec} decision${dec === 1 ? "" : "s"}`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, decisions";
+  const ask = counted.length - blk - rev - dec, rep = needs.filter((r) => r.reported).length, wait = needs.length - counted.length - rep;
+  return [dec && `${dec} decision${dec === 1 ? "" : "s"}`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, rep && `+${rep} reported`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, decisions";
 }
+// A row the sidebar's badge counts too: not an agent waiting in its terminal, and not a report (task P30.SS1.SH1.T70).
+const inNumber = (r) => !r.waiting && !r.reported;
 // The tile's number: the rows that wait, with the decisions counted as published, so an answer takes one off at once.
 function needsTotal(G) {
-  const mail = G.needs.filter((r) => !r.waiting && !r.decision).length;
+  const mail = G.needs.filter((r) => inNumber(r) && !r.decision).length;
   try { return mail + waitingCount(); } catch { return mail; }
 }
 // Null while a part was not read and nothing was found: "0" and "all clear" are said only of what was read (task P30.SS2.SH4.T6).
@@ -847,7 +877,7 @@ export const FIRST_STEP = "No project here yet. Start by adding the folder of a 
 // The list tab's number: the tile's count, and the waiting rows after a "+" (P8.SS1.SH1.T48).
 export function groupCount(g, rows) {
   if (g !== "needs") return String(rows.length);
-  const wait = rows.filter((r) => r.waiting).length;
+  const wait = rows.filter((r) => !inNumber(r)).length;
   return `${rows.length - wait}${wait ? ` +${wait}` : ""}`;
 }
 function blockedBy(list) {
@@ -891,6 +921,7 @@ function tileList(t, G, X, cx) {
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
   const least = plansPartNow() ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
+  const reported = needsMail.some((r) => r.reported); // listed with no number of its own: the line still names them
   const needsN = needsKnown(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   // 0 and "all landed" only after a read that worked (readstate.js, task P30.SS2.SH2.T1).
@@ -900,7 +931,7 @@ function tileList(t, G, X, cx) {
   return [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
@@ -1198,7 +1229,7 @@ function pageOf(t, cw, X, G = dashboardRows()) {
   S.whoW = leftW >= 640 ? 200 : 150;
   return { t, look: JSON.stringify(t), G, X, cw, wide, leftW, chartH: cw >= 1800 ? 220 : 170, small: cw >= 1800 ? 140 : 110, plus: plansPartNow(), known: Boolean(S.projects.length) || demo() };
 }
-const subLine = (G) => { const n = needsKnown(G), ready = G.ready.length; return `${n ? `${n} need${n === 1 ? "s" : ""} you` : n === null ? "What needs you is not read yet" : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`; };
+const subLine = (G) => { const n = needsKnown(G), ready = G.ready.length, rep = G.needs.filter((r) => r.reported).length; return `${n ? `${n} need${n === 1 ? "s" : ""} you${rep ? ` · +${rep} reported` : ""}` : rep ? `${rep} reported` : n === null ? "What needs you is not read yet" : "Nothing needs you"} ·${G.working.length} working${ready ? ` · ${ready} ready` : ""}`; };
 const askSig = () => { const sd = askProject(S.projects, A.slug, currentSlug()); return [A.pick, A.goal, A.busy, Boolean(liveHandle(A.input)), shared("mp.askFocus") ?? 0, sd && [sd.slug, sd.name, sd.fleet, fleetLabel(sd.fleet)], A.pick ? askProjects(S.projects).map((p) => [p.slug, p.name, fleetLabel(p.fleet)]) : 0]; };
 const moneySig = () => { const st = wholeSpend(); return [spendTile(st), spendWeek(st), spendMonth(st), spendSince(wholeHistory(), st)]; };
 function boardSig(P) {
