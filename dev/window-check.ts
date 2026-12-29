@@ -1199,7 +1199,7 @@ local_allowed = false
       // The team chat lists the owner's lines and the First Mate's; an agent's lines are in its own box.
       fc([
         "say",
-        "team",
+        "all",
         "When will the delivery date show on the order page?",
         "--from",
         "ty",
