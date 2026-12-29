@@ -210,7 +210,7 @@ export function templatesView(ws, t, cx) {
             .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_semibold().text_color(on ? t.accent : t.foreground).child(r.slug))
             .when(!r.ok, (e) => e.child(badge("check fails", BAD)))
             .child(badge(M.sourceWord(r.source), SOURCE_COLOR[r.source] ?? INFO)))
-          .child(div().text_size(T.text.xs).text_color(t.muted).truncate().child(`${r.rank} · ${r.class} · ${r.model} · ${r.effort}`));
+          .child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`${r.rank} · ${r.class} · ${r.model} · ${r.effort}`));
       })))
       : empty(t, "No templates."));
 

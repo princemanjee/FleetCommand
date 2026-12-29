@@ -902,12 +902,6 @@
   {
     "page": "templates",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"lieutenant · opencode · omniroute/local-coder · low\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "templates",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -1948,12 +1942,6 @@
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "templates@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"lieutenant · opencode · omniroute/local-coder · low\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "templates@plain",
