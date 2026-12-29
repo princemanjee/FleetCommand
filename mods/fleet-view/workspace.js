@@ -957,7 +957,7 @@ export class Workspace {
         }))
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
-      cell("mp-ag-p-model", "Model", f.model || f.engine, `${f.engine}${f.model ? " · " + f.model : ""}`),
+      cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
       cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokRead ? "–" : "…",

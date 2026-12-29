@@ -448,7 +448,7 @@ export function agentsSummary(ws, t, p) {
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(f.p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16, f.p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(f.p, f.a, f.live))).child(tagChips(t, shownTags(f.p.slug, f.a, f.live), { compact: true }))
+          .child(agentAvatar(t, f.a.name, f.live, 16, f.p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(f.p, f.a, f.live))).child(tagChips(t, shownTags(f.p.slug, f.a, f.live, true), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.p.slug}:${f.a.name}`, open: () => openAgentPage(f.p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: f.p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)

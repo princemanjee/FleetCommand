@@ -230,7 +230,7 @@ export function vmView(ws, t, v, cx) {
           .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", everyPageRead() ? "No agent can use this machine." : "Reading the agents…")))
           .children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-a-${i}`).h(T.h.rowDense).gap(8).items_center()
             .child(agentAvatar(t, a.name, liveAgent(p, a.name), 18))
-            .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name)), { compact: true })).child(div().flex_1())
+            .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true })).child(div().flex_1())
             .when((a.sudo ?? []).includes(m.name), (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("sudo")))
             .child(div().text_size(T.text.xs).text_color(t.muted).child(p.loose ? "loose agent" : p.name))))));
   }
@@ -263,7 +263,7 @@ export function vmView(ws, t, v, cx) {
             .child(tile(p.name, { kind: "project", size: 16, color: p.color })).child(div().flex_1().text_size(T.text.sm).child(p.name)))))
         .child(div().px(12).child(section(t, "Agents with access", { count: agents.length })))
         .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center()
-          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name)), { compact: true }))
+          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true }))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(p.loose ? "loose" : p.name)))))));
 }
 

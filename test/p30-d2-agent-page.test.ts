@@ -218,6 +218,14 @@ describe("a run's line", () => {
   });
 });
 
+describe("an agent whose model nothing records", () => {
+  const a = { name: "cmd-x", class: "claude-code" };
+  it("says so in full, and with one mark in a narrow row, so its name keeps its room", () => {
+    expect(views.shownTags(SLUG, a, null).model).toBe("model unknown");
+    expect(views.shownTags(SLUG, a, null, true).model).toBe("?");
+  });
+});
+
 describe("the side list", () => {
   it("does not list the First Mate a second time from the window's own agents", () => {
     setTerminalsList([mateTerm]);

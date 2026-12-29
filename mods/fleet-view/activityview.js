@@ -25,10 +25,11 @@ export function sessionModel(slug, a) {
   return namesOfAgent(a).flatMap((n) => Object.entries(actTokens(slug, n).models)).sort((x, y) => sum(y[1]) - sum(x[1]))[0]?.[0] ?? "";
 }
 /** An agent's harness and model chips (ticket D2): what its terminal records, else what its sessions ran, never "default". */
-export function shownTags(slug, a, live) {
+export function shownTags(slug, a, live, narrow = false) {
   const tags = agentTags(a, live);
   if (!tags || tags.model !== "default model") return tags;
-  return { ...tags, model: modelName(sessionModel(slug, a)) || "model unknown" };
+  // In a narrow row one mark: the words squeezed the agent's name down to a letter.
+  return { ...tags, model: modelName(sessionModel(slug, a)) || (narrow ? "?" : "model unknown") };
 }
 
 // kind -> [icon, color, name]
