@@ -2799,6 +2799,13 @@ local_allowed = false
               if (step.note !== undefined)
                 note(`${id}: before ${name}: ${step.note}`);
               await sleep(step.wait === undefined ? 300 : step.wait * 1000);
+              // The Dashboard is drawn in parts, a picture or more after the press: the picture before the next press
+              // showed it as it was before this one.
+              if (id === "dashboard")
+                for (let n = 0; n < 4; n++) {
+                  await look();
+                  await sleep(200);
+                }
               continue;
             }
             if (rule.each && name === rule.name && found.length > 1) {

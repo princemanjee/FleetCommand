@@ -4223,6 +4223,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
       { page: "map" },
     ],
     [
+      "mp-map-blocked-x",
+      "The × of the blocked Tasks, or of the line that nothing is blocked",
+      "The list, or the line, is gone.",
+      // A second press on the nebula would close what the first one opened.
+      [at("view", "Ion Nebula: task blocked*", { unless: "mp-map-blocked-x" })],
+    ],
+    [
       "mp-map-legend-x",
       "The × of the legend",
       "The legend is folded.",
