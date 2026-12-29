@@ -60,6 +60,20 @@ describe("page:top and page:bottom commands", () => {
 });
 
 describe("workspace pageArea scroll handling", () => {
+  it("leaves a command 5 s old or older alone, as in a new workspace after a look switch", () => {
+    const asked: number[] = [];
+    const ws = {
+      pageScroll: { scroll_to_item: (i: number) => asked.push(i) },
+      pageBand: () => null,
+    };
+    sharedStore.set("mp.pageScroll", {
+      dir: "page:bottom",
+      n: Date.now() - 5000,
+    });
+    workspace.Workspace.prototype.pageArea.call(ws, "body");
+    expect(asked).toEqual([]);
+  });
+
   it("asks for item 2 on page:bottom and 0 on page:top, once per n, between two ends with -16 margins", () => {
     const asked: number[] = [];
     const ws = {
@@ -74,11 +88,12 @@ describe("workspace pageArea scroll handling", () => {
         setRecordElements(false);
       }
     };
-    sharedStore.set("mp.pageScroll", { dir: "page:bottom", n: 1 });
+    const now = Date.now();
+    sharedStore.set("mp.pageScroll", { dir: "page:bottom", n: now - 1 });
     draw();
     draw();
     expect(asked).toEqual([2]);
-    sharedStore.set("mp.pageScroll", { dir: "page:top", n: 2 });
+    sharedStore.set("mp.pageScroll", { dir: "page:top", n: now });
     const drawn = draw();
     draw();
     expect(asked).toEqual([2, 0]);

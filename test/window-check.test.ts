@@ -1237,12 +1237,22 @@ describe("window check: the report", () => {
 });
 
 describe("the machine a run was made on", () => {
-  const parts = { system: "Windows 11 Pro", arch: "x64", cpu: "CPU ", cores: 16, bytes: 32 * 1024 ** 3 };
+  const parts = {
+    system: "Windows 11 Pro",
+    arch: "x64",
+    cpu: "CPU ",
+    cores: 16,
+    bytes: 32 * 1024 ** 3,
+  };
   test("names the fleet's own name for the computer when given one", () => {
-    expect(machineRunOn({ ...parts, fleetName: "rog" })).toBe("rog: Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+    expect(machineRunOn({ ...parts, fleetName: "rog" })).toBe(
+      "rog: Windows 11 Pro, x64, CPU, 16 cores, 32 GB",
+    );
   });
   test("is the kind and parts alone when no fleet name is given", () => {
-    expect(machineRunOn(parts)).toBe("Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+    expect(machineRunOn(parts)).toBe(
+      "Windows 11 Pro, x64, CPU, 16 cores, 32 GB",
+    );
   });
 });
 
@@ -1265,7 +1275,10 @@ describe("the Python the text reader tries", () => {
     ]);
   });
   test("without the app-data folder, or off Windows, nothing new is tried", () => {
-    expect(pythonsToTry("win32", undefined)).toEqual([["python"], ["py", "-3"]]);
+    expect(pythonsToTry("win32", undefined)).toEqual([
+      ["python"],
+      ["py", "-3"],
+    ]);
     expect(pythonsToTry("linux", "/x")).toEqual([["python3"]]);
   });
 });

@@ -195,7 +195,8 @@ export class Workspace {
     
     // Handle scroll commands if they exist and are different from the last one done
     const scrollCmd = shared("mp.pageScroll");
-    if (scrollCmd && this.pageScroll && scrollCmd.n !== this.pageScrollDone) {
+    // n is the command's time: a new workspace (after a look switch) has done none, and an old one is not run again.
+    if (scrollCmd && this.pageScroll && scrollCmd.n !== this.pageScrollDone && Date.now() - scrollCmd.n < 5000) {
       try {
         if (scrollCmd.dir === "page:top") {
           // Scroll to top: scroll_to_item(0)
