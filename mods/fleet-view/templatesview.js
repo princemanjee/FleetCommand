@@ -18,7 +18,7 @@ import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBui
 const S = (globalThis.__fvTemplates ??= {
   slug: null, root: "", fleet: "local", folderErr: "", rows: [], listErr: "", listAt: 0, busy: false,
   sel: null, show: null, showErr: "", showBusy: false, orig: null, draft: null,
-  scope: "project", saving: false, result: null, refusal: null, inputs: {}, ask: 0, first: null,
+  scope: "project", saving: false, result: null, refusal: null, inputs: {}, filled: {}, ask: 0, first: null,
 });
 
 const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
@@ -48,20 +48,28 @@ async function ensureInputs() {
   const makeLong = (k, placeholder) => { try { S.inputs[k] = longBoxState(liveHandle(S.inputs[k]), placeholder); } catch { S.ask = 0; } };
   makeLong("role", "What this agent does"); make("model", "Model"); makeLong("done", "What done means");
   make("skill", "Add a skill"); make("tool", "Add a tool"); make("why", "Why (goes in the Task)");
+  // Boxes made anew (a change of look releases the old ones) take the draft's texts (task P30.SS2.SH4.T16).
+  for (const k of TEXT_BOXES) if (!isFilled(k)) fillBox(k);
 }
 const val = (k) => { try { return String(S.inputs[k]?.value() ?? ""); } catch { return ""; } };
-const setVal = (k, v) => { try { S.inputs[k]?.set_value(v); } catch {} };
+const setVal = (k, v) => { try { S.inputs[k]?.set_value(v); return true; } catch { return false; } };
+
+const TEXT_BOXES = ["role", "model", "done"];
+const BOXES = [...TEXT_BOXES, "skill", "tool", "why"];
+// A box counts only once the draft's text was put in it: an empty new one is not the user's change.
+const isFilled = (k) => Boolean(liveHandle(S.inputs[k])) && S.filled?.[k] === S.inputs[k];
+const fillBox = (k) => { if (S.draft && S.inputs[k] && setVal(k, S.draft[k])) (S.filled ??= {})[k] = S.inputs[k]; };
 
 // The boxes hold role, model and done means; the draft takes them each draw and before a save.
 function syncDraft() {
   const d = S.draft;
-  if (!d || !S.inputs.role) return;
-  d.role = val("role"); d.model = val("model").trim(); d.done = val("done");
+  if (!d) return;
+  for (const k of TEXT_BOXES) if (isFilled(k)) d[k] = k === "model" ? val(k).trim() : val(k);
 }
 function fillInputs() {
-  const d = S.draft;
-  if (!d) return;
-  setVal("role", d.role); setVal("model", d.model); setVal("done", d.done); setVal("skill", ""); setVal("tool", ""); setVal("why", "");
+  if (!S.draft) return;
+  TEXT_BOXES.forEach(fillBox);
+  setVal("skill", ""); setVal("tool", ""); setVal("why", "");
 }
 
 export async function loadTemplates({ force = false } = {}) {
@@ -175,6 +183,8 @@ export function templatesView(ws, t, cx) {
   const slug = templatesProject();
   const stale = S.slug !== slug || !S.listAt || Date.now() - S.listAt > RELOAD_MS;
   if (stale && !S.busy) cx.spawn(async (cx) => { await loadTemplates(); cx.notify(); });
+  // The list is not due but the boxes are gone: make them again now. Only a box that came back asks for a drawing.
+  else if (!S.busy && S.draft && BOXES.some((k) => !liveHandle(S.inputs[k]))) cx.spawn(async (cx) => { await ensureInputs(); if (BOXES.some((k) => liveHandle(S.inputs[k]))) cx.notify(); });
   syncDraft();
 
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(S.listAt ? empty(t, "There is no project yet. Add one, and this page shows the templates it sees (its own copies and the built-in ones).") : div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 4)));
@@ -219,7 +229,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
   const label = (text) => div().w(110).flex_none().pt(T.sp.sm).text_size(T.text.sm).text_color(t.muted).child(text);
   const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text))
     .child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
-  const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
+  const inputEl = (k, w) => (liveHandle(S.inputs[k]) ?Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
     .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
@@ -228,7 +238,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
     .child(div().text_size(T.text.sm).text_color(color ?? (on ? t.foreground : t.muted)).child(text))
     .when(x, (e) => e.child(iconEl("x", t.dim, 10)));
   const wrap = (id, kids) => h_flex().id(id).flex_wrap().gap(T.sp.sm).items_center().children(kids);
-  const longEl = (k) => (S.inputs[k] ? longBox(t, S.inputs[k]) : div());
+  const longEl = (k) => (liveHandle(S.inputs[k]) ?longBox(t, S.inputs[k]) : div());
   const addRow = (k, id, onAdd) => h_flex().gap(T.sp.md).items_center().child(inputEl(k, 220)).child(button(t, id, "Add", (_e, cx) => { onAdd(cx); cx.notify(); }, { small: true, iconName: "plus" }));
   const adder = (k, field) => (cx) => { d[field] = M.withWord(d[field], val(k)); setVal(k, ""); };
 
