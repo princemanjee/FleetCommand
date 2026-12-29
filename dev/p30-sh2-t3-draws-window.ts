@@ -216,6 +216,30 @@ function measured(dir: string): void {
       "cx.timer.every(1000, () => { sayDraws();",
     ],
   ]);
+  // Which piece of a draw takes the time (task P30.SS2.SH2.T5): listed with the views, as "<view>: <piece>". A
+  // stopped draw says nothing, so the pieces are those of the draws that ended.
+  const from = "const t5 = Date.now();";
+  const took = (piece: string) =>
+    `((globalThis.__t3 ??= {})[${piece}] ??= []).push(Date.now() - t5);`;
+  change("sidebar.js", [
+    [
+      "const group = this.build(t, v, sec);",
+      `${from} const group = this.build(t, v, sec); ${took('"sidebar: build " + sec')}`,
+    ],
+    [
+      "const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))",
+      `${from} const made = rows.map((n) => this.row(t, n)); ${took('"sidebar: rows " + sec')}
+    const body = v_flex().pb(T.sp.md).children(made)`,
+    ],
+  ]);
+  change("workspace.js", [
+    ["    let body;\n", `    let body;\n    ${from}\n`],
+    [
+      "else body = this.projectView(t, v, cx);\n",
+      `else body = this.projectView(t, v, cx);\n    ${took('"view: body " + v.kind + (v.tab ? "/" + v.tab : "")')}\n`,
+    ],
+  ]);
+
   // What the Dashboard and its frame did, and when (--charts).
   const t5 = (what: string) =>
     `(globalThis.__t5 ??= []).push([Date.now() % 1000000, ${what}]);`;
