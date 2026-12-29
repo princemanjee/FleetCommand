@@ -487,21 +487,21 @@ function ghost(t, id, [label, fn]) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
 }
-function row(t, r, i) {
+export function row(t, r, i) {
   const k = `mp-dk-r-${r.key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const sel = S.sel === i, hot = S.hover === r.key || sel;
-  // A report is read whole, without hovering: its row grows with its line (task P30.SS1.SH1.T70).
-  const el = h_flex().id(k).when(!r.reported, (e) => e.h(T.h.row)).when(Boolean(r.reported), (e) => e.min_h(T.h.row).py(T.sp.xs)).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+  // Every text is read whole, without hovering: the row grows with its lines (tasks P30.SS1.SH1.T70, P30.SS2.SH3.T3).
+  const el = h_flex().id(k).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
     .bg(sel ? t.hover : clear).hover((s) => s.bg(t.hover))
     .on_hover((h, cx) => { const nk = h ? r.key : S.hover === r.key ? null : S.hover; if (nk !== S.hover) { S.hover = nk; cx.notify(); } })
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
-    .child(h_flex().flex_none().w(S.whoW).min_w(0).gap(T.sp.xs).items_center().overflow_hidden()
-      .child(div().flex_none().max_w(Math.round(S.whoW * 0.56)).truncate().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
+    .child(h_flex().flex_none().w(S.whoW).min_w(0).flex_wrap().gap(T.sp.xs).items_center()
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, agentTags((r.p.agents ?? []).find((x) => x.name === r.name), r.live), { compact: true })))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
-    .child(div().flex_1().min_w(0).when(!r.reported, (e) => e.truncate()).when(Boolean(r.reported), (e) => e.whitespace_normal()).text_size(T.text.sm).text_color(t.muted).child(r.text))
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
+    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
     .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
@@ -846,12 +846,12 @@ export function tilesPerRow(cw, n, gap = 12) {
   const fit = Math.max(1, Math.min(n, Math.floor((cw + gap) / (TILE_MIN + gap))));
   return Math.ceil(n / Math.ceil(n / fit));
 }
-function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
+export function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
   return v_flex().id(id).w_full().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
-    .child(txt(T.text.xs, t.muted).font_medium().truncate().child(lab))
+    .child(txt(T.text.xs, t.muted).font_medium().whitespace_normal().child(lab))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_medium().text_color(color ?? t.foreground).truncate().child(String(value)))
-    .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
+    .child(txt(T.text.xs, t.dim).min_h(T.lh.xs).whitespace_normal().child(sub ?? ""))
     .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 // The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
@@ -1193,11 +1193,11 @@ function waitPage(t, cw, cx, host = null) {
     ask: () => div().h(T.h.btn).overflow_hidden().child(by.size ? txt(T.text.sm, t.dim).px(T.sp.md).child("Reading the charts…") : greyLines(t, cx, { bars: 0, last })),
     money,
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
-    list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center()
+    list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
-      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).truncate().font_medium().child(String(r.name ?? "")))
-      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).truncate().child(`· ${r.who ?? ""}`))
-      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).truncate().child(String(r.text ?? "")))))
+      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
+      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`))
+      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).whitespace_normal().child(String(r.text ?? "")))))
       : txt(T.text.sm, t.dim).child("Reading what waits and what is at work…")),
   };
   const titles = { activity: ["Activity", P.chartH + 106], tokens: ["Tokens per day", P.small + 102], done: ["Tasks throughput", P.small + 102], board: ["Board", 366], side: ["Machines", 208] };

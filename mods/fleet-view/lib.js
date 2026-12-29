@@ -4871,7 +4871,7 @@ export function machineShort(m, os = hostOs(), here = hereNames()) {
     const own = here.filter((n) => n && !isGenericHere(n)), generic = here.filter(isGenericHere);
     return [...own, ...generic].map(knownMachine).find(Boolean) ?? thisMachineShort(os);
   }
-  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
+  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : String(m).split(/[-_.]/)[0]);
 }
 export function machineChip(t, m, size = 10) {
   const tag = machineShort(m);

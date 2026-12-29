@@ -212,60 +212,6 @@
   {
     "page": "dashboard",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"· sample-shop\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"· sample-site\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Where should the empty email be caught?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -1310,66 +1256,6 @@
   {
     "page": "dashboard@plain",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Move the home pag…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Write the getting…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Add the contact form\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Check every link …\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -2344,78 +2230,6 @@
     "part": "view dashboard",
     "text": "a number in the page (dashboard) with no expected value: the row \"Fix bug B2: The order page shows no date on a phone · #{ref:P2.SS1.SH1.T2}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Deploy to staging on every merge, or once an hour?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"The staging certificate ends on Friday. May I renew it?\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Move the home pag…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T1 Grill, spec and tickets: Write the getting…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS1.SH1.T3 Show the delivery date on the order page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Add the contact form\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T1 Grill, spec and tickets: Check every link …\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"#P1.SS2.SH1.T2 Write the install notes for Linux\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"+# vs previous #d · # more done, no date recorded\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"of # running · # waiting for orders · # asks a question ·…\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"sample-mac\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"sample-pc\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "dashboard@dark",
