@@ -108,6 +108,8 @@ const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; }
 export const RAIL = 48;   // activity bar width
 // A machine by the name the Machines table gives it (task P30.SS1.SH1.T93: the side list said "windows").
 export const machineName = (m) => m.label ?? m.name;
+// The failed lists to name: none from a list read before fleetctl first answered, which stood for a moment at each start (T93).
+export const listErrorsShown = (counted, errors) => (counted ? errors : []);
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
 const ROW_TAGGED = 40;    // an agent's row: its name, with its machine, harness and model under it
@@ -455,7 +457,7 @@ export class Sidebar {
         rows.push({ key: "fl:fleetctl-missing", level: 1, label: fp.slow ? "fleetctl is slow: hover for details" : "fleetctl not found: hover for the fix", sec, group: true, fleet: "local", local: true, exp: null, open: () => {},
           icon: () => iconEl("alert", tone, 13), right: { dot: tone, tip: text } });
       } else {
-        for (const e of spacedockListErrors()) {
+        for (const e of listErrorsShown(this.listsCounted ?? listsKnown(), spacedockListErrors())) {
           const text = `spacedock list failed on ${e.label}: ${e.err}`;
           rows.push({ key: `fl:${e.fleet}:listerr`, level: 1, label: text, sec, group: true, fleet: e.fleet, local: e.local, exp: null, open: () => {},
             icon: () => iconEl("alert", WARN, 13), right: { dot: WARN, tip: text } });

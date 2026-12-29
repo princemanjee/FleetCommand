@@ -14,6 +14,8 @@ const workspace = await load("workspace.js");
 const sidebar = await load("sidebar.js");
 const vmview = await load("vmview.js");
 const tasksview = await load("tasksview.js");
+const lcars = await load("lcars.js");
+const mapview = await load("mapview.js");
 
 describe("a project's Overview names what waits under Needs you", () => {
   it("a permission prompt alone is not called a decision", () => {
@@ -64,6 +66,35 @@ describe("a project's Machines tab", () => {
     expect(workspace.machineFault({ ok: false }, "Not connected")).toBe(true);
     expect(workspace.machineFault({ ok: true }, "Online")).toBe(false);
     expect(workspace.machineFault(undefined, "Not connected")).toBe(false);
+  });
+});
+
+describe("the LCARS bottom bar", () => {
+  it("counts the machines of the list that was loaded, as the status bar does", () => {
+    const kept = Array.from({ length: 11 }, (_, i) => ({ name: `m${i}` }));
+    expect(lcars.machinesShown(kept, null, 0)).toBe(11);
+    expect(lcars.machinesShown(undefined, 3, 0)).toBe(3);
+    expect(lcars.machinesShown(undefined, null, 0)).toBe(1);
+  });
+});
+
+describe("the side list at a start", () => {
+  it("names no failed list before fleetctl has first answered", () => {
+    const errors = [{ label: "This fleet", err: "fleetctl did not answer" }];
+    expect(sidebar.listErrorsShown(false, errors)).toEqual([]);
+    expect(sidebar.listErrorsShown(true, errors)).toEqual(errors);
+  });
+});
+
+describe("the Map's counts and project list", () => {
+  it("never cover each other", () => {
+    for (const width of [600, 800, 1000, 1300, 1900]) {
+      const at = mapview.mapTop(width, 700);
+      if (at.countsBelow) expect(at.chipsMax).toBeLessThanOrEqual(width - 24);
+      else expect(at.chipsMax + 700 + 36).toBeLessThanOrEqual(width);
+    }
+    expect(mapview.mapTop(1900, 700).countsBelow).toBe(false);
+    expect(mapview.mapTop(800, 700).countsBelow).toBe(true);
   });
 });
 

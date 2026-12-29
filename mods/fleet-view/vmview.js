@@ -468,7 +468,8 @@ export function machinesOverview(ws, t, cx) {
     const reading = awaited(r);
     const el = h_flex().id(`mp-mo-r-${r.m.name}`).h(T.h.row).px(T.sp.md).gap(T.sp.lg).items_center().rounded(T.r.ctrl).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(() => openVm(r.m.name))
-      .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center()
+      // Cut at the column's edge: "you are here" ran into Status in a narrow window (task P30.SS1.SH1.T93).
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.md).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(hc))
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
