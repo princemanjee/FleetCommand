@@ -16,6 +16,7 @@ import {
   standIn,
   VM_STAT,
 } from "../dev/window-check-preload.ts";
+import { pythonsToTry, readersFor } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
@@ -24,6 +25,7 @@ import {
   inLook,
   judgePage,
   judgeRun,
+  machineRunOn,
   NOT_JUDGED,
   namesTwice,
   needsSecondLook,
@@ -1234,6 +1236,40 @@ describe("window check: the report", () => {
   });
 });
 
+describe("the machine a run was made on", () => {
+  const parts = { system: "Windows 11 Pro", arch: "x64", cpu: "CPU ", cores: 16, bytes: 32 * 1024 ** 3 };
+  test("names the fleet's own name for the computer when given one", () => {
+    expect(machineRunOn({ ...parts, fleetName: "rog" })).toBe("rog: Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+  });
+  test("is the kind and parts alone when no fleet name is given", () => {
+    expect(machineRunOn(parts)).toBe("Windows 11 Pro, x64, CPU, 16 cores, 32 GB");
+  });
+});
+
+describe("the Python the text reader tries", () => {
+  test("on Windows its own folder comes before python and py -3", () => {
+    expect(pythonsToTry("win32", "C:/Users/x/AppData/Local")).toEqual([
+      [join("C:/Users/x/AppData/Local", "FleetCommandReader", "python.exe")],
+      ["python"],
+      ["py", "-3"],
+    ]);
+  });
+  test("inside the check, where LOCALAPPDATA is the throwaway's, the real one beside APPDATA is tried too", () => {
+    const got = pythonsToTry("win32", "/tmp/state", "/u/AppData/Roaming");
+    expect(got).toHaveLength(4);
+    expect(got[0]).toEqual([
+      join("/tmp/state", "FleetCommandReader", "python.exe"),
+    ]);
+    expect(got[1]).toEqual([
+      join("/u/AppData", "Local", "FleetCommandReader", "python.exe"),
+    ]);
+  });
+  test("without the app-data folder, or off Windows, nothing new is tried", () => {
+    expect(pythonsToTry("win32", undefined)).toEqual([["python"], ["py", "-3"]]);
+    expect(pythonsToTry("linux", "/x")).toEqual([["python3"]]);
+  });
+});
+
 describe("the sample session logs", () => {
   test("have an entry for today and each of the six days before, at any hour", () => {
     for (const [h, m] of [
@@ -1248,5 +1284,16 @@ describe("the sample session logs", () => {
       expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
       expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
     }
+  });
+});
+
+describe("how many text readers run at once", () => {
+  test("follow the free memory, shared by the halves of a split run, never under 1", () => {
+    expect(readersFor(16, 30, 1)).toBe(4);
+    expect(readersFor(16, 30, 2)).toBe(3);
+    expect(readersFor(16, 16, 2)).toBe(1);
+    expect(readersFor(16, 8, 2)).toBe(1);
+    expect(readersFor(16, 2, 1)).toBe(1);
+    expect(readersFor(4, 100, 1)).toBe(1);
   });
 });

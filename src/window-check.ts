@@ -2115,8 +2115,11 @@ export function machineRunOn(m: {
   cpu: string;
   cores: number;
   bytes: number;
+  /** The fleet's own name for this computer ("rog"), not its network name: said first when given. */
+  fleetName?: string;
 }): string {
-  return `${m.system}, ${m.arch}, ${m.cpu.trim()}, ${m.cores} cores, ${Math.round(m.bytes / 1024 ** 3)} GB`;
+  const parts = `${m.system}, ${m.arch}, ${m.cpu.trim()}, ${m.cores} cores, ${Math.round(m.bytes / 1024 ** 3)} GB`;
+  return m.fleetName ? `${m.fleetName}: ${parts}` : parts;
 }
 
 /** The report page: one row for each FleetView page, green or red, its pictures, and the words of the whole window. */
