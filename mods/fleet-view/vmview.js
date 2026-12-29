@@ -20,16 +20,30 @@ import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
 import { machineServices } from "./servicesview.js";
 import { machineLimitsCard } from "./limitsview.js";
+import { netOf } from "./status.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 /** The agents working on a machine's row, from the one list every place counts (crew.js). */
 export const workingOn = (m, crew) => crew.working.filter((r) => (r.machine === null ? Boolean(m.here || m.local) : machKey(r.machine) === machKey(m.name)));
 function uptime(s) {
-  if (!s) return "–";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
-const rate = (b) => (Number.isFinite(b) ? `${fmtBytes(b)}/s` : "–");
+const rate = (b) => `${fmtBytes(b)}/s`;
+/** A tile's figure: never a dash (ticket H1). "…" while it is read, "not read" when it could not be. */
+const figure = (v, waiting) => (Number.isFinite(v) ? pct(v) : waiting ? "…" : "not read");
+const bytes = (a, sep, b) => (Number.isFinite(a) && Number.isFinite(b) ? `${fmtBytes(a)}${sep}${fmtBytes(b)}` : "");
+
+/** One figure as a line over time (the Metrics tab). */
+function lineCard(t, id, title, value, history, since, color, w, max) {
+  const min = Math.max(1, Math.round((Date.now() - (since ?? Date.now())) / 60000));
+  return card(t, id).child(cardHeader(t, title))
+    .child(v_flex().px(12).pb(12).gap(T.sp.sm)
+      .child(div().text_size(T.text.lg).font_semibold().child(value))
+      .child(history.length < 2 ? div().h(96).text_size(T.text.sm).text_color(t.dim).child("Reading… the line starts with the second reading.")
+        : spark(`${id}-line`, history, color, w, 96, max ? { max } : {}))
+      .when(history.length >= 2, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`over the last ${min} min`))));
+}
 
 // A firstmate project (or a Herdr space) is listed on the machine it lives on (its firstmate home, its space),
 // which no file records as an attachment, so the click could only answer "Cannot detach" while the chip looked
@@ -75,8 +89,7 @@ export async function toggleAttach(p, m) {
   try {
     if (real) {
       const r = await hp(["project", on ? "detach" : "attach", m.name], { p: p.slug });
-      if (!r.ok) throw new Error(r.err || "The engine gave no reason.");
-    } else await setLocalAttach(p.slug, m.name, !on);
+      if (!r.ok) throw new Error(r.err || "The engine gave no reason.");    } else await setLocalAttach(p.slug, m.name, !on);
   } catch (e) { return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: String(e?.message ?? e), level: "error" }; }
   const q = await loadProject(p.slug).catch(() => null);
   const now = q ? arr(q.machines).includes(m.name) : null;
@@ -164,16 +177,21 @@ export function vmView(ws, t, v, cx) {
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
 
-  const netKnown = Number.isFinite(st?.rx) && Number.isFinite(st?.tx); // null: not measured here
-  const netMetric = (id) => metric(ws, t, id, "network", INFO, "Network", st?.ok && netKnown ? rate(st.rx + st.tx) : "–", st?.ok && netKnown ? `↓ ${rate(st.rx)}  ·  ↑ ${rate(st.tx)}` : "");
+  const waiting = !m.unheard && (!st || st.err === "Measuring…");
+  // Network is left out where it cannot be measured (ticket H1).
+  const netKnown = Number.isFinite(st?.rx) && Number.isFinite(st?.tx); // else it is read for this page alone
+  const net = st?.ok && netKnown ? { state: "ok", rx: st.rx, tx: st.tx, history: st.netHistory ?? [], since: st.since }
+    : tab === "overview" || tab === "metrics" ? netOf(m, st, cx) : { state: "none" };
+  const netValue = st?.ok && netKnown ? rate(st.rx + st.tx) : net.state === "ok" ? rate(net.rx + net.tx) : "…";
 
   if (tab === "metrics") {
+    const w = Math.max(300, ws.contentW() - 2 * 12 - 2);
+    const line = (id, title, value, history, since, color, max) => lineCard(t, id, title, value, history ?? [], since, color, w, max);
     return v_flex().gap(16)
-      .child(card(t, "mp-vm-cpu").child(cardHeader(t, "CPU"))
-        .child(div().px(12).pb(12).child(spark(`vm-cpu-big-${m.name}`, hist, t.accent, Math.max(300, ws.width - 82), 140, { max: 100 }))))
-      .child(strip(ws, t, "mp-vm-mg", [metric(ws, t, "mp-vm-m-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} of ${fmtBytes(st.memTotal)}` : "", st?.ram),
-        metric(ws, t, "mp-vm-m-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskUsed)} of ${fmtBytes(st.diskTotal)}` : "", st?.disk),
-        netMetric("mp-vm-m-net")]));
+      .child(line("mp-vm-cpu", "CPU", figure(st?.cpu, waiting), hist, st?.since, t.accent, 100))
+      .child(line("mp-vm-ram", "Memory", figure(st?.ram, waiting), st?.ramHistory, st?.since, loadMeterColor(st?.ram, INFO), 100))
+      .child(line("mp-vm-disk", "Disk", figure(st?.disk, waiting), st?.diskHistory, st?.since, loadMeterColor(st?.disk, WARN), 100))
+      .when(net.state !== "none", (el) => el.child(line("mp-vm-net", "Network", netValue, net.history, net.since, INFO)));
   }
 
   if (tab === "services") return machineServices(ws, t, m, cx);
@@ -239,22 +257,25 @@ export function vmView(ws, t, v, cx) {
   const connText = m.here ? "This machine: the terminal core runs here"
     : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
   const showDesc = Boolean(m.desc) && m.desc !== connText;
+  const cols = net.state === "none" ? 3 : 4;
+  const cell = (id, iconName, color, label, value, sub, v, history) => metric(ws, t, id, iconName, color, label, value, sub, v, history, cols);
+  const os = st?.os || m.os;
   return v_flex().gap(16)
     .when(Boolean(trouble), (el) => el.child(trouble))
-    .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
-      metric(ws, t, "mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
-      metric(ws, t, "mp-vm-o-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskTotal - st.diskUsed)} free` : "", st?.disk),
-      netMetric("mp-vm-o-net")]))
+    .child(strip(ws, t, "mp-vm-og", [cell("mp-vm-o-cpu", "cpu", t.accent, "CPU", figure(st?.cpu, waiting), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
+      cell("mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", figure(st?.ram, waiting), st?.ok ? bytes(st.memUsed, " / ", st.memTotal) : "", st?.ram),
+      cell("mp-vm-o-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", figure(st?.disk, waiting), st?.ok && Number.isFinite(st.diskTotal - st.diskUsed) ? `${fmtBytes(st.diskTotal - st.diskUsed)} free` : "", st?.disk),
+      ...(cols === 4 ? [cell("mp-vm-o-net", "network", INFO, "Network", netValue, net.state === "ok" ? `↓ ${rate(net.rx)}  ·  ↑ ${rate(net.tx)}` : "")] : [])]))
     .child(splitRow(ws.contentW())
       .child(card(t, "mp-vm-info").flex_1().min_w(0).child(cardHeader(t, "Machine"))
         .child(v_flex().px(12).pb(12)
           .when(Boolean(st?.err), (el) => el.child((st.err === "Measuring…" ? ws.metaRow(t, "Load", st.err) : ws.metaRow(t, "Error", st.err, BAD))))
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
-          .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
+          .when(Boolean(os), (el) => el.child(ws.metaRow(t, "OS", os)))
           .child(ws.metaRow(t, "Address", machineAddress(m)))
           .child(connText ? ws.metaRow(t, "Connection", connText, lost ? BAD : undefined) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
-          .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
+          .when(Boolean(st?.uptime), (el) => el.child(ws.metaRow(t, "Uptime", uptime(st.uptime))))
           .when(showDesc && !lost, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
       .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${projects.length})`))
         .child(v_flex().px(12).pb(12)
@@ -273,6 +294,7 @@ export function vmView(ws, t, v, cx) {
 // Datadog's host map), then a dense sortable table (Linear/Zed 32px rows) with search, status filters,
 // grouping by project or name prefix and "Show more" pages of 24.
 const PAGE = 24;
+const awaited = (r) => !r.m.unheard && r.on !== false && (!r.st || r.st.err === "Measuring…");
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
   runRefresh(MS, cx, async (cx) => {
@@ -305,12 +327,12 @@ const STATUS = [
   ["locked", "Locked", (r) => Boolean(r.lock)],
 ];
 // Mini usage bar + number (CPU / RAM / disk cells).
-function usage(t, v, w) {
+function usage(t, v, w, waiting) {
   const ok = Number.isFinite(v);
   const c = !ok ? t.dim : v >= 90 ? BAD : v >= 75 ? WARN : t.muted;
   return h_flex().flex_none().w(w).gap(T.sp.md).items_center()
     .child(div().flex_1().h(4).rounded_full().bg(t.hover).overflow_hidden().when(ok, (e) => e.child(div().h_full().w(`${Math.max(2, Math.min(100, v))}%`).rounded_full().bg(v >= 75 ? c : loadColor(Math.min(v, 69), t)))))
-    .child(div().flex_none().w(32).text_right().text_size(T.text.xs).text_color(ok && v >= 75 ? c : t.muted).child(ok ? `${Math.round(v)}%` : "–"));
+    .child(div().flex_none().w(32).text_right().text_size(T.text.xs).text_color(ok && v >= 75 ? c : t.muted).child(ok ? `${Math.round(v)}%` : waiting ? "…" : ""));
 }
 export function machinesOverview(ws, t, cx) {
   const manyKey = `${demo()}:${Boolean(shared("mp.demoMany"))}`;
@@ -361,6 +383,8 @@ export function machinesOverview(ws, t, cx) {
   const okSt = rows.filter((r) => r.st?.ok);
   const avg = (k) => (okSt.length ? Math.round(okSt.reduce((s, r) => s + (r.st[k] ?? 0), 0) / okSt.length) : null);
   const fullDisks = okSt.filter((r) => r.st.disk >= 85).length;
+  // An average of nothing is "…" while a machine is still read, and "not read" after (ticket H1: no dash).
+  const average = (k) => figure(avg(k) ?? NaN, rows.some(awaited));
 
   // Header + summary
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
@@ -389,8 +413,8 @@ export function machinesOverview(ws, t, cx) {
     .child(h_flex().w_full().gap(T.sp.xxl).items_start()
       .child(div().flex_1().min_w(0).child(heatGrid(t, "mp-mo-heat", cells, { size: rows.length > 120 ? 10 : 14, gap: 3 })))
       .when(cw >= 760, (e) => e.child(h_flex().flex_none().gap(T.sp.lg)
-        .child(big("Avg CPU", avg("cpu") == null ? "–" : `${avg("cpu")}%`))
-        .child(big("Avg RAM", avg("ram") == null ? "–" : `${avg("ram")}%`))
+        .child(big("Avg CPU", average("cpu")))
+        .child(big("Avg RAM", average("ram")))
         .child(big("Disks ≥ 85%", String(fullDisks), fullDisks ? WARN : null))
         .child(big("Not connected", String(offline), offline ? BAD : null)))));
 
@@ -423,6 +447,7 @@ export function machinesOverview(ws, t, cx) {
     }));
   const rowEl = (r) => {
     const [hl, hc] = r.health;
+    const reading = awaited(r);
     const el = h_flex().id(`mp-mo-r-${r.m.name}`).h(T.h.row).px(T.sp.md).gap(T.sp.lg).items_center().rounded(T.r.ctrl).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(() => openVm(r.m.name))
       .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center()
@@ -432,9 +457,9 @@ export function machinesOverview(ws, t, cx) {
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.working ? `${r.working} working` : "", r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
       .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(104).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
-      .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
-      .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))
-      .when(showDisk, (e) => e.child(usage(t, r.st?.ok ? r.st.disk : NaN, 120)))
+      .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120, reading))
+      .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120, reading)))
+      .when(showDisk, (e) => e.child(usage(t, r.st?.ok ? r.st.disk : NaN, 120, reading)))
       .when(showProj, (e) => e.child(h_flex().flex_none().w(170).min_w(0).gap(T.sp.sm).items_center().overflow_hidden()
         .children(r.projects.slice(0, 1).map((p) => h_flex().min_w(0).gap(T.sp.sm).items_center().child(tile(p.name, { kind: "project", size: 14, color: p.color }))
           .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(p.name))))

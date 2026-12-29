@@ -104,7 +104,11 @@ describe("this computer's figures", () => {
     }, RAW);
     const bar = new status.Status();
     bar.init(cx);
-    expect(figures(bar)).toEqual(["CPU …", "RAM …", "Disk …"]);
+    expect(figures(bar)).toEqual([
+      "CPU reading…",
+      "RAM reading…",
+      "Disk reading…",
+    ]);
     expect(await until(() => bar.s?.cpu === 7, 3000)).toBe(true);
     expect(figures(bar)).toEqual(["CPU 7%", "RAM 50%", "Disk 25%"]);
     expect(fleetReads).toBe(2); // the quick asks read the store: no program of their own
@@ -167,7 +171,7 @@ describe("this computer's figures", () => {
     expect(figures(bar)).toEqual(["CPU 11%", "RAM 22%", "Disk 33%"]);
   });
 
-  test("a dash is drawn only when a figure could not be read, and says why", async () => {
+  test("a figure that could not be read is left out, never a dash", async () => {
     mock.setExecHandler((_c: string, args: string[] = []) => {
       const line = args.join(" ");
       if (line.includes("fleet home")) return answer({ home: "/t9/fleet" });
@@ -181,7 +185,6 @@ describe("this computer's figures", () => {
     bar.busy = 0;
     bar.localAt = 0;
     bar.probeLocal(cx);
-    expect(await until(() => figures(bar)[0] === "CPU –", 3000)).toBe(true);
-    for (const tip of tips(bar)) expect(tip).toContain("Not read:");
+    expect(await until(() => figures(bar).length === 0, 3000)).toBe(true);
   });
 });

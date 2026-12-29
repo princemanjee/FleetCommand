@@ -27,9 +27,16 @@ const QUICK_EVERY = 500, QUICK_TRIES = 20;
 // A figure older than this says when it was read (an unfocused window reads every 30 s).
 const STALE_MS = 90000;
 
+// A failed probe keeps a machine's last figures this long: one slow answer took its CPU away (ticket H1).
+const KEEP_GOOD_MS = 60000;
+// Network read for a machine's page: again after this long, and after a machine that could not be read, this long.
+const NET_EVERY = 15000, NET_RETRY = 300000;
+const HISTORY = 40;
+const NET_FN = "N() { awk '/:/ && !/ lo:/ {gsub(\":\",\" \"); r+=$2; t+=$10} END {print \"net\", r+0, t+0}' /proc/net/dev; }";
+
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
 const VM_PROBE = [
-  "N() { awk '/:/ && !/ lo:/ {gsub(\":\",\" \"); r+=$2; t+=$10} END {print \"net\", r+0, t+0}' /proc/net/dev; }",
+  NET_FN,
   "head -1 /proc/stat; N; sleep 1; head -1 /proc/stat; N",
   "grep -E '^(MemTotal|MemAvailable):' /proc/meminfo",
   "df -P / | tail -1 | awk '{print \"disk\", $2, $3, $4}'",
@@ -55,6 +62,41 @@ const MAC_PROBE = [
   "echo up $(( $(date +%s) - $(sysctl -n kern.boottime | awk '{gsub(\",\",\"\"); print $4}') ))",
 ].join("; ");
 const ANY_PROBE = `if [ "$(uname)" = Darwin ]; then ${MAC_PROBE}; else ${VM_PROBE}; fi`;
+const NET_PROBE = `if [ "$(uname)" = Darwin ]; then ${MAC_NET}; sleep 1; ${MAC_NET}; else ${NET_FN}; N; sleep 1; N; fi`;
+
+/** The bytes a second in and out of this computer or a machine of the core, or null where it cannot be measured. */
+export async function readNet(run, m) {
+  try {
+    const r = await run("sh", ["-c", NET_PROBE], { ...(m.local ? {} : { on: m.name }), timeout: 8000 });
+    const p = r.code === 0 ? parseProbe(r.stdout) : null;
+    return p && Number.isFinite(p.rx) && Number.isFinite(p.tx) ? { rx: p.rx, tx: p.tx } : null;
+  } catch { return null; }
+}
+
+const NET = (globalThis.__fvNet ??= new Map());
+/**
+ * A machine's Network for its page (ticket H1): { state: "ok" | "reading" | "none", rx, tx, history, since }. The
+ * figures of this computer and those a machine's watcher puts in the store carry none, so it is read here, only while
+ * a page asks for it. "none": it cannot be measured, and the tile is left out.
+ */
+export function netOf(m, st, cx, run = exec) {
+  if (m.unheard || demo() || (st && !st.ok && st.err !== "Measuring…") || /^windows/i.test(st?.os || m.os || "")) return { state: "none" };
+  if (!st?.ok) return { state: "reading" };
+  if (!m.local && !m.herdr) return { state: "none" }; // the ssh probe reads it with the rest
+  let e = NET.get(m.name);
+  if (!e) NET.set(m.name, (e = { at: 0, busy: false, failed: false, value: null, history: [], since: null }));
+  if (!e.busy && cx?.spawn && Date.now() - e.at >= (e.failed ? NET_RETRY : NET_EVERY)) {
+    e.busy = true;
+    cx.spawn(async (cx) => {
+      const r = await readNet(run, m);
+      Object.assign(e, { busy: false, at: Date.now(), failed: !r, value: r });
+      if (r) { e.since ??= e.at; e.history.push(r.rx + r.tx); if (e.history.length > HISTORY) e.history.shift(); }
+      cx.notify();
+    });
+  }
+  if (e.value) return { state: "ok", ...e.value, history: [...e.history], since: e.since };
+  return { state: e.failed ? "none" : "reading" };
+}
 // A Windows machine of the terminal core has no `sh` (P1.SS2.SH1.T12: the Mac showed the PC "Offline · Unknown OS"
 // with "`herdr.exec`: cannot start sh: program not found" while its core was connected). Such a machine is a fleet
 // with its own fleetctl: its `fleetctl stats --json` (asked with --fleet, through the core) is read instead.
@@ -248,8 +290,31 @@ export class Status {
       } else this.why = why;
       // This machine's page and row take the first figures at once, not at the next round over the machines.
       if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
+      // Other machines' figures may be in already: this computer's row must not wait for the next round (ticket H1).
+      else if (this.s && this.stats) for (const m of this.machines) if (m.local && !this.stats[m.name]?.ok) { this.put(m, this.localStats(m)); setSharedIf("mp.vmstats", { ...this.stats }, ["at", "goodAt"]); }
       cx.notify();
     });
+  }
+
+  localStats(m) {
+    const s = this.s;
+    // Network is not in this computer's figures: null, not a zero that reads as an idle link (task 162); netOf reads it.
+    return s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
+      disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
+      : statsOfMachine(m) ?? { ok: false, err: "Measuring…" };
+  }
+
+  // One machine's answer, with what was read of it over time (the Metrics tab's lines).
+  put(m, st, now = Date.now()) {
+    const prev = this.stats[m.name];
+    if (!st.ok && !m.unheard && prev?.ok && now - prev.goodAt < KEEP_GOOD_MS) return;
+    const h = (this.history[m.name] ??= []);
+    const add = (list, v) => (Number.isFinite(v) ? [...(list ?? []), Math.round(v)].slice(-HISTORY) : list ?? []);
+    if (st.ok) { h.push(Math.round(st.cpu)); if (h.length > HISTORY) h.shift(); }
+    const trend = st.ok
+      ? { ramHistory: add(prev?.ramHistory, st.ram), diskHistory: add(prev?.diskHistory, st.disk), netHistory: add(prev?.netHistory, (st.rx ?? NaN) + (st.tx ?? NaN)), since: prev?.since ?? now, goodAt: now }
+      : { ramHistory: prev?.ramHistory, diskHistory: prev?.diskHistory, netHistory: prev?.netHistory, since: prev?.since };
+    this.stats[m.name] = { ...st, ...trend, at: now, cpuHistory: [...h] };
   }
 
   probeVms(cx) {
@@ -263,13 +328,8 @@ export class Status {
     for (const m of this.machines) {
       cx.spawn(async (cx) => {
         let st;
-        if (m.local) {
-          const s = this.s;
-          // Network is not measured for this computer: null, not a zero that reads as an idle link (task 162).
-          st = s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
-            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
-            : statsOfMachine(m) ?? { ok: false, err: "Measuring…" };
-        } else if (m.unheard) st = { ok: false, err: "Not connected" }; // nothing answers there: not asked (task P30.SS1.SH1.T37)
+        if (m.local) st = this.localStats(m);
+        else if (m.unheard) st = { ok: false, err: "Not connected" }; // nothing answers there: not asked (task P30.SS1.SH1.T37)
         else if (statsOfMachine(m)) st = statsOfMachine(m);
         else try {
           if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
@@ -280,11 +340,9 @@ export class Status {
         } catch (e) {
           st = { ok: false, err: String(e?.message ?? e) };
         }
-        const h = (this.history[m.name] ??= []);
-        if (st.ok) { h.push(Math.round(st.cpu)); if (h.length > 40) h.shift(); }
-        this.stats[m.name] = { ...st, at: Date.now(), cpuHistory: [...h] };
+        this.put(m, st);
         // Each answer is shared as it comes: the Dashboard's machines said 2/2 while this bar already said "1 degraded" (task P30.SS1.SH1.T63).
-        setSharedIf("mp.vmstats", { ...this.stats }, ["at"]);
+        setSharedIf("mp.vmstats", { ...this.stats }, ["at", "goodAt"]);
         if (--left === 0) this.vmBusy = 0;
         cx.notify();
       });
@@ -360,16 +418,16 @@ export class Status {
     const w = s ? null : statsOfMachine((this.machines ?? []).find((m) => m.local));
     const at = s?.at ?? w?.asOf;
     const age = at && Date.now() - new Date(at).getTime() > STALE_MS ? ` · ${asOfText(at)}` : "";
-    // "…" while it is read; a dash only for a figure that could not be read, and the tooltip says why.
+    // "reading…" while it is read; a figure that cannot be known is left out, never a dash (ticket H1).
     const reading = !s && !w && !this.why;
     const meterItem = (id, label, v, color, tip) => {
-      const got = Number.isFinite(v);
-      return { id, side: "r", text: reading ? `${label} …` : `${label} ${pct(v)}${got ? age : ""}`, bars: [this.local[id], color], go: () => {},
-        tip: reading ? `${tip}\nReading…` : !got ? `${tip}\nNot read: ${this.why ?? "the answer had no such figure"}` : age && this.why ? `${tip}\nNot read since: ${this.why}` : tip };
+      if (!reading && !Number.isFinite(v)) return;
+      out.push({ id, side: "r", text: reading ? `${label} reading…` : `${label} ${pct(v)}${age}`, bars: [this.local[id], color], go: () => {},
+        tip: reading ? `${tip}\nReading…` : age && this.why ? `${tip}\nNot read since: ${this.why}` : tip });
     };
-    out.push(meterItem("cpu", "CPU", s ? s.cpu : w?.cpu, t.accent, "This computer: CPU"));
-    out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : w?.ram, "#7fa9cf", "This computer: memory"));
-    out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : w?.disk, OK, storeTip));
+    meterItem("cpu", "CPU", s ? s.cpu : w?.cpu, t.accent, "This computer: CPU");
+    meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : w?.ram, "#7fa9cf", "This computer: memory");
+    meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : w?.disk, OK, storeTip);
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
       tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
@@ -377,7 +435,10 @@ export class Status {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
       // when it was read once that is a while ago (limitstext.js).
       const f = limitText(r);
-      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: f.text, color: f.signedOut ? WARN : f.pct != null && !f.stale ? limitColor(f.pct, t) : t.dim,
+      // Ticket H1: a limit not known is left out; while the first read is running (sidebar.js limitsTurn) the bar says so.
+      const unknown = f.pct == null && !f.signedOut;
+      if (unknown && (shared("mp.limits") || !(Date.now() - globalThis.__fvLimitsRead?.busyAt < 90000))) continue;
+      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: unknown ? `${r.name} limit: reading…` : f.text, color: f.signedOut ? WARN : f.pct != null && !f.stale ? limitColor(f.pct, t) : t.dim,
         tip: `${f.tip}\nEnter: ${f.signedOut ? "log in" : "refresh"}`, go: () => (f.signedOut ? loginProvider(r.key) : refreshLimits()) });
     }
     out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ mode: "keys" })) });
