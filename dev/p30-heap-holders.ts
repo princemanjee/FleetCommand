@@ -4,7 +4,7 @@
 // folders. Nothing of the owner's is read, sent to or shown.
 //
 //   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
-//       [--every 4000] [--records] [--mod <another copy's mods/fleet-view>]
+//       [--every 4000] [--records] [--remote] [--mod <another copy's mods/fleet-view>]
 // --records  the 26 other projects get agents, reports, talk and tokens too, not only their plans
 //
 // Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
@@ -51,6 +51,10 @@ const FAR = Number(flag("far") ?? 32);
 const RECORDS = process.argv.includes("--records");
 const HERE = "pc64";
 const AWAY = Array.from({ length: 9 }, (_, i) => `away${i + 1}`);
+/** The project open in the window: the big plan's (see BIG below). */
+const SLUG = process.argv.includes("--remote")
+  ? `${AWAY[0]}:Bridge`
+  : "local:Harbour";
 const DOCK = "Harbour";
 const app = findHerdrApp({ includeDefault: true }) as string;
 const platform = process.platform as Platform;
@@ -73,11 +77,11 @@ const note = (s: string) => {
 // What a trial does: the page it stands on, and whether work goes on.
 const PAGES: Record<string, string> = {
   dashboard: "go:dashboard",
-  plan: `go:project:local:${DOCK}@plan`,
-  epics: `go:project:local:${DOCK}@epics`,
-  tasks: `go:project:local:${DOCK}@tasks`,
-  overview: `go:project:local:${DOCK}@overview`,
-  agents: `go:project:local:${DOCK}@agents`,
+  plan: `go:project:${SLUG}@plan`,
+  epics: `go:project:${SLUG}@epics`,
+  tasks: `go:project:${SLUG}@tasks`,
+  overview: `go:project:${SLUG}@overview`,
+  agents: `go:project:${SLUG}@agents`,
   artifacts: "go:artifacts",
   map: "go:map",
   decisions: "go:decisions",
@@ -119,7 +123,15 @@ let env: Record<string, string | undefined> = {
 };
 process.env.FLEET_OWNER_INPUTS_COPY_DIR = env.FLEET_OWNER_INPUTS_COPY_DIR;
 
-const plan = madeUpPlan(DOCK, Number(flag("tasks") ?? 900));
+// The big plan, where work goes on: this machine's project, or with --remote one on another machine (the owner's Mac copy
+// of FleetCommand), open in the window, while this machine's project is a small one.
+const REMOTE = process.argv.includes("--remote");
+const BIG = REMOTE
+  ? { machine: AWAY[0] as string, spacedock: "Bridge" }
+  : { machine: HERE, spacedock: DOCK };
+const plan = madeUpPlan(BIG.spacedock, Number(flag("tasks") ?? 900));
+const localPlan = REMOTE ? madeUpPlan(DOCK, FAR) : plan;
+const vals = new Map<string, unknown>();
 const store = new FakeStore();
 const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
   hostname: "127.0.0.1",
@@ -165,13 +177,14 @@ const beat = () => {
       watcher: { lastPassAt: new Date().toISOString() },
     });
 };
-let items = plan.items.length;
+let items = localPlan.items.length;
 function fill(): void {
   const { values, log } = desiredState(HERE, [{ name: DOCK, path: repo }]);
   for (let i = 1; i <= 26; i++) {
-    const name = `Far${i}`;
-    const m = AWAY[i % AWAY.length] as string;
-    const p = madeUpPlan(name, FAR);
+    const big = REMOTE && i === 26;
+    const name = big ? BIG.spacedock : `Far${i}`;
+    const m = big ? BIG.machine : (AWAY[i % AWAY.length] as string);
+    const p = big ? plan : madeUpPlan(name, FAR);
     items += p.items.length;
     values.set(`spacedocks/${m}.${name}.listing`, {
       name,
@@ -181,7 +194,7 @@ function fill(): void {
     for (const c of planChanges(w, null, p))
       if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
     // Their agents, reports, talk and tokens as well, as the owner's other projects have.
-    if (RECORDS) {
+    if (RECORDS || big) {
       const cur = (b: string, k: string) => values.get(`${b}/${k}`);
       for (const r of madeUpRecords(p))
         for (const c of recordChanges(w, r as never, cur as never))
@@ -207,31 +220,71 @@ function fill(): void {
     });
   }
   for (const [key, v] of log) store.log(key.replace(/^log\./, ""), v);
+  for (const [id, v] of values) vals.set(id, v);
   beat();
   note(
     `the store holds ${values.size} values (${mib([...values.values()].reduce((n: number, v) => n + JSON.stringify(v).length, 0))} as text) and ${log.size} log lines; ${items} plan items in 27 projects on ${AWAY.length + 1} machines`,
   );
 }
 
-// Work going on, as an agent's reports and the watcher make it: a Task changes state, its plan is written again, the store
-// gets the change and a log line.
-const records = madeUpRecords(plan);
+// Work going on in the big plan, as agents and the owner make it: a Task changes state (its plan file is written again
+// when it is this machine's), and in turn an agent is sent out on it, reports, or the owner says a line in the chat; the
+// store gets every key and log line that makes (src/livestore-keys.ts recordChanges).
 let worked = 0;
 function work(): void {
   const tasks = plan.items.filter((x) => x.level === "task");
   const before = structuredClone(plan);
   const t = tasks[(worked * 37) % tasks.length] as Record<string, unknown>;
+  const id = String(t.id);
   t.status = t.status === "doing" ? "review" : "doing";
   t.updated = new Date().toISOString();
-  writeMadeUpPlanOnly();
-  for (const c of planChanges({ machine: HERE, spacedock: DOCK }, before, plan))
-    if (c.op === "put") store.put(c.bucket, c.key, c.value);
-  const r = records[worked % records.length] as Record<string, unknown>;
-  store.log(`${HERE}.${DOCK}.t8-${worked}`, {
-    ...r,
-    id: `t8-${worked}`,
-    ts: new Date().toISOString(),
-  });
+  if (!REMOTE) writeMadeUpPlanOnly();
+  for (const c of planChanges(BIG, before, plan))
+    if (c.op === "put") {
+      store.put(c.bucket, c.key, c.value);
+      vals.set(`${c.bucket}/${c.key}`, c.value);
+    }
+  const name = `cmd-${id}`;
+  const ts = new Date().toISOString();
+  const said = "the window reads each page from its copy and says when";
+  const r = [
+    {
+      kind: "ship.dispatch",
+      data: {
+        task: id,
+        ship: String(t.parent),
+        spacedock: BIG.spacedock,
+        class: "claude-code",
+        kind: "commander",
+        terminal: `t8-${worked}`,
+        name,
+        branch: `fleet/cmd/${id}`,
+        space: BIG.spacedock,
+        tab: id,
+      },
+    },
+    {
+      kind: "ship.report",
+      actor: name,
+      data: { state: "working", line: `${said} ${worked}` },
+    },
+    {
+      kind: "message.say",
+      actor: "admiral",
+      data: { from: "admiral", to: "first-mate", text: `${said} ${worked}` },
+    },
+  ][worked % 3] as Record<string, unknown>;
+  const cur = (b: string, k: string) => vals.get(`${b}/${k}`);
+  for (const c of recordChanges(
+    BIG,
+    { v: 1, id: `t8-${worked}`, ts, ...r } as never,
+    cur as never,
+  ))
+    if (c.op === "append") store.log(c.key, c.value);
+    else if (c.op === "put") {
+      store.put(c.bucket, c.key, c.value);
+      vals.set(`${c.bucket}/${c.key}`, c.value);
+    }
   worked++;
 }
 function writeMadeUpPlanOnly(): void {
@@ -336,7 +389,7 @@ try {
   );
   if (made.status !== 0)
     throw new Error(`commission: ${made.stdout}${made.stderr}`);
-  writeMadeUpProject(repo, plan);
+  writeMadeUpProject(repo, localPlan);
   core = startCore(hc, home);
   env = { ...env, ...core.env, HERDR_APP_PATH: app, FLEET_HOME: home };
   fill();
@@ -372,7 +425,7 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     join(appHome, "shared.json"),
     JSON.stringify({
       "frame.welcomed": "finished",
-      "mp.project": `local:${DOCK}`,
+      "mp.project": SLUG,
       layout: "fleet-view",
     }),
   );
