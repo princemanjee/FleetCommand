@@ -4,6 +4,8 @@
 import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runAgentCommand } from "../src/agent-cli.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
 import { allText } from "../src/screen-check-host.ts";
 import {
   resetSharedStore,
@@ -215,6 +217,81 @@ describe("a run's line", () => {
       { slug: "order", tasks: [] },
     );
     expect(runs.map((r: Any) => r.title)).toEqual(["old start", "later start"]);
+  });
+});
+
+describe("the First Mate's session logs", () => {
+  const home = "/Users/x/Library/Application Support/FleetCommand";
+  const dir = `${home}/first-mate`;
+  const folder = dir.replace(/[^a-zA-Z0-9]/g, "-");
+
+  it("are asked for, for the spacedock that lists the First Mate", async () => {
+    const act = await load("activity.js");
+    const sd = { slug: SLUG, path: "/w", agents: [mate()] };
+    const { reqProjects } = act.requestProjects([sd], [], act.mateFolder(home));
+    expect(reqProjects).toContainEqual({ slug: SLUG, dir });
+    const without = act.requestProjects([{ ...sd, agents: [] }], [], dir);
+    expect(without.reqProjects).toEqual([{ slug: SLUG, dir: "/w" }]);
+  });
+
+  it("are filed under the First Mate, not under unknown, also what was read before", async () => {
+    const act = await load("activity.js");
+    const P = {
+      files: {
+        [`/h/.claude/projects/${folder}/s9.jsonl`]: { sid: "s9" },
+        "/h/.claude/projects/-w/other.jsonl": { sid: "o1" },
+      },
+      items: [
+        { s: "s9", a: "unknown", t: 1 },
+        { s: "o1", a: "unknown", t: 2 },
+      ],
+      sessions: { s9: { a: "unknown" }, o1: { a: "unknown" } },
+    };
+    expect(act.adoptMate(P, dir)).toBe(true);
+    expect(P.items.map((x) => x.a)).toEqual(["first-mate", "unknown"]);
+    expect(P.sessions.s9.a).toBe("first-mate");
+    expect(act.adoptMate(P, dir)).toBe(false);
+  });
+});
+
+describe("`fleetctl agent ls`'s TURN", () => {
+  const listed = async (address: string, state: string, turn: number) => {
+    const out: string[] = [];
+    const session = {
+      request: async (method: string) =>
+        method === "hello"
+          ? { generation: 1, core: {}, features: [], methods: [] }
+          : {
+              terminals: [
+                {
+                  address,
+                  name: "cmd-x",
+                  state: "live",
+                  cwd: "/w",
+                  argv: ["claude"],
+                  turn,
+                  status: { state },
+                  labels: { "fleet.class": "claude-code" },
+                },
+              ],
+            },
+      close: () => {},
+    } as unknown as HcSession;
+    await runAgentCommand(["ls"], {
+      out: (l) => out.push(l),
+      err: () => {},
+      connect: async () => session,
+    });
+    const at = (out[0] as string).indexOf("TURN");
+    return (out[1] as string).slice(at, at + 4).trim();
+  };
+
+  // The core adds a turn only when it ends, so an agent read 0 for the whole of its first one.
+  it("is the turn a working agent is on, and the turns ended for one that is not", async () => {
+    expect(await listed("t1", "working", 0)).toBe("1");
+    expect(await listed("t1", "working", 3)).toBe("4");
+    expect(await listed("t1", "idle", 3)).toBe("3");
+    expect(await listed("t1", "blocked", 3)).toBe("3");
   });
 });
 
