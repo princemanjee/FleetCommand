@@ -2336,12 +2336,82 @@ export function spreadGo(
   return changed ? { ...plan, items } : plan;
 }
 
-/** Give each Task the go of what it is in, where a write of its own has not: one that came from another machine. */
+/**
+ * The presses made before a Planet, Space Station or Ship kept its own (task P30.SS2.SH1.T18): the Tasks of one press
+ * share its time, and the lowest item that holds them all is what was pressed. It takes that press as its go, once: an
+ * item with a go is left as it is. A take back of several Tasks at once is read the same way, and a press with no Task
+ * of it left to start and a later take back inside counts as taken back. Returns the plan given when nothing changed.
+ */
+export function goFromMarks(plan: Plan): Plan {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const above = (i: PlanItem): PlanItem[] => {
+    const up: PlanItem[] = [];
+    for (let x = i.parent; x !== null && up.length < LEVELS.length; ) {
+      const p = byId.get(x);
+      if (p === undefined) break;
+      up.push(p);
+      x = p.parent;
+    }
+    return up;
+  };
+  // A Task opened again or withdrawn has a take back nobody pressed.
+  const marked = plan.items.filter(
+    (i) =>
+      i.level === "task" &&
+      i.authorized !== undefined &&
+      !(
+        i.authorized.off === true &&
+        (i.authorized.at === i.started || i.withdrawn !== undefined)
+      ),
+  );
+  const presses = new Map<string, PlanItem[]>();
+  for (const i of marked) {
+    const a = i.authorized as Authorization;
+    const key = `${a.at} ${a.off === true}`;
+    presses.set(key, [...(presses.get(key) ?? []), i]);
+  }
+  const found = new Map<string, Go>();
+  for (const tasks of presses.values()) {
+    if (tasks.length < 2) continue;
+    const { at, off } = tasks[0]?.authorized as Authorization;
+    const [first, ...rest] = tasks.map(above);
+    const top = first?.find((p) => rest.every((up) => up.includes(p)));
+    if (top === undefined || top.go !== undefined) continue;
+    const over = goOver(byId, top);
+    if (over !== undefined && over.at >= at) continue;
+    const takenBack =
+      off !== true &&
+      tasks.every((i) => notAuthorizable(i) !== undefined) &&
+      marked.some(
+        (i) =>
+          i.authorized?.off === true &&
+          i.authorized.at > at &&
+          above(i).includes(top),
+      );
+    if (takenBack) continue;
+    const had = found.get(top.id);
+    if (had === undefined || at > had.at)
+      found.set(top.id, off === true ? { at, off: true } : { at });
+  }
+  if (found.size === 0) return plan;
+  return {
+    ...plan,
+    items: plan.items.map((i) => {
+      const go = found.get(i.id);
+      return go === undefined ? i : { ...i, go };
+    }),
+  };
+}
+
+/**
+ * Give each Task the go of what it is in, where a write of its own has not: one that came from another machine, or
+ * that was added under a press made before the item kept it. Writes only when something changes.
+ */
 export async function giveGo(root: string, o: PlanOptions = {}): Promise<void> {
   await updatePlan<null>(root, o, (current) => {
     if (current === undefined) return { plan: undefined, result: null };
     const at = (o.planNow?.() ?? new Date()).toISOString();
-    const next = spreadGo(current, current, at);
+    const next = spreadGo(current, goFromMarks(current), at);
     return { plan: next === current ? undefined : next, result: null };
   });
 }

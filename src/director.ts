@@ -122,6 +122,7 @@ import { countedPriority, priorityRank } from "./plan-order.ts";
 import {
   findItem,
   giveGo,
+  goFromMarks,
   isAuthorized,
   isPrepared,
   type Plan,
@@ -1729,7 +1730,10 @@ export async function runDirectorPass(
       try {
         const plan = readPlan(root);
         const at = new Date(now).toISOString();
-        if (plan !== undefined && spreadGo(plan, plan, at) !== plan)
+        if (
+          plan !== undefined &&
+          spreadGo(plan, goFromMarks(plan), at) !== plan
+        )
           await giveGo(root, { planNow: () => new Date(now) });
       } catch (e) {
         deps.log?.(

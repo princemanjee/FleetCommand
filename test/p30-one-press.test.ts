@@ -126,6 +126,83 @@ describe("a Task added after the press", () => {
   });
 });
 
+/** A plan as P30's was: presses left marks on the Tasks and no go anywhere. */
+async function pressedBefore(
+  f: StandinFleet,
+  marks: Record<string, { at: string; off?: true }>,
+): Promise<void> {
+  await updatePlan(f.repo, {}, (current) => {
+    if (current === undefined) throw new Error("no plan");
+    const items = current.items.map(({ go: _, ...i }) =>
+      marks[i.id] === undefined ? i : { ...i, authorized: marks[i.id] },
+    );
+    return { plan: { ...current, items }, result: null };
+  });
+}
+
+describe("a press made before the item kept it", () => {
+  const first = "2026-12-28T12:55:06.568Z";
+  const second = "2026-12-28T21:19:45.812Z";
+  /** A second Space Station, so a press on the Planet spans two. */
+  async function twoStations(): Promise<StandinFleet> {
+    const f = await off(4);
+    await addItem(f.repo, {
+      level: "feature",
+      id: "SS2",
+      parent: "P1",
+      title: "Other station",
+    });
+    await addItem(f.repo, {
+      level: "sprint",
+      id: "SH2",
+      parent: "SS2",
+      title: "Other ship",
+    });
+    await add(f, "T9", { parent: "SH2" });
+    return f;
+  }
+
+  test("is taken by the lowest item that holds its Tasks, and a new Task has the go", async () => {
+    const f = await twoStations();
+    await pressedBefore(f, {
+      T1: { at: first },
+      T9: { at: first },
+      T2: { at: second },
+      T3: { at: second },
+      T4: { at: "2026-12-29T11:46:33.636Z" },
+    });
+    await add(f, "T10", { parent: "SH2" });
+    expect(item(f, "T10").authorized).toBeUndefined();
+    await f.pass();
+    expect(item(f, "P1").go).toEqual({ at: first });
+    expect(item(f, "SH1").go).toEqual({ at: second });
+    expect(item(f, "T10").authorized?.at).toBe(first);
+    // Once: the plan stands still on the next pass.
+    const before = JSON.stringify(requirePlan(f.repo).items.map((i) => i.go));
+    await f.pass();
+    expect(JSON.stringify(requirePlan(f.repo).items.map((i) => i.go))).toBe(
+      before,
+    );
+  });
+
+  test("is not taken where it was taken back later", async () => {
+    const f = await twoStations();
+    await setItem(f.repo, "T1", { status: "doing" });
+    await setItem(f.repo, "T9", { status: "doing" });
+    await pressedBefore(f, {
+      T1: { at: first },
+      T9: { at: first },
+      T2: { at: second, off: true },
+      T3: { at: second, off: true },
+    });
+    await f.pass();
+    expect(item(f, "P1").go).toBeUndefined();
+    await add(f, "T10");
+    await f.pass();
+    expect(item(f, "T10").authorized?.off ?? true).toBe(true);
+  });
+});
+
 describe("a second press", () => {
   test("changes nothing and says what each Task waits for", async () => {
     const f = await off(2);
