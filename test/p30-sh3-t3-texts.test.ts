@@ -35,6 +35,24 @@ const whole = (drawn: [string, Node][], text: string) => {
     expect(n.ops.map(([name]) => name)).not.toContain("truncate");
 };
 
+describe("the Spend page cuts no words", () => {
+  it("a source's name, days and method are whole", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const spend = await import("../mods/fleet-view/spendview.js");
+    const label = "Claude Code session logs (This fleet)";
+    const drawn = draw(() =>
+      spend.historyRow(
+        t,
+        { label, method: "session-logs", counted: true, cost_usd: 15.68 },
+        0,
+      ),
+    );
+    whole(drawn, label);
+    whole(drawn, "session-log tokens");
+    whole(drawn, "undated");
+  });
+});
+
 describe("the Dashboard cuts no words", () => {
   let dash: Any;
   beforeAll(async () => {

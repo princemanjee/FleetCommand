@@ -1092,18 +1092,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "spend",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "tokens",
     "part": "view",
     "text": "\"mp-sec-empty-act\" (\"Add a secret\") has a written expectation and was not on the page, so it was not pressed",
@@ -2076,18 +2064,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "spend@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "settings@plain",
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
@@ -3058,18 +3034,6 @@
     "part": "view vm/access",
     "text": "a number in the page (vm/access) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "spend@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"session-log tokens\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "spend@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Claude Code session logs (This fleet)\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "settings@dark",
