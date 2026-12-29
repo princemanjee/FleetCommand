@@ -1035,27 +1035,40 @@ export function secondLook(
     const others = new Set(every.map(plain).filter((q) => q !== p));
     const starts = (read?.lines ?? []).filter((l) => {
       const t = plain(l.text);
-      return t.length >= 5 && p.startsWith(t) && !others.has(t);
+      // Only what textsInPicture takes for a cut: it stops in a word, or holds at least half of the text.
+      return (
+        t.length >= 5 &&
+        p.startsWith(t) &&
+        (p[t.length] !== " " || t.length >= p.length / 2) &&
+        !others.has(t)
+      );
     });
     return (
       starts.length > 0 &&
-      starts.every((l) =>
-        again.some((r) => {
+      starts.every((l) => {
+        // The row that begins so may be another text than this one: read whole, it is that one.
+        const may = [w, ...every].filter((q) =>
+          plain(q).startsWith(plain(l.text)),
+        );
+        return again.some((r) => {
           const k = r.width / (read as Read).width;
           return r.lines.some(
             (m) =>
               Math.abs(m.x / k - l.x) < 2 * l.h &&
               Math.abs(m.y / k - l.y) < l.h &&
-              textsInPicture(
-                { ...r, lines: [m], texts: [m.text], whole: [] },
-                [w],
-                hide,
-                every,
-              ).unseen.length === 0 &&
-              plain(m.text).length >= p.length - 2,
+              may.some(
+                (q) =>
+                  plain(m.text).length >= plain(q).length - 2 &&
+                  textsInPicture(
+                    { ...r, lines: [m], texts: [m.text], whole: [] },
+                    [q],
+                    hide,
+                    every,
+                  ).unseen.length === 0,
+              ),
           );
-        }),
-      )
+        });
+      })
     );
   };
   const wholeInAll = (w: string): boolean =>

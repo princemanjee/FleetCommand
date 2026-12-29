@@ -45,6 +45,20 @@ describe("a row the reader stopped half way along", () => {
     expect(look([half, still])).toEqual([row]);
   });
 
+  test("is another row's when that whole row is read there", () => {
+    const other = "admiral · claude-code · opus · medium";
+    const whole = read([line(other, 455, 225, 372)], 1.5);
+    const cut = secondLook(
+      textsInPicture(first, [row]),
+      [row],
+      [half, whole],
+      [],
+      [...every, other],
+      first,
+    ).cut;
+    expect(cut).toEqual([]);
+  });
+
   test("is cut though the same words stand whole somewhere else", () => {
     const elsewhere = read([line(row, 455, 700, 351)], 1.5);
     expect(look([half, elsewhere])).toEqual([row]);
