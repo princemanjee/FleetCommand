@@ -4,6 +4,9 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Counts agree: answered Tasks are counted again, decisions are not on the Tasks board, degraded machines, "waiting on you" and spend today read the same on every page, and the Bugs header no longer counts a bug being fixed as open (P30.SS2.SH3.T1).
+- A Mailbox mark made while the plan home is away is kept and sent later (P30.SS2.SH3.T1).
+- The status bar's figures stay fresh after a change of look, Projects counts every working Commander on the first visit, and the Dashboard counts a large history in short steps (P30.SS2.SH3.T1).
 - Templates text boxes keep their text after a change of look (P30.SS2.SH4.T16).
 - Fixed: at full width "Earlier" keeps your place, the chat keeps its width over a restart, and a small window folds the side list instead (P30.SS2.SH1.T12).
 - One press of Start work is enough: Tasks added later have the go, and work pressed before needs no new press; machine macos or windows means any machine with that system; a missing file list is told again every 30 minutes; `fleetctl task withdraw <id> "why"` is new (P30.SS2.SH1.T18).
