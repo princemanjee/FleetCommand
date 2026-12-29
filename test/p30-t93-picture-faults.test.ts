@@ -16,6 +16,7 @@ const vmview = await load("vmview.js");
 const tasksview = await load("tasksview.js");
 const lcars = await load("lcars.js");
 const mapview = await load("mapview.js");
+const status = await load("status.js");
 
 describe("a project's Overview names what waits under Needs you", () => {
   it("a permission prompt alone is not called a decision", () => {
@@ -95,6 +96,32 @@ describe("the Map's counts and project list", () => {
     }
     expect(mapview.mapTop(1900, 700).countsBelow).toBe(false);
     expect(mapview.mapTop(800, 700).countsBelow).toBe(true);
+  });
+});
+
+describe("a press on 'waiting for orders' in the bottom bar", () => {
+  const ship = (name: string, word: string, works = false) => ({
+    p: { slug: "local:docs" },
+    a: { name },
+    word,
+    works,
+    state: "waiting",
+  });
+  const ships = [
+    ship("busy", "working", true),
+    ship("cmd-docs-1", "waiting"),
+    ship("asker", "asks"),
+    ship("cmd-docs-2", "waiting"),
+  ];
+  it("shows the next agent the figure counts, and goes round", () => {
+    expect(status.nextWaiting(ships, undefined).a.name).toBe("cmd-docs-1");
+    expect(status.nextWaiting(ships, "local:docs|cmd-docs-1").a.name).toBe(
+      "cmd-docs-2",
+    );
+    expect(status.nextWaiting(ships, "local:docs|cmd-docs-2").a.name).toBe(
+      "cmd-docs-1",
+    );
+    expect(status.nextWaiting([ships[0]], undefined)).toBeNull();
   });
 });
 

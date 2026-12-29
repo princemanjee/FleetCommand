@@ -8,7 +8,7 @@ import { theme, exec, shared, setShared, spaces, panes, window as win } from "he
 import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
-import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
+import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -198,6 +198,23 @@ export const GIVE_MIN = 56;
  * reached GIVE_MIN gives no more, and the next one does.
  */
 export const leftGive = (id) => (id === "work" ? 1000 : id === "fleet" ? 1 : 30);
+
+const shipKey = (s) => `${s.p.slug}|${s.a.name}`;
+/**
+ * The next agent that "N waiting for orders" counts, after the one shown last (task P30.SS1.SH1.T93: the press asked for
+ * agents stopped at a prompt only, so an idle one was never shown). null when the figure counts none.
+ */
+export function nextWaiting(ships, last) {
+  const list = ships.filter((s) => countOfShip(s) === "waiting");
+  if (!list.length) return null;
+  return list[(list.findIndex((s) => shipKey(s) === last) + 1) % list.length];
+}
+function showWaiting(projects) {
+  const next = nextWaiting(fleetShips(projects), globalThis.__fvIdleShown);
+  if (next) globalThis.__fvIdleShown = shipKey(next);
+  modOf("attention", () => import("./attention.js")).then((m) => (next
+    ? m.openWaiting({ why: "blocked", slug: next.p.slug, name: next.a.name }) : m.jumpNextWaiting()));
+}
 
 export class Status {
   init(cx) {
@@ -415,8 +432,8 @@ export class Status {
     if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
     // One state (task P30.SS2.SH4.T5, review message 1): while the counts are read "agents: reading…" says so alone; no
     // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
-    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
-      go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: show the next one",
+      go: () => showWaiting(listNow) });
     // Until this bar's own read is in, the figures this machine's watcher put in the store stand in (the Machines page's).
     const w = s ? null : statsOfMachine((this.machines ?? []).find((m) => m.local));
     const at = s?.at ?? w?.asOf;
