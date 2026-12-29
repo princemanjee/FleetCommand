@@ -13,6 +13,12 @@
   },
   {
     "page": "frame",
+    "part": "draws",
+    "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
+    "task": "P30.SS2.SH2.T5"
+  },
+  {
+    "page": "frame",
     "part": "chat",
     "text": "\"mp-chat-to-terminal\" (The \"To\" button of the agent whose terminal is open) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
@@ -250,6 +256,12 @@
     "part": "view project/overview",
     "text": "a number in the page (project/overview) with no expected value: \"#m #s\"",
     "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-overview",
+    "part": "view",
+    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
+    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "project-plan",
@@ -1284,6 +1296,12 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
+    "page": "project-board@plain",
+    "part": "view",
+    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
+    "task": "P30.SS2.SH1.T14"
+  },
+  {
     "page": "project-tasks@plain",
     "part": "view project/tasks",
     "text": "a number in the page (project/tasks) with no expected value: \"##\"",
@@ -2134,6 +2152,12 @@
     "part": "view project/board",
     "text": "a number in the page (project/board) with no expected value: \"Targets locked\" \"#/#\"",
     "task": "P30.SS2.SH1.T11"
+  },
+  {
+    "page": "project-board@dark",
+    "part": "view",
+    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
+    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "project-tasks@dark",
