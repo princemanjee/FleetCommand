@@ -100,6 +100,8 @@ beforeEach(() => {
   forgetLive(lib, sharedStore);
   lib.resetReads();
   dash.forgetDash();
+  // Another file's failure log would stand in the tile.
+  Object.assign((globalThis as Mod).__fvWaste, { rep: null, err: null });
   setRecordElements(true);
   setExecHandler(async () => ({ code: 1, stdout: "", stderr: "no" }));
 });
@@ -161,17 +163,17 @@ describe("the first draw", () => {
     expect(said[i + 2]).toBe("none as of 04:13");
   });
 
-  it("with nothing kept names every tile and says that it is read", () => {
+  it("with nothing kept shows the money and that the rest is read, no tile with a dash", () => {
     const said = draw();
-    for (const label of TILES) expect(said).toContain(label);
     expect(said).toContain("Spent today");
     expect(said).toContain("Reading the projects…");
+    expect(said).not.toContain("Open tasks");
   });
 
   it("does not fail on a kept value of another shape", () => {
     for (const bad of [null, 3, "x", {}, { at: "x", tiles: [] }, { at: AT }]) {
       sharedStore.set(dash.DASH_KEY, bad);
-      expect(draw()).toContain("Agents working");
+      expect(draw()).toContain("Reading the projects…");
     }
   });
 });

@@ -1110,11 +1110,18 @@ function waitPage(t, cw, cx, host = null) {
   if (demo()) return greyLines(t, cx);
   const last = dashLast(), by = new Map(arr(host?.list).map(([name, , draw]) => [name, draw]));
   const tiles = by.size ? null : waitTiles(t, cx);
+  const money = () => moneyStrip(t, "mp-dk-money", cx, { later: true });
+  // The very first start: only what is known, never a page of tiles with a dash each.
+  if (!by.size && !last) {
+    const known = tiles.filter((x) => !x.wait);
+    return v_flex().w_full().gap(T.sp.lg).child(greyLines(t, cx)).child(money())
+      .when(known.length > 0, (e) => e.child(h_flex().w_full().gap(T.sp.lg).children(known.map((x, i) => div().flex_1().min_w(0).child(statTile(t, `mp-dk-t${i}`, x))))));
+  }
   const P = { ...pageOf(t, cw, null, null), tiles: { length: TILE_NAMES.length }, lists: 1, strays: false, known: true };
   const rows = arr(last?.rows);
   const quiet = {
     ask: () => div().h(T.h.btn),
-    money: () => moneyStrip(t, "mp-dk-money", cx, { later: true }),
+    money,
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
     list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).h(T.h.row).px(T.sp.md).gap(T.sp.md).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
@@ -1130,9 +1137,7 @@ function waitPage(t, cw, cx, host = null) {
     if (titles[name]) return blankPanel(t, name, titles[name][1], titles[name][0]).child(txt(T.text.xs, t.dim).child("Reading…"));
     return (name !== "ask" && by.get(name) ? by.get(name)(cx) : quiet[name]?.()) ?? div();
   };
-  // No figure of any kind yet: the grey lines still say that the page is being read.
-  const none = !by.size && !last;
-  return v_flex().w_full().gap(T.sp.sm).child(greyLines(t, cx, { bars: none ? 2 : 0, last: by.size ? null : last })).child(layout(P, at));
+  return v_flex().w_full().gap(T.sp.sm).child(greyLines(t, cx, { bars: 0, last: by.size ? null : last })).child(layout(P, at));
 }
 /** How long the grey lines only say "Reading"; after that the page says what it waits for (task P30.SS2.SH2.T1). */
 export const GREY_SAID_MS = 5000;
@@ -1142,7 +1147,7 @@ function greyLines(t, cx, { bars = 6, last = null } = {}) {
   if (left > 0 && !S.greyAsked) { S.greyAsked = true; try { cx.timer.after(left + 1, (cx2) => { S.greyAsked = false; try { cx2.notify(); } catch {} }); } catch { S.greyAsked = false; } }
   const st = readState({ err: S.err });
   const why = st.is === "failed" ? stateText(st, { what: "the projects" }) : left > 0 ? "Reading the projects…" : liveDown() ? `Reading the projects. ${pageWaitWhy()}` : "Reading the projects: `fleetctl` has not answered yet…";
-  return v_flex().w_full().pt(bars > 2 ? T.sp.lg : 0).child(emptyLine(t, "mp-dk-wait", last ? `The last figures, ${asOfText(last.at)}. ${why}` : why)).when(bars > 0, (e) => e.child(skeleton(t, bars)));
+  return v_flex().w_full().pt(bars > 0 ? T.sp.lg : 0).child(emptyLine(t, "mp-dk-wait", last ? `The last figures, ${asOfText(last.at)}. ${why}` : why)).when(bars > 0, (e) => e.child(skeleton(t, bars)));
 }
 // ------------------------------------------------------------ the panels (task P30.SS2.SH2.T6)
 // Every tile and panel is always on the page, each a part of its own (drawpace.js): `sig` is what it shows, as text, and a
@@ -1253,7 +1258,7 @@ export function dashboardView(ws, t, cx) {
   const G = here ? dashboardRows() : null;
   const said = (G) => { const sub = subLine(G); if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub)); };
   if (here) said(G);
-  const cw = ws.contentW();
+  const cw = ws.contentW?.() ?? 1200;
   const host = here ? null : (ws.parts ??= newParts("dashboard"));
   if (host) {
     host.page = { t, cw };
