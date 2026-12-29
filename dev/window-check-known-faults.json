@@ -434,12 +434,6 @@
   {
     "page": "project-board",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -678,12 +672,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -780,18 +768,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "plan-map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "templates",
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
@@ -876,18 +852,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"P1.SS1.SH1.T1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -916,12 +880,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions",
@@ -1000,42 +958,6 @@
     "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"P1.SS1.SH1.T1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "machine-access",
@@ -1388,12 +1310,6 @@
   {
     "page": "project-board@plain",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board@plain",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -1638,12 +1554,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts@plain",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -1734,18 +1644,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "plan-map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "templates@plain",
     "part": "view templates",
     "text": "a number in the page (templates) with no expected value: \"Sent each turn: # skills, # tools, # MCP servers\"",
@@ -1830,18 +1728,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"asks a question · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog@plain",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -1870,12 +1756,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions@plain",
@@ -1954,42 +1834,6 @@
     "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@plain",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "machine-access@plain",
@@ -2336,12 +2180,6 @@
   {
     "page": "project-board@dark",
     "part": "view",
-    "text": "texts lie over each other in the picture: the ids that take two lines, and the rows beside them",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "project-board@dark",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
@@ -2586,12 +2424,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "project-machines@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"this machine · you are here · sample-shop lives here · macOS\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "artifacts@dark",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
@@ -2680,18 +2512,6 @@
     "part": "view artifacts/map",
     "text": "a number in the page (artifacts/map) with no expected value: the row \"Ad hoc · {done:P1.SS1@sample-docs}/{tasks:P1.SS1@sample-docs}\" is not on the page as written",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "plan-map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Check every link in the manual\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "plan-map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"Write the getting-started page\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "templates@dark",
@@ -2784,18 +2604,6 @@
     "task": "P30.SS2.SH1.T11"
   },
   {
-    "page": "map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"asks a question · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "map@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"waiting for orders · Claude Code · default model\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
     "page": "shipslog@dark",
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"Fleet Admiral\" \"#\"",
@@ -2824,12 +2632,6 @@
     "part": "view shipslog",
     "text": "a number in the page (shipslog) with no expected value: \"sample-site · sample-pc\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "shipslog@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"→ p1.ss2.sh1.t2 · sample-shop · This fleet\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "decisions@dark",
@@ -2908,42 +2710,6 @@
     "part": "view vm/overview",
     "text": "a number in the page (vm/overview) with no expected value: \"Agents with access\" \"#\"",
     "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss1.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t1\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t2\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "machine@dark",
-    "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"cmd-p1.ss2.sh1.t3\"",
-    "task": "P30.SS2.SH3.T3"
   },
   {
     "page": "machine-access@dark",
