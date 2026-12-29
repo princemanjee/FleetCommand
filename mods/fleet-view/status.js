@@ -4,11 +4,11 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
+import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
 import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
-import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
+import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -22,6 +22,7 @@ const LOCAL_EVERY = 10000;
 // what was asked before a switch of the look may never come (task P30.SS1.SH1.T64).
 const LOCAL_ASK_MS = 20000;
 const VM_EVERY = 15000;
+const LINK_LOOK_MS = 5000; // the bar looks at most this often whether the live link stands still
 // No figure yet: what the fleet-wide refresh holds is looked at again this often, for the first ten seconds.
 const QUICK_EVERY = 500, QUICK_TRIES = 20;
 // A figure older than this says when it was read (an unfocused window reads every 30 s).
@@ -219,6 +220,8 @@ function showWaiting(projects) {
 
 export class Status {
   init(cx) {
+    lendHoldTimer(cx);
+    this.cx = cx; // init's own may be kept: the look at the link begins from a draw, whose cx ends with it
     cx.spawn(async (cx) => { await loadNote().catch(() => null); cx.notify(); });
     this.s = null;
     this.busy = 0; // when this computer's figures were asked for; 0: no answer awaited
@@ -237,6 +240,7 @@ export class Status {
     this.probeLocal(cx);
     // One round serves all the bars: a bar asks only when no figure as young as this round is kept.
     repeat(cx, LOCAL_EVERY, (cx) => {
+      this.watchLink();
       const s = this.newest();
       if (s && Date.now() - s.at < LOCAL_EVERY - 1000) cx.notify();
       else this.probeLocal(cx);
@@ -262,6 +266,15 @@ export class Status {
       globalThis.__fvVmRound = Date.now();
       this.probeVms(cx);
     }, alive);
+  }
+
+  // Task P30.SS2.SH2.T7: a link whose own timers are lost is begun anew (livestart.js linkOverdue). Asked for from a timer and from
+  // the draw, after the draw has ended and with no timer in between, so it works where timers do not.
+  watchLink() {
+    const now = Date.now();
+    if (now - (this.linkLookAt ?? 0) < LINK_LOOK_MS) return;
+    this.linkLookAt = now;
+    modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(this.cx)).catch(() => {});
   }
 
   // The newest figures any bar kept. After a change of look a bar's own read may never return (task P30.SS1.SH1.T93),
@@ -506,6 +519,7 @@ export class Status {
 
   render(cx) {
     const t = theme();
+    this.watchLink();
     if (!KS(this).fh && !KS(this).asked) { KS(this).asked = true; cx.timer.after(1, (cx) => { try { KS(this).fh = cx.focus_handle(); } catch {} cx.notify(); }); }
     const fr = shared("mp.focus");
     if (KS(this).fh && fr && fr.at !== this.focusAt) {

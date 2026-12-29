@@ -4,7 +4,7 @@ import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
 import { openTermPeek } from "./termpeek.js";
-import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, agents, spaces, panes, run, notify, watchFolder, hc, layout, machines as herdrMachineStates, terminals } from "herdr";
+import { exec as execNow, home, appHome, readTextFile as readTextNow, writeTextFile as writeTextNow, shared, setShared, agents, spaces, panes, run, notify, watchFolder as watchFolderNow, hc as hcNow, layout, machines as herdrMachineStates, terminals } from "herdr";
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
@@ -4547,13 +4547,44 @@ export function dropAskedRuns() {
   SLOTS.same.clear();
   RC.flight.clear();
 }
+// Task P30.SS2.SH2.T7: what new views ask in the first moments after a layout switch (seen up to 160 ms after it) never answers,
+// and a timer begun beside it never fires, one with owner null either: 10 of 10 switches left 2 to 9 such reads. So a program,
+// a file call or a folder watch asked then starts CALL_HOLD_MS later.
+export const CALL_HOLD_MS = 400;
+const HOLD = (globalThis.__fvHold ??= { until: 0, p: null, go: null });
+function holdCalls() {
+  const until = (HOLD.until = Date.now() + CALL_HOLD_MS);
+  HOLD.p ??= new Promise((go) => { HOLD.go = go; });
+  try { setTimeout(() => endHold(until), CALL_HOLD_MS); } catch {} // tests and Bun; in the window the new status bar's timer ends it
+}
+function endHold(until) {
+  if (!HOLD.p || until !== HOLD.until) return; // another switch came: its own timer ends the wait
+  const go = HOLD.go;
+  HOLD.p = HOLD.go = null;
+  go();
+}
+/** The new status bar lends the timer that ends the hold: one begun in a view's init does fire. */
+export function lendHoldTimer(cx) {
+  const until = HOLD.until;
+  if (HOLD.p) cx.timer.after(CALL_HOLD_MS, () => endHold(until), { owner: null });
+}
+// The first call after the time ends the hold too, so nothing waits on a timer that was lost.
+function held(call) {
+  if (HOLD.p && Date.now() >= HOLD.until) endHold(HOLD.until);
+  return HOLD.p ? HOLD.p.then(call) : call();
+}
+export function exec(...a) { return held(() => execNow(...a)); }
+export function readTextFile(...a) { return held(() => readTextNow(...a)); }
+export function writeTextFile(...a) { return held(() => writeTextNow(...a)); }
+function hc(...a) { return held(() => hcNow(...a)); }
+function watchFolder(...a) { return held(() => watchFolderNow(...a)); }
 // The parts both layouts have, once each, and the one the LCARS layout begins with: a part begun again is another set of views.
 const PARTS = new Set(["lcars-top", "lights", "sidebar", "header", "view", "tabs", "chat", "status"]);
 const BEGUN = (globalThis.__fvPartsBegun ??= new Set());
 /** Called as each view begins, before it reads: the first of a new set of views forgets what the set before it had asked. */
 export function viewBegins(role) {
   if (!PARTS.has(role)) return;
-  if (BEGUN.has(role) || (role === "lcars-top" && BEGUN.size)) { BEGUN.clear(); dropAskedRuns(); }
+  if (BEGUN.has(role) || (role === "lcars-top" && BEGUN.size)) { BEGUN.clear(); dropAskedRuns(); holdCalls(); }
   BEGUN.add(role);
 }
 if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();

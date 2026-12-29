@@ -8,8 +8,8 @@
 // then the fill: the live store asked for that page's changes, only where `fleetctl livestore join` has run. Opening
 // another page does the same for that page.
 import { WebSocket } from "websocket";
-import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
+import { setShared, shared, appHome } from "herdr";
+import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
@@ -80,7 +80,7 @@ export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome
 
 /** Task options for work that outlives every view. */
 const FREE = { owner: null };
-const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 }); // client, alive, beat: see linkOverdue
 /** How long the loop that builds the spacedocks may be silent before another takes over (ms). */
 export const BUILD_SILENT_MS = 5000;
 /**
@@ -152,14 +152,30 @@ function trace(step) {
 /** The fill's state for the status bar and the proof: { store: { phase, error, okAt, ... } }, or null. */
 export const fillState = () => FILL.fill?.state() ?? null;
 
+/** The link's own limit is 30 s of silence (livestore.js SILENT_WAITS); past this much more, its timer was lost. */
+export const LINK_OVER_MS = 40000;
+/**
+ * Task P30.SS2.SH2.T7: on 29 Dec the ROG's window read nothing more after 12 s, and none of its limits ended the read: they are
+ * timers begun beside it, lost with it. So others look at the clock (the side column's timer, the status bar's and its draw):
+ * the start's loop, which turns every 100 ms, has stood still, or a poll has heard nothing for longer than it may.
+ */
+export function linkOverdue(now = Date.now()) {
+  if (!FILL.alive?.()) return false;
+  if (now - FILL.beat > LINK_OVER_MS) return true;
+  const c = FILL.client;
+  return Boolean(c?.state().polling && now - c.heardAt() > LINK_OVER_MS);
+}
+
 /**
  * The watchdog (called every few seconds from the side column): when the fill's timers were lost (its view went), start it
  * again on this view's timers. Returns true when it restarted.
  */
 export function checkLiveFill(cx, now = Date.now()) {
-  if (demo() || !FILL.fill) return false;
-  if (!fillStuck(FILL.fill.state(), now) || now - FILL.startedAt < RESTART_EVERY_MS) return false;
+  if (demo()) return false;
+  if (!(FILL.fill && fillStuck(FILL.fill.state(), now)) && !linkOverdue(now)) return false;
+  if (now - FILL.startedAt < RESTART_EVERY_MS) return false;
   FILL.restarts++;
+  try { FILL.client?.stop(); } catch {} // the old one cannot end itself: its timers are gone
   startLiveStore(cx, { why: "stalled" });
   return true;
 }
@@ -182,8 +198,9 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   const linked = why === "open" && link?.phase === "live" && link.liveAt && !link.error && !link.quiet && liveUsable() ? { liveAt: link.liveAt } : null;
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
-  FILL.fill = null;
-  FILL.startedAt = Date.now();
+  FILL.fill = FILL.client = null;
+  FILL.startedAt = FILL.beat = Date.now();
+  FILL.alive = alive;
   // What a view that is gone asked may never be answered. A new set of views has forgotten it already (lib.js viewBegins).
   if (why !== "open") dropAskedRuns();
   // cx.timer.after as a promise; once a newer start took over, this one stops at its next wait (a wait that never ends:
@@ -444,7 +461,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         // While a plan is read its builds draw (buildPace); a draw of the whole window for each batch only held the next one up.
         onBatch: () => { if (planComesIn()) liveProjectsNow(); else redraw.request(); },
       });
-      mine = client;
+      mine = FILL.client = client;
       const saves = createSaves({ now: Date.now, sleep, onError: (e) => trace(`the page's copy was not saved: ${String(e?.message ?? e).split(/\r?\n/)[0]}`) });
       const fill = createFill({
         values: liveValues(),
@@ -503,6 +520,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     for (;;) {
       await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
+      FILL.beat = Date.now();
       let v = null;
       try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}`; } catch {}
       if (seen !== null && v !== seen) {
