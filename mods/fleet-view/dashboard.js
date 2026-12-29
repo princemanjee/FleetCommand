@@ -397,14 +397,15 @@ export function reportNeeds(P, liveOf, mail, decided) {
   const rows = [], seen = new Set();
   const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
   for (const p of P) for (const a of p.agents ?? []) {
-    const rep = a.term?.report;
+    const rep = a.term?.report ?? a.report, of = a.term?.task ?? a.task;
     if (!rep || (rep.state !== "blocked" && rep.state !== "needs-decision") || rep.held || once.get(a) !== p) continue;
     const live = liveOf(p, a.name);
     if (!live) continue;
-    const task = p.loose ? null : currentTask(p, a.name) ?? taskWithId(p.tasks, a.term.task);
-    const id = task?.id ?? a.term.task ?? a.name;
+    const task = p.loose ? null : currentTask(p, a.name) ?? taskWithId(p.tasks, of);
+    const id = task?.id ?? of ?? a.name;
     if (seen.has(id) || mail.some((it) => (it.kind === "task" ? task && it.taskId === task.id : it.slug === p.slug && it.from === a.name))) continue;
-    if (task && decided.some((d) => d.title === `Blocked: ${task.title}`)) continue;
+    // The live store's row does not say whether options came with it: its decision is titled with the same line.
+    if (decided.some((d) => d.title === rep.line || (task && d.title === `Blocked: ${task.title}`))) continue;
     seen.add(id);
     const said = ["Reported " + rep.state, rep.line].filter(Boolean).join(" · ");
     rows.push({ key: `r:${p.slug}:${a.name}`, reported: true, rank: rep.state === "blocked" ? 3 : 2, dot: rep.state === "blocked" ? BAD : WARN,

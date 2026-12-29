@@ -168,6 +168,28 @@ describe("the Dashboard's needs", () => {
       expect(needs(project({ state, line: "x" }))).toHaveLength(0);
   });
 
+  it("reads the live store's row, which has no terminal of its own", async () => {
+    const { liveAgentRow } = await load("livepages.js");
+    const a = liveAgentRow(
+      {
+        name: NAME,
+        task: "P1.SS1.SH1.T1",
+        rank: "commander",
+        state: "blocked",
+        line: "waiting for a key",
+        reportAt: "2026-12-29T13:00:00Z",
+        live: { status: "idle" },
+      },
+      "local",
+    );
+    const P = { ...project(null), agents: [a] };
+    expect(needs(P)[0].text).toBe("Reported blocked · waiting for a key");
+    expect(agents.agentFacts({}, P, a, LIVE).report).toBe(
+      "blocked · waiting for a key",
+    );
+    expect(needs(P, [], [{ title: "waiting for a key" }])).toHaveLength(0);
+  });
+
   it("never lists a Task twice", () => {
     const task = {
       id: "P1.SS1.SH1.T1",

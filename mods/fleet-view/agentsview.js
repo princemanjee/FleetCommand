@@ -59,7 +59,7 @@ export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
   // What the Commander last said with `fleetctl report` (task P30.SS1.SH1.T70), from its terminal row.
-  const rep = a.term?.report;
+  const rep = a.term?.report ?? a.report; // the live store's row carries its own
   return {
     report: rep ? [rep.state, rep.line].filter(Boolean).join(" · ") : "", reported: rep?.state ?? "",
     a, live, cur, now: now && !now.done ? now : null, last, lastT, model, risk: riskOf(a),
@@ -141,12 +141,12 @@ const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
   ["status", "Status", 210, false, (f) => f.statusRank, 0],
   ["report", "Report", 220, false, (f) => (f.reported ? REPORT_RANK[f.reported] ?? 8 : 9), 0],
-  ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1240],
-  ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 960],
+  ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1420],
+  ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 1180],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
-  ["active", "Last active", 76, true, (f) => -(f.live?.status === "working" ? Date.now() : f.lastT), 1100],
-  ["tok7", "Tokens 7d", 72, true, (f) => -f.tok7, 880],
-  ["machines", "Machines", 64, true, (f) => -f.machines.length, 1360],
+  ["active", "Last active", 76, true, (f) => -(f.live?.status === "working" ? Date.now() : f.lastT), 1280],
+  ["tok7", "Tokens 7d", 72, true, (f) => -f.tok7, 1080],
+  ["machines", "Machines", 64, true, (f) => -f.machines.length, 1520],
 ];
 const visibleCols = (W) => COLS.filter((c) => W >= c[5]);
 
