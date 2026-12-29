@@ -27,6 +27,19 @@ describe("rules that differ only in what is done first", () => {
   });
 });
 
+test("no line that is pressed is claimed by another for every button", () => {
+  const lost = RULES.filter(
+    (r) =>
+      !r.skip &&
+      !r.label &&
+      !takes(r, r.page, r.part, {
+        kind: "control",
+        name: r.name.replaceAll("*", "zz"),
+      }),
+  );
+  expect(lost.map((r) => `${r.page} ${r.name}`)).toEqual([]);
+});
+
 describe("the window's own buttons", () => {
   const own = RULES.filter((r) =>
     /^(lcars-win-|mp-h-(min|max|close)$)/.test(r.name),

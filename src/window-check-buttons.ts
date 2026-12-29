@@ -2172,14 +2172,6 @@ const FRAME: ButtonRule[] = [
   // ---- the command list
   frame(
     "palette",
-    "hvpl-*",
-    "A line of the command list",
-    "It is carried out and the list closes.",
-    { closes: "palette" },
-    { first: [palette] },
-  ),
-  frame(
-    "palette",
     "key:hv_pal_down",
     "The arrow down in the command list",
     "The next line is marked.",
@@ -2249,6 +2241,15 @@ const FRAME: ButtonRule[] = [
     "What can be done with it is listed.",
     { opens: "palette", changes: "palette" },
     { first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })] },
+  ),
+  // After "Actions", whose name it also fits.
+  frame(
+    "palette",
+    "hvpl-*",
+    "A line of the command list",
+    "It is carried out and the list closes.",
+    { closes: "palette" },
+    { first: [palette] },
   ),
   frame(
     "palette",
