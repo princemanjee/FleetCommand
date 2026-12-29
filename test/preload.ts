@@ -178,6 +178,9 @@ export const LIVE_FILES: readonly string[] = [
   "fleet-presence.json",
   // Every open window rewrites the answers it shares (mods/fleet-view/sharedreads.js, task P10.SS1.SH1.T237).
   "screen-reads.json",
+  // The lock of a read of the limits, and SQLite's journal beside it (src/limits.ts).
+  "limits.lock",
+  "limits.lock-journal",
 ];
 
 /**
