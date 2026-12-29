@@ -273,6 +273,15 @@ function shieldCard(t, ships) {
       })));
 }
 
+/**
+ * The heading of the gateway's own card: [title, null, sub]. One figure for today (task P30.SS2.SH3.T1): "Spend today" only
+ * while its number is the one the strip, the Dashboard and the bottom line say; with session logs on top it says it is a part.
+ */
+export const totalHead = (p, st) => {
+  const all = spendTile(st).value, own = p.total.requests > 0 ? usd(p.total.cost_usd) : "$0";
+  return all === own ? ["Spend today", null, `${p.day} UTC · through StarFleet Command`]
+    : ["Through StarFleet Command today", null, `${p.day} UTC · part of "Spent today" above`];
+};
 // A source's estimate: "$0" when nothing was used, "not priced" when its tokens have no list price (Codex read
 // "~$0.0000" in his window, P8.SS1.SH1.T48).
 export const usageCost = (a) => (a.log_cost_usd >= 0.005 ? `~${usd(a.log_cost_usd)}` : a.log_tokens ? "not priced" : "$0");
@@ -636,8 +645,7 @@ export function spendView(ws, t, cx) {
     .child(bar)
     .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
-    // One figure for today (task P30.SS2.SH3.T1): the strip above says it; this card is only the part through StarFleet Command.
-    .child(card(t, "mp-sp-total").child(cardHeader(t, "Through StarFleet Command today", null, `${p.day} UTC · part of "Spent today" above`))
+    .child(card(t, "mp-sp-total").child(cardHeader(t, ...totalHead(p, S)))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))

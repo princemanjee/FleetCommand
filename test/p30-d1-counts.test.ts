@@ -115,6 +115,13 @@ describe("spend", () => {
       }),
     ).toBe("Some spend is not read");
   });
+  it("calls only the whole figure today's spend", () => {
+    expect(spend.totalHead(panel, { panel })[0]).toBe("Spend today");
+    const outside = { costUsd: 3, tokens: 10, unpriced: [] };
+    expect(spend.totalHead(panel, { panel, outside })[0]).toBe(
+      "Through StarFleet Command today",
+    );
+  });
   it("says a first figure is not yet the whole while the session logs are read", () => {
     const st = { panel, outsidePending: true };
     expect(spend.spendTile(st).sub).toContain("session logs still being read");
