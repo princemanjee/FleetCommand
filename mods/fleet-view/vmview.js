@@ -89,7 +89,11 @@ export async function toggleAttach(p, m) {
   try {
     if (real) {
       const r = await hp(["project", on ? "detach" : "attach", m.name], { p: p.slug });
-      if (!r.ok) throw new Error(r.err || "The engine gave no reason.");    } else await setLocalAttach(p.slug, m.name, !on);
+      if (!r.ok) throw new Error(r.err || "The engine gave no reason.");
+      // The engine has written it: the read below, and the page, must not be answered by the copy's older list.
+      holdAttach(p.slug, m.name, !on);
+      livePollNow();
+    } else await setLocalAttach(p.slug, m.name, !on);
   } catch (e) { return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: String(e?.message ?? e), level: "error" }; }
   const q = await loadProject(p.slug).catch(() => null);
   const now = q ? arr(q.machines).includes(m.name) : null;
