@@ -10,6 +10,7 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { parseToml } from "./toml.ts";
 import type { Expect, PageSpec, Truth } from "./window-check.ts";
+import { RULES } from "./window-check-buttons.ts";
 
 const n = /^(\d+)$/;
 /** The number a tile draws under its label. */
@@ -521,6 +522,10 @@ const axisTop = (highest: number) => {
   );
 };
 
+/** The ledger as the driver writes it: the sample's records, two for the agent it puts to sleep, and its lines of chat and mail. */
+const EVENTS_LEAST = RECORDS.length + 2 + (LINES_SAID.length - REPORTS.length);
+const EVENTS_MOST = EVENTS_LEAST + RULES.length;
+
 /** Those figures by name ("made:…"). planFacts gives them with a plan's own, so they stand among the true values. */
 export function madeFacts(now = new Date(), up = uptime()): Truth {
   // Each Claude agent's tokens are written in seven equal days, the last of them today.
@@ -541,6 +546,14 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
     "made:runsToday":
       now.getHours() >= 5 ? RUNS.length : `range:1..${RUNS.length}`,
     "made:steps": LINES_SAID.length,
+    // The records of the last 30 days grow while the check presses buttons: never fewer than were written, and never more
+    // than one for each button of the check's list on top.
+    "made:events": `range:${EVENTS_LEAST}..${EVENTS_MOST}`,
+    // The highest day has at least half of them, for they may lie on two days.
+    "made:eventsTop": `range:${axisTop(EVENTS_LEAST / 2)}..${axisTop(EVENTS_MOST)}`,
+    "made:eventsHalf": `range:${Math.floor(axisTop(EVENTS_LEAST / 2) / 2)}..${axisTop(EVENTS_MOST) / 2}`,
+    // Every agent of the project runs on the first machine.
+    "made:shopAgentsAway": 0,
     // An agent's own page shows its runs under either way of writing its name.
     "made:runsOfT3": RUNS.filter(
       (r) => r.name.toLowerCase() === "cmd-p1.ss1.sh1.t3",
@@ -902,6 +915,13 @@ const LINES: Record<string, string[][]> = {
     ],
     ["+{made:boardMore} more"],
     [
+      "Activity",
+      "{made:events} events · 30 days",
+      "{made:eventsTop}",
+      "{made:eventsHalf}",
+      "0",
+    ],
+    [
       "Agents working",
       "{working}",
       "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
@@ -985,7 +1005,13 @@ const LINES: Record<string, string[][]> = {
       "asleep",
     ],
     ["Activity", "{made:runsToday} runs today"],
+    // "Today" says what the tile says, and the agent that asks apart from it.
+    ["{blockedShop} asks a question", "{needYouShop} needs you"],
     ASKS_RUN,
+  ],
+  "project-machines": [
+    ["sample-mac", ...Array(8).fill("*"), "{agentsShop} agents"],
+    ["sample-pc", ...Array(8).fill("*"), "{made:shopAgentsAway} agents"],
   ],
   "project-activity": [
     ["Activity", "{made:runs} runs · {made:steps} steps"],

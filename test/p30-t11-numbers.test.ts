@@ -1,9 +1,14 @@
 // Task P30.SS2.SH1.T11: the numbers of FleetView's pages have an expected value from the made-up fleet. Each page here
 // is written as the window draws it, with the made-up fleet's numbers: nothing is wrong and nothing is left without an
 // expected value. Then one number at a time is made wrong, and the check must say so.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { uptime } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import sample from "../assets/demo/sample-fleet.json" with { type: "json" };
+import { runAgentCommand } from "../src/agent-cli.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
+import { allText } from "../src/screen-check-host.ts";
 import type { PageSpec, Truth } from "../src/window-check.ts";
 import { judgePage } from "../src/window-check.ts";
 import {
@@ -12,6 +17,13 @@ import {
   pagesFor,
   planFacts,
 } from "../src/window-check-pages.ts";
+import {
+  resetSharedStore,
+  setMachinesList,
+  setRecordElements,
+  setTerminalsList,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
 
 const pages = pagesFor({ shop: "sample-shop", here: "sample-mac" });
 const spec = (id: string) => pages.find((p) => p.id === id) as PageSpec;
@@ -82,6 +94,9 @@ const truth: Truth = {
   decisions: 3,
   bugs: 2,
   ended: 2,
+  agentsShop: 3,
+  blockedShop: 1,
+  needYouShop: 3,
   agentsShopAll: 4,
   agentsDocs: 1,
   agentsSite: 1,
@@ -161,8 +176,14 @@ const CASES: [string, string[], [number, string][], string?][] = [
       "Show all 7", "+4 more", "2/2 online",
       "Tokens per day", "7.5M · 30 days", "Claude", "Gemini", "1.5M", "750K", "0",
       "Tasks throughput", "0 done · 0.0/day", "Done", "Created", "8", "4", "0",
+      "Activity", "30 events · 30 days", "30", "15", "0",
     ],
     [
+      // Fewer than the driver wrote, and more than all the check's buttons could add; the axis the same.
+      [36, "25 events · 30 days"],
+      [36, "5000 events · 30 days"],
+      [37, "10"],
+      [38, "5"],
       [1, "1"],
       [4, "$2.50"],
       [5, "1 failure · newest 2026-12-24 $2.50 · log on Mac"],
@@ -184,10 +205,24 @@ const CASES: [string, string[], [number, string][], string?][] = [
   [
     "project-overview",
     // biome-ignore format: a row of the page on each line
-    ["Activity", "8 runs today", "#P1.SS2.SH1.T1 Deploy to staging on every merge", "23m 22s"],
+    ["Activity", "8 runs today", "#P1.SS2.SH1.T1 Deploy to staging on every merge", "23m 22s", "1 asks a question", "3 needs you"],
     [
+      [4, "2 asks a question"],
+      [5, "2 needs you"],
       [1, "9 runs today"],
       [3, "3m 22s"],
+    ],
+  ],
+  [
+    "project-machines",
+    // biome-ignore format: a row of the page on each line
+    [
+      "sample-mac", "Mac", "this machine · you are here", "CPU", "23%", "RAM", "40%", "Disk", "50%", "3 agents",
+      "sample-pc", "PC", "Windows", "CPU", "23%", "RAM", "40%", "Disk", "50%", "0 agents",
+    ],
+    [
+      [9, "6 agents"],
+      [19, "6 agents"],
     ],
   ],
   [
@@ -476,10 +511,146 @@ describe("the made-up fleet's own figures", () => {
   });
 });
 
-describe("numbers the pages do not agree on stay without an expected value", () => {
-  test("the Board's Tasks of a Ship, the agents of a project's machine, Today's own count", () => {
+describe("a number the Board does not agree on stays without an expected value", () => {
+  test("the Tasks of a Ship: src/tactical-board.ts counts its decisions among them", () => {
     expect(said("project-board", ["0.29/day · 2/4 Tasks"]).open.length).toBe(1);
-    expect(said("project-machines", ["6 agents"]).open.length).toBe(1);
-    expect(said("project-overview", ["2 needs you"]).open.length).toBe(1);
+  });
+});
+
+describe("a project's page says one number for one thing, and it is fleetctl's", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+  type Any = any;
+  const load = (file: string): Promise<Any> =>
+    import(
+      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", file))
+        .href
+    );
+  const agent = (address: string, name: string, status: string) => ({
+    address,
+    name,
+    status,
+    state: "live",
+    cwd: "/w",
+    argv: ["claude"],
+    labels: {
+      "fleet.class": "claude-code",
+      "fleet.role": "commander",
+      "fleet.task": name.replace(/^cmd-/, "").toUpperCase(),
+      "fleet.spacedock": "Alpha",
+    },
+  });
+  const TERMS = [
+    agent("t1", "cmd-p1.ss1.sh1.t1", "working"),
+    agent("t2", "cmd-p1.ss1.sh1.t2", "blocked"),
+    agent("rog/t1", "cmd-p1.ss1.sh1.t3", "working"),
+  ];
+  const project = {
+    name: "Alpha",
+    slug: "local:Alpha",
+    fleet: "local",
+    local: true,
+    machines: ["mac", "rog"],
+    tasks: [],
+    planItems: [],
+    // Four agents may use both machines; three run, and the last one sleeps.
+    agents: [
+      ...TERMS.map((t) => ({
+        name: t.name,
+        address: t.address,
+        task: t.labels["fleet.task"],
+        commander: true,
+        class: "claude-code",
+      })),
+      {
+        name: "cmd-p1.ss1.sh1.t4",
+        address: "t9",
+        task: "P1.SS1.SH1.T4",
+        asleep: true,
+      },
+    ],
+  };
+  const theme = new Proxy({}, { get: () => "#888888" });
+  /** The addresses `fleetctl agent ls --json` lists as running, by the real command, over the same terminals. */
+  const agentLs = async (): Promise<string[]> => {
+    const out: string[] = [];
+    const session = {
+      request: async (method: string) =>
+        method === "hello"
+          ? { generation: 1, core: {}, features: [], methods: [] }
+          : method === "terminal.list"
+            ? {
+                terminals: TERMS.map(({ status, ...t }) => ({
+                  ...t,
+                  status: { state: status },
+                })),
+              }
+            : {},
+      close: () => {},
+    } as unknown as HcSession;
+    const code = await runAgentCommand(["ls", "--json"], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      connect: async () => session,
+    });
+    expect(code).toBe(0);
+    const read = JSON.parse(out.join("\n"));
+    return (Array.isArray(read) ? read : read.agents).map((a: Any) =>
+      String(a.address),
+    );
+  };
+  const G = globalThis as Any;
+  afterEach(() => {
+    G.__fvLastAll.list = [];
+    setRecordElements(false);
+    setTerminalsList([]);
+    setMachinesList([]);
+    resetSharedStore();
+  });
+  const page = async () => {
+    const { Workspace } = await load("workspace.js");
+    setRecordElements(true);
+    setTerminalsList(TERMS as unknown as Record<string, unknown>[]);
+    setMachinesList([{ name: "rog", layout: "ready" }]);
+    await Bun.sleep(1); // the window's lists are read once per turn
+    G.__fvLastAll.list = [project];
+    const w = new Workspace();
+    w.events = [];
+    w.machines = [
+      { name: "mac", here: true, local: true, state: "local" },
+      { name: "rog", herdr: true, state: "connected" },
+    ];
+    w.layoutW = () => 1400;
+    w.contentW = () => 1200;
+    return w;
+  };
+  const after = (words: string[], label: string) =>
+    words[words.indexOf(label) + 1];
+
+  test("a machine's row counts the agents that run on it, and the rows add up to the tile", async () => {
+    const w = await page();
+    const count = (n: string) =>
+      allText(w.machineRow(theme, project, n, true)).find((x: string) =>
+        / agents?$/.test(x),
+      );
+    const listed = await agentLs();
+    const there = listed.filter((a) => a.startsWith("rog/")).length;
+    expect([listed.length, there]).toEqual([3, 1]);
+    expect(count("mac")).toBe(`${listed.length - there} agents`);
+    expect(count("rog")).toBe(`${there} agent`);
+    expect(after(allText(w.kpis(theme, project)), "Agents")).toBe(
+      String(listed.length),
+    );
+  });
+  test("Today says as many need you as the tile, and the agent that asks apart from them", async () => {
+    const w = await page();
+    sharedStore.set("mp.mailboxBySlug", { "local:Alpha": 1 });
+    sharedStore.set("mp.decisions", { n: 2, by: { "local:Alpha": 2 } });
+    expect(after(allText(w.kpis(theme, project)), "Needs you")).toBe("3");
+    expect(allText(w.todayCard(theme, project))).toContain("3 needs you");
+    sharedStore.set("mp.decisions", { n: 0 });
+    sharedStore.set("mp.mailboxBySlug", {});
+    expect(allText(w.todayCard(theme, project)).join(" ")).not.toContain(
+      "needs you",
+    );
   });
 });

@@ -29,7 +29,8 @@ import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
-import { decisionsView, loadDecisions, decisionsWaiting } from "./decisions.js";
+import { decisionsView, loadDecisions, decisionsWaiting, waitingRows } from "./decisions.js";
+import { machKey } from "./crew.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
@@ -680,6 +681,8 @@ export class Workspace {
         .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color)
           .when(wraps, (e) => e.flex_1().line_height(`${T.lh.xs}px`)).when(!wraps, (e) => e.truncate()).child(sub))));
   }
+  /** What needs you in this project: its open Mailbox items and its open decisions. The tile and "Today" both say this one number. */
+  needsYou(p) { return ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + (shared("mp.decisions")?.by?.[p.slug] ?? 0); }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
@@ -689,7 +692,7 @@ export class Workspace {
     [open, doing, blocked, review] = [open, doing, blocked, review].map((x) => planNumber(p, x));
     done = planDone(p, done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
-    const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
+    const needs = this.needsYou(p);
     const prompts = waits ? Math.min(waits, decisionsWaiting().groups.find((g) => g.ps.some((x) => x.slug === p.slug))?.prompts ?? 0) : 0;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
@@ -766,9 +769,10 @@ export class Workspace {
     const MAX = this.shortDraw ? 4 : this.todayAll ? 50 : 6;
     const recent = (ts) => Boolean(ts) && Date.now() - new Date(ts) < DAY;
     const open = (x) => () => openTaskPanel(p.slug, x.id);
-    const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
+    // An agent that asks in its terminal and a machine that is off are no Mailbox item and no decision: each is counted by its own name.
+    const KIND = { asks: ["Asks a question", WARN], needs: ["Needs you", WARN], offline: ["Offline", BAD], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
     const items = [];
-    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
+    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "asks", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
     const answerer = leadOf(p) ?? "first-mate";
@@ -783,16 +787,18 @@ export class Workspace {
     }
     const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${oneLine(e.text)}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
-    for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
+    if (shared("mp.decisions")?.by?.[p.slug]) for (const r of waitingRows().filter((r) => r.p?.slug === p.slug || r.project === p.name))
+      items.push({ kind: "needs", text: r.title, time: r.ts ? fmtTime(r.ts) : "", go: () => { setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); showCenter("mp-view"); } });
+    for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "offline", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).
     const day = dayTasks(p.tasks), from = Date.now() - DAY;
     for (const x of day.blocked) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
     for (const { x, at } of day.begun) if (at > from) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
     for (const { x, at } of day.done) if (at > from) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
-    const counts = Object.keys(KIND).map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
+    const counts = Object.keys(KIND).map((k) => [k, k === "needs" ? this.needsYou(p) : items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
     const legend = h_flex().gap(12).items_center().children(counts.map(([k, n]) => h_flex().gap(6).items_center()
       .child(div().size(T.dot).rounded_full().bg(KIND[k][1]))
-      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${planNumber(p, n)} ${KIND[k][0].toLowerCase()}`))));
+      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${["blocked", "started", "done"].includes(k) ? planNumber(p, n) : n} ${KIND[k][0].toLowerCase()}`))));
     return card(t, "mp-today")
       .child(cardHeader(t, "Today", counts.length ? legend : null))
       .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", planHolds(p) === null ? planPartText(p.planItems?.length ?? 0) : "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
@@ -821,7 +827,9 @@ export class Workspace {
     const compact = cw < 680;
     const nameW = W > 1100 ? 220 : compact ? 132 : 170;
     const showSpark = full && W > 1180, showWho = full && W > 1000;
-    const who = p.agents.filter((a) => !(a.machines ?? []).length || a.machines.includes(n)).map((a) => a.name);
+    // The project's agents that run on it, as its Agents tile and `fleetctl agent ls` count them: not every agent that may use it.
+    const on = m?.here ? "" : machKey(n);
+    const who = crewOfProject(p).running.filter((r) => machKey(r.machine) === on).map((r) => r.name);
     const stat = (lbl, v) => h_flex().flex_1().min_w(0).gap(compact ? 4 : 8).items_center()
       .child(div().flex_none().w(compact ? 28 : 30).text_size(T.text.xs).text_color(t.dim).child(lbl))
       .child(div().flex_1().min_w(compact ? 14 : 24).child(meter(t, v, null, 5)))
@@ -844,7 +852,7 @@ export class Workspace {
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
-        .tooltip(who.length ? who.join(", ") : "No agents have access")
+        .tooltip(who.length ? who.join(", ") : "No agent of this project runs here")
         .child(iconEl("users", t.dim, 13)).child(div().text_size(T.text.xs).text_color(t.muted).child(`${who.length} agent${who.length === 1 ? "" : "s"}`))))
       .when(full, (el) => el.child(h_flex().flex_none().gap(4)
         .child(iconButton(t, `mp-pm-ssh-${n}`, "terminal", () => openSsh(n, p), "Open editor", { filled: true }))
