@@ -47,6 +47,7 @@ import {
   tabsAgainstRows,
   terminalOver,
   type UsageDay,
+  within,
   totalsAgainstRows,
   twoStates,
   waitingValues,
@@ -1489,6 +1490,21 @@ describe("the command list's drill hint", () => {
   test('the rule for "Actions" takes only a line that says "actions"', () => {
     const rule = ALL_RULES.find((r) => r.name === "hvpl-drill-*");
     expect(rule?.label).toBe("actions");
+  });
+});
+
+describe("a step with a time limit", () => {
+  test("a reader that never answers is ended, and the run goes on with the late answer", async () => {
+    const never = new Promise<Map<string, string>>(() => {});
+    const t0 = Date.now();
+    const r = await within(50, never, new Map<string, string>());
+    expect(r.timedOut).toBe(true);
+    expect(r.value.size).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+  test("an answer in time is passed on as it is", async () => {
+    const r = await within(1000, Promise.resolve(7), 0);
+    expect(r).toEqual({ value: 7, timedOut: false });
   });
 });
 

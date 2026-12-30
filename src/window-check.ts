@@ -2127,6 +2127,29 @@ function selfSection(r: Report): string {
   }</section>`;
 }
 
+/**
+ * A step with a time limit: its answer, or `late` when it has not answered in `ms` milliseconds (and then `timedOut`),
+ * so that a step that never answers (a text reader that hangs) ends and the run goes on, with the step named in a fault.
+ */
+export async function within<T>(
+  ms: number,
+  work: Promise<T>,
+  late: T,
+): Promise<{ value: T; timedOut: boolean }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<{ value: T; timedOut: boolean }>((done) => {
+    timer = setTimeout(() => done({ value: late, timedOut: true }), ms);
+  });
+  try {
+    return await Promise.race([
+      work.then((value) => ({ value, timedOut: false })),
+      limit,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One day of `fleetctl usage`: what the session logs say, by agent. */
 export interface UsageDay {
   day?: string;

@@ -92,6 +92,7 @@ import {
   type Truth,
   type UsageDay,
   waitingValues,
+  within,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -179,6 +180,8 @@ Estimated dollars wasted: $1.50
 const INNER = "FLEET_WINDOW_CHECK_TREE";
 const STORE = "FLEET_WINDOW_CHECK_STORE";
 const win = process.platform === "win32";
+/** The longest a reading of pictures may take before it is ended (a reader runs 180 s on a picture at most). */
+const READ_LIMIT_MS = 900_000;
 
 export interface CheckIo {
   out: (line: string) => void;
@@ -3089,7 +3092,18 @@ local_allowed = false
       const last = visits.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
-      const read = await reader.read(last.map((c) => join(out, c.picture)));
+      // A reading that does not end in READ_LIMIT_MS is ended and named; the run goes on with what has no reading.
+      const lastWord = last.at(-1)?.picture ?? "none";
+      const first = await within(
+        READ_LIMIT_MS,
+        reader.read(last.map((c) => join(out, c.picture))),
+        new Map<string, Read>(),
+      );
+      if (first.timedOut)
+        runFaults.push(
+          `the reading of ${last.length} pictures (the last: ${lastWord}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended and the pictures are not read`,
+        );
+      const read = first.value;
       for (const c of last) {
         const r = read.get(join(out, c.picture));
         if (r) c.read = r;
@@ -3107,7 +3121,16 @@ local_allowed = false
       );
       const files = doubtful.map((c) => join(out, c.picture));
       for (const scale of LOOK_AGAIN) {
-        const more = await reader.read(files, scale);
+        const again = await within(
+          READ_LIMIT_MS,
+          reader.read(files, scale),
+          new Map<string, Read>(),
+        );
+        if (again.timedOut)
+          runFaults.push(
+            `the second reading at ${scale} times (${files.length} pictures, the last: ${doubtful.at(-1)?.picture ?? "none"}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+          );
+        const more = again.value;
         for (const c of doubtful) {
           const r = more.get(join(out, c.picture));
           if (r) c.again = [...(c.again ?? []), r];
@@ -3129,8 +3152,16 @@ local_allowed = false
           })),
         ),
       );
-      for (const p of await readParts(reader, (f) => join(out, f), parts))
-        runFaults.push(`${p} could not be read`);
+      const rest = await within(
+        READ_LIMIT_MS,
+        readParts(reader, (f) => join(out, f), parts),
+        [] as string[],
+      );
+      if (rest.timedOut)
+        runFaults.push(
+          `the reading of ${parts.length} further parts of long pages did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+        );
+      for (const p of rest.value) runFaults.push(`${p} could not be read`);
       note(`${parts.length} further parts of long pages were read`);
     }
     if (appPages === undefined)
