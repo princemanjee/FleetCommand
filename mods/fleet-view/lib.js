@@ -176,6 +176,11 @@ function countStart(args) {
   SLOTS.starts.push([now, startWords(args)]);
   fleetctlRate(now); // drops starts older than a minute
 }
+// A read with these words that a replaced build left unanswered is no longer joined by a new one.
+export function forgetMerged(words) {
+  const has = words.map((w) => JSON.stringify(String(w))).join(",");
+  for (const key of SLOTS.same.keys()) if (key.includes(has)) SLOTS.same.delete(key);
+}
 // A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
 export function execFleetctl(args, options) {
   pump();
@@ -766,6 +771,7 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 export const READ_TTL = 4000;
 const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
 const READ_ONLY = [
+  ["land", "show"],
   ["screen", "snapshot"], ["screen", "fleet"], ["screen", "assimilations"], ["screen", "new-assimilation"], ["assimilation", "list"], ["assimilation", "show"], ["bug", "list"], ["bug", "show"], ["shipslog", "--json"], ["shipslog", "--all"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],

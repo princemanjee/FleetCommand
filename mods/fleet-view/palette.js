@@ -16,7 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
-  agentsText, planSlugOf, setDemo,
+  agentsText, planSlugOf, setDemo, shortAgentName, crewNow,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -527,11 +527,41 @@ export class Palette {
 
   close() { this.closed = true; globalThis.__fvPal = null; globalThis.__fvPalAlive = 0; try { closeOverlay(this.p.overlay); } catch {} }
 
+  // A project's agents, each under the side list's name (task P31.SS1.SH1.T4). That list names a running agent by its
+  // terminal ("cmd-docs-1"), where the project's own lists may name it by its Task: one line for the two, found by both.
+  agentEntries(p, full, agents, on, crew) {
+    const rows = [...crew.running, ...crew.asleep, ...crew.ended, ...crew.away.flatMap((m) => m.rows)].filter((r) => r.p?.slug === p.slug);
+    const row = new Map();
+    for (const r of rows) for (const n of [r.name, ...(r.rows ?? [r.a]).map((x) => x?.name)]) if (n && !row.has(n)) row.set(n, r);
+    // The agent the side list opens comes first, so its line is the one kept.
+    const opens = (a) => Number(row.get(a.name)?.a?.name === a.name);
+    const out = [], listed = new Set();
+    for (const a of [...agents].sort((x, y) => opens(y) - opens(x))) {
+      const r = row.get(a.name), name = r?.name ?? r?.a?.name ?? a.name, shown = shortAgentName(name);
+      if (listed.has(name)) continue;
+      listed.add(name);
+      this.shown?.set(`${p.slug}:${a.name}`, shown);
+      const live = liveAgent(p, a.name);
+      out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: shown, sub: on(p.loose ? "loose agent" : p.name), words: [name, a.name, r?.task || a.task, a.role].filter(Boolean).join(" "), agent: { name: a.name, slug: p.slug, live },
+        ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
+        go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
+      const own = isEngineProject(p);
+      if (!p.loose && full && (own || live || full.fm)) out.push(live
+        ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${shown}`, sub: on(p.name), icon: "square", words: `kill ${name}`, go: () => pressStop(full, a.name, live) }
+        : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${shown}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: `run launch start request ${name}`, go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
+        : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${shown}`, sub: on(p.name), icon: "play", words: `run launch ${name}`, go: () => startAgent(full, a) });
+    }
+    return out;
+  }
+
   // Everything you can jump to: views, projects, their agents and open tasks, machines, secrets.
   // Each entity carries a ref: → shows its actions (actions.js).
   async load() {
     const out = [];
     const projects = await listAllProjects();
+    // Who runs in which terminal, as the side list has it.
+    const crew = crewNow(projects);
+    this.shown = new Map();
     for (const raw of projects) {
       if (isWatcherProject(raw)) continue;
       const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
@@ -540,17 +570,7 @@ export class Palette {
       if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(agentsText(p)), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
-      for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {
-        const live = liveAgent(p, a.name);
-        out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: on(p.loose ? "loose agent" : p.name), words: a.role ?? "", agent: { name: a.name, slug: p.slug, live },
-          ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
-          go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
-        const own = isEngineProject(p);
-        if (!p.loose && full && (own || live || full.fm)) out.push(live
-          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => pressStop(full, a.name, live) }
-          : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
-          : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: on(p.name), icon: "play", words: "run launch", go: () => startAgent(full, a) });
-      }
+      out.push(...this.agentEntries(p, full, (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x)), on, crew));
       for (const x of full?.tasks ?? []) {
         if (x.status === "done") continue;
         out.push({ id: `t:${p.slug}:${x.id}`, group: "Tasks", title: `#${x.id} ${x.title}`, sub: `${on(p.name)} · ${TASK_EN[x.status] ?? x.status}`, icon: "check-square", words: x.agent ?? "",
@@ -568,7 +588,7 @@ export class Palette {
   // Static entries + waiting agents, recomputed each render (labels and keys stay live).
   entries() {
     const base = [
-      ...(shared("mp.waiting") ?? []).map((w) => ({ id: `w:${w.k}`, group: "Waiting", title: `${w.name}`, sub: `${w.project} · ${w.why === "blocked" ? "waiting for input" : w.why === "approval" ? "needs approval" : "asks you"}`, agent: { name: w.name, live: { status: "blocked" } }, go: () => openWaiting(w), noRecent: true })),
+      ...(shared("mp.waiting") ?? []).map((w) => ({ id: `w:${w.k}`, group: "Waiting", title: this.shown?.get(`${w.slug}:${w.name}`) ?? shortAgentName(w.name), words: w.name, sub: `${w.project} · ${w.why === "blocked" ? "waiting for input" : w.why === "approval" ? "needs approval" : "asks you"}`, agent: { name: w.name, live: { status: "blocked" } }, go: () => openWaiting(w), noRecent: true })),
       ...ACTIONS.map((a) => ({ id: `c:${a.cmd}`, group: "Actions", title: typeof a.title === "function" ? a.title() : a.title, icon: a.icon, words: a.words, key: keyFor(a.cmd), go: a.go, inline: a.inline })),
       ...VIEWS.map((a) => ({ id: `v:${a.cmd}`, group: "Views", title: a.title, icon: a.icon, words: a.words, key: a.key ?? keyFor(a.cmd), go: a.go })),
     ];
@@ -621,7 +641,7 @@ export class Palette {
       const entries = (fr?.items ?? []).map((it) => ({ id: `x:${it.id}`, group: fr.title, title: it.title, sub: it.sub, icon: it.icon, tile: it.tile, go: it.go,
         children: it.children, danger: it.danger, on: it.on, noRecent: true }));
       if (!entries.length) entries.push({ id: "x:none", title: "No actions", sub: "", icon: "x", go: null, noRecent: true });
-      this.push({ title: fr?.title || e.title, entries, parent: e });
+      this.push({ title: e.agent ? e.title : fr?.title || e.title, entries, parent: e });
     } finally { this.drilling = false; }
     cx?.notify();
   }

@@ -34,7 +34,8 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, wind
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
-import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
+import { landTick, forgetShown } from "./landpress.js";
+import { taskPanel, landEnded, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyAsks, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
@@ -552,6 +553,9 @@ export class Chat {
     watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     // A link that is cut or back changes no line, so nothing else asks for a frame (task P30.SS1.SH1.T26).
     repeat(cx, 3000, (cx) => {
+      // A landing is followed from here, chat hidden or not (task P30.SS2.SH5.T14).
+      if (!shared("mp.taskPanel")?.slug) forgetShown("panel");
+      landTick("panel", cx, (cx) => cx.notify(), landEnded(this));
       this.mateTick(cx); // before the test: a kept line goes out with the chat hidden too (task P30.SS1.SH1.T96)
       if (chatHidden() || isCollapsed(RIGHT)) return;
       // A line on its way says so by the clock (lib.js sentLineState).

@@ -706,8 +706,8 @@ describe("fleet-view: Ship's Log shows the whole fleet and names every scope hon
       "local:FleetCommand:local fc waiting",
       "macstudios-mac-studio:FleetCommand:mac fc waiting",
     ]);
-    // Both unanswered questions (local + Mac) count for the header.
-    expect(sharedStore.get("mp.shipslogN")).toBe(2);
+    // Both unanswered lines (local + Mac) are read; the header's number is not made from them (P31.SS1.SH1.T9).
+    expect(m.waitingOnOwner(st.log)).toHaveLength(2);
     // Remote fleet fell back from --all to per-spacedock --root reads.
     expect(
       calls.some(
@@ -1113,5 +1113,103 @@ describe('Ship\'s Log: no "all" in the chain, a file is a chip (task P30.SS2.SH6
     expect(shown.join(" ")).not.toContain("[attached]");
     // The path stays one hover away, as in the chat.
     expect(tips).toContain("/tmp/fleet/chat-files/ab12/notes.txt");
+  });
+});
+
+describe("Ship's Log header: the shared count of what waits on the owner (task P31.SS1.SH1.T9)", () => {
+  let m: Mod;
+  beforeAll(async () => {
+    m = await import(pathToFileURL(joinPath(p, modDir, "shipslog.js")).href);
+  });
+  afterEach(() => {
+    resetSharedStore();
+    m.resetShipsLogState();
+  });
+
+  const cx = {
+    spawn: () => {},
+    notify: () => {},
+    timer: { after: () => {} },
+  };
+  const draw = () =>
+    m.shipslogView({}, new Proxy({}, { get: () => "#000000" }), cx);
+  // Demo mode reads a log that holds one unanswered line to the owner, without a program or a disk.
+  const read = async () => {
+    sharedStore.set("mp.demo", true);
+    await m.loadShipsLog();
+    expect(m.waitingOnOwner(m.shipslogState().log)).toHaveLength(1);
+  };
+
+  it("before the counts are read the header has no number, not the log's own lines", async () => {
+    await read();
+    expect(sharedStore.get("mp.shipslogN")).toBeUndefined();
+  });
+
+  it("it is the badge's number, not the number of unanswered lines", async () => {
+    sharedStore.set("mp.mailboxN", 3);
+    sharedStore.set("mp.decisions", { n: 1 });
+    await read();
+    expect(sharedStore.get("mp.shipslogN")).toBe(4);
+  });
+
+  it("follows a count that changes after the log was read, at the next draw", async () => {
+    sharedStore.set("mp.mailboxN", 5);
+    sharedStore.set("mp.decisions", { n: 1 });
+    await read();
+    sharedStore.set("mp.mailboxN", 3);
+    draw();
+    expect(sharedStore.get("mp.shipslogN")).toBe(4);
+    // A count that is not known any more is not kept as the old number.
+    sharedStore.set("mp.mailboxN", undefined);
+    sharedStore.set("mp.decisions", { n: 0 });
+    draw();
+    expect(sharedStore.get("mp.shipslogN")).toBeUndefined();
+  });
+
+  it('a line is marked "waiting for you" only when the count counts it: the Mailbox\'s list', () => {
+    const line = (id: string, ts: string) => ({
+      id,
+      ts,
+      kind: "say",
+      from: "P1.SS1.SH1.T1",
+      to: "admiral",
+      text: "May I?",
+    });
+    const item = (ts: string, more: object = {}) => ({
+      id: ts,
+      slug: "x",
+      kind: "ask",
+      from: "P1.SS1.SH1.T1",
+      text: "May I?",
+      ts,
+      auto: false,
+      ...more,
+    });
+    const lines = {
+      entries: [
+        line("asked", "t1"),
+        line("said", "t2"),
+        line("answered", "t3"),
+        line("done", "t4"),
+        line("snoozed", "t5"),
+        line("older than the list", "t6"),
+      ],
+    };
+    sharedStore.set("mp.mailboxLast", {
+      at: "2026-12-30T00:00:00Z",
+      items: [
+        item("t1"),
+        item("t2", { kind: "msg", text: "The notes are ready." }),
+        item("t3", { auto: true }),
+        item("t4"),
+        item("t5"),
+      ],
+      done: ["t4"],
+      snooze: { t5: "2099-01-01T00:00:00Z" },
+    });
+    const marked = () => m.countedLines(lines).map((e: { id: string }) => e.id);
+    expect(marked()).toEqual([]); // the count is not read: nothing is said to be counted
+    sharedStore.set("mp.mailboxN", 1);
+    expect(marked()).toEqual(["asked"]);
   });
 });

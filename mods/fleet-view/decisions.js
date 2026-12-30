@@ -21,7 +21,7 @@ import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { readState, stateText } from "./readstate.js";
-import { waitingInputs, markOf, inputState, onInputs, RETRYING } from "./ownerkeep.js";
+import { waitingInputs, inputState,onInputs, RETRYING } from "./ownerkeep.js";
 import { noSecondMachine } from "./ownerinputs.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -872,7 +872,13 @@ export function waitingAnswers(rows) {
     body: !alone
       ? "Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."
       : `Kept on this computer and in the ledger; no second machine is set.${failed.length || saving.length ? " Each answer is sent again every few seconds until it is on record." : ""}`,
-    mark: (s) => (s.delivered ? `Recorded${s.copyErr && !noSecondMachine(s) ? `; ${s.copyErr}` : ""}` : s.err ? markOf(s.input.id) : "Saving"),
+    // Task P31.SS1.SH1.T6: a failed send says what its row says, never the program's own error line.
+    mark: (s) => {
+      if (s.delivered) return `Recorded${s.copyErr && !noSecondMachine(s) ? `; ${s.copyErr}` : ""}`;
+      if (!s.err) return "Saving";
+      const said = answerNotice(s.err, s.input.fleet);
+      return `${said.title}. ${said.why}`;
+    },
   };
 }
 function waitingAnswersBanner(t) {
