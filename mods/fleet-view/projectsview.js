@@ -529,6 +529,14 @@ export function planGateLine(t, id, gate) {
     .child(wrapText(t, g.text, { color: g.held ? t.foreground : t.muted }).flex_1());
 }
 
+// A card's plain line. Its size, colour and wrapping are the card's own, set there once: a draw's time goes with the
+// calls on its elements, and each line set all of them again (task P30.SS2.SH2.T5).
+const line = (text, color, weight) => {
+  let el = div().min_w(0).child(String(text));
+  if (color) el = el.text_color(color);
+  return weight === "medium" ? el.font_medium() : el;
+};
+
 function projectCard(t, r) {
   const id = `mp-pj-${safe(r.key)}`;
   const color = STATE_COLOR[r.state] ?? INFO;
@@ -561,9 +569,9 @@ function projectCard(t, r) {
       .child(bar(t, r.part ? 0 : r.ship?.pct ?? 0, INFO)));
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
-  const parts = [head, wrapText(t, r.pending || unknown ? "Reading its plan file…" : r.headline, { color: r.pending || unknown ? t.dim : t.muted }), prog];
-  if (r.error) parts.push(wrapText(t, r.error, { color: BAD }));
-  else if (r.noPlan) parts.push(wrapText(t, "No plan yet: nothing to count.", { color: t.dim }));
+  const parts = [head, line(r.pending || unknown ? "Reading its plan file…" : r.headline, r.pending || unknown ? t.dim : t.muted), prog];
+  if (r.error) parts.push(line(r.error, BAD));
+  else if (r.noPlan) parts.push(line("No plan yet: nothing to count.", t.dim));
   if (r.planGate) parts.push(planGateLine(t, `${id}-plan`, r.planGate));
 
   if (asks) {
@@ -579,7 +587,7 @@ function projectCard(t, r) {
       .children(r.admiral.map((a, i) => h_flex().id(`${id}-you-${i}`).gap(T.sp.md).items_start()
         .child(div().flex_none().pt(T.sp.xxs).child(badge(a.kind === "blocked" ? "Blocked" : "Decision", WARN)))
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
-          .child(wrapText(t, a.text, { weight: "medium" }))
+          .child(line(a.text, null, "medium"))
           .when(Boolean(a.title && a.title !== a.text), (e) => e.child(wrapText(t, a.kind === "blocked" ? a.title : `for ${a.title}`,{ color: t.dim, size: T.text.xs })))))));
   }
   // A saved card keeps only the first items of each list; it still counts them all.
@@ -588,20 +596,20 @@ function projectCard(t, r) {
   if (r.working.length) {
     const shown = r.working.slice(0, LIST_MAX);
     parts.push(group(t, `${id}-work`, "Working on", OK, [
-      ...shown.map((w) => wrapText(t, w.title)),
+      ...shown.map((w) => line(w.title)),
       ...(nWorking > shown.length ? [more(t, nWorking - shown.length)] : []),
     ]));
   }
   if (r.other.length) {
     const shown = r.other.slice(0, LIST_MAX);
     parts.push(group(t, `${id}-wait`, "Waiting on", INFO, [
-      ...shown.map((o) => v_flex().gap(T.sp.xxs).child(wrapText(t, o.title, { weight: "medium" })).child(wrapText(t, o.text, { color: t.muted }))),
+      ...shown.map((o) => v_flex().gap(T.sp.xxs).child(line(o.title, null, "medium")).child(line(o.text, t.muted))),
       ...(nOther > shown.length ? [more(t, nOther - shown.length)] : []),
     ]));
   }
   const nextLine = r.next
-    ? h_flex().gap(T.sp.md).items_start().child(wrapText(t, r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
-    : wrapText(t, r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", { color: t.dim });
+    ? h_flex().gap(T.sp.md).items_start().child(line(r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
+    : line(r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", t.dim);
   if (!r.noPlan && !r.error && !unread) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
   // Each machine holding a copy, with its state; the copies on other machines and containers fold under this card
   // (tasks P10.SS1.SH1.T175 and T183).
@@ -609,6 +617,7 @@ function projectCard(t, r) {
   if (ml.length) parts.push(group(t, `${id}-machines`, "Machines", t.muted, ml));
 
   return card(t, id).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.lg).cursor_pointer()
+    .text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
     .when(asks, (e) => e.border_color(WARN))
     .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { openProject(r.slug); cx.notify(); })
