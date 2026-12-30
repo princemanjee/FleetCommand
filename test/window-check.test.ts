@@ -49,7 +49,40 @@ import {
   twoStates,
   waitingValues,
 } from "../src/window-check.ts";
-import { pagesFor } from "../src/window-check-pages.ts";
+import { pagesFor, planFacts } from "../src/window-check-pages.ts";
+import { proveNumbers } from "../src/window-check-proof.ts";
+
+describe("the two figures the report column and the PC tag brought (P30.SS2.SH3.T3)", () => {
+  const pages = pagesFor({ shop: "sample-shop", here: "sample-mac" });
+  const prove = (id: string, words: string[]) => {
+    const p = pages.find((x) => x.id === id) as PageSpec;
+    const plan = planFacts([
+      { id: "P1.SS1.SH1.T1", level: "task", machine: "sample-pc" },
+      { id: "P1.SS1.SH1.T2", level: "task" },
+      { id: "P1.SS1.SH1.T3", level: "task", machine: "sample-pc", hold: true },
+    ]);
+    return proveNumbers(
+      { part: "view", words },
+      {
+        truth: { "on:sample-pc@sample-docs": plan["on:sample-pc"] as number },
+        readings: [],
+        under: {},
+        fixed: p.fixed ?? [],
+        lines: (p.lines ?? []).filter((l) => l[0]?.includes("by machine")),
+      },
+    );
+  };
+  test("the Tasks on the PC are the plan's own count; a wrong one is caught", () => {
+    const said = (n: number) =>
+      prove("artifacts", [`Tasks and work items by machine: ${n} on PC.`]);
+    expect(said(1)).toEqual({ wrong: [], open: [], right: 1 });
+    expect(said(2).wrong.length).toBe(1);
+  });
+  test("the Agents table's keys are 1-9; another range has no expected value", () => {
+    expect(prove("project-agents", ["1-9"]).open).toEqual([]);
+    expect(prove("project-agents", ["1-8"]).open.length).toBe(1);
+  });
+});
 
 describe("a made-up page with a cut text (task P30.SS2.SH2.T1)", () => {
   const title = "The staging certificate ends on Friday, renew it";

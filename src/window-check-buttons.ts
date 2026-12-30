@@ -1891,7 +1891,8 @@ const FRAME: ButtonRule[] = [
     "The Orchestrator's place on the strip beside the chat",
     "Its own messages, or that there are none.",
     { changes: "chat" },
-    { first: [at("sidebar", "mp-act-dash")] },
+    // The strip stands beside the chat only where there is an Orchestrator to talk to; pressing "To" makes one.
+    { first: [at("chat", "mp-chat-to-orchestrator")] },
   ),
   frame(
     "chat",
@@ -3215,7 +3216,12 @@ const artifactTabs = (page: string): ButtonRule[] => [
 ];
 
 /** The tree of a plan (planeditview.js), on the project's own page and under Artifacts. */
-const treeOf = (page: string, ns: string): ButtonRule[] => [
+// `deepest`: what opens a plan that has Targets, where the plan the page opens on has none.
+const treeOf = (
+  page: string,
+  ns: string,
+  deepest: Step[] = [],
+): ButtonRule[] => [
   choice(
     page,
     `mp-pe-${ns}-sort-priority`,
@@ -3275,7 +3281,11 @@ const treeOf = (page: string, ns: string): ButtonRule[] => [
     '"Show Targets"',
     "The plan is open down to the Targets.",
     {},
-    { first: [at("view", `mp-pt-${ns}-col`)] },
+    {
+      first: [...deepest, at("view", `mp-pt-${ns}-col`)],
+      // Last of its page: a plan picked for it stays picked.
+      ...(deepest.length ? { late: 1 } : {}),
+    },
   ),
   choice(
     page,
@@ -5581,7 +5591,10 @@ const PAGE_RULES: ButtonRule[] = [
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),
-  ...treeOf("plan-tree", "a:*"),
+  ...treeOf("plan-tree", "a:*", [
+    at("view", "mp-art-i-sd-local-sample-shop"),
+    at("view", "mp-art-tab-tree"),
+  ]),
   ...fleets("topology", "mp-topo-fleet", "cmd-p1.ss1.sh1.t3", "sample-site"),
   ...MAILBOX,
   ...SHIPSLOG,

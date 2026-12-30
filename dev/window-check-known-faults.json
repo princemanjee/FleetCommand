@@ -338,12 +338,6 @@
   {
     "page": "project-plan",
     "part": "view",
-    "text": "\"mp-plan-more-*\" (\"more\" under a column) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
     "text": "\"mp-plan-comment-raw-*\" (\"Details\" of a comment) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
   },
@@ -675,12 +669,6 @@
     "page": "artifacts",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -1404,12 +1392,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "project-agents@plain",
-    "part": "view project/agents",
-    "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
     "page": "project-epics@plain",
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: \"Fix bug B1: The cart total ignores the delivery cost\"",
@@ -1557,12 +1539,6 @@
     "page": "artifacts@plain",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts@plain",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {
@@ -2274,12 +2250,6 @@
     "task": "P30.SS2.SH1.T14"
   },
   {
-    "page": "project-agents@dark",
-    "part": "view project/agents",
-    "text": "a number in the page (project/agents) with no expected value: \"–\" \"#\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
     "page": "project-epics@dark",
     "part": "view project/epics",
     "text": "a number in the page (project/epics) with no expected value: \"Fix bug B1: The cart total ignores the delivery cost\"",
@@ -2427,12 +2397,6 @@
     "page": "artifacts@dark",
     "part": "view artifacts",
     "text": "a number in the page (artifacts) with no expected value: \"# Planets · # Space Stations · # Ships · # Tasks\"",
-    "task": "P30.SS2.SH1.T11"
-  },
-  {
-    "page": "artifacts@dark",
-    "part": "view artifacts",
-    "text": "a number in the page (artifacts) with no expected value: \"Tasks and work items by machine: # on sample.\"",
     "task": "P30.SS2.SH1.T11"
   },
   {

@@ -56,7 +56,7 @@ import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./plan
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
-import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity, whyNotRead } from "./projectactivity.js";
 import { noteLater } from "./drawpace.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -99,7 +99,7 @@ const agentWord = (p, a, live) => (live || agentsRead() ? stateText(p, a, live) 
  */
 const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err || (x?.startAt && !x.busy)); };
 /** Why the session logs are not known, or "" once a round worked. */
-const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
+export const logsWhy = () => (activityError() ? whyNotRead(activityError()) : logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
 /** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
 const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };

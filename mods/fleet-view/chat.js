@@ -276,8 +276,10 @@ export function stripLive(project, events, name) {
 }
 /** The label for the closed chat's strip, which is narrower: `P21` over `2.2` over `T1`, where `P21.2.2` was cut to "P21…" on every icon. */
 export const railLabel = ([top, ...rest]) => { const m = /^(P\d+)\.(\d+\.\d+)$/.exec(top ?? ""); return m ? [m[1], m[2], ...rest] : [top, ...rest]; };
-const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
-  .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
+// The lines are short already (shortLabel), and are never cut again by their box: in the dark plain look "P1.2.1" was
+// (task P30.SS2.SH3.T5).
+export const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
+  .children(lines.map((l, i) => div().id(`${id}-${i}`).flex_none().whitespace_nowrap().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
 // The hover text of an agent's icon: its name, and its Task when it has one.
 export function agentTip(project, events, name) {
   const task = boxTask(project, events, name);
@@ -443,7 +445,7 @@ export function syncOwnerLines(v) {
   let added = false;
   for (const s of waitingInputs((x) => x.kind === "chat" && mine(x.where))) {
     if (!s.delivered && !sent.some((l) => l.input === s.input.id)) {
-      sent.push({ ...sentLine([], s.input.to, s.input.text, s.input.task, Date.parse(s.input.at)), before: Number.POSITIVE_INFINITY, input: s.input.id, failed: s.err || "the window closed before it was sent" });
+      sent.push({ ...sentLine([], s.input.to, s.input.text, s.input.task, Date.parse(s.input.at)), before: Number.POSITIVE_INFINITY, input: s.input.id, failed: s.err || "the window closed before it was sent", of: p.slug, ofHome: isFirstMateHomeProject(p) });
       added = true;
     }
   }
@@ -532,7 +534,7 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     // Task P30.SS1.SH1.T91: with the First Mate's space open, or no project, the First Mate conversation's.
-    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null;
+    { const slug = this.firstMateHome() || shared("mp.fmTalk") ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null;
       // Which of the lines the first frame shows ask something is found out here, not while it draws (T101).
       if (saved) { for (const e of saved.events.filter((x) => x?.type === "message").slice(-15)) asksForYes(e); this.showSaved(saved, slug); } }
     // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
@@ -866,10 +868,11 @@ export class Chat {
   // Task P30.SS1.SH1.T91: whether the chat is the one conversation with the First Mate: its own space is open (its
   // terminal or its agent page: both are that space), or no project is. Not after the pill's × (`fmLeft`), which goes
   // back to the space's own list (or the list of projects) until another project opens or the window starts again.
-  // Task P30.SS2.SH4.T7: the Orchestrator's lines are kept in the same conversation, whatever project is open.
+  // Task P30.SS2.SH4.T17: while the pill is the First Mate or the Orchestrator the lines are that conversation's, whatever
+  // project is open (the owner's window on mempalace listed mempalace's empty chat under the First Mate's pill).
   firstMateHome() {
     if (demo()) return false;
-    if (this.fmTo?.role === ORCHESTRATOR) return true;
+    if (this.fmTo) return true;
     if (this.fmLeft) return false;
     const s = currentSlug(), p = this.project;
     return p ? p.slug === s && isFirstMateSpace(p) : !s || isFirstMateSpace(s);
@@ -981,7 +984,7 @@ export class Chat {
       if (switched && project) this.fmLeft = false;
       // Task P30.SS1.SH1.T91: the First Mate's own space, or no project: the one conversation with the First Mate, read
       // where FleetCommand keeps it. A Herdr space has no log of its own, so its chat stood empty over 341 messages.
-      const home = !demo() && (this.fmTo?.role === ORCHESTRATOR || (!this.fmLeft && (project ? isFirstMateSpace(project) : !slug || isFirstMateSpace(slug))));
+      const home = !demo() && (Boolean(this.fmTo) || (!this.fmLeft && (project ? isFirstMateSpace(project) : !slug || isFirstMateSpace(slug))));
       const key = home ? FM_CHAT : slug;
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
@@ -1320,12 +1323,14 @@ export class Chat {
     syncOwnerLines(this);
     const home = Chat.prototype.firstMateHome.call(this);
     // Task P30.SS1.SH1.T91: the First Mate conversation's lines belong to no other list: after the pill's ×, until the
-    // next read, the space's own list is not drawn from them.
-    const events = this.eventsSlug === FM_CHAT && !home ? NONE : Chat.prototype.sentEvents.call(this);
+    // next read, the space's own list is not drawn from them; nor, before that read, a project's lines in it (T17).
+    // FleetCommand's own project lines are that conversation's too.
+    const theirs = this.eventsSlug === FM_CHAT ? !home : home && Boolean(this.eventsSlug) && String(parseSpacedockSlug(this.eventsSlug)?.name).toLowerCase() !== "fleetcommand";
+    const events = theirs ? NONE : Chat.prototype.sentEvents.call(this);
     // Task P30.SS1.SH1.T98: the list is made when something it is made of changed, not at every draw (and more than once in
     // one). The window's own lines change in place, so what counts of them is written out.
     const p = this.project, mine = this.fmTo ? localChat(`fm:${this.fmTo.name}`) : NONE;
-    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? ["*", FIRST_MATE_SPACE_SLUG, p?.slug]
+    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? ["*", FIRST_MATE_SPACE_SLUG, isFirstMateSpace(p) || isFirstMateHomeProject(p) ? p.slug : null]
       : isFirstMateHomeProject(p) ? [FIRST_MATE_SPACE_SLUG, this.fmTo ? null : p.slug] : !this.fmTo && p ? [p.slug] : []);
     return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine, this.mateBox,
       mine.map((l) => l.ids?.join() ?? "").join("|"), typed, this.tab, this.pair?.join("|"), this.filter, this.boxInbox?.[this.filter]?.lines],
@@ -1333,8 +1338,10 @@ export class Chat {
   }
   // The conversation with the lines sent from here that the ledger does not show yet: one list for as long as neither changes.
   sentEvents() {
-    const sent = this.sent ?? NONE;
-    return keptWhile(this, "keptSent", [this.events, this.events?.length, sent, sent.map((l) => `${l.failed ? 1 : 0}${l.before}${l.ts}`).join("|")], () => withSent(this.events, this.sent).events);
+    const sent = this.sent ?? NONE, p = this.project, home = Chat.prototype.firstMateHome.call(this);
+    // Task P30.SS2.SH4.T17: `of`, the project a line was written in. FleetCommand's are lines of the First Mate's conversation.
+    const here = (l) => !l.of || (l.of === p?.slug && !home) || (l.ofHome && (home || isFirstMateHomeProject(p)));
+    return keptWhile(this, "keptSent", [this.events, this.events?.length, sent, p, home, sent.map((l) => `${l.failed ? 1 : 0}${l.before}${l.ts}`).join("|")], () => withSent(this.events, sent.filter(here)).events);
   }
   listNow(home, events, local, typed) {
     // The First Mate he is talking to is a main voice of that conversation, whatever its name: its answers are in it.
@@ -1413,7 +1420,7 @@ export class Chat {
     this.termTo = null;
     // No project open: the list of projects stays until one opens (task P30.SS1.SH1.T13). The First Mate's own space
     // (task P30.SS1.SH1.T91): the space's own list of typed lines, until another project opens.
-    this.fmLeft = !this.project || Chat.prototype.firstMateHome.call(this);
+    this.fmLeft = !this.project || isFirstMateSpace(this.project);
     this.fmTo = null;
     if (shared("mp.fmTalk")) setShared("mp.fmTalk", null); // nor does the next start of the window go back to it
     this.mateBox = false;
@@ -1637,23 +1644,23 @@ export class Chat {
       .on_click((_e, cx) => this.startMate(cx)).child(busy ? "Starting…" : "Start the First Mate");
   }
 
-  // Where the First Mate conversation is kept (task P10.SS1.SH1.T132): the open project's plan-home copy, where the
-  // First Mate and every machine's chat read it; with no project open, FleetCommand's, the fleet's own project.
+  // Where the First Mate conversation is kept (task P10.SS1.SH1.T132): FleetCommand's plan-home copy, where the First Mate
+  // and every machine's chat read it, whatever project is open (task P30.SS2.SH4.T17).
   async firstMateSlug() {
     const p = this.project;
     // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
-    if (p && !p.loose && isEngineProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
+    if (isFirstMateHomeProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
     const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
     const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
     if (!fc) return null;
     this.fmSlugSeen = (await conversationOf(fc.slug).catch(() => null))?.send?.slug ?? fc.slug;
     return this.fmSlugSeen;
   }
-  // The same without waiting (task P10.SS1.SH1.T164): the open project's copy, else FleetCommand's as found last time.
+  // The same without waiting (task P10.SS1.SH1.T164): the open FleetCommand's copy, else as found last time.
   firstMateSlugNow() {
     const p = this.project;
     // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
-    if (p && !p.loose && isEngineProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
+    if (isFirstMateHomeProject(p) && this.fmTo?.role !== ORCHESTRATOR) return this.destSlug(FIRST_MATE);
     return this.fmSlugSeen ?? null;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
@@ -1850,6 +1857,8 @@ export class Chat {
     const line = sentLine(this.events, to, text, task);
     if (thread) line.thread = thread;
     line.saving = true;
+    line.of = p?.slug;
+    line.ofHome = isFirstMateHomeProject(p);
     this.sent = [...(this.sent ?? []), line].slice(-20);
     toEnd(this);
     if (!inRender) cx.notify();
@@ -1879,7 +1888,7 @@ export class Chat {
       if (r.ok && this.project?.slug === p.slug) {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
-        if (this.project?.slug === p.slug && events.length >= this.events.length) { if (!sameLines(this.events, events)) this.events = events; this.sent = withSent(events, this.sent).left; }
+        if (this.project?.slug === p.slug && this.eventsSlug !== FM_CHAT && events.length >= this.events.length) { if (!sameLines(this.events, events)) this.events = events; this.sent = withSent(events, this.sent).left; }
         loadMailbox().then((m) => publishCount(m.open)).catch(() => {});
       }
       if (atListEnd(this)) toEnd(this);
@@ -2110,7 +2119,7 @@ export class Chat {
       cx.notify();
       return;
     }
-    if (!this.project) { toast("Not sent", `Open the project ${to} works in to answer it.`, "info"); return; }
+    if (!this.project || (this.firstMateHome() && !isFirstMateHomeProject(this.project))) { toast("Not sent", `Open the project ${to} works in to answer it.`, "info"); return; }
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
     this.sayNow(cx, to, text, task, thread);
   }
@@ -2172,7 +2181,7 @@ export class Chat {
       return;
     }
     if (this.mateBox && name == null && cx) { this.mateBox = false; this.writeTo(FIRST_MATE, cx); return; }
-    if (this.fmTo) this.leaveFirstMate();
+    if (this.fmTo) { this.leaveFirstMate(); if (cx) this.reload(cx); }
     this.pick(name ?? null);
     this.selMsg = null;
     this.hoverMsg = null;
@@ -2310,16 +2319,17 @@ export class Chat {
       // One kept from before this window started: who gets the lines, and nothing more. It opened a chat they had closed.
       const old = this.ftAt === undefined && this.madeAt && ft.at < this.madeAt;
       this.ftAt = ft.at;
+      const homeWas = this.firstMateHome();
       this.fmTo = ft;
       this.termTo = null; // picked over the agent on show, which stays on offer
       this.mateBox = false;
       // Task P30.SS1.SH1.T91: the button opens the conversation again after the pill's ×, with its kept lines.
-      const back = Boolean(this.fmLeft);
+      const back = Boolean(this.fmLeft) || !homeWas;
       this.fmLeft = false;
       this.pickInput();
       this.draft = this.input.value();
       cx.spawn(async (cx) => {
-        if (old) { if (ft.role === ORCHESTRATOR) this.reload(cx); cx.notify(); return; }
+        if (old) { if (back || ft.role === ORCHESTRATOR) this.reload(cx); cx.notify(); return; }
         if (back) this.reload(cx);
         if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
         // A hidden column is opened by the button (toolbar.js talkFromHeader); while it slides in, mp.chatHidden is

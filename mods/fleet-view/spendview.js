@@ -73,13 +73,25 @@ export function spendErrors(bad) {
 export const spendBannerText = (err) => String(err ?? "");
 // "Spend cannot be read" only when no spend is shown (task P30.SS2.SH3.T1: it stood over ~$289 spent today).
 export const spendKicker = (st) => (st.panel || st.logs?.tokens ? "Some spend is not read" : "Spend cannot be read");
+// Where other machines were read, the heading names the ones that were not: "StarFleet Command is down" alone read as
+// all of it (task P30.SS2.SH1.T14). A heading for mixed cases names them already.
+export const bannerTitle = (st, err) => {
+  const title = spendErrorTitle(err);
+  return st.panel && st.failed?.length && !title.startsWith("Spend not read:") ? `${title} on ${st.failed.join(", ")}` : title;
+};
 export const spendBanner = (t, err, st = S) =>
   card(t, "mp-sp-err")
-    .child(cardHeader(t, spendErrorTitle(err), null, spendKicker(st)))
+    .child(cardHeader(t, bannerTitle(st, err), null, spendKicker(st)))
     .child(empty(t, spendBannerText(err)));
 // The big number of the total card: dollars, or the plain word for an empty day.
 export const spendTotalText = (panel) =>
   panel.total.requests > 0 ? usd(panel.total.cost_usd) : "No spend yet today";
+
+// The line under the day's figure. An empty day says what it counts: it stood under a tile with dollars of today that
+// went round StarFleet Command (task P30.SS2.SH1.T14).
+export const requestsLine = (total) =>
+  `${total.requests} request${total.requests === 1 ? "" : "s"}${total.requests ? "" : " through StarFleet Command"} · ${fmtTok(total.input)} in · ${fmtTok(total.output)} out`
+  + (total.local_requests ? ` · ${total.local_requests} local, not priced` : "");
 
 // T23: when StarFleet Command cannot be read (down, or not authorised) the page still has the session logs, which
 // hold what Claude Code and Codex used. `usages` are `fleetctl usage --since <day> --json` reports, one per fleet.
@@ -109,12 +121,15 @@ export function logSpend(usages, day, since = day) {
 // Command (since T80 Claude Code and Codex launch on their own logins). That fleet's `fleetctl usage` report, with
 // the agents the gateway carried any of today (panel agents with gateway_tokens > 0) taken out, so what the
 // gateway priced is not counted twice. The rest is the session-log estimate of what went round the gateway.
-export function outsideUsage(usage, panelAgents) {
+// The panel's agents are `day`'s (today's; else the report's newest): only that day is taken out. Taken out of every
+// day, one request today left a week and a month of logs uncounted, $2.00 beside $15.68 since (task P30.SS2.SH1.T14).
+export function outsideUsage(usage, panelAgents, day) {
   const routed = new Set((panelAgents ?? []).filter((a) => (Number(a?.gateway_tokens) || 0) > 0).map((a) => a.agent));
   if (!usage) return null;
+  const today = day ?? (usage.days ?? []).map((d) => d.day).sort().pop();
   return {
     ...usage,
-    days: (usage.days ?? []).map((d) => ({ ...d, agents: Object.fromEntries(Object.entries(d.agents ?? {}).filter(([k]) => !routed.has(k))) })),
+    days: (usage.days ?? []).map((d) => (d.day === today ? { ...d, agents: Object.fromEntries(Object.entries(d.agents ?? {}).filter(([k]) => !routed.has(k))) } : d)),
   };
 }
 // Today as the session logs count it: the local calendar day (src/session-logs.ts). P1.SS2.SH1.T10: the UTC day
@@ -221,6 +236,7 @@ function refresh(cx, S) {
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
     S.err = bad.length ? spendErrors(bad) : null;
+    S.failed = [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => fleetLabel(g.fleet));
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
     // P8.SS1.SH1.T47: and the month. This estimate stands in for the panel, so it is read as often as the panel is.
@@ -238,7 +254,7 @@ function refresh(cx, S) {
     S.outsideRaw = await outsideReports(ok.map((g) => g.fleet));
     S.outsidePending = false;
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
-    const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
+    const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet), day)).filter(Boolean);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.outside = outs.length ? logSpend(outs, day) : null;
     S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;
@@ -559,7 +575,7 @@ export function spendSince(h = H, st = S) {
   }
   if (x?.since) {
     const n = x.sources?.filter((s) => s.counted).length ?? 0;
-    return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}`, tone: "ok" };
+    return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}${unreadNote(st.unread)}`, tone: "ok" };
   }
   if (x) return { label: "Since the first record", value: "—", sub: "no usage recorded", tone: "dim" };
   if (h.err) return { label: "Since the first record", value: "—", sub: missing.length ? `no history reported yet by ${missing.map((f) => machineShort(f)).join(", ")}` : "history not read", tone: "dim" };
@@ -654,8 +670,7 @@ export function spendView(ws, t, cx) {
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))
           : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(spendTotalText(p)))
-        .child(div().text_size(T.text.sm).text_color(t.dim).child(`${p.total.requests} request${p.total.requests === 1 ? "" : "s"} · ${fmtTok(p.total.input)} in · ${fmtTok(p.total.output)} out`
-          + (p.total.local_requests ? ` · ${p.total.local_requests} local, not priced` : "")))))
+        .child(div().text_size(T.text.sm).text_color(t.dim).child(requestsLine(p.total)))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
       .child(groups.length ? bars(t, groups) : empty(t, S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()

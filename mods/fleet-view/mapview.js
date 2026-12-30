@@ -24,10 +24,11 @@ import {
   projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
-  agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
+  agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
   FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead } from "./lib.js";
 import { readState, stateText } from "./readstate.js";
+import { shownTags } from "./activityview.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { noteRoom, noteState } from "./updatenote.js";
 import { openForm } from "./form.js";
@@ -493,7 +494,7 @@ function ghostEl(t, G, f, dropOn) {
         .when(narrow, (e) => e.child(div().flex_none().child(machineChip(t, f.mach, T.text.micro))))
         .child(div().min_w(0).whitespace_normal().text_center().text_size(T.text.micro).text_color("#c9d4cc")
         // What it does comes first. A long line wraps under the ship (task P30.SS2.SH3.T3).
-        .child([f.state === "blocked" ? "Task blocked" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, agentTags(f.a, f.live)?.model].filter(Boolean).join(" · "))))));
+        .child([f.state === "blocked" ? "Task blocked" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, shownTags(f.p.slug, f.a, f.live)?.model].filter(Boolean).join(" · "))))));
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
@@ -749,7 +750,7 @@ function pastPanel(t, past) {
         .hover((s) => s.bg(t.hover)).tooltip(f.why).on_click(() => openPage(f))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
         .child(machineChip(t, f.mach, T.text.micro))
-        .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
+        .child(tagChips(t, shownTags(f.p.slug, f.a, f.live, true), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(150).truncate().text_size(T.text.xs).text_color(t.muted).child(f.p.name))) : [div().text_size(T.text.xs).text_color(t.dim).child("None yet.")]));
 }
 function legend(t) {
@@ -867,7 +868,7 @@ function morePanel(t) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(STATE_C[f.state]))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
         .child(machineChip(t, f.mach, T.text.micro))
-        .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
+        .child(tagChips(t, shownTags(f.p.slug, f.a, f.live, true), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(170).truncate().text_size(T.text.xs).text_color(t.muted).child(f.why)))));
 }
 /** A press on the Ion Nebula with no blocked Task to list says so, once the plans are read; it did nothing (task P30.SS2.SH2.T1). */
@@ -942,7 +943,7 @@ function card(t, G, f) {
         // Chips and state have their own row, which wraps: on the project's row they pushed its name out of the card.
         .child(h_flex().flex_wrap().gap(T.sp.sm).items_center().min_w(0)
           .child(machineChip(t, f.mach))
-          .child(tagChips(t, agentTags(f.a, f.live)))
+          .child(tagChips(t, shownTags(f.p.slug, f.a, f.live)))
           .child(h_flex().id("mp-map-card-state").gap(T.sp.sm).items_center().min_w(0)
             .child(div().flex_none().size(T.dot).rounded_full().bg(c))
             .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).font_medium().text_color(c).child(says(f))))))

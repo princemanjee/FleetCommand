@@ -10,7 +10,7 @@ import {
   demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
-  showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
+  showAgentTerminal, agentMachine, machineChip, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
   button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, livePageUnread, pageWaitWhy,
@@ -27,6 +27,7 @@ import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
+import { shownTags } from "./activityview.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSince, moneyStrip, wholeSpend, wholeHistory, usageOf, usageRev } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
@@ -288,6 +289,8 @@ function rel(ts) {
   return `${Math.floor(s / 86400)}d`;
 }
 const who = (p) => (p.loose ? "loose" : spacedockLabel(p));
+// A row's harness and model: the same as the agent's chip (shownTags), also for one the project does not list.
+const rowTags = (r) => shownTags(r.p.slug, (r.p.agents ?? []).find((x) => x.name === r.name) ?? { name: r.name, herdr: true, app: r.live?.app }, r.live, true);
 const jump = (p, name, live) => () => showAgentTerminal(p, name, live);
 const openTask = (slug, id) => () => { selectProject(slug, "tasks"); openTaskPanel(slug, id); showCenter("mp-view"); };
 function openAgent(p, name) {
@@ -499,7 +502,7 @@ export function row(t, r, i) {
     .child(agentAvatar(t, r.name, r.live, 18))
     .child(h_flex().flex_none().w(S.whoW).min_w(0).flex_wrap().gap(T.sp.xs).items_center()
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
-      .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, agentTags((r.p.agents ?? []).find((x) => x.name === r.name), r.live), { compact: true })))
+      .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, rowTags(r), { compact: true })))
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
     .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
