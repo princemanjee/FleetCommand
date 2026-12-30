@@ -77,6 +77,7 @@ import {
   type PageSpec,
   type Part,
   partName,
+  type Read,
   renderReport,
   rowVerdict,
   SECONDS,
@@ -122,6 +123,7 @@ import {
   planFacts,
   uncovered,
 } from "../src/window-check-pages.ts";
+import { isLongPage } from "../src/window-check-whole.ts";
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -131,7 +133,12 @@ import {
   preloadOption,
   VM_STAT,
 } from "./window-check-preload.ts";
-import { LOOK_AGAIN, pictureReader } from "./window-check-read.ts";
+import {
+  LOOK_AGAIN,
+  pictureReader,
+  readParts,
+  takeParts,
+} from "./window-check-read.ts";
 import {
   frameRules,
   joinRecords,
@@ -1828,6 +1835,16 @@ local_allowed = false
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
         });
       }
+      // A page longer than the window is scrolled, and a picture is taken of each further part of it.
+      const whole = captures.at(-1);
+      if (whole !== undefined && !spec.full && isLongPage(spec.id))
+        whole.rest = await takeParts({
+          picture: whole.picture,
+          run: (c) => sh(app, ["do", c]),
+          draw: () => sh(app, ["shot", join(tree, "first-draw.png")]),
+          take: (file) => take(whole.second, file, from),
+          sleep,
+        });
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
       return captures;
     };
@@ -3031,6 +3048,19 @@ local_allowed = false
       note(
         `${doubtful.length} pictures with a cut or covered text were read again at ${LOOK_AGAIN.join(" and ")} times their size`,
       );
+      // The further parts of the long pages.
+      const parts = visits.flatMap(({ spec, captures }) =>
+        captures.flatMap((c) =>
+          (c.rest ?? []).map((part) => ({
+            part,
+            doubtful: (read: Read) =>
+              spec !== undefined && needsSecondLook(spec, { ...c, read }),
+          })),
+        ),
+      );
+      for (const p of await readParts(reader, (f) => join(out, f), parts))
+        runFaults.push(`${p} could not be read`);
+      note(`${parts.length} further parts of long pages were read`);
     }
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");

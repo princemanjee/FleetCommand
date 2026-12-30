@@ -39,6 +39,7 @@ import {
   textsInPicture,
   withoutFigures,
 } from "./window-check-proof.ts";
+import { type PagePart, proveWhole } from "./window-check-whole.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
 export interface Part {
@@ -77,6 +78,8 @@ export interface Capture {
   read?: Read;
   /** The same picture read at other sizes, where `read` shows a cut or covered text (needsSecondLook). */
   again?: Read[];
+  /** The further pictures of a page longer than the window, scrolled down (src/window-check-whole.ts). */
+  rest?: PagePart[];
   /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
   overlays?: string[];
   /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
@@ -1446,14 +1449,33 @@ export function provePage(
       );
     // The picture itself.
     if (c.withheld === undefined && spec.head !== undefined) {
-      const pic = provePicture(c.read, {
+      const held = {
         head: spec.head,
-        words: page?.words ?? [],
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
-        ...(c.read ? { place: bandOf(c.read, "view", c, spec.full) } : {}),
-        again: (c.again ?? []).map((r) => bandOf(r, "view", c, spec.full)),
-      });
+      };
+      // A page longer than the window: each part of it that was read, the first from its top.
+      const views = [
+        { read: c.read, again: c.again, words: page?.words ?? [] },
+        ...(c.rest ?? []),
+      ].flatMap(({ read, again, words }) =>
+        read === undefined
+          ? []
+          : [
+              {
+                read,
+                words,
+                place: bandOf(read, "view", c, spec.full),
+                again: (again ?? []).map((r) =>
+                  bandOf(r, "view", c, spec.full),
+                ),
+              },
+            ],
+      );
+      const pic =
+        c.read === undefined
+          ? provePicture(undefined, { ...held, words: page?.words ?? [] })
+          : proveWhole(views, held);
       once.push(...pic.once);
       for (const w of pic.wrong)
         add("picture", c, "view", w, w, pic.details[w]);
