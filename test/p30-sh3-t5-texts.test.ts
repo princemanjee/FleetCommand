@@ -564,6 +564,35 @@ describe("the chat of one agent, while what was sent to it is read", () => {
   });
 });
 
+describe("a machine's Services, before the list is read", () => {
+  it("counts none and does not say the machine hosts none", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/servicesview.js");
+    const SV = (globalThis as Any).__fvServices;
+    const was = { ...SV };
+    const said = (state: Any) => {
+      Object.assign(SV, { rows: [], err: "", loading: 0, ...state });
+      return draw(() =>
+        view.machineServices({}, t, { name: "t5-m" }, { spawn() {} }),
+      )
+        .map(([s]) => s)
+        .join(" | ");
+    };
+    try {
+      expect(said({ at: 0 })).not.toContain("| 0 |");
+      // A list kept from before stands while the new one is read, or after it failed.
+      for (const state of [{ at: 1 }, { at: Date.now(), err: "no answer" }]) {
+        const page = said({ ...state, rows: [{ name: "x", host: "other" }] });
+        expect(page).not.toContain("hosts no service");
+        expect(page).not.toContain("| 0 |");
+        expect(page).toContain("is not known");
+      }
+    } finally {
+      Object.assign(SV, was);
+    }
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
