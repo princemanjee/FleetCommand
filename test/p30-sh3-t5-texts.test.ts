@@ -651,3 +651,46 @@ describe("Activity, when it could not be read", () => {
     );
   });
 });
+
+// Message 0027: by the rule of mailbox.js, a nought or a "none" is said only of what was read.
+describe("Templates, before a read worked", () => {
+  const S = () => (globalThis as Any).__fvTemplates;
+  let was: Any;
+  afterEach(() => Object.assign(S(), was));
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/templatesview.js");
+    was = { ...S() };
+    const slug = view.templatesProject();
+    Object.assign(S(), {
+      slug,
+      first: slug,
+      listAt: Date.now(),
+      draft: null,
+      sel: null,
+      rows: [],
+      listErr: "",
+      projErr: "",
+      ...state,
+    });
+    return draw(() => view.templatesView({}, t, { spawn() {} }))
+      .map(([s]) => s)
+      .join(" | ");
+  };
+
+  it("gives no count of templates after a read that failed", async () => {
+    const said = await page({
+      slug: "t5-shop",
+      first: "t5-shop",
+      listErr: "no answer",
+    });
+    expect(said).not.toContain("0 templates");
+    expect(said).toContain("not known");
+  });
+
+  it("does not say there is no project when the projects could not be read", async () => {
+    const said = await page({ slug: null, first: null, projErr: "no answer" });
+    expect(said).not.toContain("There is no project");
+    expect(said).toContain("The projects could not be read");
+  });
+});
