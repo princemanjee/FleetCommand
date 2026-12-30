@@ -1407,6 +1407,22 @@ describe("the week and month on the Spend tile", () => {
       spendTile({ ...base, routedRequests: 0, routedCost: 0, routedAgents: [] }),
     ).toBe("12.00");
   });
+  test("the evening edge: the day is the LOCAL one however far on the gateway's UTC day is, so a clock after 18:00 changes nothing", () => {
+    // 29 Dec 19:30 local is already the 30th in UTC: the logs are by the local day, and so is "today" here.
+    const local = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    for (const at of [new Date(2026, 11, 29, 9, 0), new Date(2026, 11, 29, 19, 30)]) {
+      expect(local(at)).toBe("2026-12-29");
+      // the logs alone (the line under the tile): the routed agent's 29th is out, the six earlier days stay: 6 x 2.24
+      const all: UsageDay[] = [
+        ...[23, 24, 25, 26, 27, 28].map((d) => ({ day: `2026-12-${d}`, costUsd: 2.24, agents: { claude: { costUsd: 2.24 } } })),
+        { day: "2026-12-29", costUsd: 2.24, agents: { claude: { costUsd: 2.24 } } },
+      ];
+      const args = { days: all, routedAgents: ["claude"], today: local(at), from: "2026-12-23" };
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 0 })).toBe("13.44");
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 2 })).toBe("15.44");
+    }
+  });
   test("days before the start of the week or month are not counted", () => {
     expect(
       spendTile({ ...base, from: "2026-12-29", routedRequests: 1, routedCost: 2, routedAgents: ["a"] }),

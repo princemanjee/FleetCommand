@@ -2433,6 +2433,24 @@ local_allowed = false
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
             : cost(dayOf(today)),
+          // "From session logs": the logs alone, with the agents routed today taken out of today's (the page's line under
+          // its tile; the tiles themselves add the routed cost, below).
+          spendWeek: spendTile({
+            routedRequests: sum(week, "requests"),
+            routedCost: 0,
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: since(7),
+          }),
+          spendMonth: spendTile({
+            routedRequests: sum(month, "requests"),
+            routedCost: 0,
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: `${dayOf(today).slice(0, 8)}01`,
+          }),
           // The routed cost plus the session logs of the earlier days (spendTile): not the routed sum alone.
           spendTileWeek: spendTile({
             routedRequests: sum(week, "requests"),
