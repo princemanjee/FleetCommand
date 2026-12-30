@@ -12,6 +12,7 @@ import {
   type Read,
   type ReadLine,
   rawError,
+  secondLook,
   staleBesideLive,
   textsInPicture,
   wholeButLetters,
@@ -325,6 +326,38 @@ describe("window check proofs: every number has an expected value", () => {
         ],
       }).lines.length,
     ).toBe(0);
+  });
+  // The dark Board's chat strip of 29 Dec: two agents "P1.2.1", both whole, and one reading that ends one in dots.
+  test("a short name read in dots is no cut when an enlarged reading has it whole as often as it is drawn", () => {
+    const at = (text: string, y: number) => ({
+      text,
+      x: 1837,
+      y,
+      w: 41,
+      h: 11,
+      sure: 1,
+    });
+    // Each enlarged reading has a line that ends in dots, as the real ones had, beside what it reads whole.
+    const big = (...whole: ReturnType<typeof at>[]) => {
+      const lines = [...whole, at("P1.2…", 320)];
+      return {
+        width: 1900,
+        height: 986,
+        lines,
+        texts: lines.map((l) => l.text),
+      };
+    };
+    const first = {
+      cut: [],
+      covered: [],
+      dotted: ['P1.2… (of "P1.2.1")'],
+    };
+    const words = ["P1.2.1", "T1", "P1.2.1", "T2"];
+    const both = big(at("P1.2.1", 183), at("P1.2.1", 261));
+    expect(secondLook(first, words, [both, both]).dotted).toEqual([]);
+    // One of the two is not read whole anywhere: it may be the cut one.
+    const one = big(at("P1.2.1", 261));
+    expect(secondLook(first, words, [one, one]).dotted).toEqual(first.dotted);
   });
   test("the line under a week's tile: the estimate and what was routed both have their true values", () => {
     const got = proveNumbers(

@@ -47,6 +47,9 @@ export interface RawLine extends ReadLine {
   th?: number;
 }
 
+/** A text this short is a name or a number ("P1.2.1"), which the reader now and then ends in dots. */
+const SHORT_NAME = 12;
+
 /** How many letters two half pieces must say alike, where they lap, to be read as one line. */
 const LAP_LETTERS = 16;
 
@@ -1197,12 +1200,28 @@ export function secondLook(
     once.push(`"${short(w)}" was read as cut off`);
     return false;
   };
+  // A short name ("P1.2.1" on the chat's strip, task P30.SS2.SH1.T14) that one reading of a size took for cut while
+  // an enlarged one reads it whole as often as the page draws it: none of those drawn is cut.
+  const readWholeEachTime = (w: string): boolean => {
+    const p = plain(w);
+    const drawn = Math.max(1, words.filter((x) => x === w).length);
+    return (
+      w.length <= SHORT_NAME &&
+      again.some(
+        (r) => r.lines.filter((l) => plain(l.text) === p).length >= drawn,
+      )
+    );
+  };
   return {
     cut: first.cut.filter(stillCut),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];
       const w = words.find((x) => short(x) === of);
+      if (w !== undefined && readWholeEachTime(w)) {
+        once.push(`"${short(w)}" was read as cut off`);
+        return false;
+      }
       return w === undefined || cutOnce(w);
     }),
     once,
