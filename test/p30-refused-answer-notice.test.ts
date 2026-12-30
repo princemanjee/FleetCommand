@@ -185,6 +185,19 @@ describe("an answer that is refused says so on its row", () => {
     expect(said).not.toContain("--by first-mate");
   });
 
+  // The banner's title says "retrying" of a refused answer too: true only while such an answer is sent again.
+  it("sends a refused answer again, so the banner's title still says retrying", async () => {
+    answerResult = AGENT;
+    const input = await answer();
+    // The program accepts the next send: only a second send can deliver it.
+    answerResult = { code: 0, stdout: `answered ${ID}: Keep it`, stderr: "" };
+    expect(page()).toContain("1 answer: not yet delivered, retrying");
+    expect(accepted).toBe(false);
+    await keep.retryNow();
+    expect(accepted).toBe(true);
+    expect(keep.inputState(input)?.delivered).toBeTruthy();
+  });
+
   it("goes once the answer is accepted", async () => {
     answerResult = AGENT;
     const input = await answer();
