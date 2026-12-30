@@ -268,6 +268,17 @@ export function cardNow(row, on, away = () => "") {
   };
 }
 
+/**
+ * A card with the store away: a Commander that cannot be heard is not "no Commander". `last`: Task -> what was last
+ * known of who was on it (task P30.SS2.SH3.T5).
+ */
+export function notKnownNow(row, last = new Map()) {
+  if (!arr(row?.other).some((o) => o.kind === "unstaffed")) return row;
+  const text = (id) => (last.has(str(id)) ? `${last.get(str(id))}: whether it works now is not known.` : "In progress. Whether a Commander is on it is not known.");
+  const other = row.other.map((o) => (o.kind === "unstaffed" ? { ...o, kind: "unheard", text: text(o.id) } : o));
+  return { ...row, other, headline: headline(row.state, { admiral: arr(row.admiral), working: arr(row.working), other, next: row.next }) };
+}
+
 /** The badge and sentence for a project's `planGate`, whose line starts in lower case (it follows "plan: " in doctor). */
 export function planGateText(gate) {
   const line = str(gate?.line);

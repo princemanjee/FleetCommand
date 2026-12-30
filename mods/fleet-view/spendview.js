@@ -8,8 +8,9 @@ import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { runRefresh } from "./pagerefresh.js";
-import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder, lastKnown } from "./lib.js";
 import { ring } from "./charts.js";
+import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
@@ -196,11 +197,15 @@ function refresh(cx, S) {
     S.rev = liveJoined() ? liveSpendRev() : null;
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
-    const names = targetFleets(sel, choices);
+    let names = targetFleets(sel, choices);
     // P10.SS1.SH1.T9 (bug B7): every fleet the totals leave out is named under them (unreadNote), so one machine's
     // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
+    // With the store away, one that cannot be reached is counted by its last report (task P30.SS2.SH3.T5).
+    const held = sel === ALL ? withKept(names, S.unread) : { names, unread: S.unread, kept: [], keptAt: null };
+    ({ names } = held);
+    Object.assign(S, { unread: held.unread, kept: held.kept, keptAt: held.keptAt });
     const ask = panelsToAsk(names);
     const got = await Promise.all(names.map(async (fleet) => {
       if (!ask(fleet)) return { fleet, ok: false, json: null, err: FAILED.by.get(fleet).err };
@@ -450,6 +455,18 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
+/**
+ * With the store away a machine that cannot be heard is counted by what it last reported (lib.js lastKnown), not left out
+ * as "not counted": { names, unread, kept, keptAt } from the fleets to be read and those left out.
+ */
+export function withKept(names, unread, last = lastKnown) {
+  const held = (unread ?? []).map((fleet) => ({ fleet, was: last(fleet) })).filter((x) => x.was?.spend?.panel);
+  const kept = held.map((x) => x.fleet);
+  const times = held.map((x) => x.was.spendAt).filter(Boolean);
+  return { names: [...names, ...kept], unread: (unread ?? []).filter((f) => !kept.includes(f)), kept, keptAt: times.length ? Math.min(...times) : null };
+}
+/** A figure with a machine's last report in it says of when that is. */
+const dated = (st, tile) => (st.kept?.length ? { ...tile, sub: `${tile.sub} · ${st.kept.map((f) => machineShort(f)).join(", ")} ${st.keptAt ? asOfText(st.keptAt) : "as of earlier"}` } : tile);
 /** A tile of spend that was not all read says no nought (the rule of mailbox.js). */
 const sure = (st, tile) => (someMissing(st) && tile.value === "$0" ? { ...tile, value: "—" } : tile);
 /** Whether a machine's spend is missing from the totals: its read failed, or its report is not here yet. */
@@ -457,11 +474,11 @@ const someMissing = (st) => Boolean(st.err || st.awaited?.length);
 // A report not here yet is no failed read ("Spend could not be read" stood there before anything was read, on the ROG,
 // task P30.SS2.SH3.T5): it is being read, and once the copy is read the machine is named.
 const notYet = (st) => (st.awaited?.length && liveUsable() ? { value: "–", sub: `no spend reported yet by ${st.awaited.map((f) => machineShort(f)).join(", ")}`, tone: "wait" } : WAIT);
-export const spendTile = (st = S) => sure(st, known(st, unfinished(st, tileOf(st))));
+export const spendTile = (st = S) => dated(st, sure(st, known(st, unfinished(st, tileOf(st)))));
 // The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
 const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
-export const spendWeek = (st = S) => sure(st, known(st, weekOf(st)));
-export const spendMonth = (st = S) => sure(st, known(st, monthOf(st)));
+export const spendWeek = (st = S) => dated(st, sure(st, known(st, weekOf(st))));
+export const spendMonth = (st = S) => dated(st, sure(st, known(st, monthOf(st))));
 function tileOf(st) {
   const p = st.panel, L = st.logs;
   if (p) {
