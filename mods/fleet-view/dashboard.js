@@ -189,16 +189,24 @@ function slowTiles(cx) {
 /** A side read that says nothing for this long is given up, and the next refresh starts it again. */
 const SIDE_SILENT_MS = 60000;
 const SIDES = new Map();
-/** Runs `work` as the read `name`, one at a time: asked while it runs, it runs once more after. The page is drawn when it ends. */
+const SIDE_TURNS = new Map(), SIDE_GIVEN = new Map(); // by name: which run is the newest, and how often one was given up since one was in time
+/**
+ * Runs `work(cx, newest)` as the read `name`, one at a time: asked while it runs, it runs once more after. The page is drawn when
+ * it ends. One given up may still run, and end after the one begun in its place: it writes only while `newest()` holds.
+ */
 export function sideRead(name, cx, work) {
   let s = SIDES.get(name);
   if (!s) {
     s = {};
     s.run = onePass(() => new Promise((done) => {
-      s.from = Date.now();
+      const from = (s.from = Date.now()), mine = (SIDE_TURNS.get(name) ?? 0) + 1, newest = () => SIDE_TURNS.get(name) === mine;
+      SIDE_TURNS.set(name, mine);
       s.cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
-        try { await s.work(cx); } finally { s.from = 0; done(); try { cx.notify(); } catch {} }
+        try { await s.work(cx, newest); } finally {
+          if (newest()) { s.from = 0; if (Date.now() - from < SIDE_LATE_MS) SIDE_GIVEN.delete(name); try { cx.notify(); } catch {} }
+          done();
+        }
       });
     }), { silentMs: SIDE_SILENT_MS });
     SIDES.set(name, s);
@@ -207,9 +215,20 @@ export function sideRead(name, cx, work) {
   s.work = work;
   return s.run();
 }
-/** A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value changes. */
+const SIDE_LATE_MS = 10000;
+/**
+ * A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value
+ * changes. One that is only slow looks the same, so each time it gets twice as long (16 times at most): on a slow machine it was
+ * begun again every 10 s and never ended (P30.SS2.SH3.T5).
+ */
 function sidesAgain(cx) {
-  for (const [name, s] of SIDES) if (s.from && Date.now() - s.from > (liveUsable() ? 10000 : SIDE_SILENT_MS)) { SIDES.delete(name); sideRead(name, cx, s.work); }
+  for (const [name, s] of SIDES) {
+    const given = SIDE_GIVEN.get(name) ?? 0;
+    if (!s.from || Date.now() - s.from <= (liveUsable() ? SIDE_LATE_MS : SIDE_SILENT_MS) * 2 ** Math.min(given, 4)) continue;
+    SIDE_GIVEN.set(name, given + 1);
+    SIDES.delete(name);
+    sideRead(name, cx, s.work);
+  }
 }
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
@@ -238,12 +257,13 @@ function refresh(cx) {
     const sides = [];
     const beside = () => {
       if (sides.length) return;
-      const side = (name, work) => sides.push(sideRead(name, cx, async () => { await work(); step(name); }).catch(() => {}));
-      side("machines", async () => { try { S.machines = await loadMachines(); S.machinesErr = null; } catch (e) { S.machinesErr = e; } });
-      side("landing", async () => { try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); S.landErr = null; } catch (e) { S.landErr = e; } });
-      side("mailbox", async () => {
+      const side = (name, work) => sides.push(sideRead(name, cx, async (_cx, newest) => { await work(newest); step(name); }).catch(() => {}));
+      side("machines", async (newest) => { try { const got = await loadMachines(); if (newest()) { S.machines = got; S.machinesErr = null; } } catch (e) { if (newest()) S.machinesErr = e; } });
+      side("landing", async (newest) => { try { const got = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); if (newest()) { S.landing = got; S.landErr = null; } } catch (e) { if (newest()) S.landErr = e; } });
+      side("mailbox", async (newest) => {
         try {
           const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
+          if (!newest()) return;
           S.mail = needsYouItems(mb.items, mb.done);
           S.blockedReview = blockedReviewCounts(mb.items, mb.done);
           publishCount(needsYouCount(mb.items, mb.done));
@@ -1422,7 +1442,7 @@ export function dashboardView(ws, t, cx) {
 }
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {
-  SIDES.clear();
+  SIDES.clear(); SIDE_GIVEN.clear();
   Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
   SER = { at: -1 };
   Object.assign(SER_RUN, { loading: 0, retryAt: 0 });

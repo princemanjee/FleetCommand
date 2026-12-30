@@ -386,6 +386,27 @@ test("the store away: the agents counted last stay, with their time, and are cou
   expect(running(w)).not.toContain("as of ");
 });
 
+test("a side read slower than its time is not begun over and over, and only the newest writes", async () => {
+  fresh();
+  const w = newWindow();
+  await w.run(30_000);
+  const wrote: number[] = [];
+  const TAKES = 25_000;
+  let runs = 0;
+  dash.sideRead("test-slow", w.cx, async (cx: Any, newest: () => boolean) => {
+    const n = ++runs;
+    // The first is the slowest: it ends after the one begun in its place.
+    await cx.sleep(n === 1 ? 4 * TAKES : TAKES);
+    if (newest()) wrote.push(n);
+  });
+  for (let i = 0; i < 40; i++) {
+    w.wake();
+    await w.run(5_000);
+  }
+  expect(runs).toBeLessThanOrEqual(3); // given up after 10 s and 20 s; the third has 40 s
+  expect(wrote).toEqual([runs]);
+});
+
 const usageReport = () => ({
   ok: true,
   json: {

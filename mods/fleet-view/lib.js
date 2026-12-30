@@ -4196,7 +4196,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
   const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
   const failed = (why = "failed", all = LAST_EVENTS.get(slug) ?? []) => { EVENTS_UNREAD.set(slug, why); return brief ? all : all.filter((e) => !e.brief); };
   // The live copy's lines of it, marked as a part: the newest of each machine only (eventsRead).
-  const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd.name)); return part; };
+  const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd)); return part; };
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
   // Task P30.SS1.SH1.T26: the open Task's project too, whose chat is in the side panel.
@@ -4413,11 +4413,15 @@ export function ledgerBound(list, keep = LEDGER_TAIL, now = Date.now()) {
 // The lists that came from the live copy, which holds a project's newest log lines only: whether lines before them are left out.
 const LIVE_PART = new WeakMap();
 const WHOLE_READ = new WeakMap(); // a live part -> { base, all }, so the same list is given again
-/** Whether the live copy holds as many log lines of the project `name` as it ever does, so there may be older ones. */
-function liveLogCut(name) {
-  const sd = liveToken(name);
+/**
+ * Whether the live copy holds as many log lines of the project `p` as it ever does, so there may be older ones. Another machine's
+ * lines have a read of their own, with its own limit; this machine's come with everyone's, so there all lines count (pagereads.js
+ * chatReads).
+ */
+function liveLogCut(p) {
+  const sd = liveToken(p.name), here = isLocalFleet(p.fleet), m = here ? LIVE.here : liveToken(String(p.fleet));
   let n = 0;
-  for (const [k] of LIVE.values.entries("log")) if (liveSplitKey(k)?.spacedock === sd && ++n >= CHAT_LINES) return true;
+  for (const [k] of LIVE.values.entries("log")) { const at = liveSplitKey(k); if (at?.spacedock === sd && (here || at.machine === m) && ++n >= CHAT_LINES) return true; }
   return false;
 }
 /**
