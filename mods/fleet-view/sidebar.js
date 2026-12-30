@@ -380,7 +380,7 @@ export class Sidebar {
   makeRail(cx) {
     if (typeof cx?.new !== "function") return;
     // Its part has no number: drawpace.js lets the parts of a closed view go by their numbers, which are the pages' own.
-    const no = ++RAILS.n, part = { shown: -1, off: false, frame: false, copies: [{ said: null }] };
+    const no = ++RAILS.n, part = { before: true, shown: -1, off: false, frame: false, copies: [{ said: null }] };
     // views.js joins the words of `parts` into the side list's and, when it closes, lets them go.
     this.parts = { places: new Map([["rail", part]]), queue: new Set(), on: false };
     RAILS.by.set(no, { side: this, part, open: false });

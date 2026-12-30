@@ -8,6 +8,9 @@ const mock: Any = await import("./herdr-mod-mock.ts");
 const bar: Any = await import(
   new URL("../mods/fleet-view/sidebar.js", import.meta.url).href
 );
+const { pageWords }: Any = await import(
+  new URL("../mods/fleet-view/drawpace.js", import.meta.url).href
+);
 const restore = mock.keepModState();
 afterAll(restore);
 
@@ -113,4 +116,27 @@ test("a row is in the draw that follows its data, never a kept one", () => {
   const words = drawn(() => read(s.render(h.cx))).words;
   expect(words).toContain("New name");
   expect(words).not.toContain("Old name");
+});
+
+// The check reads a part's words in their order: after the list's, the mailbox's number was the last project's.
+test("the icons' words stand before the list's, as when the list drew them", () => {
+  const h = host();
+  const s = side();
+  s.makeRail(h.cx);
+  const G = globalThis as Any;
+  const was = G.__fvWords;
+  const view = {};
+  const own = { words: ["SPACEDOCKS", "sample-site"], els: [], marks: [] };
+  G.__fvWords = { on: true, parts: new Map([[view, own]]) };
+  try {
+    const rail = s.parts.places.get("rail");
+    rail.shown = 0;
+    rail.copies[0].said = { words: ["6"], els: [], marks: [] };
+    Object.assign(s.parts, { on: true, view });
+    pageWords(s.parts);
+    pageWords(s.parts);
+    expect(own.words).toEqual(["6", "SPACEDOCKS", "sample-site"]);
+  } finally {
+    G.__fvWords = was;
+  }
 });
