@@ -84,10 +84,16 @@ const menu = listed();
 /** The picture on show of the block with the row `id`: a press begun in one is lost with it. */
 const pictureOf = (id: string) =>
   shown().find(([e]) => idOf(e) === `${P}${id}`)?.[1];
-/** Another row of the first block says something new; the page is drawn, and its block with it. */
+const p2Block = menuDrawn.find((x) => x.startsWith("rows")) ?? "rows10";
+const p2Start = Number(p2Block.slice(4));
+const otherId = rows()
+  .slice(p2Start, p2Start + 10)
+  .map((r) => r.split(" ")[0]?.slice(P.length) ?? "")
+  .find((id) => id && id !== "P2") as string;
+/** Another row of P2's own block says something new; the page is drawn, and its block with it. */
 const other = async (word: string) => {
-  const x = items.find((y) => y.id === "P1");
-  v.set("tasks", "mac.sample-shop.P1", { ...x, title: word });
+  const x = items.find((y) => y.id === otherId);
+  v.set("tasks", `mac.sample-shop.${otherId}`, { ...x, title: word });
   for (let n = 0; n < 40 && !rows().some((r) => r.includes(word)); n++) {
     if (n % 10 === 0) ws.reload(page.cx);
     frame();
@@ -106,7 +112,7 @@ const menuKept = {
 (globalThis as Mod).__fvPlanEditUi.menu = null;
 await redraw();
 // The pointer is on the block: the picture under it stays, so what is hovered or pressed there is not lost.
-const place = shown().find(([e]) => idOf(e) === "fv-part-rows0")?.[0];
+const place = shown().find(([e]) => idOf(e) === `fv-part-${p2Block}`)?.[0];
 const hover = (on: boolean) =>
   (opsOf(place).find(([n]) => n === "on_hover") as Mod)[1][0](on);
 hover(true);
