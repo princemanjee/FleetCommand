@@ -12,7 +12,9 @@
 import { selectedFleet, setSelectedFleet, filterByFleet, showsFleet, fleetFilterNote, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
-import { div, image } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
+import { pageWords } from "./drawpace.js";
+import { wordsBegin, wordsEnd, wordsGone } from "./words.js";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import * as herdrApp from "herdr"; // `window` from the namespace: an app without it means "seen"
@@ -319,8 +321,37 @@ export function spacedocksNow(own) {
   return mine.length || !liveUsable() || !liveProjectsReady() ? mine : liveProjectsNow().filter((p) => !p.loose);
 }
 
+// The mode icons are a view of their own (task P30.SS2.SH2.T5): the side list's draw with them came too near the 50 ms
+// at which a draw is stopped. They hold no text and nothing of a plan. In a check's own window their controls are those
+// of the side list (drawpace.js pageWords), for which `host` has the shape of a page with one part.
+const RAILS = (globalThis.__fvRails ??= { n: 0, by: new Map() });
+export class Rail extends View {
+  init(props) { this.no = props?.no; }
+  render(cx) {
+    const r = RAILS.by.get(this.no);
+    if (!r) return div();
+    // A stopped draw would leave the icons' place without them until something else drew it: it is drawn again.
+    r.open = true;
+    try { cx.timer.after(50, (cx) => { if (r.open) cx.notify(); }); } catch {}
+    wordsBegin(r, div, h_flex, v_flex);
+    const el = r.side.activityBar(theme(), view());
+    wordsEnd(r, "?");
+    const W = globalThis.__fvWords;
+    if (W?.on) {
+      r.part.copies[0].said = W.parts.get(r);
+      r.part.copies[0].said.root = el;
+      wordsGone(r);
+      r.part.shown = 0;
+      pageWords(r.side.parts);
+    }
+    r.open = false;
+    return el;
+  }
+}
+
 export class Sidebar {
   init(cx) {
+    this.makeRail(cx);
     const kept = keptLists(); // what the window last listed, until this copy's own read is in
     this.projects = kept.projects ?? [];
     this.machines = kept.machines ?? [];
@@ -339,6 +370,35 @@ export class Sidebar {
     // timers had gone with their view): a fill that stalls is started again on this view's timers.
     repeat(cx, 15000, (cx) => { modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
     watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
+  }
+
+  /** The side list's view closed: the icons' view is let go. */
+  gone() {
+    if (this.rail) RAILS.by.delete(this.rail.no);
+  }
+  /** The view of the mode icons, made with the side list: it is in the first picture. A host without `cx.new` draws them here. */
+  makeRail(cx) {
+    if (typeof cx?.new !== "function") return;
+    // Its part has no number: drawpace.js lets the parts of a closed view go by their numbers, which are the pages' own.
+    const no = ++RAILS.n, part = { shown: -1, off: false, frame: false, copies: [{ said: null }] };
+    // views.js joins the words of `parts` into the side list's and, when it closes, lets them go.
+    this.parts = { places: new Map([["rail", part]]), queue: new Set(), on: false };
+    RAILS.by.set(no, { side: this, part, open: false });
+    // A view that could not be made leaves the icons in the list's own draw.
+    try { this.rail = { no, entity: cx.new(Rail, { no }), sig: null }; } catch { this.parts = undefined; RAILS.by.delete(no); }
+  }
+  /**
+   * The mode icons. A write of a shared value draws every view, theirs too; what else they show (the mailbox's number,
+   * the keys' focus) is told to them here, after this draw.
+   */
+  railEl(t, v, cx) {
+    const R = this.rail;
+    if (!R) return this.activityBar(t, v);
+    this.parts.on = true;
+    const sig = JSON.stringify([modeOf(v), needsYouNow() ?? 0, shared("mp.decisions") ?? null, this.actSel, Boolean(K(this).fhA?.is_focused?.()), Boolean(K(this).fhA), t.chrome]);
+    if (R.sig !== null && R.sig !== sig) cx.timer.after(1, (cx) => cx.notify(R.entity));
+    R.sig = sig;
+    return div().flex_none().w(RAIL).h_full().child(R.entity);
   }
 
   // Inputs, focus handles and the scroll handle (also for copies kept by the in-place reload).
@@ -1020,7 +1080,7 @@ export class Sidebar {
     if (K(this).fhA) reg.activity = K(this).fhA;
     this.kbOn = Boolean(K(this).fh?.is_focused?.());
     if (Date.now() - (shared("mp.focus")?.at ?? 0) > 1500) globalThis.__fvSideFocus = this.kbOn; // Ctrl+Shift+E toggles back
-    const rail = this.activityBar(t, v);
+    const rail = this.railEl(t, v, cx);
     if (isCollapsed(LEFT)) return h_flex().id("mp-sidebar").size_full().bg(t.chrome).on_size_change(measure("side")).child(rail);
 
     const sec = sectionOf(modeOf(v));
