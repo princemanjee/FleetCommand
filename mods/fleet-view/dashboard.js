@@ -850,12 +850,12 @@ export function tilesPerRow(cw, n, gap = 12) {
   return Math.ceil(n / Math.ceil(n / fit));
 }
 export function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
-  return v_flex().id(id).w_full().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
+  return v_flex().id(id).w_full().min_w(0).flex_grow_1().px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
     .child(txt(T.text.xs, t.muted).font_medium().whitespace_normal().child(lab))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_medium().text_color(color ?? t.foreground).truncate().child(String(value)))
     .child(txt(T.text.xs, t.dim).min_h(T.lh.xs).whitespace_normal().child(sub ?? ""))
-    .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
+    .child(div().mt_auto().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 // The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
 // counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
@@ -1187,12 +1187,12 @@ function waitPage(t, cw, cx, host = null) {
   if (demo()) return greyLines(t, cx);
   const last = dashLast(), by = new Map(arr(host?.list).map(([name, , draw]) => [name, draw]));
   const tiles = by.size ? null : waitTiles(t, cx);
-  const money = () => moneyStrip(t, "mp-dk-money", cx, { later: true });
+  const money = () => moneyStrip(t, "mp-dk-money", cx, { later: true }).items_stretch();
   // The very first start: only what is known, never a page of tiles with a dash each.
   if (!by.size && !last) {
     const known = tiles.filter((x) => !x.wait);
     return v_flex().w_full().gap(T.sp.lg).child(greyLines(t, cx)).child(money())
-      .when(known.length > 0, (e) => e.child(h_flex().w_full().gap(T.sp.lg).children(known.map((x, i) => div().flex_1().min_w(0).child(statTile(t, `mp-dk-t${i}`, x))))));
+      .when(known.length > 0, (e) => e.child(h_flex().id("mp-dk-known").w_full().items_stretch().gap(T.sp.lg).children(known.map((x, i) => v_flex().flex_1().min_w(0).child(statTile(t, `mp-dk-t${i}`, x))))));
   }
   const P = { ...pageOf(t, cw, null, null), tiles: { length: TILE_NAMES.length }, lists: 1, strays: false, known: true };
   const rows = arr(last?.rows);
@@ -1261,7 +1261,7 @@ const blankPanel = (t, name, room, title) => panel(t, `mp-dk-blank-${name}`).w_f
 function panels(P, cx) {
   const { t, G, X } = P;
   const out = [["ask", askSig, (cx) => askBox(t, cx), T.h.btn, null]];
-  if (!demo()) out.push(["money", moneySig, (cx) => moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() }), 111, "Money spent"]);
+  if (!demo()) out.push(["money", moneySig, (cx) => moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() }).items_stretch(), 111, "Money spent"]);
   P.tiles = tileList(t, G, X, cx).map((x) => lastTile(x));
   // Until a tile has a picture of its own its place shows the tile itself, not an empty box (task P30.SS2.SH2.T4).
   P.tiles.forEach((x, i) => { const el = () => statTile(t, `mp-dk-t${i}`, x); out.push([`tile${i}`, () => x, el, 140, x.label, el]); });
@@ -1286,8 +1286,10 @@ function panels(P, cx) {
 function layout(P, at) {
   const { t, cw, wide, leftW } = P, n = P.tiles?.length ?? TILES(), per = tilesPerRow(cw, n, T.sp.lg), row = () => h_flex().w_full().gap(T.sp.lg).items_start();
   const cell = (name) => div().flex_1().min_w(0).child(at(name));
+  // The tiles of a row end level: the row stretches its cells, and each hands its height down to the tile (task P30.SS2.SH1.T11).
+  const tileCell = (name) => v_flex().flex_1().min_w(0).child(at(name));
   const tileRows = [];
-  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().items_start().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`))));
+  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().items_stretch().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => tileCell(`tile${i + j}`))));
   const needs = panel(t, "mp-dk-main").gap(T.sp.sm).child(at("tabs"))
     .child(v_flex().w_full().children(Array.from({ length: P.lists ?? 1 }, (_, i) => at(`list${i}`))));
   const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg).child(at("activity"))
@@ -1318,7 +1320,7 @@ function lookAgain(host, cx) {
       const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
       return [
         () => keepDash(P.tiles, keptRows(G)),
-        ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
+        ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), fill: name.startsWith("tile"), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
       ];
     }];

@@ -777,7 +777,7 @@ export class Workspace {
     const strays = this.straysCard(t, p);
     return v_flex().gap(16)
       // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
-      .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
+      .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx).items_stretch()))
       .when(Boolean(strays), (e) => e.child(strays))
       // Task P30.SS1.SH1.T40: a project with no approved spec or no breakdown says so on its own page.
       .when(Boolean(p.planGate?.line), (e) => e.child(card(t, "mp-ov-plan").px(T.pad.card).py(T.sp.lg)
