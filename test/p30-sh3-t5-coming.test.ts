@@ -154,9 +154,13 @@ describe("Projects while the store is away", () => {
     await mod("lib.js");
     const row = { machines: [{ machine: "far", reach: "offline" }] };
     const said = () =>
-      JSON.stringify(
-        recorded(() => v.machineLines(t, "x", row))[0].__ops,
-      ).includes("not known while the live store is away");
+      recorded(
+        () =>
+          opsOf(
+            v.machineLines(t, "x", row)[0],
+            "not known while the live store is away",
+          ) !== null,
+      );
     await having(
       (globalThis as Any).__fvLive,
       { here: "here", state: { phase: "down" } },
