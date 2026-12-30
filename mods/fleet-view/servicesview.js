@@ -401,9 +401,11 @@ export function servicesOverview(ws, t, cx) {
   servicesRefresh(cx);
   choicesRefresh(cx);
   const rows = SV.rows;
-  const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
+  // The subtitle has a width of its own and goes to a line below where there is none: squeezed to nothing beside the
+  // title and the button it stood one letter a line over the table (the ROG at 900 wide, task P30.SS2.SH3.T5).
+  const header = h_flex().w_full().flex_wrap().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Services"))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(rows.length ? `${summary(rows)}${keptOn(rows)}` : ""))
+    .child(div().flex_1().min_w(200).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(rows.length ? `${summary(rows)}${keptOn(rows)}` : ""))
     .child(button(t, "mp-sv-refresh", "Refresh", (_e, cx2) => { servicesRefresh(cx2 ?? cx, true); choicesRefresh(cx2 ?? cx, true); }, { small: true, iconName: "loop" }));
   const note = loadingOrError(t, "mp-sv-note", rows);
   const table = v_flex().w_full().px(T.sp.xs).pb(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
