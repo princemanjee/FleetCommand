@@ -160,6 +160,9 @@ function core(terminals: Terminal[]) {
   const client = {
     call: async (method: string, params: Record<string, unknown>) => {
       if (method === "terminal.list") return { terminals, machines: [] };
+      // What a real idle agent shows: its empty prompt.
+      if (method === "terminal.read")
+        return { text: "──────────────────────\n❯ \n──────────────────────" };
       if (method === "terminal.send") {
         sent.push(params as { terminal: string; text: string });
         return {};
