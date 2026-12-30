@@ -568,7 +568,7 @@ Click to open it`)
         .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
     }));
 }
-function reaSector(t, G) {
+export function reaSector(t, G) {
   const borg = arr(assimState().list);
   if (borg.length) return borgSector(t, G, borg);
   // Task P10.SS1.SH1.T93: the cubes in one order on every machine (by machine, project and id), not this machine's first.
@@ -582,12 +582,13 @@ function reaSector(t, G) {
     return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
       .children(list.map((a, i) => {
         const c = i % cols, r = Math.floor(i / cols), sel = S.assimSel === cubeKey(a);
+        // The click goes by what is chosen at the press, not at the draw (task P30.SS2.SH1.T14).
         return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - name.w) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - 16 - name.h) / 2)))
           .w(name.w).items_center().cursor_pointer().on_mouse_down("left", stopDown)
           .tooltip(`Assimilation: ${a.title}
 ${a.state}${a.lit ? "" : " (dimmed)"}
 Click to open it`)
-          .on_click((_e, cx) => { S.assimSel = sel ? null : cubeKey(a); if (S.assimSel) { S.pastOpen = false; S.moreOpen = null; } cx.notify(); })
+          .on_click((_e, cx) => { S.assimSel = S.assimSel === cubeKey(a) ? null : cubeKey(a); if(S.assimSel) { S.pastOpen = false; S.moreOpen = null; } cx.notify(); })
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
             .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))

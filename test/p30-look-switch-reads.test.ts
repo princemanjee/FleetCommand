@@ -48,6 +48,9 @@ afterEach(async () => {
   Date.now = realNow;
   G.__fvFill?.fill?.stop();
   G.__fvFill?.client?.stop();
+  // Its listener on the live values too: left on, a later file's log line had it replace the project list with the
+  // empty one of the live values, and that file failed only when run after this one (P30.SS2.SH1.T14).
+  G.__fvFill?.pages?.stop?.();
   Object.assign(G.__fvFill, { fill: null, client: null, pages: null });
   lib.claimJob("livestore"); // ends the start's loops
   await wait(30);

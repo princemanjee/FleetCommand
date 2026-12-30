@@ -2,7 +2,8 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { resetSharedStore } from "./herdr-mod-mock.ts";
+import { childrenOf, opsOf } from "../src/screen-check-host.ts";
+import { resetSharedStore, setRecordElements } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const dir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -15,6 +16,68 @@ beforeAll(async () => {
 });
 
 const DOWN = "fleetctl spend panel: StarFleet Command is not reachable";
+
+describe("the long total in the bottom line", () => {
+  const hist = {
+    since: "2026-12-23",
+    total: { cost_usd: 15.68 },
+    sources: [{ counted: true }],
+  };
+  it("names the day, as the tile does", () => {
+    const h = { hist, err: null };
+    expect(spend.spendSince(h, {}).label).toBe("Since 23 Dec 2026");
+    expect(spend.moneyLine({ panel: null, err: null }, h)).toContain(
+      "~$15.68 SINCE 23 DEC 2026",
+    );
+  });
+});
+
+describe("the four money tiles in a narrow window", () => {
+  const T = {
+    primary: "#000",
+    foreground: "#000",
+    muted: "#000",
+    dim: "#000",
+    border: "#000",
+    surface: "#000",
+    hover: "#000",
+    raised: "#000",
+  };
+  // Each tile as wide as its amount, the four in two rows where one has no room: an amount broke in the middle
+  // ("$2.0" over "0") at 1200 wide with the chat open.
+  it("go to a second row rather than break an amount", () => {
+    setRecordElements(true);
+    const strip = spend.moneyStrip(T, "mp-t", { notify() {} }, { later: true });
+    expect(opsOf(strip).map(([n]) => n)).toContain("flex_wrap");
+    for (const tile of childrenOf(strip)) {
+      const min = opsOf(tile).find(([n]) => n === "min_w");
+      expect(Number(min?.[1][0])).toBeGreaterThanOrEqual(200);
+    }
+    setRecordElements(false);
+  });
+});
+
+describe("one note from several machines", () => {
+  const got = (fleet: string) => ({
+    fleet,
+    json: {
+      total: {},
+      sources: [],
+      palace_note: "no MemPalace on this machine",
+    },
+  });
+  it("is said once, with the machines it is of", () => {
+    const { notes } = spend.mergeHistories([got("local"), got("sample-pc")]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toStartWith("no MemPalace on this machine (");
+    expect(notes[0]).toContain("sample-pc");
+  });
+  it("is left as it is for one machine", () => {
+    expect(spend.mergeHistories([got("local")]).notes).toEqual([
+      "no MemPalace on this machine",
+    ]);
+  });
+});
 
 describe("the heading of a failed read", () => {
   it("names the machines where others were read", () => {

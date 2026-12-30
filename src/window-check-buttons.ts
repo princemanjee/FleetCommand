@@ -1797,24 +1797,8 @@ const FRAME: ButtonRule[] = [
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-collapse")] },
   ),
-  // The strip names an agent that ended after its Task in capitals; its lines stand before those of the agents at work,
-  // whose names begin the same way.
-  frame(
-    "chat",
-    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
-    "mp-cr-*P1.SS1.SH1.T1",
-    "An agent that ended, on the strip",
-    "The chat opens with its lines.",
-    { changes: "chat" },
-    { first: [at("chat", "mp-chat-collapse")] },
-  ),
-  frame(
-    "chat",
-    "mp-cs-*P1.SS1.SH1.T1",
-    "The conversation of an agent that ended",
-    "Its lines.",
-    { at: "chat", changes: "chat" },
-  ),
+  // An agent that ended has no icon on the strip (mods/fleet-view/chat.js stripAgents, task P30.SS1.SH1.T63: agents that
+  // do not run have none, except the one whose box is on show): no rule looks for it.
   frame(
     "chat",
     "mp-cr-cmd-*",
@@ -1875,6 +1859,7 @@ const FRAME: ButtonRule[] = [
     {},
     {
       skip: "it is there only while an agent's terminal is open, and the check's window opens no space; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   frame(
@@ -2134,6 +2119,10 @@ const FRAME: ButtonRule[] = [
     'The room kept for Herdr\'s "Updated" note',
     "The room is given back to the line.",
     { changes: "lcars-bottom" },
+    {
+      skip: "the check writes down the running version, so no room is kept for Herdr's note",
+      notDrawn: true,
+    },
   ),
   frame(
     "lcars-top",
@@ -2675,7 +2664,7 @@ const FRAME: ButtonRule[] = [
     "The arrow before a made-up project of the tour",
     "Its lines are shown.",
     {},
-    { skip: UNDER_TOUR },
+    { skip: UNDER_TOUR, notDrawn: true },
   ),
   // ---- the notice
   frame(
@@ -3844,6 +3833,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     {
       skip: "it is there only when the window opens on a First Mate's Plan page kept from before: no press leads to that page; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   ...planPanel("project-plan", "plan", [
@@ -4531,7 +4521,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Show all" under "Ready"',
     "All the Tasks that are ready.",
     {},
-    { first: [at("view", "mp-dk-c-ready")] },
+    // It stands there only while no tab is chosen: the tab "Ready" is pressed once where it is, twice where another one is.
+    {
+      first: [
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+      ],
+    },
   ),
   opensPage(
     "dashboard",
@@ -4996,7 +4992,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-sec-empty-act",
     '"Add a secret"',
     "The form for a secret.",
-    { skip: "it is there only when the fleet has no secret, and it has" },
+    {
+      skip: "it is there only when the fleet has no secret, and it has",
+      notDrawn: true,
+    },
   ),
   choice(
     "tokens",
@@ -5078,12 +5077,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Look again" for editors',
     "The editors are looked for again; the list stands as before.",
     { changes: undefined, at: "view", shows: ["Neovim"] },
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
     "mp-set-ed-*-vim",
     'The editor "Vim"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
@@ -5091,7 +5093,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     'The editor "Automatic"',
     "The choice is lit and kept.",
     {},
-    { first: [at("view", "mp-set-ed-sample-mac-vim")] },
+    {
+      first: [at("view", "mp-set-ed-sample-mac-vim")],
+      absentOn: "win32",
+    },
   ),
   choice(
     "settings",
@@ -5105,14 +5110,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-set-sandbox-on",
     'The sandbox "On"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
     "mp-set-sandbox-off",
     'The sandbox "Off"',
     "The choice is lit and kept.",
-    {},
-    { first: [at("view", "mp-set-sandbox-on")] },
+    // Where "On" is not drawn (Windows) the sandbox is off already: pressing "Off" changes nothing, and must not.
+    { changes: undefined, page: "settings" },
+    // Where "On" is not drawn (Windows), "Off" stands alone and is pressed without it.
+    { first: [at("view", "mp-set-sandbox-on", { maybe: true })] },
   ),
   on("settings")(
     "view",
@@ -5676,10 +5685,24 @@ export const lookedFor = (
   platform: NodeJS.Platform = process.platform,
 ): boolean => r.skip !== undefined && !r.notDrawn && r.absentOn !== platform;
 
-export const RULES: ButtonRule[] = [
+/**
+ * The rules of a platform: a rule for a control that the app draws not at all there (`absentOn`, with nothing said of
+ * why it is not pressed) is left out, for the page shows what this computer has: on Windows no Vim or Neovim of the
+ * made-up Mac and no sandbox switch.
+ */
+export const rulesOn = (
+  rules: ButtonRule[],
+  platform: NodeJS.Platform = process.platform,
+): ButtonRule[] =>
+  rules.filter((r) => !(r.absentOn === platform && r.skip === undefined));
+
+/** Every rule, for every platform. */
+export const ALL_RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
   ...WINDOW_CONTROLS,
 ];
+
+export const RULES: ButtonRule[] = rulesOn(ALL_RULES);

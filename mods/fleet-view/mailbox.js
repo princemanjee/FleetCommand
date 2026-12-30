@@ -582,7 +582,7 @@ function row(t, it, key) {
       .border_1().border_color(done ? OK : t.border).bg(done ? `${OK}26` : clear).hover((s) => s.border_color(OK))
       .tooltip(done ? "Mark open (E)" : "Mark done (E)")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => setDone(cx, it, !done))
+      .on_click((_e, cx) => setDone(cx, it, !isDone(it))) // as it is now, not as it was drawn (task P30.SS2.SH1.T14)
       .child(iconEl("check", done ? OK : t.dim, 12));
   const avatar = it.kind === "report"
     ? h_flex().flex_none().size(18).rounded_full().items_center().justify_center().bg(t.raised).child(iconEl("file-text", t.muted, 11))

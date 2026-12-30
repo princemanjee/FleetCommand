@@ -1239,7 +1239,7 @@ export class Form {
       if (type === "switch") {
         const on = Boolean(this.values[f.key]);
         return h_flex().pt(12).gap(8).items_center()
-          .child(switchEl(t, `mp-f-sw-${f.key}`, on, (cx) => { this.values[f.key] = !on; cx.notify(); }))
+          .child(switchEl(t, `mp-f-sw-${f.key}`, on, (cx) => { this.values[f.key] = !this.values[f.key]; cx.notify(); }))
           .child(div().text_size(T.text.sm).text_color(on ? t.foreground : t.muted).child(f.label));
       }
       if (type === "seg") {
@@ -1321,6 +1321,8 @@ export const riskOf = (a) => {
 // Text segmented control, 28 px. choices: [[value, label]]; onPick(cx, value).
 // dots: { value: color } puts a status dot before the selected label; tips: { value: tooltip }.
 export function segmented(t, id, choices, value, onPick, { dots = null, tips = null, compact = false } = {}) {
+  // What was picked since this was drawn: B and then A again, before the next draw, picks A (task P30.SS2.SH1.T14).
+  let now = value;
   return h_flex().id(id).flex_none().h(T.h.btn).p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).items_center().bg(t.raised)
     .children(choices.map(([val, text]) => {
       const on = value === val;
@@ -1329,7 +1331,7 @@ export function segmented(t, id, choices, value, onPick, { dots = null, tips = n
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .when(Boolean(tips?.[val]), (el) => el.tooltip(tips[val]))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { if (!on) onPick(cx, val); })
+        .on_click((_e, cx) => { if (on && now === val) return; now = val; onPick(cx, val); })
         .when(Boolean(on && dots?.[val]), (el) => el.child(div().size(T.dot).rounded_full().bg(dots[val])))
         .child(text);
     }));
