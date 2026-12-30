@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady, crewNow, hereFleetName } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady, crewNow, hereKeysNow } from "./lib.js";
 import { machKey } from "./crew.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
@@ -75,7 +75,9 @@ const runNow = () => {
 function runningOn(m, name) {
   if (demo()) return null;
   const crew = crewNow();
-  const here = [hereFleetName(), globalThis.__fvHere?.m?.name, globalThis.__fvHere?.m?.host].filter(Boolean);
+  // Every name this machine goes by, as the crew itself takes them: without the live store's name a window that had not
+  // read its own machine said "0 running now" (task P30.SS2.SH1.T14).
+  const here = hereKeysNow();
   const keys = new Set([name, m.name, m.core].filter(Boolean).map((n) => machKey(n, here)));
   if (crew.away.some((a) => keys.has(machKey(a.machine, here)))) return null;
   // Nothing found before the spacedocks are read is not "none runs".

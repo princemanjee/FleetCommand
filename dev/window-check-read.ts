@@ -63,8 +63,18 @@ export async function readParts(
   /** The file of a picture, by its name. */
   file: (picture: string) => string,
   parts: { part: PagePart; doubtful: (read: Read) => boolean }[],
+  /** A line for each part as its reading ends, so that a slow reading can be told from a hung one. */
+  say?: (line: string) => void,
 ): Promise<string[]> {
-  const read = await reader.read(parts.map((p) => file(p.part.picture)));
+  let n = 0;
+  const read = await reader.read(
+    parts.map((p) => file(p.part.picture)),
+    1,
+    (f, ms, ok) =>
+      say?.(
+        `part ${++n} of ${parts.length}: ${f.split(/[\\/]/).pop()} ${ok ? "read" : "NOT read"} in ${Math.round(ms / 1000)} s`,
+      ),
+  );
   for (const { part } of parts) {
     const r = read.get(file(part.picture));
     if (r) part.read = r;
@@ -91,7 +101,12 @@ export interface Reader {
    * Read these pictures: the file's path → what was read. A picture that could not be read is left out. `scale` reads
    * them at that many times their size.
    */
-  read(files: string[], scale?: number): Promise<Map<string, Read>>;
+  read(
+    files: string[],
+    scale?: number,
+    /** Called as each picture's reading ends: its file, the milliseconds it took, whether it was read. */
+    each?: (file: string, ms: number, read: boolean) => void,
+  ): Promise<Map<string, Read>>;
 }
 
 /**
@@ -199,7 +214,7 @@ const zeros = (text: string): string =>
  */
 export function readerOf(argv: string[], many: number): Reader {
   return {
-    async read(files, scale = 1) {
+    async read(files, scale = 1, each) {
       const how = scale === 1 ? [] : ["--scale", String(scale)];
       const out = new Map<string, Read>();
       // One picture to a reader, some readers at a time: a picture is read more than once (whole and in pieces), which
@@ -243,11 +258,19 @@ export function readerOf(argv: string[], many: number): Reader {
       const left = [...files];
       await Promise.all(
         Array.from({ length: many }, async () => {
-          for (let f = left.shift(); f !== undefined; f = left.shift())
+          for (let f = left.shift(); f !== undefined; f = left.shift()) {
+            const began = Date.now();
             take(await one(f));
+            each?.(f, Date.now() - began, out.has(f));
+          }
         }),
       );
-      for (const f of files) if (!out.has(f)) take(await one(f));
+      for (const f of files)
+        if (!out.has(f)) {
+          const began = Date.now();
+          take(await one(f));
+          each?.(f, Date.now() - began, out.has(f));
+        }
       return out;
     },
   };

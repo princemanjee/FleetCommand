@@ -6378,7 +6378,7 @@ const CREW_KEEP_MS = 1000;
 // The agents whose terminals this window saw, by crew.js agentKey: { at: when last, on: ran at the last look at its machine, name,
 // p, a, machine, task, word } (crewBrief). It names the agents of a machine that was cut off, one no project listed yet too.
 const SEEN = (globalThis.__fvCrewSeen ??= new Map());
-const hereKeysNow = () => [LIVE.here, HERE.m?.name, HERE.m?.host, hereFleetName()].filter(Boolean);
+export const hereKeysNow = () => [LIVE.here, HERE.m?.name, HERE.m?.host, hereFleetName()].filter(Boolean);
 /** The projects for a place that holds no list of its own (the LCARS bars, Topology, Machines). */
 export const crewProjects = () => (liveUsable() && liveProjectsReady() ? liveProjectsNow() : LAST_ALL.list);
 const LAST_ALL = (globalThis.__fvLastAll ??= { list: [] });

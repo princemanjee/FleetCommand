@@ -17,6 +17,7 @@
 // After the review the rule is turned round: a row is green only when everything on it was proven. What is wrong is red;
 // what could not be proven is NOT PROVEN (src/window-check-proof.ts holds those proofs).
 // Standard library only.
+import { join } from "node:path";
 import type { ButtonsRow, Control } from "./window-check-buttons.ts";
 import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
@@ -122,6 +123,13 @@ export interface PageSpec {
   go: string;
   /** Commands run before `go`, with two seconds for the window to settle: the page the window must be on first. */
   first?: string[];
+  /** A word the page draws for "not read yet": it is waited out, up to LIMITS.read seconds, before the page's clock starts. */
+  waits?: string;
+  /**
+   * A command run after the window has drawn the page, for what only a drawn page takes (a tab of it): the page is then
+   * waited for until a text of its view begins with `shows`, up to READ_LIMIT seconds, and its clock starts there.
+   */
+  drawn?: { run: string; shows: string };
   /** Commands that put the window back as it was, run after the page was recorded. */
   after?: string[];
   /** The page is one whose layout shows the chat column (a project's pages, an agent's). */
@@ -217,6 +225,40 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/** Whether a text of the page's view begins with `start` (PageSpec.drawn). */
+export const showing = (
+  parts: { part: string; words: string[] }[],
+  start: string,
+): boolean =>
+  parts.some(
+    (p) =>
+      p.part.startsWith("view") && p.words.some((w) => w.startsWith(start)),
+  );
+/**
+ * The app's home for a made-up home folder: where a real install has it. Anywhere else the app refused the mod its own
+ * folder's files, so the session logs counted as not read (task P30.SS2.SH1.T14).
+ */
+export const appHomeIn = (home: string): string =>
+  join(home, ".config", "herdr-app");
+/** A finding for each read the app refused, out of the texts of the window's error files. */
+export const refusedReads = (texts: string[]): string[] => [
+  ...new Set(
+    texts.flatMap((t) =>
+      t
+        .split("\n")
+        .filter((l) => /outside every granted read root/.test(l))
+        .map((l) => `a read was refused in the window: ${l.trim()}`),
+    ),
+  ),
+];
+/** How long a page's own read is waited for (PageSpec.waits) before the page is judged as it is, in seconds. */
+export const READ_LIMIT = 30;
+/** Whether a page still draws its word for "not read yet" (task P30.SS2.SH1.T14). */
+export const stillReading = (
+  parts: { part: string; words: string[] }[],
+  mark: string,
+): boolean =>
+  parts.some((p) => p.part.startsWith("view") && p.words.includes(mark));
 
 /**
  * When each of the sample session logs' seven days was, the oldest first: an hour ago and the same time on the days before.
@@ -512,11 +554,30 @@ export const READINGS: Reading[] = [
     find: /^~?\$([\d.,]+) TODAY · ~?\$([\d.,]+) THIS WEEK · ~?\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE (?:\d{1,2} )?[A-Z]{3} \d{4}$/,
     truth: ["spendTileToday", "spendTileWeek", "spendTileMonth", "spendAll"],
   },
+  // The narrow strip beside the chat breaks a Task's number into lines: "P1", "1.1", "T3". The middle one is no count.
+  {
+    what: "a Task's number in lines, on the chat's strip",
+    in: "chat",
+    find: /^[1-9]\.[1-9]$/,
+    truth: [],
+  },
   // ---- the same facts on the pages: wherever one is shown it is held against the made-up fleet
   {
     what: "spend today, under its tile",
     find: /^~\$([\d.,]+) from session logs, outside StarFleet Command\b/,
     truth: ["spendToday"],
+  },
+  // The same line goes on with what was routed: "· $2.00 in 6 requests through StarFleet Command". These two stand
+  // before the readings of its beginning, which would otherwise take the words they look back at.
+  {
+    what: "spend this week, routed, under its tile",
+    find: /(?<=last 7 days, outside StarFleet Command · )\$([\d.,]+) in (\d+) requests? through StarFleet Command\b/,
+    truth: ["routerWeek", "routerWeekRequests"],
+  },
+  {
+    what: "spend this month, routed, under its tile",
+    find: /(?<=this month, outside StarFleet Command · )\$([\d.,]+) in (\d+) requests? through StarFleet Command\b/,
+    truth: ["routerMonth", "routerMonthRequests"],
   },
   {
     what: "spend this week, under its tile",
@@ -2125,6 +2186,29 @@ function selfSection(r: Report): string {
       ? `<ul class="findings wrong">${missed.map((x) => `<li>${esc(x.page)}, ${esc(x.b.what)}: ${esc(x.b.said)}</li>`).join("")}</ul>`
       : ""
   }</section>`;
+}
+
+/**
+ * A step with a time limit: its answer, or `late` when it has not answered in `ms` milliseconds (and then `timedOut`),
+ * so that a step that never answers (a text reader that hangs) ends and the run goes on, with the step named in a fault.
+ */
+export async function within<T>(
+  ms: number,
+  work: Promise<T>,
+  late: T,
+): Promise<{ value: T; timedOut: boolean }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<{ value: T; timedOut: boolean }>((done) => {
+    timer = setTimeout(() => done({ value: late, timedOut: true }), ms);
+  });
+  try {
+    return await Promise.race([
+      work.then((value) => ({ value, timedOut: false })),
+      limit,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** One day of `fleetctl usage`: what the session logs say, by agent. */

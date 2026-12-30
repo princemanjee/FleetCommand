@@ -401,6 +401,9 @@ export function runCommand(c) {
   // shows it; "dash-act:" (no name) shows all projects (P8.SS1.SH1.T69).
   const da = /^dash-act[:=](.*)$/.exec(String(c));
   if (da) { setShared("mp.dashAct", da[1].trim() || null); setShared("mp.view", { kind: "dashboard", at: Date.now() }); showCenter("mp-view"); return; }
+  // "artifacts-plan": Artifacts on its first tab, "Plan". The page otherwise opens on the tab it was left on, and the
+  // window check's page then showed the map (task P30.SS2.SH1.T14).
+  if (c === "artifacts-plan") { setShared("mp.view", { kind: "artifacts", tab: "plan", at: Date.now() }); showCenter("mp-view"); return; }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

@@ -146,4 +146,87 @@ describe("a parent's number given out again", () => {
     processTreeEnd(ROOT, { system: m.system });
     expect(m.ended).toEqual(tree);
   });
+
+  // Task P30.SS2.SH5.T18: a short program of the tree got the number an older program names as its
+  // parent, and ended before its start was read.
+  const SHORT = ROOT + 200;
+
+  test("a program is held against the nearest ancestor whose start is known", () => {
+    const t = table().set(SHORT, ROOT).set(OLDER, SHORT).set(LATE, SHORT);
+    const read = (pid: number) => (pid === LATE ? 90n : starts.get(pid));
+    expect(isDescendant(t, OLDER, ROOT, read)).toBe(false);
+    expect(isDescendant(t, OLDERS_CHILD, ROOT, read)).toBe(false);
+    // Started after the root, so it still counts.
+    expect(isDescendant(t, LATE, ROOT, read)).toBe(true);
+    expect(descendantsOf(t, ROOT, read)).toEqual([...tree, SHORT, LATE]);
+  });
+
+  test("ending a tree follows no number whose start could not be read", () => {
+    const m = machine();
+    // LATE is newer than the root: only the number that could not be read stands between them.
+    m.parents.set(SHORT, ROOT).set(OLDER, SHORT).set(LATE, SHORT);
+    m.now.set(LATE, 90n);
+    processTreeEnd(ROOT, { system: m.system });
+    expect(m.ended).toEqual(tree);
+  });
+
+  test("a root that has ended is followed only from the start its caller recorded", () => {
+    const gone = () => {
+      const m = machine();
+      m.parents.delete(ROOT);
+      m.now.delete(ROOT);
+      return m;
+    };
+    const unknown = gone();
+    processTreeEnd(ROOT, { system: unknown.system });
+    expect(unknown.ended).toEqual([]);
+    const recorded = gone();
+    processTreeEnd(ROOT, { system: recorded.system, started: 50n });
+    expect(recorded.ended).toEqual([CHILD, GRANDCHILD]);
+  });
+
+  test("a root whose number another program has by now is left alone, with what that one started", () => {
+    const m = machine();
+    m.now.set(ROOT, 55n);
+    processTreeEnd(ROOT, { system: m.system, started: 50n });
+    expect(m.ended).toEqual([]);
+  });
+
+  test("where no start can be told (macOS, Linux) the parent numbers are followed", () => {
+    const m = machine();
+    const ended: number[] = [];
+    processTreeEnd(ROOT, {
+      system: {
+        parents: m.system.parents,
+        startedOf: () => undefined,
+        startsTold: false,
+        end: (pid) => {
+          ended.push(pid);
+          m.parents.delete(pid);
+        },
+      },
+    });
+    expect(ended).toEqual([...tree, OLDER, OLDERS_CHILD]);
+  });
+
+  test("each program is told to the caller before it is ended", () => {
+    const m = machine();
+    const said: unknown[] = [];
+    processTreeEnd(ROOT, {
+      system: {
+        ...m.system,
+        parents: (names) => {
+          names?.set(ROOT, "bun.exe").set(CHILD, "git.exe");
+          return m.system.parents();
+        },
+      },
+      ending: (pid, started, name) =>
+        said.push([pid, started, name, m.ended.includes(pid)]),
+    });
+    expect(said).toEqual([
+      [ROOT, 50n, "bun.exe", false],
+      [CHILD, 60n, "git.exe", false],
+      [GRANDCHILD, 60n, undefined, false],
+    ]);
+  });
 });
