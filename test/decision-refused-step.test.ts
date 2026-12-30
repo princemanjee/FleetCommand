@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: testing a plain JS mod
 type Mod = any;
