@@ -56,6 +56,9 @@ describe("Agents, Templates", () => {
   it("a row's rank, program, model and effort wrap and are whole", async () => {
     // @ts-expect-error plain JS module of the FleetView mod
     const view = await import("../mods/fleet-view/templatesview.js");
+    // Another test file may leave the builder open, and the page then draws that.
+    // @ts-expect-error plain JS module of the FleetView mod
+    (await import("../mods/fleet-view/builderview.js")).closeBuilder();
     was = { ...S() };
     const slug = view.templatesProject() ?? "sample";
     Object.assign(S(), {
@@ -783,6 +786,8 @@ describe("Templates, before a read worked", () => {
   const page = async (state: Any) => {
     // @ts-expect-error plain JS module of the FleetView mod
     const view = await import("../mods/fleet-view/templatesview.js");
+    // @ts-expect-error plain JS module of the FleetView mod
+    (await import("../mods/fleet-view/builderview.js")).closeBuilder();
     was = { ...S() };
     const slug = view.templatesProject();
     Object.assign(S(), {
