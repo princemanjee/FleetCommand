@@ -278,16 +278,19 @@ export function pageWords(host) {
   const W = globalThis.__fvWords, e = W?.on && host.view ? W.parts.get(host.view) : null;
   if (!e || !host.on) return;
   if (e.words !== host.joined) host.own = { words: e.words, els: e.els ?? [], marks: e.marks ?? [] };
-  const all = [host.own];
+  // A part that stands `before` the view's own words (the side list's mode icons) has its words first: the check reads a
+  // part's words in their order.
+  const all = [host.own], first = [];
   for (const p of host.places.values()) {
     // What its place was last drawn with (`shown`): a copy just finished is in no picture before the next frame.
     const i = p.frame ? p.front : (p.shown ?? -1), s = i >= 0 ? p.copies[i].said : null;
     // A panel with no picture yet is still being read: a check waits for it, as for grey bars.
     if (i < 0 && !p.off && !p.frame) all.push({ words: [], els: [], marks: ["skeleton"] });
     if (!s || p.off) continue;
-    all.push({ words: s.words, els: s.els ?? [], marks: s.marks ?? [] });
+    (p.before ? first : all).push({ words: s.words, els: s.els ?? [], marks: s.marks ?? [] });
     if (e.root && s.root) (s.root.__press ??= { kids: [] }).up = e.root;
   }
+  all.unshift(...first);
   e.words = host.joined = all.flatMap((x) => x.words);
   e.els = all.flatMap((x) => x.els);
   e.marks = [...new Set(all.flatMap((x) => x.marks))];

@@ -231,6 +231,11 @@ describe("the proposal", () => {
     await deliverStanding(
       {
         call: async (method: string, params: { text?: string }) => {
+          // What a real idle agent shows: its empty prompt.
+          if (method === "terminal.read")
+            return {
+              text: "──────────────────────\n❯ \n──────────────────────",
+            };
           if (method === "terminal.send") sent.push(params.text ?? "");
           return { terminals: [f.captain], machines: [] };
         },

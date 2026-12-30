@@ -893,7 +893,10 @@ export async function deliverWakes(
     await createTerminalOps(client).send(
       mate.address,
       withLessons(formatWakeMessage(got), block.text),
-      mate.status?.state === "idle" ? { if: "idle" } : {},
+      {
+        ...(mate.status?.state === "idle" ? { if: "idle" as const } : {}),
+        guard: "program",
+      },
     );
   } catch (e) {
     releaseClaimed(paths, claimed);

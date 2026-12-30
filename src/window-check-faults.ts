@@ -130,6 +130,17 @@ export const WINDOW_FAULTS: WindowFault[] = [
     notChecked:
       "the check presses no button, so a button that does nothing is not seen: a later stage must press every control",
   },
+  // The Dashboard's rows, whose own two lines were once taken for this (task P30.SS2.SH1.T23): a true one must be seen.
+  {
+    id: "dashboard-text-over-text",
+    what: "another text is drawn over the last line of every row on the Dashboard",
+    page: "dashboard",
+    file: "dashboard.js",
+    find: ".child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))\n    .when(r.prio",
+    put: '.child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(div().whitespace_normal().child(r.text)).child(div().mt(-12).child("Spent this week and this month")))\n    .when(r.prio',
+    rule: "picture",
+    says: /lie over each other/,
+  },
 ];
 
 /** The file's text with the fault in; or why it cannot be put in (the place is gone, or there twice). */

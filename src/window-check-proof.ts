@@ -642,6 +642,42 @@ function fewApart(a: string, b: string): boolean {
   return (row[b.length] as number) <= 2;
 }
 
+/**
+ * Whether two lines, the upper and the lower, are one text the window drew, wrapped. A row's age ("1m") stands halfway
+ * between the two lines of its text and the reader boxes it with the upper one, now and then as a word ("im", "am"):
+ * where the window drew an age, such an end is left off. Each line may have one letter in twelve read wrongly ("idnores
+ * the deliverv cost", task P30.SS2.SH1.T23), counted for itself, and none in a shorter one: another text in the lower
+ * line's place is never this text's second line.
+ */
+function twoLinesOfOne(upper: string, lower: string, drawn: string[]): boolean {
+  const alike = (s: string) => s.replace(/[ilt]/g, "1").replace(/o/g, "0");
+  const near = (read: string, of: string) => {
+    if (read.length !== of.length) return false;
+    let wrong = 0;
+    for (let i = 0; i < read.length; i++) if (read[i] !== of[i]) wrong++;
+    return wrong <= Math.floor(read.length / 12);
+  };
+  const ages = drawn.some((w) => /^\d+[smhd]$/.test(w.trim()));
+  const uppers = [
+    upper,
+    upper.replace(ages ? / [\dilao]{1,3}[smhd]$/ : / \d+[smhd]$/, ""),
+  ].map((u) => `${alike(u)} `);
+  const under = alike(lower);
+  return drawn.some((w) => {
+    const p = alike(plain(w));
+    return uppers.some((u) => {
+      for (let at = 0; at + u.length + under.length <= p.length; at++)
+        if (
+          p[at + u.length - 1] === " " &&
+          near(u, p.slice(at, at + u.length)) &&
+          near(under, p.slice(at + u.length, at + u.length + under.length))
+        )
+          return true;
+      return false;
+    });
+  });
+}
+
 export interface PictureProof {
   wrong: string[];
   open: string[];
@@ -787,13 +823,9 @@ export function provePicture(
       // The two lines of one wrapped text, whose boxes the reader draws into each other: the upper and then the lower
       // are one text the window drew ("Write the getting-started" over "page", on the plan's map).
       const [upper, lower] = a.y <= b.y ? [pa, pb] : [pb, pa];
-      // A row's age ("4m") stands between its two lines, and the reader boxes it with the upper one.
-      const aged = upper.replace(/ \d+[smhd]$/, "");
       if (
         Math.abs(a.y - b.y) > 0.4 * Math.min(a.h, b.h) &&
-        [...o.words, ...o.all].some((w) =>
-          [upper, aged].some((u) => plain(w).includes(plain(`${u} ${lower}`))),
-        )
+        twoLinesOfOne(upper, lower, [...o.words, ...o.all])
       )
         continue;
       const at = drawnAt(a.text, b.text);

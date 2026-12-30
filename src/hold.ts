@@ -1237,7 +1237,7 @@ async function answerRights(
   if (agent !== undefined) {
     if (said === "owner")
       throw new PlanError(
-        `refused: an agent (${RANKS[agent.rank].title}) runs this, and only the owner's own act answers as the owner`,
+        `refused: an agent (${RANKS[agent.rank].title}) runs this, and only the owner's own act answers as the owner; a window started from an agent's terminal counts as that agent`,
       );
     refuseOtherLevel(id, at, agent);
     if (said !== undefined && said !== at.level)
@@ -1256,7 +1256,7 @@ async function answerRights(
         );
       if (who !== undefined)
         throw new PlanError(
-          `refused: this runs in the First Mate's terminal, and only the owner's own act answers as the owner; ${own}`,
+          `refused: this runs in the First Mate's terminal, and only the owner's own act answers as the owner; ${own}; a window started from that terminal counts as it`,
         );
       return by;
     }

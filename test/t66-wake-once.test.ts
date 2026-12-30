@@ -74,6 +74,8 @@ import {
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-t66-")));
+// What a real idle agent shows: its empty prompt.
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const T = "P1.SS1.SH1.T1";
@@ -180,6 +182,8 @@ function fleet() {
               } as unknown as Terminal,
             ].filter(() => m === pc || o.linked || oldPc),
           };
+        if (method === "terminal.read" || method === "terminal.get")
+          return { text: IDLE_SCREEN };
         if (o.failSend) throw new Error("refused");
         got.push(params.text);
         return { turn: 1 };
@@ -504,7 +508,12 @@ for (const old of [false, true])
           };
           await expect(
             deliverWakes(
-              { call: (async () => ({ terminals: [mate] })) as never },
+              {
+                call: (async () => ({
+                  terminals: [mate],
+                  text: IDLE_SCREEN,
+                })) as never,
+              },
               wakeQueuePaths(f.pc.home),
               {
                 lessons: async () => {
@@ -677,6 +686,7 @@ for (const old of [false, true])
           };
           const client = {
             call: (async () => ({
+              text: IDLE_SCREEN,
               terminals: [
                 {
                   address: "pc/t1",

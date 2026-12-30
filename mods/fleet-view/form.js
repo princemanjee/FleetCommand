@@ -711,7 +711,7 @@ export class Form {
             if (!late) { sentOk(input); return; }
             takeBack();
             sentFailed(input, late);
-            toast("Kept, not delivered yet", `${late}\nYour words are kept on this computer and sent again until they land.`, "error");
+            await this.answerFailed(late);
           }).catch(() => {});
           this.clearDrafts();
           this.close();
@@ -726,7 +726,8 @@ export class Form {
         // Kept and sent again by itself: the dialog closes; the Decisions page shows it waiting.
         if (input && inputState(input)?.input?.act && !TYPED_WRONG.test(err)) {
           sentFailed(input, err);
-          toast("Kept, not delivered yet", `${err}\nYour words are kept on this computer and sent again until they land.`, "error");
+          if (this.p.kind === "decision") await this.answerFailed(err);
+          else toast("Kept, not delivered yet", `${err}\nYour words are kept on this computer and sent again until they land.`, "error");
           this.clearDrafts();
           this.close();
           return;
@@ -738,6 +739,12 @@ export class Form {
       this.clearDrafts();
       this.close();
     });
+  }
+
+  // Task P30.SS2.SH5.T20: the notice of an answer that did not land says what its row says (decisions.js).
+  async answerFailed(err) {
+    const n = (await modOf("decisions", () => import("./decisions.js"))).answerNotice(err, this.p.decision?.fleet);
+    toast(n.title, `${n.why} ${n.kept} ${n.next}`, n.waits ? "info" : "error");
   }
 
   // The owner's words in this dialog, kept before anything runs (task P10.SS1.SH1.T234): the input's id, or null when

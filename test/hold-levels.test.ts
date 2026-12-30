@@ -63,6 +63,8 @@ import { runWatcher } from "../src/watcher.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-levels-")));
+// What a real idle agent shows: its empty prompt.
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const SHIP = "P1.SS1.SH1";
@@ -472,6 +474,8 @@ describe("the watcher", () => {
     const client = {
       call: async (method: string, p: { text?: string }) => {
         if (method === "terminal.list") return { terminals: [terminal] };
+        if (method === "terminal.read" || method === "terminal.get")
+          return { text: IDLE_SCREEN };
         sent.push(String(p.text));
         return {};
       },
