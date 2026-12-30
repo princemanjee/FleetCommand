@@ -124,6 +124,33 @@ describe("Projects", () => {
   });
 });
 
+describe("Pull requests", () => {
+  const p = { slug: "t5-prs", name: "t5-prs" };
+  const page = async (answer: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const v = await import("../mods/fleet-view/prs.js");
+    v.loadPrs({ spawn() {} }, p);
+    if (answer) v.takePrs(v.prPanelState(p.slug), answer);
+    return said(() => v.prList(t, p));
+  };
+
+  it("before its read says it is reading", async () => {
+    expect(await page(null)).toBe("Loading pull requests…");
+  });
+
+  it("after a failed read never says there is none", async () => {
+    for (const err of ["no answer", "", undefined]) {
+      const text = await page({ ok: false, err });
+      expect(text).not.toContain("No open pull requests.");
+      expect(text).not.toBe("");
+    }
+  });
+
+  it("after a good empty read says there is none", async () => {
+    expect(await page({ ok: true, json: [] })).toBe("No open pull requests.");
+  });
+});
+
 describe("Spend", () => {
   const none = { total: { requests: 0, cost_usd: 0 } };
   const empty = { ...none, week: none, month: none };

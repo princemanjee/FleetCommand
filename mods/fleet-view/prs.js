@@ -29,6 +29,13 @@ export const openLink = (url) => {
 export const prsLoaded = (slug) => Boolean(S[slug]);
 export const prPanelState = (slug) => S[slug] ?? null;
 
+/** A read's answer: a failed one always says why or that it failed, so it never reads as "none". */
+export function takePrs(s, r) {
+  s.loading = false;
+  if (r.ok) { s.rows = parsePrList(r.json); s.err = ""; }
+  else s.err = r.err || "The pull requests could not be read: fleetctl gave no answer.";
+}
+
 export function loadPrs(cx, p) {
   const prev = S[p.slug];
   const s = (S[p.slug] = {
@@ -40,9 +47,7 @@ export function loadPrs(cx, p) {
   cx?.spawn(async (cx) => {
     const { positional, options } = prListArgs(rootOf(p));
     const r = await fleetctlFor(p?.fleet, positional, options, 60000);
-    s.loading = false;
-    if (r.ok) { s.rows = parsePrList(r.json); s.err = ""; }
-    else s.err = r.err;
+    takePrs(s, r);
     cx.notify();
   });
   return s;
