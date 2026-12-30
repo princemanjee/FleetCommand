@@ -24,7 +24,7 @@ import { readState, stateLine } from "./readstate.js";
 const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
-const EVERY = 60000;
+const EVERY = 60000, PART_EVERY = 1500;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
 // A project's plan names its machine the same way on every machine ("PC", "Mac"; task P10.SS1.SH1.T92), where a report
 // names this computer or the machine it is on.
@@ -148,9 +148,9 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
     return;
   }
   if (A.demo) { A.demo = false; A.list = []; A.at = 0; force = true; } // leaving demo mode drops the demo plans
-  // The rest of the plan on screen came into the window's copy: it is listed again at once, not after the minute.
+  // The rest of the plan on screen came into the window's copy: it is listed again soon, not after the minute.
   const cur = A.list.find((x) => x.key === A.sel), rev = liveRevNow();
-  if (!force && Date.now() - A.at < EVERY && !(cur?.part && rev !== A.rev)) return;
+  if (!force && Date.now() - A.at < (cur?.part && rev !== A.rev ? PART_EVERY : EVERY)) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
   A.rev = rev;
@@ -179,8 +179,9 @@ async function laidOut(a) {
 /** A plan of more items than this is laid out before it is put on screen, in steps of its own. */
 const LARGE = 300;
 /** Puts entry `x` on screen; `then` says what else that changes. */
-function choose(x, cx, then = () => {}) {
-  const show = () => { A.sel = x.key; then(); };
+export function choose(x, cx, then = () => {}) {
+  A.chosen = x.key;
+  const show = () => { if (A.chosen === x.key) { A.sel = x.key; then(); } }; // unless another was picked meanwhile
   if (!(x.size > LARGE) || x.built) return show();
   cx.spawn(async (cx) => { await laidOut(x); show(); cx.notify(); });
 }
@@ -192,13 +193,15 @@ export function artifactPlan() {
   const a = demo() ? null : A.list.find((x) => x.key === A.sel);
   return a?.ctx ? { name: a.ctx.name, machine: isLocalFleet(a.ctx.fleet) ? liveHere() : liveToken(a.ctx.fleet) } : null;
 }
-/** The page was left: its list stays, to be drawn at once, and all that was read and laid out for it goes. */
+/** The page was left: its list stays, to be drawn at once, and all that was read and laid out for it goes. False: its list is being read, ask again. */
 export function letArtifactsGo() {
-  if (A.demo || A.busy) return;
+  if (A.demo) return true;
+  if (A.busy && Date.now() - A.busy < 30000) return false;
   for (const x of A.list) { x.letBody?.(true); delete x.wholeOf; delete x.wholeText; }
   A.body = {};
   A.shown = null;
   A.at = 0;
+  return true;
 }
 /** How long an entry just put on screen waits for its saved copy to begin to load (livestart.js VIEW_EVERY_MS), before its file is read. */
 const COPY_WAIT_MS = 400;

@@ -174,12 +174,12 @@ export async function letGo(pages, sleep, redraw) {
     for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
   }
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
-  if (!artifacts) letArtifactsGo();
+  const again = !artifacts && !letArtifactsGo();
   const open = !artifacts && shown === "project" ? view().slug : null;
   letPlansGo(open, artifacts || Boolean(open));
   if (!artifacts && !open) forgetPlans();
   if (gone) { letChatGo(); redraw(); }
-  return gone;
+  return again ? null : gone;
 }
 
 // The start's steps, with their time, in shared "mp.copyTrace" (the last 30): what a proof reads to see how the open went.

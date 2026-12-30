@@ -444,6 +444,34 @@ describe("the window's pages", () => {
     expect(rowsNow()).toEqual(before);
   });
 
+  test("Artifacts left while it reads its list is asked again, until it has given its plan back", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    await artifacts.loadArtifacts(true);
+    await w.go({ kind: "dashboard" });
+    art().busy = Date.now();
+    expect(await w.leave()).toBeNull();
+    expect(art().list[0].body.tree.length).toBe(TASKS + 1);
+    art().busy = 0;
+    expect(await w.leave()).not.toBeNull();
+    expect(art().list[0].body.tree.length).toBe(0);
+  });
+
+  test("of two plans picked quickly the last one is shown", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    await artifacts.loadArtifacts(true);
+    const [big, small] = art().list;
+    big.letBody();
+    const steps: Promise<unknown>[] = [];
+    const spawning = { ...cx, spawn: (f: Any) => void steps.push(f(cx)) };
+    artifacts.choose(big, spawning); // laid out first, in steps
+    artifacts.choose(small, spawning);
+    await Promise.all(steps);
+    expect(steps.length).toBe(1);
+    expect(art().sel).toBe(small.key);
+  });
+
   test("a plan open under Artifacts stays whole, and only that one is laid out", async () => {
     const w = open();
     await w.go({ kind: "project", slug: SLUG, tab: "plan" });
