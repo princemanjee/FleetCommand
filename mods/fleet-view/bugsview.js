@@ -165,10 +165,12 @@ export async function loadBugs() {
  * from yet. null when there are bugs to list.
  */
 export function emptyMeans() {
-  const some = B.errors.length || B.missing.length || B.unsent?.length || B.late?.length;
-  const st = readState({ done: Boolean(B.at) && !B.reading && !some && !B.waits?.length && !B.err, n: B.rows.length, err: some || B.err ? "not every machine" : null });
+  const st = readState({ done: whole(), n: B.rows.length, err: lacking() || B.err ? "not every machine" : null });
   return B.rows.length ? null : { reading: "reading", failed: "partly", empty: "none" }[st.is];
 }
+const lacking = () => B.errors.length || B.missing.length || B.unsent?.length || B.late?.length;
+/** Every machine's bugs were read: only then is a nought, or "no match", a fact (the rule of mailbox.js). */
+const whole = () => Boolean(B.at) && !B.reading && !lacking() && !B.waits?.length && !B.err;
 const EMPTY_WORDS = {
   none: "No bugs reported yet.",
   partly: "No bugs to show: not every machine's list is here (see above). It is read again by itself.",
@@ -182,7 +184,8 @@ export function openBugs() { setShared("mp.view", { kind: "bugs" }); showCenter(
 export function bugsHeader() {
   const means = emptyMeans();
   if (B.at && means && means !== "none") return { sub: means === "reading" ? "reading the list" : "not read" };
-  return { sub: B.at ? `${bugsSummary(B.rows)}${B.waits?.length ? ` · still reading ${B.waits.join(", ")}` : ""}` :"Report a bug; its Intake is made at once" };
+  const summary = whole() ? bugsSummary(B.rows) : bugsSummary(B.rows).replace(/^0 open · /, "");
+  return { sub: B.at ? `${summary}${B.waits?.length ? ` · still reading ${B.waits.join(", ")}` : ""}` :"Report a bug; its Intake is made at once" };
 }
 
 // Opens the fix Task of a bug: its project's Tasks tab with the Task's panel.
@@ -225,7 +228,7 @@ export function bugsView(ws, t, cx, openForm) {
   if (demo()) notes.push(div().text_size(T.text.sm).text_color(t.dim).child("Demo mode: sample bugs; nothing is sent."));
 
   const all = B.rows, means = emptyMeans();
-  const counted = (n) => (means && means !== "none" ? null : n); // no 0 for what was not read
+  const counted = (n) => (n || whole() || means === "none" ? n : null); // no 0 for what was not read
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { pick(); cx.notify(); })
@@ -271,7 +274,7 @@ export function bugsView(ws, t, cx, openForm) {
     .child(!B.at && !all.length ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 3))
       : shown.length ? v_flex().children(shown.map(row))
       : means === "reading" ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 3))
-      : empty(t, means ? EMPTY_WORDS[means] : "No bug matches these filters."));
+      : empty(t, means ? EMPTY_WORDS[means] : whole() ? "No bug matches these filters." : "No bug read matches these filters. Not every machine's list is here (see above)."));
 
   return v_flex().gap(T.sp.xl).child(report).children(notes).child(list);
 }

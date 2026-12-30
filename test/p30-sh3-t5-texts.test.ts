@@ -642,6 +642,52 @@ describe("the Agents card, before the agents are read", () => {
   });
 });
 
+describe("Bugs, when a machine's list could not be read", () => {
+  it("states no nought and no 'no match' of what it lacks", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/bugsview.js");
+    const B = (globalThis as Any).__fvBugs;
+    const was = { ...B };
+    const bug = {
+      key: "local:B1",
+      id: "B1",
+      project: "x",
+      fleet: "local",
+      title: "A bug",
+      happens: "",
+      severity: "low",
+      state: "closed",
+      task: "T1",
+      task_status: "done",
+    };
+    Object.assign(B, {
+      at: Date.now(),
+      busy: false,
+      reading: false,
+      rows: [bug],
+      missing: [],
+      errors: ["pc: no answer"],
+      unsent: [],
+      waits: [],
+      late: [],
+      err: null,
+      project: null,
+      state: "open",
+    });
+    try {
+      const said = draw(() => view.bugsView({}, t, { spawn() {} }, () => {}))
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).toContain("Closed | 1"); // what was read is counted
+      expect(said).not.toContain("Open | 0");
+      expect(said).not.toContain("No bug matches");
+      expect(view.bugsHeader().sub).not.toContain("0 open");
+    } finally {
+      Object.assign(B, was);
+    }
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
