@@ -276,8 +276,10 @@ export function stripLive(project, events, name) {
 }
 /** The label for the closed chat's strip, which is narrower: `P21` over `2.2` over `T1`, where `P21.2.2` was cut to "P21…" on every icon. */
 export const railLabel = ([top, ...rest]) => { const m = /^(P\d+)\.(\d+\.\d+)$/.exec(top ?? ""); return m ? [m[1], m[2], ...rest] : [top, ...rest]; };
-const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
-  .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
+// The lines are short already (shortLabel), and are never cut again by their box: in the dark plain look "P1.2.1" was
+// (task P30.SS2.SH3.T5).
+export const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
+  .children(lines.map((l, i) => div().id(`${id}-${i}`).flex_none().whitespace_nowrap().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
 // The hover text of an agent's icon: its name, and its Task when it has one.
 export function agentTip(project, events, name) {
   const task = boxTask(project, events, name);
