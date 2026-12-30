@@ -109,6 +109,33 @@ export function refusalOn(screen: string): string | undefined {
     : said;
 }
 
+/** A step as Claude Code draws it: a dot, the tool, its arguments. */
+const STEP_LINE = /^\s*[●⏺]\s*([A-Za-z_][\w:.-]*\(.*)$/;
+
+/**
+ * The step the screen's last refusal belongs to, as the tool and the first line of what it was given (clipped), or
+ * undefined when the screen does not show it. The caller removes secrets.
+ */
+export function refusedStepOn(screen: string): string | undefined {
+  const lines = screen.split(/\r?\n/);
+  let at = -1;
+  for (let i = lines.length - 1; i >= 0 && at < 0; i--) {
+    const line = lines[i] as string;
+    if (NOTICE.test(line)) at = i;
+    else if (line.includes("⎿") && !NOT_A_RESULT.test(line)) {
+      const result = line.replace(/^.*?⎿/, "").trim();
+      if (REFUSAL.test(result)) at = i;
+    }
+  }
+  for (let i = at - 1; i >= 0; i--) {
+    const step = STEP_LINE.exec(lines[i] as string)?.[1];
+    if (step === undefined) continue;
+    const one = step.replace(/\s+/g, " ").trim();
+    return one.length > 160 ? `${one.slice(0, 157)}...` : one;
+  }
+  return undefined;
+}
+
 type Part = {
   type?: string;
   text?: string;
@@ -287,7 +314,7 @@ async function atLimit(
 export async function heldAt(
   client: Pick<HcClient, "call">,
   t: HeldTerminal,
-): Promise<{ why: HeldWhy; said: string } | undefined> {
+): Promise<{ why: HeldWhy; said: string; step?: string } | undefined> {
   let screen: string;
   try {
     const read = await client.call("terminal.read", {
@@ -326,7 +353,11 @@ export async function heldAt(
       ? sessionRefusal(t.cwd)
       : undefined;
   const said = session === undefined ? refusalOn(screen) : session.refused;
-  return said === undefined ? undefined : { why: "refused", said };
+  if (said === undefined) return undefined;
+  const step = refusedStepOn(screen);
+  return step === undefined
+    ? { why: "refused", said }
+    : { why: "refused", said, step };
 }
 
 /**

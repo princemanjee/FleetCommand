@@ -83,7 +83,7 @@ import type { HcClient } from "./herdr/client.ts";
 import { HeldError, heldAt } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { holdTask } from "./hold.ts";
+import { closeNotNeeded, holdTask } from "./hold.ts";
 import { asleepOf } from "./idle-sleep.ts";
 import { readLandQueue } from "./land.ts";
 import { makeRouting } from "./launch-route.ts";
@@ -1224,6 +1224,45 @@ function taskFor(
   return dock === undefined ? undefined : { dock, task: undefined };
 }
 
+const holdNumber = (id: string): number =>
+  Number(/\.D(\d+)$/.exec(id)?.[1] ?? 0);
+
+/**
+ * Task P31.SS1.SH1.T19: the supervisor's own open question about a refused step closes (as not needed) when a question
+ * of someone else's was asked NEWER on the same Task (a higher D number): that one covers it. An older question
+ * closes nothing, so the owner still sees both. Returns the ids it closed.
+ */
+export async function closeSupersededHeld(root: string): Promise<string[]> {
+  const plan = readPlan(root);
+  const open = (plan?.items ?? []).filter((i) => i.hold?.state === "open");
+  const closed: string[] = [];
+  for (const own of open) {
+    const hold = own.hold;
+    if (hold === undefined || hold.source?.startsWith("held-back:") !== true)
+      continue;
+    const newer = open.some(
+      (o) =>
+        o.hold !== undefined &&
+        o.hold.origin === hold.origin &&
+        o.hold.source?.startsWith("held-back:") !== true &&
+        holdNumber(o.id) > holdNumber(own.id),
+    );
+    if (!newer) continue;
+    try {
+      await closeNotNeeded(
+        root,
+        own.id,
+        "the First Mate asked a newer question about this task, which covers the refused step",
+        {},
+      );
+      closed.push(own.id);
+    } catch {
+      // Answered meanwhile, or the plan is busy: the next pass looks again.
+    }
+  }
+  return closed;
+}
+
 async function tellOwnerOfHeld(
   client: Pick<HcClient, "call">,
   runtime: SupervisorRuntime,
@@ -1240,6 +1279,12 @@ async function tellOwnerOfHeld(
   const docks = listSpacedocks({ fleetHome: o.fleetHome }).filter(
     (d) => d.exists && d.status !== "paused",
   );
+  for (const d of docks)
+    try {
+      await closeSupersededHeld(d.path);
+    } catch {
+      // No plan here: nothing to close.
+    }
   for (const t of terminals) {
     const role = t.labels?.[LABEL_ROLE];
     const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
@@ -1286,6 +1331,12 @@ async function tellOwnerOfHeld(
         ? `The safety check refused the last step of ${agent}${on}, so nothing is typed to it automatically.`
         : `${agent}${on} waits at a permission prompt or a question, so nothing is typed to it.`;
     const said = clip(withoutSecrets(held.said), 200);
+    const wanted =
+      held.why !== "refused"
+        ? ""
+        : held.step === undefined
+          ? "Wanted: (not readable from its screen)\n"
+          : `Wanted: ${clip(withoutSecrets(held.step), 160)}\n`;
     try {
       let asked = false;
       if (task !== undefined)
@@ -1297,7 +1348,7 @@ async function tellOwnerOfHeld(
               "I will look at its terminal and tell it what to do",
               "Leave it waiting",
             ],
-            reasons: `A typed line would look like your own words and could be taken as leave to go on. It says: ${said}`,
+            reasons: `A typed line would look like your own words and could be taken as leave to go on.\n${wanted}It says: ${said}`,
             noAuto: true,
             source,
             reuse: (p) => p.items.find((i) => i.hold?.source === source),
@@ -1311,7 +1362,7 @@ async function tellOwnerOfHeld(
           dock.path,
           "supervisor",
           ADMIRAL,
-          `${line} It says: ${said}`,
+          `${line} ${wanted.replace("\n", ". ")}It says: ${said}`,
           {
             mirrorDir: spacedockMirrorDir(dock.path, {
               fleetHome: o.fleetHome,

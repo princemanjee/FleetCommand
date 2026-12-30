@@ -192,7 +192,10 @@ export function refusedView(h) {
   if (!m || !/refused the last step/.test(String(h?.prompt ?? ""))) return null;
   const [, agent, address] = m;
   const said = /It says: ([\s\S]*)$/.exec(String(h?.reasons ?? ""))?.[1]?.trim() ?? "";
-  return { agent, address, remote: address.includes("/"), lines: said, wanted: `${agent} wanted to take a step, and the safety check refused it. Nothing is typed to it, so it waits for you.` };
+  const step = /^Wanted: (.*)$/m.exec(String(h?.reasons ?? ""))?.[1]?.trim() ?? "";
+  const known = step !== "" && !/^\(not readable/.test(step);
+  const wanted = known ? `${agent} wanted to: ${step}` : `${agent} wanted to take a step, but which one could not be read from its screen`;
+  return { agent, address, remote: address.includes("/"), lines: said, step: known ? step : "", wanted: `${wanted}. The safety check refused it. Nothing is typed to it, so it waits for you.` };
 }
 
 // Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
@@ -210,8 +213,6 @@ export function bearingsToRaw(bearings) {
     const g = group(d.spacedock, d.path, d.fleet);
     for (const h of d.holds) {
       const refused = refusedView(h);
-      // The First Mate's own open question about the same task covers the refusal: the automatic one closes.
-      if (refused && d.holds.some((o) => o !== h && o.state !== "deferred" && !refusedView(o) && originOf(o) && originOf(o) === originOf(h))) continue;
       const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
       g.items.push({
         project: d.spacedock,
