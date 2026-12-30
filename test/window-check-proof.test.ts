@@ -1,5 +1,6 @@
 // Task P30.SS2.SH1.T1, after the review: what must be proven before a page of the window check may be green.
 import { describe, expect, test } from "bun:test";
+import { READINGS } from "../src/window-check.ts";
 import {
   clockAge,
   isCutOff,
@@ -15,7 +16,6 @@ import {
   textsInPicture,
   wholeButLetters,
 } from "../src/window-check-proof.ts";
-import { READINGS } from "../src/window-check.ts";
 
 describe("window check proofs: the three readings of a picture joined into one", () => {
   const raw = (
@@ -243,6 +243,88 @@ describe("window check proofs: every number has an expected value", () => {
       ).open.length;
     expect(got("chat")).toBe(0);
     expect(got("view dashboard")).toBe(2);
+  });
+  // Task P30.SS2.SH1.T14: the Berth sandbox's note on Settings in dark mode, as the reader gave it: no piece holds the
+  // whole line, so it was said to be cut off. The two half pieces say the same words where they lap over each other.
+  test("a line longer than a piece is joined from the two halves that lap", () => {
+    const raw = (
+      pass: string,
+      text: string,
+      x: number,
+      w: number,
+      tx: number,
+      tw: number,
+    ) => ({
+      pass,
+      text,
+      x,
+      y: 654,
+      w,
+      h: 12,
+      sure: 1,
+      tx,
+      ty: 560,
+      tw,
+      th: 200,
+    });
+    const read = mergeRead({
+      width: 1900,
+      height: 986,
+      lines: [
+        raw(
+          "band",
+          "On: a Commander started from now on can write onlv inside",
+          85,
+          377,
+          0,
+          1900,
+        ),
+        raw(
+          "half",
+          "On: a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folde",
+          86,
+          1012,
+          0,
+          1100,
+        ),
+        raw(
+          "half",
+          ", the temp folders and its harness's own folders. Off: Commanders start as before.",
+          800,
+          542,
+          800,
+          1100,
+        ),
+      ],
+    });
+    expect(read.lines.map((l) => l.text)).toEqual([
+      "On: a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders. Off: Commanders start as before.",
+    ]);
+    // Two halves that say different words are two texts.
+    expect(
+      mergeRead({
+        width: 1900,
+        height: 986,
+        lines: [
+          raw(
+            "half",
+            "The first of two texts that lie beside each othe",
+            620,
+            478,
+            0,
+            1100,
+          ),
+          raw(
+            "half",
+            "nother one altogether, of the other column",
+            800,
+            500,
+            800,
+            1100,
+          ),
+        ],
+      }).lines.length,
+    ).toBe(0);
   });
   test("the line under a week's tile: the estimate and what was routed both have their true values", () => {
     const got = proveNumbers(
