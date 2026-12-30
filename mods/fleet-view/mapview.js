@@ -26,7 +26,7 @@ import {
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
-  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead } from "./lib.js";
+  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown } from "./lib.js";
 import { readState, stateText } from "./readstate.js";
 import { shownTags } from "./activityview.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
@@ -682,16 +682,20 @@ function chips(t, every, max) {
   const items = [chip("mp-map-f-all", "All", null, all.length, !S.filter, () => { S.filter = null; })]
     .concat(named.map((p) => chip(`mp-map-f-${p.slug}`, chipLabel(p, named), p.color ?? colorFor(`project:${p.name}`), all.filter((f) => f.p.slug === p.slug).length, S.filter === p.slug, () => { S.filter = S.filter === p.slug ? null : p.slug; })));
   if (loose.length) items.push(chip("mp-map-f-loose", "Loose", "#5f7f76", all.filter((f) => f.p.loose).length, S.filter === "__loose", () => { S.filter = S.filter === "__loose" ? null : "__loose"; }));
-  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(max).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
+  // The list ends above the top row of sectors and scrolls: with many projects its rows lay over the top left one (task
+  // P30.SS2.SH4.T18). The wheel over it scrolls the list, not the map's zoom.
+  const room = Math.max(T.h.btnSm + T.sp.xs * 2, Math.floor(ZONES.idle.cell[1] * (S.H || 700)) - T.sp.lg);
+  return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(max).max_h(room).overflow_y_scroll().p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
+    .on_scroll_wheel((_ev, cx) => cx.stop_propagation())
     .on_mouse_down("left", stopDown).children(items);
 }
 /** How far the fleet on the map is read, with `n` ships: "No agents" is said only of a read that worked (readstate.js). */
 export const fleetState = (n) => readState({ done: Boolean(S.at) && everyPageRead() && (!S.err || Boolean(S.okAt)), n, err: S.err, old: S.err && S.okAt ? `as of ${hms(S.okAt)}` : "" });
 const FLEET = { what: "the fleet", none: "No agents" };
-function countsBar(t, by, extra, nb = 0, least = "", n = 0, below = false) {
+function countsBar(t, by, extra, nb = 0, least = "", n = 0, below = false, workingAsOf = "") {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
-  const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("owner", "waiting on you"), part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
+  const parts = [part("working", `working${workingAsOf}`),part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("owner", "waiting on you"), part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   const at = panel(t).id("mp-map-counts").absolute();
   return (below ? at.bottom(T.sp.lg + noteLift()).left(T.sp.lg) : at.top(T.sp.lg).right(T.sp.lg)).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
@@ -1054,6 +1058,11 @@ export function mapView(ws, t, cx) {
   by.working ??= 0; // the crew's working agents, as every place counts them (crew.js)
   const lost = unheardOf(crewNow(S.projects));
   if (lost.length) by.unheard = lost.length;
+  // With the store away the agents counted last stay, with their time, as on the Dashboard: the Map said 0 working
+  // (task P30.SS2.SH4.T18).
+  const known = agentsKnown(S.projects);
+  const workingAsOf = known.at ? ` as of ${hms(known.at).slice(0, 5)}` : "";
+  if (known.at) { by.working = known.working; delete by.unheard; }
   by.blockedT = nBlocked;
   by.owner = needsYouNow() ?? 0; // the badge's own number: a part not read yet is not said as 0
   const yours = by.owner ? ` · ${by.owner} waiting on you` : "";
@@ -1062,7 +1071,7 @@ export function mapView(ws, t, cx) {
   const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
   const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
   zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `${stateText(fleetState(0), FLEET)}${yours}`;
+  const sub = all.length || nBlocked || known.at ? `${by.working ?? 0} working${workingAsOf} · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `${stateText(fleetState(0), FLEET)}${yours}`;
   // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
   if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
@@ -1172,7 +1181,7 @@ export function mapView(ws, t, cx) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child(stateText(fleetState(0), { ...FLEET, none: noneRunningText(S.ended?.n ?? 0, S.ended?.all ?? false) })))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all, top.chipsMax)))
-    .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow))
+    .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow, workingAsOf))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))

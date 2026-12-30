@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
 import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
@@ -484,12 +484,16 @@ export class Status {
     // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
     // with the store stopped the bar showed "agents: reading…" until its timed read came round.
     // Task P30.SS1.SH1.T63: the crew, from the window's own terminals: `fleetctl agent ls`'s number, as every page has it.
-    const crew = crewNow(listNow), { running: live, working: busy } = runningAgents(listNow);
+    // With the store away those counted last stay, "as of" then (lib.js agentsKnown, task P30.SS2.SH1.T11).
+    const crew = crewNow(listNow), { running: live, working: busy, at: heardAt } = agentsKnown(listNow);
     const lost = crew.away.length ? `\nNot counted: ${crew.away.map((m) => `${machineShort(m.machine)} (${awayLine(m)})`).join(", ")}` : "";
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
-    const known = live > 0 || liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
+    // While the other machines' lists are still coming, this machine alone is no count of the fleet: "0 agents, 1/1 online"
+    // stood there before the read (the ROG, task P30.SS2.SH3.T5).
+    const coming = !everyPageRead();
+    const known = live > 0 || !coming && liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
     const old = known ? oldText() : ""; // counts of the last values say how old they are (task P30.SS1.SH1.T32)
-    const oldLive = crew.running.some((r) => r.terminal) ? "" : old; // the terminals are read live, store or no store
+    const oldLive = heardAt ? asOfText(heardAt) : crew.running.some((r) => r.terminal) ? "" : old; // the terminals are read live, store or no store
     // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
     // alone, with no "0 working" of the project and no second "reading" beside it.
     if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
@@ -523,9 +527,12 @@ export class Status {
     meterItem("cpu", "CPU", s ? s.cpu : w?.cpu, t.accent, "This computer: CPU");
     meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : w?.ram, "#7fa9cf", "This computer: memory");
     meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : w?.disk, OK, storeTip);
-    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
-      tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
-      go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
+    // With the store away a machine not heard from is not known, and paints nothing red; one that was off before still is.
+    const unknown = liveDown() ? offline.filter((n) => !offBefore(n)) : [];
+    const off = offline.filter((n) => !unknown.includes(n));
+    out.push({ id: "vms", side: "r", icon: "server", dot: off.length ? BAD : count.degraded.length ? WARN : unknown.length ? t.dim : count.list.length ? OK : t.dim, text: (this.machinesRead && !coming) || demo() ? `${unknown.length ? `${count.online.length} online · ${unknown.length} not known${off.length ? ` · ${off.length} offline` : ""}` : `${count.online.length}/${count.list.length} online`}${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
+      tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (unknown.length ? `Not known while the live store is away: ${unknown.join(", ")}\n` : "") + (off.length ? `Not connected: ${off.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${off[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
+      go: () => { if (off.length) { openVm(off[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
       // when it was read once that is a while ago (limitstext.js).

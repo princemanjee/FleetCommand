@@ -226,7 +226,10 @@ describe("ten machines, one that never wrote to the live store", () => {
       }
       g.__fvLive.rosterKey = null;
       g.__fvLive.silent = null;
-      expect(said()).toEqual([want, want, want]);
+      // With the store away the bar says the others are not known, not out of so many (task P30.SS2.SH3.T5, message
+      // 0043); it counts the same machines online as the card and the rows.
+      const barSays = phase === "down" ? "2 · 8 not known" : want;
+      expect(said()).toEqual([want, barSays, want]);
     });
 
   // Task P30.SS1.SH1.T63: an agent's page said Online of a machine that every count beside it had left out.

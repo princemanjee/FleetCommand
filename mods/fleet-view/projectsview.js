@@ -17,13 +17,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, liveDown, offBefore,lastKnown } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectSummary, cardNow, planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, cardNow, notKnownNow,planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -89,7 +89,7 @@ const DRAWN = { sign: null, from: null, rows: [], counts: null };
 /** The cards as the crew has them at this draw (task P30.SS1.SH1.T63): { rows, counts }; worked out again only when either changed. */
 export function cardsNow() {
   if (demo() || !liveUsable()) return P;
-  const sign = crewSign();
+  const sign = `${crewSign()}${liveDown() ? "|away" : ""}`;
   if (DRAWN.sign === sign && DRAWN.from === P.rows) return DRAWN;
   const crew = crewNow(), by = new Map();
   const add = (r, kind, more) => {
@@ -101,7 +101,17 @@ export function cardsNow() {
   for (const r of crew.running) add(r, "live", { state: r.state, word: r.word });
   for (const m of crew.away) for (const r of m.rows) add(r, "unheard", { text: lostSays(m, r) });
   const away = (m) => (m && m !== "local" ? awayText(m) : "");
-  const rows = P.rows.map((r) => cardNow(r, by.get(projectKey(r.name)), away));
+  // With the store away, who was last on a Task of each project (lib.js lastKnown); "no Commander" is not said.
+  const down = liveDown(), last = new Map();
+  if (down) for (const f of new Set(crew.away.map((m) => m.machine))) {
+    const was = lastKnown(f);
+    for (const a of was?.agents ?? []) if (a.task && a.project) last.set(`${projectKey(a.project)} ${a.task}`, `Its Commander was on it ${asOfText(was.agentsAt)}`);
+  }
+  const lastOf = (name) => new Map([...last].filter(([k]) => k.startsWith(`${projectKey(name)} `)).map(([k, v]) => [k.slice(projectKey(name).length + 1), v]));
+  const rows = P.rows.map((r) => {
+    const card = cardNow(r, by.get(projectKey(r.name)), away);
+    return down ? notKnownNow(card, lastOf(r.name)) : card;
+  });
   const same = rows.every((r, i) => r === P.rows[i]);
   return Object.assign(DRAWN, { sign, from: P.rows, rows: same ? P.rows : sortRows(rows), counts: same ? P.counts : pageCounts(rows) });
 }
@@ -504,19 +514,23 @@ const more = (t, n) => wrapText(t, `and ${n} more: open the project to see them`
 
 // The machines holding a copy: each real machine on its own line with its state (offline, its reports read or not);
 // the test containers on one line, an offline one named.
-function machineLines(t, id, r) {
+export function machineLines(t, id, r) {
   const rows = Array.isArray(r.machines) ? r.machines.filter((m) => m?.machine) : [];
   const real = rows.filter((m) => !m.hosted);
   const boxes = rows.filter((m) => m.hosted);
-  const word = (m) => (m.reach ? REACH_WORDS[m.reach] ?? m.reach : "");
-  const color = (m) => (m.reach === "offline" ? BAD : m.reach === "failed" ? WARN : m.reach === "in" ? OK : t.dim);
+  // With the store away a machine that is not heard from is not known, not offline (task P30.SS2.SH3.T5).
+  const away = (m) => m.reach === "offline" && liveDown() && !offBefore(m.machine);
+  const word = (m) => (away(m) ? "not known while the live store is away" : m.reach ? REACH_WORDS[m.reach] ?? m.reach : "");
+  const color = (m) => (away(m) ? t.dim : m.reach === "offline" ? BAD : m.reach === "failed" ? WARN : m.reach === "in" ? OK : t.dim);
   const lines = real.map((m, i) => h_flex().id(`${id}-m-${i}`).gap(T.sp.md).items_center()
     .child(div().flex_none().size(T.dot).rounded_full().bg(color(m)))
     .child(div().flex_none().text_size(T.text.xs).font_medium().child(m.machine))
     .when(Boolean(word(m)), (e) => e.child(wrapText(t, word(m), { color: color(m), size: T.text.xs }).flex_1())));
   if (boxes.length) {
-    const off = boxes.filter((m) => m.reach === "offline").map((m) => m.machine);
-    lines.push(wrapText(t, `Test containers: ${boxes.map((m) => m.machine).join(", ")}${off.length ? ` (offline: ${off.join(", ")})` : ""}`, { color: t.dim, size: T.text.xs }).id(`${id}-boxes`));
+    const off = boxes.filter((m) => m.reach === "offline" && !away(m)).map((m) => m.machine);
+    const unknown = boxes.filter(away).map((m) => m.machine);
+    const notes = [off.length ? `offline: ${off.join(", ")}` : "", unknown.length ? `not known: ${unknown.join(", ")}` : ""].filter(Boolean).join("; ");
+    lines.push(wrapText(t, `Test containers: ${boxes.map((m) => m.machine).join(", ")}${notes ? ` (${notes})` : ""}`, { color: t.dim, size: T.text.xs }).id(`${id}-boxes`));
   }
   return lines;
 }
