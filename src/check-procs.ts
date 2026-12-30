@@ -24,6 +24,7 @@ import {
 } from "./proc.ts";
 import {
   descendantsOf,
+  readDescendantsOf,
   type StartedOf,
   sampleParents,
 } from "./process-tree.ts";
@@ -455,7 +456,9 @@ export function watchCheck(
       const since = startNumber(known.started);
       const order: StartedOf = (pid) =>
         compares ? startNumber(startOf(pid)) : undefined;
-      for (const d of descendantsOf(parents, known.pid, order)) {
+      // Never through a number that cannot be read; the next look tries it again.
+      const below = compares ? readDescendantsOf : descendantsOf;
+      for (const d of below(parents, known.pid, order)) {
         if (d === process.pid) continue;
         const started = startOf(d);
         if (started === undefined) continue;

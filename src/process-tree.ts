@@ -217,3 +217,24 @@ export function descendantsOf(
     if (isDescendant(parents, pid, root, startedOf)) out.push(pid);
   return out;
 }
+
+/**
+ * As `descendantsOf`, where start times can be told (Windows): only what is reached through numbers
+ * whose start can be read, `root` included. Whose child a program under any other number is cannot
+ * be told, even one that started after `root` (task P30.SS2.SH5.T18).
+ */
+export function readDescendantsOf(
+  parents: Map<number, number>,
+  root: number,
+  startedOf: StartedOf,
+): number[] {
+  if (startedOf(root) === undefined) return [];
+  const found = descendantsOf(parents, root, startedOf);
+  const unread = new Set(found.filter((p) => startedOf(p) === undefined));
+  if (unread.size === 0) return found;
+  return descendantsOf(
+    new Map([...parents].filter(([p]) => !unread.has(p))),
+    root,
+    startedOf,
+  );
+}

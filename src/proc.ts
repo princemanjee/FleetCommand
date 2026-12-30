@@ -9,6 +9,7 @@ import { processEndExact } from "./check-procs.ts";
 import type { Platform } from "./paths.ts";
 import {
   descendantsOf,
+  readDescendantsOf,
   type StartedOf,
   sampleParents,
   startedOnSystem,
@@ -183,19 +184,11 @@ export function processTreeEnd(pid: number, opts: TreeEndOptions = {}): void {
       if (!read.has(p)) read.set(p, system.startedOf(p));
       return read.get(p);
     };
-    const members = () => {
-      const out = new Set<number>();
-      for (const k of startsTold ? noted.keys() : known)
-        for (const d of descendantsOf(parents, k, startedOf)) out.add(d);
-      return [...out];
-    };
-    let found = members();
-    const unread = found.filter((p) => startedOf(p) === undefined);
-    if (startsTold && unread.length > 0) {
-      for (const p of unread) parents.delete(p);
-      found = members();
-    }
-    found = found.filter(mayTouch);
+    const under = startsTold ? readDescendantsOf : descendantsOf;
+    const tree = new Set<number>();
+    for (const k of known)
+      for (const d of under(parents, k, startedOf)) tree.add(d);
+    const found = [...tree].filter(mayTouch);
     for (const p of found) note(p, startedOf(p));
     return found;
   };

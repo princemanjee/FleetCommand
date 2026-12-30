@@ -134,6 +134,28 @@ describe("the merge check's watch and programs older than it (P30.SS2.SH5.T18)",
     expect(m.ended).toEqual([]);
   });
 
+  test("a window opened during the check, under a number that could not be read, is not listed or ended", () => {
+    const m = machine();
+    m.change(SHORT, { unread: true });
+    // Newer than the step, so only the number that could not be read tells it apart.
+    m.change(WINDOW, { started: "600" });
+    m.change(CORE, { started: "610" });
+    // A real grandchild, under a number that can be read.
+    m.programs.set(LATE, { parent: TOOL, started: "530", name: "late.exe" });
+    const at = place();
+    const watch = watchCheck(at.dir, "t1", m.system);
+    watch.step(STEP);
+    watch.look();
+    expect(at.listed()).toEqual([STEP, TOOL, LATE]);
+    // The number can be read at the next look: it is the step's own, and is listed then.
+    m.change(SHORT, { unread: false });
+    m.change(WINDOW, { parent: 1 });
+    watch.look();
+    expect(at.listed()).toEqual([STEP, TOOL, LATE, SHORT]);
+    watch.close();
+    expect(m.ended.sort()).toEqual([STEP, TOOL, SHORT, LATE]);
+  });
+
   test("a step that has ended: what it started is ended, the older program is not", () => {
     const m = machine();
     const at = place();
