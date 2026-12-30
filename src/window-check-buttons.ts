@@ -2236,7 +2236,12 @@ const FRAME: ButtonRule[] = [
     '"Actions" on the marked line of the command list',
     "What can be done with it is listed.",
     { opens: "palette", changes: "palette" },
-    { first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })] },
+    {
+      // The palette says "actions" on a line that has a ref (an agent or a Task), "open" or "options" on the others: the
+      // rule is for the first (mods/fleet-view/palette.js, drill hint), so it takes none of the others for it.
+      label: "actions",
+      first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })],
+    },
   ),
   // After "Actions", whose name it also fits.
   frame(

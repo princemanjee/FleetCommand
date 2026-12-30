@@ -1485,6 +1485,13 @@ describe("the machine's Editor page", () => {
   });
 });
 
+describe("the command list's drill hint", () => {
+  test('the rule for "Actions" takes only a line that says "actions"', () => {
+    const rule = ALL_RULES.find((r) => r.name === "hvpl-drill-*");
+    expect(rule?.label).toBe("actions");
+  });
+});
+
 describe("a terminal over the page", () => {
   test("is named when a part of the window is one, and is nothing when none is", () => {
     expect(terminalOver([{ part: "view" }, { part: "termpeek" }])).toContain(
