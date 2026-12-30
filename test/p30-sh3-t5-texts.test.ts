@@ -341,6 +341,19 @@ describe("the Map of a plan with many blocked Tasks", () => {
     });
 });
 
+describe("Artifacts, a plan's heading", () => {
+  it("keeps room for the title, so the tabs go onto the next line rather than cut it", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    let el: Any;
+    draw(() => {
+      el = art.planHeading(t, "sample-shop plan", "Project sample-shop");
+      return el;
+    });
+    expect(el.__ops.find(([n]: [string]) => n === "min_w")?.[1]).toEqual([220]);
+  });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {

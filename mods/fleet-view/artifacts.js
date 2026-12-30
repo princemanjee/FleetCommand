@@ -419,6 +419,11 @@ function ringRooms(rings) {
     }
   return room;
 }
+// A plan's title and what it is of. It keeps its room: the tabs beside it go onto the next line in a narrow window, where
+// the title read "samp…" (task P30.SS2.SH3.T5).
+export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
+  .child(div().text_size(T.text.lg).font_semibold().truncate().child(title))
+  .child(div().text_size(T.text.xs).text_color(t.dim).child(sub));
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
@@ -768,9 +773,7 @@ export function artifactsView(ws, t, cx) {
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · "))))
+      .child(planHeading(t, a.title, [project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · ")))
       .child(tab("plan", "Plan"))
       .child(tab("tree", n && !part ? `Breakdown · ${n}` : "Breakdown"))
       .child(tab("map", "Map"))
