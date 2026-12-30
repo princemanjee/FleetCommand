@@ -284,3 +284,12 @@ describe("Settings › Editor: rows without a login (task P30.SS2.SH6.T2)", () =
     expect(list).not.toContain("--ssh");
   });
 });
+
+// P31.SS1.SH1.T12: "Look again" wore the open ring that stands for waiting, and read as two reads that never ended.
+describe("Settings › Editor: no waiting sign on a row that is read (P31.SS1.SH1.T12)", () => {
+  it("draws Look again with no waiting sign", () => {
+    const code = src("editorpick.js");
+    expect(code).toContain('"Look again"');
+    expect(code).not.toContain('"loader"');
+  });
+});
