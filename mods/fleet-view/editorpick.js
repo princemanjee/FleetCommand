@@ -8,7 +8,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, readTextFile, hc } from "herdr";
-import { execFleetctl, parseJson, toast, card, tile, demo, sshAlias, fleetHome, iconButton, clear } from "./lib.js";
+import { execFleetctl, parseJson, toast, card, tile, demo, sshAlias, fleetHome, iconButton, clear, sharedRead, view } from "./lib.js";
 import { cardHead } from "./ide.js";
 
 // The SSH login the editor uses for a machine, or null when it is this computer (or demo mode).
@@ -132,7 +132,7 @@ export function editorsCard(ws, t) {
   return card(t, "mp-set-editor").child(cardHead(t, "Editor", null, "Which editor each machine's Editor tab opens"))
     .child(div().px(12).pb(8).text_size(T.text.xs).text_color(t.dim).whitespace_normal()
       .child("Terminal editors open in a pane under the machine; app editors open as their own window on this computer."))
-    .when(machines.length === 0, (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child("No machines yet.")))
+    .when(machines.length === 0, (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child(sharedRead() && (!ws.key || ws.loadedKey === ws.key(view())) ? "No machines yet." : "The machines are not read yet.")))
     .children(machines.map(row));
 }
 

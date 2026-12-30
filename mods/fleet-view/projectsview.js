@@ -454,6 +454,8 @@ async function loadSlow(onPartial) {
   }
 }
 
+/** Whether a read behind the page failed: then no nought and no "none" is said (the rule of mailbox.js). */
+const notAllRead = () => Boolean(P.errors?.length || P.listNote);
 /** The header's line: how many projects wait on the Fleet Admiral, work, wait or sit idle. */
 export function projectsHeader() {
   const c = (P.rows ? cardsNow() : P).counts;
@@ -464,7 +466,7 @@ export function projectsHeader() {
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
   if (c.unread) parts.push(`${c.unread} still being read`);
-  return c.total ? `${projectsWord(c.total)}: ${parts.join(" · ")}` : "No projects";
+  return c.total ? `${projectsWord(c.total)}: ${parts.join(" · ")}` : notAllRead() ? "Which projects there are is not known" : "No projects";
 }
 
 export function openProjectsPage() { setShared("mp.view", { kind: "projects-page" }); showCenter("mp-view"); }
@@ -628,7 +630,7 @@ function projectCard(t, r) {
 function countsStrip(t, c) {
   const cell = (key, n, label, color) => h_flex().id(`mp-pj-n-${key}`).flex_1().min_w(0).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.md).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(key === "admiral" && n ? WARN : t.border)
-    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread ? (n ? `${n}+` : "…") : String(n)))
+    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread ? (n ? `${n}+` : "…") : n || !notAllRead() ? String(n) : "–"))
     .child(wrapText(t, label, { color: t.muted }));
   return h_flex().id("mp-pj-counts").gap(T.sp.lg).items_stretch()
     .child(cell("admiral", c.admiral, `waiting on you${c.asks ? ` (${c.asks} item${c.asks === 1 ? "" : "s"})` : ""}`, WARN))
@@ -720,7 +722,7 @@ export function projectsView(ws, t, cx) {
     .child(countsStrip(t, cards.counts))
     .children(notes)
     .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows))
-      : card(t, "mp-pj-none").child(empty(t, "No projects registered on any Sector this machine knows. Commission one to see it here.")));
+      : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : "No projects registered on any Sector this machine knows. Commission one to see it here.")));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

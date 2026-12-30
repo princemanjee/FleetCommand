@@ -11,7 +11,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, tagChips, machineShort, shortAgentName,
-  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, holdAttach, livePollNow, } from "./lib.js";
+  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, sharedRead, holdAttach, livePollNow, } from "./lib.js";
 import { isFirstMate, shownTags } from "./activityview.js";
 import { shared } from "herdr";
 import { machKey } from "./crew.js";
@@ -188,12 +188,15 @@ export function machineScope(allProjects, m) {
 
 export function vmView(ws, t, v, cx) {
   const m = machinesNow(ws.machines).find((x) => x.name === v.name); // as it is now (task P30.SS1.SH1.T37)
-  if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
+  // No nought and no "none" or "does not exist" before the page's read, or after one that failed (task P30.SS2.SH3.T5).
+  const read = sharedRead() && (!ws.key || ws.loadedKey === ws.key(v));
+  if (!m) return card(t, "mp-vm-missing").child(empty(t, read ? `Machine ${v.name} does not exist.` : "The machines are not read yet."));
   const st = m.unheard ? undefined : vmStats()[m.name]; // what was measured before it fell silent says nothing of now
   const lost = m.unheard ? `Not connected · ${m.state}` : null;
   const { attachable, projects, agents } = machineScope(ws.projects, m);
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
+  const counted = (n) => (n || read ? n : "–");
 
   const waiting = !m.unheard && (!st || st.err === "Measuring…");
   // Network is left out where it cannot be measured (ticket H1).
@@ -242,7 +245,7 @@ export function vmView(ws, t, v, cx) {
             .child(button(t, "mp-vm-trust", "Install SSH Key", () => installKey(m.name), { small: true, iconName: "terminal" }))))))
       .child(card(t, "mp-vm-proj").child(cardHeader(t, "Attached to"))
         .child(h_flex().px(12).pb(12).gap(8).flex_wrap()
-          .when(attachable.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child("No projects yet.")))
+          .when(attachable.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child(read ? "No projects yet." : "The projects are not read yet.")))
           .children([...attachable.filter((p) => !p.loose), ...attachable.filter((p) => p.loose)].filter((p) => !attachState(p, m).hidden).map((p) => {
             const st = attachState(p, m), on = st.on;
             return h_flex().id(`mp-vm-p-${p.slug}`).h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().text_size(T.text.sm)
@@ -261,9 +264,9 @@ export function vmView(ws, t, v, cx) {
             .when(on, (el) => el.child(iconEl("check", t.accent, 12)))
             .when(Boolean(st.fixed), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(st.fixed)));
           }))))
-      .child(card(t, "mp-vm-agents").child(cardHeader(t, `Agents with access (${agents.length})`))
+      .child(card(t, "mp-vm-agents").child(cardHeader(t, `Agents with access (${counted(agents.length)})`))
         .child(v_flex().px(12).pb(12)
-          .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", everyPageRead() ? "No agent can use this machine." : "Reading the agents…")))
+          .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", read && everyPageRead() ? "No agent can use this machine." : "Reading the agents…")))
           .children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-a-${i}`).h(T.h.rowDense).gap(8).items_center()
             .child(agentAvatar(t, a.name, liveAgent(p, a.name), 18))
             .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true })).child(div().flex_1())
@@ -295,12 +298,12 @@ export function vmView(ws, t, v, cx) {
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .when(Boolean(st?.uptime), (el) => el.child(ws.metaRow(t, "Uptime", uptime(st.uptime))))
           .when(showDesc && !lost, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
-      .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${projects.length})`))
+      .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${counted(projects.length)})`))
         .child(v_flex().px(12).pb(12)
-          .when(projects.length === 0, (el) => el.child(emptyLine(t, "mp-vm-ov-p-empty", "Not attached to a project.", ["Attach", () => openVm(m.name, "access")])))
+          .when(projects.length === 0, (el) => el.child(emptyLine(t, "mp-vm-ov-p-empty", read ? "Not attached to a project." : "The projects are not read yet.", ["Attach", () => openVm(m.name, "access")])))
           .children(projects.map((p) => h_flex().id(`mp-vm-ov-p-${p.slug}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer().hover((st) => st.bg(t.hover)).on_click(() => selectProject(p.slug, "overview"))
             .child(tile(p.name, { kind: "project", size: 16, color: p.color })).child(div().flex_1().text_size(T.text.sm).child(p.name)))))
-        .child(div().px(12).child(section(t, "Agents with access", { count: agents.length })))
+        .child(div().px(12).child(section(t, "Agents with access", { count: counted(agents.length) })))
         .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center().tooltip(a.name)
           // The short id, as the other narrow lists write it: beside the chips the whole name was cut to a few letters.
           .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(shortAgentName(a.name))).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(tagChips(t, shownTags(p.slug, a, liveAgent(p, a.name), true), { compact: true }))
@@ -316,7 +319,7 @@ const awaited = (r) => !r.m.unheard && r.on !== false && (!r.st || r.st.err === 
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
   runRefresh(MS, cx, async (cx) => {
-    try { MS.list = await loadMachines(); await loadLocks().catch(() => {}); } catch {}
+    try { MS.list = await loadMachines(); MS.failed = false; await loadLocks().catch(() => {}); } catch { MS.failed = true; }
     MS.at = Date.now(); cx.notify();
   }, { silentMs: 30000 });
 }
@@ -370,6 +373,10 @@ export function machinesOverview(ws, t, cx) {
     return { m, st, on: machineOnline(m, stats), degraded: degradedReason(st, m) || null, health: vmHealth(st, m), projects, lock: lockOf(m.name), working: workingOn(m, crew).length };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
+  // A nought or a "none" is said only of machines that were read (the rule of mailbox.js, task P30.SS2.SH3.T5).
+  const read = Boolean(MS.at) && !MS.failed && sharedRead();
+  const counted = (n) => (n || read ? String(n) : "–");
+  const notRead = MS.failed ? "The machines could not be read." : "Reading the machines…";
   const q = MS.q;
   const filt = STATUS.find(([k]) => k === MS.status)?.[2] ?? (() => true);
   const shown = rows.filter((r) => filt(r) && (!q || `${r.m.name} ${r.m.host ?? ""} ${r.st?.os ?? r.m.os ?? ""} ${r.projects.map((p) => p.name).join(" ")}`.toLowerCase().includes(q)));
@@ -409,7 +416,7 @@ export function machinesOverview(ws, t, cx) {
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
       // The plural is mended after: the window check's self-test plants its fault in the words as written here.
-      .child(`${rows.length} machines · ${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1))))
+      .child(!rows.length && !read ? notRead : `${rows.length} machines · ${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1)).replace(/ 0 (?=online|agent)/g, read ? " 0 " : " – ")))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
@@ -434,8 +441,8 @@ export function machinesOverview(ws, t, cx) {
       .when(cw >= 760, (e) => e.child(h_flex().flex_none().gap(T.sp.lg)
         .child(big("Avg CPU", average("cpu")))
         .child(big("Avg RAM", average("ram")))
-        .child(big("Disks ≥ 85%", String(fullDisks), fullDisks ? WARN : null))
-        .child(big("Not connected", String(offline), offline ? BAD : null)))));
+        .child(big("Disks ≥ 85%", counted(fullDisks), fullDisks ? WARN : null))
+        .child(big("Not connected", counted(offline), offline ? BAD : null)))));
 
   // Toolbar: search, status filter (counts), grouping.
   const seg = (id, items, cur, pick) => h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
@@ -449,7 +456,7 @@ export function machinesOverview(ws, t, cx) {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(iconEl("search", t.dim, 12))
       .child(ws.msSearch ? Input.new(ws.msSearch).flex_1().h(24).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
-    .child(seg("mp-mo-st", STATUS.map(([k, l]) => [k, l, counts[k]]), MS.status, (k) => { MS.status = k; }))
+    .child(seg("mp-mo-st", STATUS.map(([k, l]) => [k, l, counted(counts[k])]), MS.status, (k) => { MS.status = k; }))
     .child(div().flex_1())
     .child(div().text_size(T.text.xs).text_color(t.dim).child("Group"))
     .child(seg("mp-mo-g", [["none", "None"], ["project", "Project"], ["prefix", "Prefix"]], MS.group, (k) => { MS.group = k; MS.closed = {}; }));
@@ -519,7 +526,7 @@ export function machinesOverview(ws, t, cx) {
     .when(MS.limit > PAGE && hidden === 0 && total > PAGE, (e) => e.child(more("mp-mo-less", "Show less", () => { MS.limit = PAGE; })));
   const table = v_flex().w_full().px(T.sp.xs).pb(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .child(head)
-    .when(!shown.length, (e) => e.child(emptyLine(t, "mp-mo-none", rows.length ? "No machine matches." : "No machines yet.", rows.length ? ["Clear filters", () => { MS.q = ""; MS.status = "all"; ws.msSearch?.set_value(""); }] : ["Add machine", () => openForm("vm-add", {})])))
+    .when(!shown.length, (e) => e.child(emptyLine(t, "mp-mo-none", rows.length ? "No machine matches." : read ? "No machines yet." : notRead, rows.length ? ["Clear filters", () => { MS.q = ""; MS.status = "all"; ws.msSearch?.set_value(""); }] : ["Add machine", () => openForm("vm-add", {})])))
     .child(body)
     .when(shown.length > 0, (e) => e.child(foot.border_t_1().border_color(t.border).mt(T.sp.xs)));
   // P8.SS1.SH1.T42: money spent in dollars, today and this week, on the fleet's All machines page too.

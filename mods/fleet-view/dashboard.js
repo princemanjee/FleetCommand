@@ -193,9 +193,10 @@ export function sideRead(name, cx, work) {
   if (!s) {
     s = {};
     s.run = onePass(() => new Promise((done) => {
+      s.from = Date.now();
       s.cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
-        try { await s.work(cx); } finally { done(); try { cx.notify(); } catch {} }
+        try { await s.work(cx); } finally { s.from = 0; done(); try { cx.notify(); } catch {} }
       });
     }), { silentMs: SIDE_SILENT_MS });
     SIDES.set(name, s);
@@ -203,6 +204,10 @@ export function sideRead(name, cx, work) {
   s.cx = cx;
   s.work = work;
   return s.run();
+}
+/** A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value changes. */
+function sidesAgain(cx) {
+  for (const [name, s] of SIDES) if (s.from && Date.now() - s.from > (liveUsable() ? 10000 : SIDE_SILENT_MS)) { SIDES.delete(name); sideRead(name, cx, s.work); }
 }
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
@@ -781,17 +786,16 @@ const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === 
 // the first) and series() runs in a task of its own, apart from the draw; the draw after it shows the new one.
 export function seriesNow(cx) {
   if (seriesFresh()) return SER;
-  if (!SER_RUN.on) {
-    SER_RUN.on = true;
-    afterDraw(cx, async (cx) => {
-      await null;
-      try { await countEvents(S.projects.map((p) => p.events), () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve())); series(); } catch {} finally { SER_RUN.on = false; }
-      cx.notify();
-    });
-  }
+  // As a refresh is run (task P30.SS2.SH1.T11): a plain mark that a run was on stayed set after one that was cut off, or whose
+  // view was dropped, and the charts were never worked out again.
+  if (!busy(SER_RUN)) runRefresh(SER_RUN, cx, async (cx, beat) => {
+    await countEvents(S.projects.map((p) => p.events), () => { beat(); return typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve(); });
+    series();
+    cx.notify();
+  }, { silentMs: 10000 });
   return SER.days ? SER : null;
 }
-const SER_RUN = { on: false, n: 0 };
+const SER_RUN = { loading: 0, n: 0 };
 // How many times series() worked the charts out (test/dashboard-draws.test.ts: never inside a draw).
 export const seriesCount = () => SER_RUN.n;
 function series() {
@@ -960,7 +964,7 @@ function tileList(t, G, X, cx) {
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile(wholeSpend())),
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
-    ...((w) => [{ label: "Dollars wasted", wait: w.tone === "wait" || Boolean(w.unread), value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
+    ...((w) => [{ label: "Dollars wasted", wait: w.tone === "wait" || Boolean(w.unread), away: Boolean(w.unread), value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
       onClick: () => openWasteList() }])(wasteSaid(wasteTile(undefined, cx))),
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
     ...((L) => [{ label: "Not landed", wait: landState.is === "reading", value: countText(landState), color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : stateText(landState, { what: "what has landed", none: "all accepted work has landed" }), values: [L.n, L.n], spark: WARN,
@@ -1221,7 +1225,8 @@ function waitPage(t, cw, cx, host = null) {
     const i = /^tile(\d+)$/.exec(name)?.[1];
     if (i != null) return by.has(name) ? by.get(name)(cx) : statTile(t, `mp-dk-t${i}`, tiles?.[i] ?? { label: TILE_NAMES[i][0], value: "–", sub: "reading…" });
     if (titles[name]) return blankPanel(t, name, titles[name][1], titles[name][0]).child(txt(T.text.xs, t.dim).child("Reading…"));
-    return (name !== "ask" && by.get(name) ? by.get(name)(cx) : quiet[name]?.()) ?? div();
+    // The kept rows stand until the page is whole: the list and its tabs here too made this draw 1,366 calls (task P30.SS2.SH1.T11).
+    return (quiet[name] ?? by.get(name)?.bind(null, cx))?.() ?? div();
   };
   return layout(P, at);
 }
@@ -1327,6 +1332,7 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
       return [
+        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, cx); },
         () => keepDash(P.tiles, keptRows(G)),
         ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), fill: name.startsWith("tile"), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
@@ -1334,10 +1340,40 @@ function lookAgain(host, cx) {
     }];
   });
 }
+/** How often the page is drawn again while something on it waits: after 1, 2, 4 … 128 s, and then no more. */
+const WAIT_AGAIN_MS = 1000, WAIT_TIMES = 8;
+/** How long after the first draw that waits the store is looked for every 200 ms. */
+const WAIT_CLOSE_MS = 10000;
+/**
+ * The page, or a tile on it, still waits: it is drawn again, whatever became of the step that should have said so (task
+ * P30.SS2.SH1.T11). One lost step, or a read that ended with the view before this one, left the charts on "Reading" until
+ * some value changed. One rule for all that waits. A few times only: with the store away for hours the page was drawn
+ * five times a second all that time. What comes in later draws the page by itself. Kept on the window's own view (`ws`):
+ * the timers of one that was dropped never come. `why`: what is waited for. The count is of that alone: the store away for five
+ * minutes used it up, and one step lost of the read after it left the charts on "Reading" for hours (P30.SS2.SH2.T8, 95b93344).
+ */
+function waitAgain(ws, cx, why) {
+  const now = Date.now();
+  if (!ws.dashWait?.on || ws.dashWait.why !== why) { if (ws.dashWait) ws.dashWait.on = false; ws.dashWait = { on: true, why, from: now, n: 0, due: 0 }; }
+  const w = ws.dashWait;
+  if (w.n >= WAIT_TIMES || now < w.due + WAIT_AGAIN_MS) return w;
+  const ms = WAIT_AGAIN_MS * 2 ** w.n++;
+  w.due = now + ms;
+  try { cx.timer.after(ms, (cx2) => { w.due = 0; if (w.on) try { cx2.notify(); } catch {} }); } catch {}
+  return w;
+}
+/** The page is whole: it goes on asking only while one of its tiles is being read (not one that says its value is not known). */
+export function tilesWait(ws, tiles, cx) {
+  // By name: one that is never answered does not use up the draws of another that waits later.
+  const wait = arr(tiles).flatMap((x, i) => (x.wait && !x.away ? [i] : []));
+  if (wait.length) waitAgain(ws, cx, `tiles ${wait}`);
+  else if (ws.dashWait) ws.dashWait.on = false;
+}
 export function dashboardView(ws, t, cx) {
   // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
   if (livePageUnread()) {
-    if (!S.askedAt || Date.now() - S.askedAt > 1000) {
+    const w = waitAgain(ws, cx, "store");
+    if (Date.now() - w.from < WAIT_CLOSE_MS && (!S.askedAt || Date.now() - S.askedAt > 1000)) {
       S.askedAt = Date.now();
       try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
     }
@@ -1348,6 +1384,7 @@ export function dashboardView(ws, t, cx) {
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
   if (due && !busy(S)) refresh(cx);
+  sidesAgain(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   decisionRows(cx);
   const here = partsHere(cx);
@@ -1357,29 +1394,31 @@ export function dashboardView(ws, t, cx) {
   const cw = ws.contentW?.() ?? 1200;
   const host = here ? null : (ws.parts ??= newParts("dashboard"));
   if (host) {
-    host.page = { t, cw };
+    host.page = { t, cw, ws };
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
-  const unread = () => { if (!here) said(dashboardRows()); return waitPage(t, cw, cx, host); };
-  if (!S.at || dashUnread(S.projects)) return unread();
+  const unread = (why) => { if (!here) said(dashboardRows()); waitAgain(ws, cx, why); return waitPage(t, cw, cx, host); };
+  if (!S.at || dashUnread(S.projects)) return unread("projects");
   const X = seriesNow(cx);
-  if (!X || dashUnread(S.projects, X.of)) return unread();
+  if (!X || dashUnread(S.projects, X.of)) return unread("charts");
   if (here) {
     S.greyFrom = 0;
     sample(G);
     const P = pageOf(t, cw, X, G), by = new Map(panels(P, cx).map(([name, , draw]) => [name, draw]));
+    tilesWait(ws, P.tiles, cx);
     return layout(P, (name) => by.get(name)(cx));
   }
   host.look(cx);
   if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
-  return pageAt(host, "page", cx, () => waitPage(t, cw, cx, host));
+  return pageAt(host, "page", cx, () => { waitAgain(ws, cx, "page"); return waitPage(t, cw, cx, host); });
 }
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {
   SIDES.clear();
   Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
   SER = { at: -1 };
+  Object.assign(SER_RUN, { loading: 0, retryAt: 0 });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

@@ -161,6 +161,9 @@ function chips(ws, t, all, f, idp) {
       .when(k === "errors" && errors > 0, (el) => el.child(div().text_size(T.text.xs).text_color(BAD).child(String(errors))))));
 }
 
+/** An agent's count of lines: a nought only of an activity that was read (task P30.SS2.SH3.T5). */
+export const agentCount = (ws, p, n) => (n || (!unread(ws, p) && !activityError()) ? String(n) : "–");
+
 // Agent picker: a dropdown with counts (the project may have many agents).
 function agentPicker(ws, t, p, all, agent, idp) {
   const counts = new Map();
@@ -171,7 +174,7 @@ function agentPicker(ws, t, p, all, agent, idp) {
   const item = (key, label, n, on, go, lead) => h_flex().id(`${idp}-ag-${key}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
     .text_size(T.text.sm).hover((s) => s.bg(t.hover)).on_click(go)
     .child(lead ?? div().w(0)).child(div().flex_1().min_w(0).truncate().child(label))
-    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(n)))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(agentCount(ws, p, n)))
     .child(on ? iconEl("check", t.accent, 12) : div().w(12));
   return Popover.new(`${idp}-ag`).anchor("top_left").open(open)
     .on_open_change((o, cx) => { ws.paMenu = o ? idp : null; popFocus(o, "pa-menu"); cx.notify(); })
@@ -311,7 +314,7 @@ function toolbar(ws, t, p, mode, count, all, agent) {
       .on_click((_e, cx) => { ws.paMode = k; if (k === "runs") ws.paRun = null; cx.notify(); }).child(l)));
   return h_flex().gap(T.sp.md).items_center()
     .child(div().text_size(T.text.lg).font_semibold().child("Activity"))
-    .child(div().text_size(T.text.sm).text_color(t.dim).child(!all.length && unread(ws, p) ? "" : count)) // no "0 runs" before they are read
+    .child(div().text_size(T.text.sm).text_color(t.dim).child(!all.length && (unread(ws, p) || activityError()) ? "" : count)) // no "0 runs" before they are read, or after a read that failed
     .child(div().flex_1())
     .child(seg)
     .child(agentPicker(ws, t, p, all, agent, "mp-pa"));

@@ -21,7 +21,7 @@ import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
   moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, selectProject, showCenter,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, planStopped, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
@@ -914,7 +914,9 @@ function blockedPanel(t, G, list) {
 }
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 const COL_SHORT = { backlog: "Backlog", todo: "To do", doing: "Doing", review: "Review", blocked: "Blocked", done: "Done" };
-function card(t, G, f) {
+// A plan not whole here says no nought and no "none" of the ship's Tasks (task P30.SS2.SH3.T5).
+export function card(t, G, f, unread = plansPart([f.p]), cut = planStopped()) {
+  const notRead = cut ?"Its Tasks could not be read" : "Its Tasks are not read yet";
   const p0 = S.pos[f.key];
   const p = p0?.hidden ? (S.more?.[p0.zone] ?? p0) : p0; // a ship behind "+N more": the card stands by that object
   const CW = 312;
@@ -961,13 +963,13 @@ function card(t, G, f) {
       .child(h_flex().id("mp-map-card-cur").gap(T.sp.sm).items_center().min_w(0).when(Boolean(f.cur || nt), (e) => e.cursor_pointer().hover((s) => s.opacity(0.85))
         .on_click(() => openTaskPanel(f.p.slug, (f.cur ?? nt).id)))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.cur || nt ? t.foreground : t.dim)
-          .child(f.cur ? `#${f.cur.id} ${f.cur.title}` : nt ? `#${nt.id} ${nt.title}` : "No task"))
+          .child(f.cur ? `#${f.cur.id} ${f.cur.title}` : nt ? `#${nt.id} ${nt.title}` : unread ? notRead : "No task"))
         .when(Boolean(f.cur), (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${Math.round(f.cur.progress ?? 0)}%`))))
       .when(Boolean(f.cur), (e) => e.child(meter(t, f.cur.progress ?? 0, f.cur.status === "blocked" ? BAD : OK, 4)))
       .when(f.cur?.status === "blocked" && Boolean(f.cur?.blocked_reason), (e) => e.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(f.cur.blocked_reason))))
     .child(v_flex().mx(T.pad.card).mb(T.sp.md).p(T.sp.sm).gap(T.sp.sm).rounded(T.r.ctrl).bg(t.surface).border_1().border_color(t.border)
       .child(h_flex().gap(T.sp.xxs).children(COLS.map((col) => v_flex().flex_1().min_w(0).gap(T.sp.xxs).items_center()
-        .child(div().text_size(T.text.sm).font_medium().text_color(counts[col] ? t.foreground : t.dim).child(String(counts[col])))
+        .child(div().text_size(T.text.sm).font_medium().text_color(counts[col] ? t.foreground : t.dim).child(counts[col] || !unread ? String(counts[col]) : "–"))
         .child(div().h(3).w_full().rounded_full().bg(counts[col] ? TASK_COLOR[col] : t.border))
         .child(div().w_full().text_center().truncate().text_size(T.text.micro).text_color(t.dim).child(COL_SHORT[col])))))
       .children(top3.map((x) => h_flex().id(`mp-map-card-t-${x.id}`).h(T.h.rowDense - 6).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()
@@ -975,7 +977,7 @@ function card(t, G, f) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[x.status] ?? t.dim))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(x.title))))
-      .when(top3.length === 0, (e) => e.child(div().px(T.sp.xs).text_size(T.text.xs).text_color(t.dim).child("No open tasks"))))
+      .when(top3.length === 0, (e) => e.child(div().px(T.sp.xs).text_size(T.text.xs).text_color(t.dim).child(unread ? notRead : "No open tasks"))))
     .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.sm).items_center().flex_wrap()
       .child(button(t, "mp-map-chat", "Chat", (_e, cx) => chatWith(f, cx), { small: true, primary: true, iconName: "messages" }))
       // fleetctl cannot assign a task to an agent (a Commander takes a Task by dispatch): no button that would leave it unassigned

@@ -68,7 +68,7 @@ export default class MacProjects extends View {
     // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
     // socket and reconnect loop running, and the one before it its hc read timer).
     try { this.part?.gone?.(cx); } catch {}
-    if (this.part?.parts) partsGone(this.part.parts);
+    for (const parts of [this.part?.parts, this.part?.treeParts]) if (parts) partsGone(parts);
     DRAWS.open.delete(this);
     wordsGone(this);
   }
@@ -82,12 +82,11 @@ export default class MacProjects extends View {
     const d = drawBegins(this, cx);
     const left = lightLeft(this);
     this.part.shortDraw = left > 0;
-    if (this.part.parts) this.part.parts.on = false;
+    for (const parts of [this.part.parts, this.part.treeParts]) if (parts) parts.on = false;
     const el = this.part.render(cx);
     wordsEnd(this, this.drawing || this.roleName);
-    // A page in parts (the Dashboard): its words are those of its panels too.
-    const parts = this.part.parts;
-    if (parts?.on) { parts.view = this; pageWords(parts); }
+    // A page in parts (the Dashboard, a plan's tree): its words are those of its panels too.
+    for (const parts of [this.part.parts, this.part.treeParts]) if (parts?.on) { parts.view = this; pageWords(parts); }
     drawEnds(this, d);
     // Drawn short: all of it comes when that time is over.
     if (left > 0 && !this.fullAt) {

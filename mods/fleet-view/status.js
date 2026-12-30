@@ -287,7 +287,7 @@ export class Status {
       this.machines = await loadMachines();
       this.machinesRead = !early;
       const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
-      this.projects = await listAllProjects().catch(() => []);
+      await this.readProjects();
       this.projectsFromCopy = fromCopy && liveUsable();
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
@@ -299,6 +299,13 @@ export class Status {
       globalThis.__fvVmRound = Date.now();
       this.probeVms(cx);
     }, alive);
+  }
+
+  // A read that failed is no empty list: the list of the last good one stays, and the bar says what is not known.
+  async readProjects(read = listAllProjects) {
+    const all = await read().catch(() => null);
+    this.projectsFailed = !all;
+    if (all) this.projects = all;
   }
 
   // Task P30.SS2.SH2.T7: a link whose own timers are lost is begun anew (livestart.js linkOverdue). Asked for from a timer and from
@@ -470,7 +477,7 @@ export class Status {
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
     const offline = count.offline.map((m) => m.name);
     const out = [];
-    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
+    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : slug && this.projectsFailed ? "project: not known" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
@@ -486,7 +493,7 @@ export class Status {
     // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
     // alone, with no "0 working" of the project and no second "reading" beside it.
     if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
-    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
+    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : this.projectsFailed ? "agents: not known" : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.
@@ -500,7 +507,7 @@ export class Status {
     if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
     // One state (task P30.SS2.SH4.T5, review message 1): while the counts are read "agents: reading…" says so alone; no
     // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
-    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: show the next one",
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting || (this.projectsFailed && !copyNow ? "–" : 0)} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: show the next one",
       go: () => showWaiting(listNow) });
     // Until this bar's own read is in, the figures this machine's watcher put in the store stand in (the Machines page's).
     const w = s ? null : statsOfMachine((this.machines ?? []).find((m) => m.local));

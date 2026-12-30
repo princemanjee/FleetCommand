@@ -20,7 +20,7 @@ import {
   demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber, sharedRead } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { projectKey } from "./planmodel.js";
 import { limitWindows, limitFigure } from "./limitstext.js";
@@ -301,6 +301,16 @@ export function buildSpacedockGroups(projects, q = "") {
   return out;
 }
 
+// A nought or a "nothing" is said only of what was read (the rule of mailbox.js, task P30.SS2.SH3.T5).
+/** Whether section `sec`'s list is read whole, and whether its last read failed. */
+export function sideState(side, sec) {
+  if (sec === "vms") return { read: Boolean(side.machinesRead) && sharedRead(), failed: Boolean(side.machinesFailed) };
+  return { read: Boolean(side.listsRead && side.listsCounted) && everyPageRead(), failed: Boolean(side.listsFailed) || spacedockListErrors().length > 0 };
+}
+export const sideHead = (group, { read, failed }) => (group.count || (read && !failed) ? group.note || String(group.count) : failed ? "not known" : "reading…");
+export const sideNothing = (q, { read, failed }) => (read && !failed ? `Nothing matches "${q}"` : failed ? "Not known: the last read did not work." : "Reading…");
+export const sideFound = (n, { read, failed }) => (n || (read && !failed) ? `${n}` : "–");
+
 /** The rows of a short draw. */
 export const ROWS_LIGHT = 45;
 // The spacedocks: the panel's own read, or while that holds none the lists the open page has ("SPACEDOCKS 0" stood beside an open one).
@@ -358,7 +368,8 @@ export class Sidebar {
       if (kept.projects) { this.projects = kept.projects; this.machines = kept.machines ?? this.machines; cx.notify(); }
       // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
       const read = await everyPageReady(cx);
-      const made = demo(), list = await listAllProjects();
+      const made = demo(), list = await listAllProjects().catch((e) => { this.listsFailed = true; cx.notify(); throw e; });
+      this.listsFailed = false;
       if (demo() !== made) return; // the tour began or ended meanwhile, and a read of its own is on its way (lib.js setDemo)
       this.projects = list;
       // Whether this list can be a count (task P30.SS2.SH4.T5, message 6): one built before fleetctl first answered
@@ -371,7 +382,9 @@ export class Sidebar {
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
       // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
       Promise.resolve().then(() => loadDecisions()).catch(() => {});
-      this.machines = await loadMachines();
+      this.machines = await loadMachines().catch((e) => { this.machinesFailed = true; cx.notify(); throw e; });
+      this.machinesRead = true;
+      this.machinesFailed = false;
       keepLists({ machines: this.machines }, read);
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
@@ -1029,7 +1042,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", this.listLate(sec) ? "reading…" : group.count || (this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…")))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", this.listLate(sec) ? "reading…" : sideHead(group, sideState(this, sec)))))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1045,12 +1058,12 @@ export class Sidebar {
         .on_action("hv_tree_esc", (_e, cx) => { this.filter.set_value(""); this.q = ""; K(this).fh?.focus(); cx.notify(); })
         .child(iconEl("search", t.dim, 12))
         .child(this.filter ? Input.new(this.filter).flex_1().h(22).text_size(T.text.sm).text_color(t.foreground) : div().flex_1())
-        .when(Boolean(this.q), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${flat.length}`))));
+        .when(Boolean(this.q), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(sideFound(flat.length, sideState(this, sec))))));
 
     // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a tall window, and the chosen one.
     const rows = this.shortDraw ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
     const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))
-      .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
+      .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(sideNothing(this.q, sideState(this, sec)))))
       .when(flat.length === 0 && !this.q && Boolean(add) && !this.listLate(sec), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
         .text_size(T.text.sm).text_color(t.accent).hover((s) => s.opacity(0.8)).on_click(() => add[1]()).child(iconEl("plus", t.accent, 12)).child(add[0])));
     const explorer = v_flex().id("mp-explorer").flex_1().min_w(0).h_full().bg(t.chrome)

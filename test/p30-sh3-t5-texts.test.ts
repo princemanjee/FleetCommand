@@ -56,6 +56,9 @@ describe("Agents, Templates", () => {
   it("a row's rank, program, model and effort wrap and are whole", async () => {
     // @ts-expect-error plain JS module of the FleetView mod
     const view = await import("../mods/fleet-view/templatesview.js");
+    // Another test file may leave the builder open, and the page then draws that.
+    // @ts-expect-error plain JS module of the FleetView mod
+    (await import("../mods/fleet-view/builderview.js")).closeBuilder();
     was = { ...S() };
     const slug = view.templatesProject() ?? "sample";
     Object.assign(S(), {
@@ -491,6 +494,200 @@ describe("Artifacts, a plan's heading", () => {
   });
 });
 
+describe("the Map, of a breakdown that is not read", () => {
+  it("says blocked and attacked are not known, with no count of tasks", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const extra = { held: [], readAt: "", src: "", unread: true };
+    const said = draw(() =>
+      art.planMap(t, [], "t5-unread", null, 900, extra),
+    ).map(([s]) => s);
+    expect(said).not.toContain("Nothing blocked");
+    expect(said).not.toContain("Nothing under attack right now");
+    expect(said).not.toContain("0 of 0 tasks done");
+    expect(said).toContain("Blocked: not known");
+    expect(said).toContain("Under attack: not known");
+  });
+});
+
+describe("Artifacts, a report that could not be read", () => {
+  it("is not said to have no breakdown", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const A = (globalThis as Any).__fvArt;
+    const was = { ...A };
+    const report = {
+      key: "t5-report",
+      id: "r1",
+      title: "A report",
+      project: "",
+      h: { machine: null },
+      mtime: "2026-12-29",
+      spacedock: true,
+      body: { text: "", tree: [] },
+      err: "no answer",
+    };
+    Object.assign(A, {
+      at: Date.now(),
+      list: [report],
+      sel: report.key,
+      wantPlan: false,
+      err: null,
+    });
+    try {
+      const said = draw(() =>
+        art.artifactsView({ contentW: () => 1300 }, t, { spawn() {} }),
+      )
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).toContain("could not be read");
+      expect(said).not.toContain("no breakdown");
+    } finally {
+      Object.assign(A, was);
+    }
+  });
+});
+
+describe("the chat of one agent, while what was sent to it is read", () => {
+  it("says it is reading, not that nobody has written", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const chat = await import("../mods/fleet-view/chat.js");
+    const box = Object.assign(Object.create(chat.Chat.prototype), {
+      project: { slug: "t5-shop", name: "t5-shop", agents: [] },
+      fmLeft: true,
+      filter: "T1",
+      convCopies: [],
+      boxInbox: { T1: { busy: true, own: null, failed: false, lines: [] } },
+    });
+    const said = box.emptyText(box.note([]));
+    expect(said).toBe("Reading what was sent to T1…");
+  });
+});
+
+describe("a machine's Services, before the list is read", () => {
+  it("counts none and does not say the machine hosts none", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/servicesview.js");
+    const SV = (globalThis as Any).__fvServices;
+    const was = { ...SV };
+    const said = (state: Any) => {
+      Object.assign(SV, { rows: [], err: "", loading: 0, ...state });
+      return draw(() =>
+        view.machineServices({}, t, { name: "t5-m" }, { spawn() {} }),
+      )
+        .map(([s]) => s)
+        .join(" | ");
+    };
+    try {
+      expect(said({ at: 0 })).not.toContain("| 0 |");
+      // A list kept from before stands while the new one is read, or after it failed.
+      for (const state of [{ at: 1 }, { at: Date.now(), err: "no answer" }]) {
+        const page = said({ ...state, rows: [{ name: "x", host: "other" }] });
+        expect(page).not.toContain("hosts no service");
+        expect(page).not.toContain("| 0 |");
+        expect(page).toContain("is not known");
+      }
+    } finally {
+      Object.assign(SV, was);
+    }
+  });
+});
+
+describe("Topology, when the live store cannot be reached", () => {
+  it("does not say there are no fleets", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/topologyview.js");
+    const S = (globalThis as Any).__fvTopology;
+    const was = { ...S };
+    Object.assign(S, {
+      at: Date.now(),
+      loading: 0,
+      fleets: [],
+      error: null,
+      down: true,
+    });
+    try {
+      const said = draw(() => view.topologyView({}, t, { spawn() {} }))
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).not.toContain("No fleets");
+      expect(said).not.toContain("0 agents working");
+      expect(said).toContain("is not known");
+    } finally {
+      Object.assign(S, was);
+    }
+  });
+});
+
+describe("the Agents card, before the agents are read", () => {
+  it("does not count 0 agents", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/agentsview.js");
+    const p = { slug: "t5-none", name: "t5-none", agents: [] };
+    const ws = { projects: [p], machines: [], navMark: (el: Any) => el };
+    // As in a window that does not know yet whether it has a live store.
+    const live = (globalThis as Any).__fvLive;
+    const pending = live.pending;
+    live.pending = true;
+    let said = "";
+    try {
+      said = draw(() => view.agentsSummary(ws, t, p))
+        .map(([s]) => s)
+        .join(" | ");
+    } finally {
+      live.pending = pending;
+    }
+    expect(said).not.toContain("Agents | 0");
+    expect(said).toContain("Agents (–)");
+  });
+});
+
+describe("Bugs, when a machine's list could not be read", () => {
+  it("states no nought and no 'no match' of what it lacks", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/bugsview.js");
+    const B = (globalThis as Any).__fvBugs;
+    const was = { ...B };
+    const bug = {
+      key: "local:B1",
+      id: "B1",
+      project: "x",
+      fleet: "local",
+      title: "A bug",
+      happens: "",
+      severity: "low",
+      state: "closed",
+      task: "T1",
+      task_status: "done",
+    };
+    Object.assign(B, {
+      at: Date.now(),
+      busy: false,
+      reading: false,
+      rows: [bug],
+      missing: [],
+      errors: ["pc: no answer"],
+      unsent: [],
+      waits: [],
+      late: [],
+      err: null,
+      project: null,
+      state: "open",
+    });
+    try {
+      const said = draw(() => view.bugsView({}, t, { spawn() {} }, () => {}))
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).toContain("Closed | 1"); // what was read is counted
+      expect(said).not.toContain("Open | 0");
+      expect(said).not.toContain("No bug matches");
+      expect(view.bugsHeader().sub).not.toContain("0 open");
+    } finally {
+      Object.assign(B, was);
+    }
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
@@ -527,6 +724,79 @@ describe("the check, reading a whole row in two boxes", () => {
     expect(await cut([start, line("check fails", 466, 617, 76)])).toContain(
       below,
     );
+  });
+});
+
+describe("the header, after its height was changed", () => {
+  /** A header on a set clock, drawn again each time it asks to be, as render does: by asking for its height. */
+  async function onAClock(takes: boolean) {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const bar = await import("../mods/fleet-view/toolbar.js");
+    const layoutOf = (px: number) =>
+      mock.setLayoutTree({ root: { id: "mp-header", size: { px } } });
+    layoutOf(40);
+    const real = Date.now;
+    let now = real();
+    Date.now = () => now;
+    const header = Object.create(bar.Header.prototype);
+    const timers: { at: number; run: (cx: Any) => void }[] = [];
+    const draws: number[] = [];
+    let px = 76;
+    const start = now;
+    const cx: Any = {
+      timer: {
+        after: (ms: number, run: (cx: Any) => void) =>
+          timers.push({ at: now + ms, run }),
+      },
+      notify: () => {
+        draws.push(now - start);
+        header.fit(cx, px);
+      },
+    };
+    /** Ask for `want`, then let every timer run. */
+    const ask = (want: number) => {
+      px = want;
+      now += 5000;
+      header.fit(cx, px);
+      for (let i = 0; timers.length > 0 && i < 50; i++) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers.shift() as (typeof timers)[number];
+        now = Math.max(now, next.at);
+        next.run(cx);
+        if (takes) layoutOf(px);
+      }
+      return { draws: draws.splice(0).length, waiting: timers.length };
+    };
+    const end = () => {
+      Date.now = real;
+      mock.setLayoutTree({});
+    };
+    return { ask, end, layoutOf, draws, start, at: () => now };
+  }
+
+  it("is drawn once more about a second after each change", async () => {
+    const c = await onAClock(true);
+    try {
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      expect(c.ask(76)).toEqual({ draws: 0, waiting: 0 });
+      expect(c.ask(40)).toEqual({ draws: 1, waiting: 0 });
+      // The layout went back to its file's height (another look was chosen): that is a change too.
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      c.layoutOf(40);
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+    } finally {
+      c.end();
+    }
+  });
+
+  it("is not drawn again and again where the height is never taken", async () => {
+    const c = await onAClock(false);
+    try {
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      expect(c.ask(76)).toEqual({ draws: 0, waiting: 0 });
+    } finally {
+      c.end();
+    }
   });
 });
 
@@ -576,5 +846,103 @@ describe("Activity, when it could not be read", () => {
     expect(await said("boom")).toBe(
       "Could not read the agents' activity: reading this computer's session logs failed.",
     );
+  });
+});
+
+// Message 0027: by the rule of mailbox.js, a nought or a "none" is said only of what was read.
+describe("the Board, when a newer one could not be read", () => {
+  it("keeps what was read, with no nought and no 'none yet', and says why", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/boardview.js");
+    const slug = "t5-board-old";
+    (globalThis as Any).__fvBoard.by[slug] = {
+      at: Date.now(),
+      busy: false,
+      err: "no answer",
+      board: {
+        counts: {
+          planets: 0,
+          readyPlanets: 0,
+          stations: 2,
+          readyStations: 1,
+          targets: 0,
+          doneTargets: 0,
+          lockedTargets: 0,
+          ships: 0,
+          readyShips: 0,
+        },
+        planets: [],
+      },
+    };
+    const said = draw(() =>
+      view.boardTab({ rcx: { notify() {} } }, t, { slug, fleet: "local" }),
+    ).map(([s]) => s);
+    expect(said).toContain("1/2"); // what was read stays
+    expect(said).not.toContain("0/0");
+    expect(said).not.toContain("0");
+    const all = said.join(" | ");
+    expect(all).not.toContain("0/0 ");
+    expect(all).not.toContain("in the plan yet");
+    expect(all).toContain("could not be read again: no answer");
+  });
+});
+
+describe("the status bar, when the projects could not be read", () => {
+  it("says the agents and the project are not known, never none or 0", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const s = await import("../mods/fleet-view/status.js");
+    const status = Object.assign(Object.create(s.Status.prototype), {
+      machines: [],
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    await status.readProjects(() => Promise.reject(new Error("no answer")));
+    const said = status.items(t).map((x: Any) => x.text);
+    expect(said).toContain("agents: not known");
+    expect(said.join(" | ")).not.toContain("0 agents");
+    expect(said.join(" | ")).not.toContain("0 waiting");
+  });
+});
+
+describe("Templates, before a read worked", () => {
+  const S = () => (globalThis as Any).__fvTemplates;
+  let was: Any;
+  afterEach(() => Object.assign(S(), was));
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/templatesview.js");
+    // @ts-expect-error plain JS module of the FleetView mod
+    (await import("../mods/fleet-view/builderview.js")).closeBuilder();
+    was = { ...S() };
+    const slug = view.templatesProject();
+    Object.assign(S(), {
+      slug,
+      first: slug,
+      listAt: Date.now(),
+      draft: null,
+      sel: null,
+      rows: [],
+      listErr: "",
+      projErr: "",
+      ...state,
+    });
+    return draw(() => view.templatesView({}, t, { spawn() {} }))
+      .map(([s]) => s)
+      .join(" | ");
+  };
+
+  it("gives no count of templates after a read that failed", async () => {
+    const said = await page({
+      slug: "t5-shop",
+      first: "t5-shop",
+      listErr: "no answer",
+    });
+    expect(said).not.toContain("0 templates");
+    expect(said).toContain("not known");
+  });
+
+  it("does not say there is no project when the projects could not be read", async () => {
+    const said = await page({ slug: null, first: null, projErr: "no answer" });
+    expect(said).not.toContain("There is no project");
+    expect(said).toContain("The projects could not be read");
   });
 });

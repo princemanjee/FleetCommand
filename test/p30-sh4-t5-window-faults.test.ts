@@ -649,8 +649,12 @@ describe("9. the status bar's words for who waits are true (P30.SS2.SH4.T5)", ()
 
 describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
   it("6.3: the explorer's count says reading until the lists can be a count", () => {
+    // The words are sideHead's since P30.SS2.SH3.T5, and p30-sh3-t5-reads.test.ts says them in each state.
     expect(src("sidebar.js")).toContain(
-      '(this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…"',
+      "read: Boolean(side.listsRead && side.listsCounted) && everyPageRead()",
+    );
+    expect(src("sidebar.js")).toContain(
+      "sideHead(group, sideState(this, sec))",
     );
     // Its own list, as it was read: the status bar's list being in does not make an older empty one a 0.
     expect(src("sidebar.js")).toContain("this.listsCounted = listsKnown();");
