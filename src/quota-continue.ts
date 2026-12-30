@@ -21,6 +21,7 @@ import {
   LABEL_TASK,
 } from "./dispatch.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { HeldError } from "./herdr/held.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -30,6 +31,7 @@ import { recordedSession } from "./session-preflight.ts";
 import { type ResumeResult, resumeExpiredShips } from "./shield.ts";
 import { hashScreen, taskIsDone } from "./stale.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -844,6 +846,17 @@ export async function resumeQuotaHolds(
         });
       } catch (e) {
         // Keep the hold so the next pass retries delivery.
+        // Held for its screen: the First Mate looks, told once for this hold (task P30.SS2.SH5.T19).
+        if (e instanceof HeldError)
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `quota-held-${hold.terminal}-${hold.held_at}`,
+            ts: nowIso,
+            spacedock: hold.spacedock,
+            actor: hold.task ?? hold.terminal,
+            state: "blocked",
+            line: `${hold.task ?? hold.terminal} was not woken after its usage limit's reset (${e.message}). Look at its terminal; choose nothing that upgrades or pays`,
+            reason: "supervisor-stuck",
+          });
         o.log?.(
           `quota resume ${hold.task ?? hold.terminal}: ${e instanceof Error ? e.message : String(e)}`,
         );

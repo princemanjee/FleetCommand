@@ -225,18 +225,62 @@ export interface HeldTerminal {
   usageLimitOver?: boolean;
 }
 
-/** A menu's first choice that is not about the limit: a question of its own, whatever limit text stands above it. */
-const OTHER_MENU =
-  /^[\s│]*(?:[❯›>●]\s*)?1\.\s+(?!.*\b(?:wait|limit|quota|upgrade)\b)\S/im;
+/** How far up the limit's menu is looked for, in filled lines. */
+const MENU_LINES = 20;
+const NUMBERED = /^[\s│]*([❯›>●]\s*)?(\d+)\.\s+\S/;
+const MARKED = /^[\s│]*[❯›>●]\s*[^\s│]/;
+/** A choice that can change a plan or cost money, or agrees to something. */
+const SPENDS =
+  /\b(?:upgrade|buy|purchase|pay|credit|extra|plan|switch|yes|allow)/i;
+/** The same as a bare choice, of a menu that shows its selection by colour alone. */
+const BARE_SPEND = /^[\s│]*(?:upgrade|buy|purchase|switch|add)\b/i;
+/** The harness's own input line, which is no menu: the one between rules, or Codex's composer. */
+const isInput = (above: string, line: string): boolean =>
+  /─{10,}/.test(above) || /Ask Codex to do anything/.test(line);
 
-/** Whether the screen is the usage limit's menu and nothing else that asks. */
-async function atLimitMenu(screen: string, t: HeldTerminal): Promise<boolean> {
-  if (t.usageLimitOver !== true || OTHER_MENU.test(screen)) return false;
+type Detect = (line: string) => unknown;
+
+/**
+ * Whether Enter on this screen could do anything but wait. With a menu, the choice it would take (the marked one, else
+ * choice 1 of the last menu) has to say wait or stop and nothing of `SPENDS`; with none, there is nothing to take.
+ */
+function enterMaySpend(screen: string, isNotice: Detect): boolean {
+  const lines = screen
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "")
+    .slice(-MENU_LINES);
+  const notice = lines.findIndex((l) => isNotice(l) !== null);
+  const first = lines.reduce(
+    (at, l, i) => (NUMBERED.exec(l)?.[2] === "1" ? i : at),
+    -1,
+  );
+  const menu =
+    first < 0 ? [] : lines.slice(first).filter((l) => NUMBERED.test(l));
+  // Marks above the notice with no number are what was typed earlier, unless they name a spending choice.
+  const marked = lines.filter(
+    (l, i) =>
+      MARKED.test(l) &&
+      (NUMBERED.test(l) ||
+        SPENDS.test(l) ||
+        (notice >= 0 && i > notice && !isInput(lines[i - 1] ?? "", l))),
+  );
+  const taken =
+    marked.length > 0 ? marked : menu.length > 0 ? [menu[0] as string] : [];
+  if (taken.length === 0) return lines.some((l) => BARE_SPEND.test(l));
+  return taken.some((l) => !/\b(?:wait|stop)\b/i.test(l) || SPENDS.test(l));
+}
+
+/** What the reset's line meets: the limit's text with nothing Enter could spend on, or a doubt. */
+async function atLimit(
+  screen: string,
+  t: HeldTerminal,
+): Promise<"clear" | "doubt" | "no limit"> {
   // Imported here: that module types through the send that asks this one.
   const { detectUsageLimit } = await import("../quota-continue.ts");
-  return (
-    detectUsageLimit(screen, { shipClass: t.labels?.["fleet.class"] }) !== null
-  );
+  const shipClass = t.labels?.["fleet.class"];
+  const detect = (text: string) => detectUsageLimit(text, { shipClass });
+  if (enterMaySpend(screen, detect)) return "doubt";
+  return detect(screen) === null ? "no limit" : "clear";
 }
 
 /** Why nothing of FleetCommand's own may be typed into this terminal now; undefined when it may. */
@@ -257,14 +301,20 @@ export async function heldAt(
   const prompt = promptOn(screen);
   if (prompt !== undefined) return { why: "permission", said: prompt };
   // The core's word that it waits for a person holds whatever the screen says: a menu of its own reads like none.
-  if (t.status?.state === "blocked" && !(await atLimitMenu(screen, t))) {
+  // Blocked or not: Enter at a menu that could upgrade or pay is never pressed.
+  const limit =
+    t.usageLimitOver === true ? await atLimit(screen, t) : undefined;
+  if (
+    limit === "doubt" ||
+    (t.status?.state === "blocked" && limit !== "clear")
+  ) {
     const tail = screen
       .split(/\r?\n/)
       .filter((l) => l.trim() !== "")
       .slice(-12);
     return {
       why: "permission",
-      said: tail.join(" ").replace(/\s+/g, " ") || (t.status.msg ?? "blocked"),
+      said: tail.join(" ").replace(/\s+/g, " ") || (t.status?.msg ?? "blocked"),
     };
   }
   if (screen.trim() === "") return { why: "unreadable", said: "" };
