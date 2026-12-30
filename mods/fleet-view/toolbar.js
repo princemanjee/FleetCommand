@@ -9,7 +9,7 @@ import {
   crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
-  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow } from "./lib.js";
+  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow, sharedRead } from "./lib.js";
 import { openForm } from "./form.js";
 import { followFirstMate } from "./activityview.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
@@ -379,6 +379,8 @@ export function brandFit({ w, dots, zoom = 1 }) {
 // every crumb giving way a little. Under it the first crumb (the section, which the activity bar also marks) is left
 // out, so the name and the tab are whole. A terminal's trail is short and keeps its "Terminals".
 export const CRUMBS_NARROW = 1000;
+/** The Machines page's title: no "0 machines" before they are read (task P30.SS2.SH3.T5). */
+export const machinesTitle = (n, read) => (n || read ? `${n} machine${n === 1 ? "" : "s"}` : "Machines not read yet");
 export const crumbsShown = (items, w) => (items.length >= 3 && Number.isFinite(w) && w > 0 && w < CRUMBS_NARROW ? items.slice(1) : items);
 export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
 // Task P30.SS2.SH4.T8: the full chat leaves the page a few pixels, and its button slides it there and back. The header chose
@@ -416,6 +418,7 @@ export class Header {
       const v = view();
       this.project = v.kind === "project" ? await loadProject(v.slug) : this.project;
       this.machines = await loadMachines();
+      this.machinesRead = true;
       cx.notify();
     }), 4000, "header");
   }
@@ -652,7 +655,7 @@ export class Header {
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
-    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, ((n) => `${n} machine${n === 1 ? "" : "s"}`)(machinesNow(this.machines).length));
+    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, machinesTitle(machinesNow(this.machines).length, this.machinesRead && sharedRead()));
     if (v.kind === "services") return this.frame(t, crumbs([["Machines", reveal("vms")], "Services"]), null, seg, "Which machine hosts which service");
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "limits") return this.frame(t, crumbs([["Agents", reveal("agents")], "Limits"]), null, seg, "How many agents run at once, and for how long a limit is lifted");

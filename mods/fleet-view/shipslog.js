@@ -283,12 +283,16 @@ const freshState = () => ({
   loading: false,
   at: 0,
   failed: null,
+  projectsFailed: false,
   sending: false,
 });
 const S = freshState();
 const now = () => Date.now();
 const firstLine = (s) => String(s ?? "").split(/\r?\n/)[0].trim();
 const safeId = (s) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+// A nought or a "none" is said only of a read that worked (the rule of mailbox.js, task P30.SS2.SH3.T5).
+const whole = () => S.readWhole !== false && !S.errors.length && !S.failed && !S.projectsFailed;
+const counted = (n) => (n || whole() ? String(n) : "–");
 
 // Tests: reset screen state and cached --all capability between runs.
 export function resetShipsLogState() {
@@ -435,7 +439,7 @@ async function readLog() {
   const fleetSel = selectedFleet();
   const [choices, rawProjects] = await Promise.all([
     loadFleetChoices().catch(() => fleetChoicesNow()),
-    listProjects().catch(() => []),
+    listProjects().then((l) => ((S.projectsFailed = false), l), () => ((S.projectsFailed = true), [])),
   ]);
   const projects = arr(rawProjects)
     .filter((x) => x && !x.loose && x.path && !x.missing)
@@ -617,9 +621,9 @@ function spacedockPicker(t) {
   const item = (key, label, n, on, go) => h_flex().id(`mp-sl-sd-${safeId(key)}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
     .text_size(T.text.sm).hover((s) => s.bg(t.hover)).on_click(go)
     .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(label))
-    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(n)))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(counted(n)))
     .child(on ? iconEl("check", t.accent, 12) : div().w(12));
-  const currentLabel = S.pickedSd ? spacedockTitle(S.pickedSd) : `All spacedocks (${docks.length})`;
+  const currentLabel = S.pickedSd ? spacedockTitle(S.pickedSd) : `All spacedocks (${counted(docks.length)})`;
   return Popover.new("mp-sl-sd-pop").anchor("top_left").open(S.sdMenu)
     .on_open_change((o, cx) => { S.sdMenu = o; popFocus(o, "sl-sd-menu"); cx.notify(); })
     .trigger(h_flex().id("mp-sl-sd-t").flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -662,7 +666,7 @@ function treeColumn(t) {
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(title))
           .child(div().truncate().text_size(T.text.xs).text_color(RANK_COLOR[r.rank] ?? t.dim).child(r.label)))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count)));
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(counted(r.count)));
     }))));
 }
 
@@ -737,7 +741,7 @@ function conversationColumn(t, cx, own) {
     .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
       .child(div().truncate().text_size(T.text.sm).font_semibold().child(heading))
       .child(div().flex_1())
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}, newest first`)))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${counted(lines.length)} line${lines.length === 1 ? "" : "s"}, newest first`)))
     .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_b_1().border_color(t.border)
       .child(replyTo(t, replyLabel))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
@@ -750,7 +754,7 @@ function conversationColumn(t, cx, own) {
         .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
-      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at && S.readWhole !== false ? "Nobody has spoken here yet." : "Loading…")))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", !S.at || S.readWhole === false ? "Loading…" : whole() ? "Nobody has spoken here yet." : "What was said is not known: the last read did not work.")))
       .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
 
@@ -774,7 +778,7 @@ export function shipslogView(ws, t, cx) {
       .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(WARN).whitespace_normal().child(`Could not read every fleet: ${S.errors.join(" · ")}`))
     : null;
   if (!S.sd && S.at && !S.failed && !S.log.entries.length)
-    return card(t, "mp-sl").child(scopeBar).when(Boolean(warnBar), (el) => el.child(warnBar)).child(emptyLine(t, "mp-sl-none", "No spacedock to read a log from."));
+    return card(t, "mp-sl").child(scopeBar).when(Boolean(warnBar), (el) => el.child(warnBar)).child(emptyLine(t, "mp-sl-none", whole() ? "No spacedock to read a log from." : "Which spacedocks there are is not known: the last read did not work."));
   if (S.failed && !S.log.entries.length)
     return card(t, "mp-sl").child(scopeBar).child(emptyLine(t, "mp-sl-fail", `The log could not be read: ${S.failed}`));
   if (!S.at) return card(t, "mp-sl").child(skeleton(t, 6));

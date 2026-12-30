@@ -14,7 +14,7 @@ export async function loadClips(real = false) {
   if (demo() && !real) return { text: null, items: DEMO_CLIPS };
   await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
-  try { return { text, items: text ? JSON.parse(text.replace(/^﻿/, "")).items ?? [] : [] }; } catch { return { text, items: [] }; }
+  try { return { text, items: text ? JSON.parse(text.replace(/^﻿/, "")).items ?? [] : [] }; } catch { return { text, items: Object.assign([], { unread: true }) }; }
 }
 
 // Read-modify-write with the snapshot check writeTextFile gives us.
@@ -75,7 +75,9 @@ export function clipboardView(ws, t, openForm) {
             : iconButton(t, rmId, "x", (_e, cx) => { ws.confirm = rmId; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rmId) { ws.confirm = null; cx.notify(); } }); }, "Delete"))));
   };
   return v_flex().gap(T.sp.xl)
-    .when(items.length === 0, (el) => el.child(emptyLine(t, "mp-clip-new", "Nothing saved yet.", ["New snippet", () => openForm("snippet", {})])))
+    // "Nothing saved" only of a file that was read (task P30.SS2.SH3.T5).
+    .when(!ws.clips || Boolean(items.unread), (el) => el.child(emptyLine(t, "mp-clip-unread", ws.clips ? "The clipboard file could not be read." : "Reading the clipboard…")))
+    .when(Boolean(ws.clips) && !items.unread && items.length === 0, (el) => el.child(emptyLine(t, "mp-clip-new", "Nothing saved yet.", ["New snippet", () => openForm("snippet", {})])))
     .when(items.length > 0 && shown.length === 0, (el) => el.child(emptyLine(t, "mp-clip-none", "No matches.")))
     // Keyboard (workspace.js navMark): Enter copies, E edits, P pins.
     .when(shown.length > 0, (el) => el.child(grid("mp-clip-grid", shown.map((c) => ws.navMark(cardFor(c), {
