@@ -113,13 +113,16 @@ describe("Decisions: no red alert for a question on a finished Task", () => {
 describe("the Task panel: Merge on a done Task only while something is left to merge", () => {
   // `ahead`: the commits `berth diff` says the default branch does not have; null: the read fails.
   const panel = (status: string, ahead: number | null) => {
+    const reads: string[][] = [];
     setExecHandler(
-      async (_c, args = []) =>
-        !args.includes("diff")
-          ? { code: 0, stdout: "{}", stderr: "" }
-          : ahead === null
-            ? { code: 1, stdout: "", stderr: "no" }
-            : { code: 0, stdout: JSON.stringify({ ahead }), stderr: "" },
+      async (_c, args = []) => {
+        if (!args.includes("diff"))
+          return { code: 0, stdout: "{}", stderr: "" };
+        reads.push(args);
+        return ahead === null
+          ? { code: 1, stdout: "", stderr: "no" }
+          : { code: 0, stdout: JSON.stringify({ ahead }), stderr: "" };
+      },
       { raw: true },
     );
     setHomes({ home: "/Users/someone" });
@@ -148,8 +151,46 @@ describe("the Task panel: Merge on a done Task only while something is left to m
       await Bun.sleep(20); // the branch is read
       return byId(draw(), "mp-tp-merge");
     };
-    return { host, draw, merge };
+    return { host, draw, merge, task, reads };
   };
+
+  it("two minutes open: one read, of the count alone", async () => {
+    const p = panel("done", 2);
+    const real = Date.now;
+    let now = real();
+    Date.now = () => now;
+    try {
+      for (let s = 0; s <= 120; s += 3) {
+        p.draw();
+        await Bun.sleep(1);
+        now += 3000;
+        lib.resetReads(); // no kept answer hides a second read
+      }
+    } finally {
+      Date.now = real;
+    }
+    expect(p.reads.length).toBe(1);
+    // Narrowed to a path no file has: the answer holds the count and no diff text.
+    expect(p.reads[0]).toContain("--file");
+  });
+
+  it("read again after the branch or the status changed", async () => {
+    const p = panel("done", 2);
+    const look = async () => {
+      lib.resetReads();
+      await p.merge();
+    };
+    await look();
+    Object.assign(p.task.worktree, { head: "abc1234" });
+    await look();
+    expect(p.reads.length).toBe(2);
+    p.task.status = "review";
+    await look();
+    expect(p.reads.length).toBe(2);
+    p.task.status = "done";
+    await look();
+    expect(p.reads.length).toBe(3);
+  });
 
   it("done, the default branch lacks nothing of it: no button", async () => {
     const p = panel("done", 0);
