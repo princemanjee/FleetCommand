@@ -1120,7 +1120,8 @@ export async function inboxPass(
   } catch (e) {
     // The core typed nothing because the agent had just started to work: the message is unread as before. Any other
     // failure leaves it open whether it was typed, so the claim stays.
-    if ((e as { kind?: unknown }).kind !== "status_mismatch") throw e;
+    const kind = (e as { kind?: unknown }).kind;
+    if (kind !== "status_mismatch" && kind !== "held_back") throw e;
     unlinkSync(claimPath(root, task, next.num, o));
     return { delivered, completed };
   }
@@ -1415,7 +1416,15 @@ export async function nowInbox(
       `message ${formatNumber(num)} was delivered by the watcher meanwhile`,
     );
   const head = parseMessageHeader(readFileSync(m.file, "utf8"));
-  await terminal.send(messageForAgent(task, m.num, m.line, head.from));
+  try {
+    await terminal.send(messageForAgent(task, m.num, m.line, head.from));
+  } catch (e) {
+    if ((e as { kind?: unknown }).kind !== "held_back") throw e;
+    unlinkSync(claimPath(root, task, m.num, o));
+    throw new InboxError(
+      `${(e as Error).message}; message ${formatNumber(num)} stays accepted`,
+    );
+  }
   await recordReceipt(
     root,
     INBOX_DELIVERED,
@@ -1506,6 +1515,10 @@ function missingWords(task: string, address: string): string {
   return `the agent for ${task} stopped responding (${address} holds only a shell)`;
 }
 
+/** Whose words the typed text of a message are, for the send's check (src/herdr/held.ts). */
+export const typedFor = (text: string): "program" | "person" =>
+  /^Message \d+ from the (?:admiral|owner):/i.test(text) ? "person" : "program";
+
 /** The text typed into an agent for message `num`: the message itself and how to clear it. */
 export function messageForAgent(
   task: string,
@@ -1585,7 +1598,10 @@ export async function tellAgent(
       task,
       agent,
       async (address, text, guard) => {
-        await ops.send(address, text, guard ? { if: "idle" } : {});
+        await ops.send(address, text, {
+          ...(guard ? { if: "idle" as const } : {}),
+          guard: typedFor(text),
+        });
       },
       newInboxTracker(),
       {
@@ -1675,7 +1691,7 @@ export async function nowViaCore(
         idle: state === "idle" || behindShell || stopped,
         interrupt: () => ops.interrupt(agent.address, 10),
         send: async (text) => {
-          await ops.send(agent.address, text);
+          await ops.send(agent.address, text, { guard: typedFor(text) });
         },
       },
       opts,

@@ -80,6 +80,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
+import { HeldError, heldAt } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { holdTask } from "./hold.ts";
@@ -93,7 +94,7 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
-import { ACK_KIND, ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { ACK_KIND, ADMIRAL, SAY_KIND, say } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { countedPriority, pickOrder, priorityRank } from "./plan-order.ts";
@@ -262,6 +263,7 @@ export type SupervisorActionKind =
   | "stuck_saved"
   | "stuck_ended"
   | "stuck_decision"
+  | "held_back"
   | "lease_nudge"
   | "lease_released"
   | "restart"
@@ -374,6 +376,8 @@ export interface SupervisorRuntime {
   chatPending: Map<string, PendingChatTarget>;
   /** What the log was last told about why a line waits, by the same key. */
   chatWaitSaid: Map<string, string>;
+  /** Since when each agent's screen could not be read (task P30.SS2.SH5.T19). */
+  blankSince: Map<string, number>;
   /** The fleet home whose kept chat nudges were read into this runtime, and the text last written there. */
   chatOf?: string;
   chatText?: string;
@@ -528,6 +532,7 @@ export function createSupervisorRuntime(
     chatSeenCount: new Map(),
     chatPending: new Map(),
     chatWaitSaid: new Map(),
+    blankSince: new Map(),
     actions: [],
     status: {},
   };
@@ -1049,10 +1054,13 @@ function findOrchestratorTerminal(
   );
 }
 
-function sendNudgeOptions(t: Terminal): { if?: "idle" } {
+function sendNudgeOptions(t: Terminal): { if?: "idle"; guard: "program" } {
   // Only guard with `if: "idle"` when the core's raw status word is "idle" (a harness in
   // "done" is also idle to agentState(), while herdr-core's `if: "idle"` matches "idle").
-  return t.status?.state === "idle" ? { if: "idle" } : {};
+  return {
+    ...(t.status?.state === "idle" ? { if: "idle" as const } : {}),
+    guard: "program",
+  };
 }
 
 function pushAction(
@@ -1184,6 +1192,153 @@ function findHumanAsk(
     return { id: r.id, to, text };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Agents nothing may be typed into are put before the owner (task P30.SS2.SH5.T19). The send itself holds the lines
+// (src/herdr/held.ts); this look says so, for every path, once for what the screen or the session file says.
+
+export const SUPERVISOR_HELD_KIND = "supervisor.held_back";
+/** How long a screen may be unreadable before the First Mate is woken. */
+export const BLANK_WAKE_MS = 10 * 60 * 1000;
+
+/** The Task the agent works on, else the one its latest record names, in one of the fleet's spacedocks. */
+function taskFor(
+  docks: ReturnType<typeof listSpacedocks>,
+  t: Terminal,
+  agent: string,
+): { dock: (typeof docks)[number]; task: string | undefined } | undefined {
+  const own = docks.find((d) => d.name === terminalSpacedock(t));
+  const task = t.labels?.[LABEL_TASK];
+  if (own !== undefined && task !== undefined) return { dock: own, task };
+  // A lead works on no Task of its own: one its records name is another agent's, and a question there blocks it.
+  const role = t.labels?.[LABEL_ROLE];
+  const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
+  for (const dock of lead ? [] : own === undefined ? docks : [own]) {
+    const last = [...readLedger(ledgerPath(dock.path)).records]
+      .reverse()
+      .find((r) => r.actor === agent && typeof r.data?.task === "string");
+    if (last !== undefined) return { dock, task: String(last.data?.task) };
+  }
+  const dock = own ?? docks[0];
+  return dock === undefined ? undefined : { dock, task: undefined };
+}
+
+async function tellOwnerOfHeld(
+  client: Pick<HcClient, "call">,
+  runtime: SupervisorRuntime,
+  terminals: readonly Terminal[],
+  o: {
+    fleetHome: string;
+    now: number;
+    wakes: WakeQueuePaths;
+    emit: (action: SupervisorAction) => void;
+    log: Log;
+  },
+): Promise<void> {
+  const isoNow = new Date(o.now).toISOString();
+  const docks = listSpacedocks({ fleetHome: o.fleetHome }).filter(
+    (d) => d.exists && d.status !== "paused",
+  );
+  for (const t of terminals) {
+    const role = t.labels?.[LABEL_ROLE];
+    const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
+    if (!lead && !isSupervisedTerminal(t)) continue;
+    if (t.state === "finished" || agentState(t) === "working") continue;
+    const agent = lead ? (role as string) : terminalAgentName(t);
+    const at = taskFor(docks, t, agent);
+    if (at === undefined) continue;
+    const { dock, task } = at;
+    const key = `${dock.name}/${agent}`;
+    const held = await heldAt(client, t);
+    if (held?.why !== "unreadable") runtime.blankSince.delete(key);
+    if (held === undefined) continue;
+    if (held.why === "unreadable") {
+      const since = runtime.blankSince.get(key) ?? o.now;
+      runtime.blankSince.set(key, since);
+      if (o.now - since > BLANK_WAKE_MS)
+        enqueueWake(o.wakes, {
+          id: `supervisor-blank-${dock.name}-${agent}-${since}`,
+          ts: isoNow,
+          spacedock: dock.name,
+          actor: agent,
+          state: "blocked",
+          line: `the screen of ${agent} has not been readable for over 10 minutes, so nothing is typed to it`,
+          reason: "supervisor-stuck",
+        });
+      continue;
+    }
+    const mark = createHash("sha256")
+      .update(held.said.replace(/\s+/g, ""))
+      .digest("hex")
+      .slice(0, 16);
+    const source = `held-back:${agent}:${t.address}:${mark}`;
+    const records = readLedger(ledgerPath(dock.path)).records;
+    if (
+      records.some(
+        (r) => r.kind === SUPERVISOR_HELD_KIND && r.data?.source === source,
+      )
+    )
+      continue;
+    const on = task === undefined ? "" : ` on ${task}`;
+    const line =
+      held.why === "refused"
+        ? `The safety check refused the last step of ${agent}${on}, so nothing is typed to it automatically.`
+        : `${agent}${on} waits at a permission prompt or a question, so nothing is typed to it.`;
+    const said = clip(withoutSecrets(held.said), 200);
+    try {
+      let asked = false;
+      if (task !== undefined)
+        try {
+          await holdTask(dock.path, {
+            origin: task,
+            prompt: line,
+            options: [
+              "I will look at its terminal and tell it what to do",
+              "Leave it waiting",
+            ],
+            reasons: `A typed line would look like your own words and could be taken as leave to go on. It says: ${said}`,
+            noAuto: true,
+            source,
+            reuse: (p) => p.items.find((i) => i.hold?.source === source),
+          });
+          asked = true;
+        } catch {
+          // No Task that can be held (done, or itself a question): the chat line below says it.
+        }
+      if (!asked)
+        await say(
+          dock.path,
+          "supervisor",
+          ADMIRAL,
+          `${line} It says: ${said}`,
+          {
+            mirrorDir: spacedockMirrorDir(dock.path, {
+              fleetHome: o.fleetHome,
+            }),
+          },
+        );
+      o.emit({
+        ts: isoNow,
+        spacedock: dock.name,
+        agent,
+        ...(task === undefined ? {} : { task }),
+        kind: "held_back",
+        detail: line,
+      });
+      await recordSupervisorLedger(
+        dock.path,
+        SUPERVISOR_HELD_KIND,
+        agent,
+        { why: held.why, terminal: t.address, source, line },
+        o.fleetHome,
+      );
+    } catch (e) {
+      o.log?.(
+        `held back ${key}: the owner could not be told: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1845,7 +2000,7 @@ export async function runSupervisorPass(
           const mins = Math.max(1, Math.round(quiet / 60_000));
           const msg = `${ASK_WORDS} for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
           try {
-            await ops.send(live.address, msg);
+            await ops.send(live.address, msg, { guard: "program" });
             const act: SupervisorAction = {
               ts: isoNow,
               spacedock: dock.name,
@@ -2583,6 +2738,14 @@ export async function runSupervisorPass(
     }
   }
 
+  await tellOwnerOfHeld(client, runtime, ownTerminals, {
+    fleetHome,
+    now,
+    wakes,
+    emit,
+    log: o.log,
+  });
+
   keep();
   writeSupervisorState(paths, {
     updated: isoNow,
@@ -2673,11 +2836,10 @@ export async function flushOwnerNudges(
         findLiveTerminal(terminals, dock.name, m.task);
       if (live !== undefined && agentState(live) === "idle") {
         try {
-          await ops.send(
-            live.address,
-            `Task update from admiral: ${m.text}`,
-            sendNudgeOptions(live),
-          );
+          await ops.send(live.address, `Task update from admiral: ${m.text}`, {
+            ...sendNudgeOptions(live),
+            guard: "person",
+          });
           const act: SupervisorAction = {
             ts: isoNow,
             spacedock: dock.name,
@@ -2700,8 +2862,17 @@ export async function flushOwnerNudges(
             },
             fleetHome,
           );
-        } catch {
-          // terminal busy or gone
+        } catch (e) {
+          // terminal busy or gone; held words wait for a later look, unless newer ones are queued already
+          if (e instanceof HeldError)
+            await withLedgerLock(file, {}, () => {
+              const q = JSON.parse(readFileSync(file, "utf8")) as Record<
+                string,
+                OwnerNudgeEntry
+              >;
+              q[m.task] ??= m;
+              writeAtomic(file, `${JSON.stringify(q, null, 2)}\n`);
+            });
         }
       }
     }
@@ -2734,6 +2905,8 @@ interface PendingChatTarget {
   direct?: string[];
   /** Why the team messages in `text` are for this agent. */
   team?: "mention" | "lead";
+  /** A person wrote one of the messages waiting (task P30.SS2.SH5.T19). */
+  person?: boolean;
   /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
@@ -2783,6 +2956,7 @@ function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
     team: team === "mention" || team === "lead" ? team : undefined,
     id: typeof id === "string" ? id : undefined,
     ts: typeof ts === "string" ? ts : undefined,
+    person: t.person === true,
   };
 }
 
@@ -2907,6 +3081,8 @@ function collectPendingChatTargets(
         ts: string;
       }
     >();
+    // Whom a person wrote to in this look.
+    const people = new Set<string>();
     // A team message goes behind the ones of the same look that are not handed over yet.
     const told = (n: string, text: string) => [
       ...(who.get(n)?.text ?? []),
@@ -2924,6 +3100,7 @@ function collectPendingChatTargets(
       // A proof window's line on a real project wakes nobody (task P30.SS1.SH1.T21).
       if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
+        if (isHumanSender(from)) people.add(to);
         if (to !== from && !isHumanSender(to))
           who.set(to, {
             why: "direct",
@@ -2936,6 +3113,9 @@ function collectPendingChatTargets(
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
+      if (isHumanSender(from))
+        for (const n of ms.length === 0 ? [teamAnswerer(lead)] : ms)
+          people.add(n);
       for (const n of ms)
         who.set(n, {
           why: "mention",
@@ -2975,6 +3155,7 @@ function collectPendingChatTargets(
         direct: [...(had?.direct ?? []), ...(w.direct ?? [])],
         team: w.team ?? had?.team,
         since: had?.since ?? now,
+        person: had?.person === true || people.has(agent),
         id: w.id,
         ts: w.ts,
       });
@@ -3156,10 +3337,13 @@ export async function scanChatNudges(
       const line = chatNudgeText(target);
       let detail: string;
       try {
-        await ops.send(live.address, line);
+        await ops.send(live.address, line, {
+          guard: target.person ? "person" : "program",
+        });
         detail = `typed to ${target.agent} (${target.why} message; it is busy)`;
       } catch (e) {
-        if (target.id === undefined) {
+        // Held is no failed type: the line stays here, not on the wake queue.
+        if (e instanceof HeldError || target.id === undefined) {
           waits(key, target, failed(e)); // no record id to name a wake by: retried next scan
           continue;
         }
@@ -3190,11 +3374,10 @@ export async function scanChatNudges(
     if (agentState(live) !== "idle") continue;
     runtime.chatNudgedAt.set(key, now);
     try {
-      await ops.send(
-        live.address,
-        chatNudgeText(target),
-        sendNudgeOptions(live),
-      );
+      await ops.send(live.address, chatNudgeText(target), {
+        ...sendNudgeOptions(live),
+        guard: target.person ? "person" : "program",
+      });
       runtime.chatPending.delete(key);
       // Kept at once: a watcher that ends now does not type the line again.
       keep();

@@ -21,7 +21,7 @@ import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { readState, stateText } from "./readstate.js";
-import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
+import { waitingInputs, markOf, inputState, onInputs, RETRYING } from "./ownerkeep.js";
 import { noSecondMachine } from "./ownerinputs.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -277,6 +277,62 @@ export const autoAnswer = (a) => /^((Approved|Accepted) automatically\b|auto-app
 // A level below them that held the question is named (task P28.SS5.SH1.T1).
 export const decidedBy = (a) => (a?.by === "first-mate" && a.with && !["owner", "orchestrator"].includes(a.with) ? `Decided by ${holderName(a)}` : a?.by === "first-mate" ? "Decided by the First Mate" : a?.by === "fleet-admiral" ? "Decided by the Fleet Admiral" : "Decided");
 
+// Task P30.SS2.SH5.T20: what the row of a question says while its answer has not been delivered. On 30 Dec the owner
+// answered three times and saw only the question open again. `err` is the line the send failed with (ownerkeep.js).
+// A machine that is slow or away is not a refusal. { waits, title, why, kept, next }
+const REFUSED = /\brefused:/i;
+const AWAY = /herdr-core does not answer|is not reachable|did not answer|timed out|took longer than|execs are running already|live store is not answering|whether this machine uses the live store|connection (refused|reset|closed)|unreachable|cannot reach|^Not confirmed:/i;
+// The program's words for a window that carries an agent's identity (src/hold.ts answerRights, src/agent-guard.ts).
+const AGENT_WINDOW = /agent's terminal|First Mate's terminal|agent's isolated copy|refused: an agent \(|which only the owner answers/i;
+export function answerNotice(err, fleet) {
+  const e = String(err ?? "").trim();
+  const where = isLocalFleet(fleet) ? "this computer" : fleetLabel(fleet);
+  const kept = "It is kept on this computer and sent again until it is delivered.";
+  if ((!REFUSED.test(e) && AWAY.test(e)) || /herdr-core does not answer/i.test(e))
+    return { waits: true, title: `Your answer waits for ${where}`, why: `${where[0].toUpperCase()}${where.slice(1)} is slow or away and has not taken it yet.`, kept, next: "Nothing to do: it goes by itself once that machine answers." };
+  const title = "Your answer was not accepted";
+  if (AGENT_WINDOW.test(e))
+    return { waits: false, title, why: "This window was started from an agent's terminal, so the program counts your answer as that agent's.", kept, next: "Close this window and open FleetCommand from your own terminal or its app icon." };
+  const holder = /is held by (.+?), and/.exec(e)?.[1];
+  if (holder)
+    return { waits: false, title, why: `${holder[0].toUpperCase()}${holder.slice(1)} holds this question now, and only that level answers it.`, kept, next: "Nothing to do: it goes once the question reaches you." };
+  const said = e.replace(/^fleetctl [a-z -]+: /, "").replace(/^refused: /, "").split(/;|\. /)[0].replace(/[.\s]+$/, "");
+  return { waits: false, title, why: `The program said: ${said || "no reason"}.`, kept, next: "Press Decide to answer another way, or write your answer in words." };
+}
+// The newest answer kept for this question that failed and is not delivered; null when there is none.
+function noticeFor(keys, project, fleet) {
+  const s = waitingInputs((x) => x.kind === "decision" && keys.includes(String(x.where)) && (!x.project || x.project === project) && fleetName(x.fleet) === fleetName(fleet))
+    .filter((x) => !x.delivered && x.err).pop();
+  return s ? answerNotice(s.err, fleet) : null;
+}
+const noticeBox = (rid, n, sel) => {
+  const color = n.waits ? INFO : BAD;
+  return v_flex().id(`mp-dec-notice-${rid}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.panel).bg(`${color}22`).border_1().border_color(color)
+    .child(sel("notice", n.title, { color, weight: 600 }))
+    .child(sel("notice-why", `${n.why} ${n.kept} ${n.next}`));
+};
+
+// A machine that is away may have its rows dropped from the page (no live store to keep them). An answer that waits for
+// it still gets a row, from what was kept with the answer: else the page read "Nothing waits on you".
+function unlistedAnswers(groups) {
+  const listed = (x) => {
+    const w = String(x.where), f = fleetName(x.fleet);
+    return (G.raw ?? []).some((r) => (r.items ?? []).some((m) => fleetName(m.fleet ?? r.fleet) === f && (String(m.key) === w || m.links?.includes(w)) && (!x.project || (m.project ?? r.project) === x.project)))
+      || groups.some((g) => g.plan.some((it) => String(it.x.id) === w));
+  };
+  const by = new Map();
+  for (const s of waitingInputs((x) => x.kind === "decision")) if (!s.delivered && s.err && !listed(s.input)) by.set(`${fleetName(s.input.fleet)}|${s.input.project}|${s.input.where}`, s);
+  return [...by.values()];
+}
+const unlistedCard = (t, rows) => card(t, "mp-dec-unlisted").children(rows.map((s, i) => {
+  const x = s.input;
+  const sel = (part, text, look = {}) => selectable(t, `mp-sel-unlisted-${i}-${part}`, text, look);
+  return v_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.xs)
+    .child(sel("title", String(x.title ?? x.where), { size: T.text.base, weight: 500 }))
+    .child(sel("where", `${x.project ?? x.where} · ${fleetLabel(x.fleet)} · your answer: ${x.choice ?? x.text}`, { color: t.muted }))
+    .child(noticeBox(`unlisted-${i}`, answerNotice(s.err, x.fleet), sel));
+}));
+
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
 // Suggested options by decision (fleet, root and id): {options, at}, options null when no model answered. They come
@@ -294,6 +350,12 @@ G.done ??= new Map();
 // the groups it built are kept until one of those changes (builtFor).
 G.ver ??= 0;
 const changed = () => { G.ver++; };
+// An input that fails or lands changes only ownerkeep's memory: this makes the page draw its rows again.
+G.offInputs?.();
+G.offInputs = onInputs(() => {
+  const failed = waitingInputs((x) => x.kind === "decision").filter((x) => !x.delivered && x.err).map((x) => `${x.input.id} ${x.err}`).join("\n");
+  try { if ((shared("mp.decNotice") ?? "") !== failed) setShared("mp.decNotice", failed); } catch {}
+});
 export const DONE_MS = 10 * 60 * 1000;
 const doneAnswer = (fleet, path, id) => {
   const e = G.done.get(sugKey(fleet, path, id));
@@ -1114,7 +1176,8 @@ export async function saveDecision(given, choice, text, input = null) {
   // Shown decided now, before fleetctl has written it down (that takes about two seconds here): on 23 Dec the owner saw his
   // answer nowhere and gave it again two minutes later (task P30.SS1.SH1.T13, message 30). An answer that then fails is
   // taken back, and the dialog or a notice says why.
-  const keys = markDone(fleet, [path, d.path ?? ""], id, said);
+  // An answer sent again after it failed is not shown decided meanwhile: its row keeps saying why it waits.
+  const keys = input && inputState(input)?.err ? [] : markDone(fleet, [path, d.path ?? ""], id, said);
   let err = "The answer was not recorded.";
   try {
     decStep(id, `fleetctl answer on ${fleet}`);
@@ -1349,6 +1412,7 @@ export function decisionPage(lists, page = 0, size = DEC_PAGE) {
 }
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
+  shared("mp.decNotice"); // read, so a change of it draws the page again
   syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   if ((!G.at && !G.busy) || G.sel !== sel) afterDraw(cx, async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
@@ -1392,7 +1456,9 @@ export function decisionsView(ws, t, cx, openForm) {
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
   const alarm = unsyncedBanner(t) ?? waitingAnswersBanner(t);
-  const bar = offlineNote || note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)) : bar0;
+  const orphans = G.tab === "prompts" ? [] : unlistedAnswers(groups);
+  const lost = orphans.length ? unlistedCard(t, orphans) : null;
+  const bar = offlineNote || note || alarm || lost ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)).when(Boolean(lost), (el) => el.child(lost)) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
   const grill = grillingSection(t);
@@ -1401,7 +1467,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : noneText(hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you."))));
+      .when(!grill && !lost, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : noneText(hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you."))));
   }
   // Task P30.SS1.SH1.T91: each tab counts only what it lists.
   const onTab = G.tab === "prompts" ? "prompts" : "decisions";
@@ -1438,6 +1504,7 @@ export function decisionsView(ws, t, cx, openForm) {
     const decided = a ? `${autoAnswer(a) ? "Decided automatically" : decidedBy(a)} ${String(a.at).slice(0, 10)}: ${said}` : "";
     const others = d.options.length > 1 ? (d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options) : [];
     const bullets = others.map((o) => `• ${o}${reasonOf(d, o)}`);
+    const notice = a ? null : noticeFor([String(d.key), ...(d.links ?? [])], d.project, itemFleet(d.fleet, g));
     const links = refLinks(t, `mp-sel-${rid}`, [d.title, d.recommended ? recText(d) : "", d.why, d.note, ...bullets, said, pub?.text], where);
     return h_flex().id(`mp-dec-${rid}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
@@ -1447,6 +1514,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .when(Boolean(d.aged) && !a, (el) => el.child(agedChip(d.fleet, d.aged)))
           .when(d.blocking && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${BAD}22`).text_size(T.text.xs).font_medium().text_color(BAD).child("Blocks work")))
           .when(d.state === "deferred" && Boolean(d.until) && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`Deferred until ${d.until}`))))
+        .when(Boolean(notice), (el) => el.child(noticeBox(rid, notice, sel)))
         .when(d.options.length > 0 && d.recommended, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
           .child(div().flex_1().min_w(0).child(sel("rec", recText(d), { size: T.text.base, weight: 500 })))))
@@ -1484,6 +1552,7 @@ export function decisionsView(ws, t, cx, openForm) {
     const where = { root: p?.path ?? g.path, fleet: itemFleet(p?.fleet, g) };
     const sel = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
     const bullets = opts.map((o) => `• ${o.text}${o.reason ? `: ${o.reason}` : ""}`);
+    const notice = noticeFor([String(x.id)], p?.name, where.fleet);
     const links = refLinks(t, `mp-sel-${rid}`, [x.title, why, ...bullets], where);
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortPlanId(x.id)))
@@ -1492,6 +1561,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_1().min_w(0).child(sel("title", x.title, { size: T.text.base, weight: 500 })))
           .when(Boolean(agedText(p?.fleet)), (el) => el.child(agedChip(p.fleet, agedText(p.fleet))))
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("From the plan")))
+        .when(Boolean(notice), (el) => el.child(noticeBox(rid, notice, sel)))
         .when(Boolean(why), (el) => el.child(sel("why", why, { color: t.muted, line: T.lh.sm })))
         .child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))

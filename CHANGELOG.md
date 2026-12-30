@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- The side list draws its mode icons apart.
 - **The window reads this machine's ledger far less often, which was filling its memory until it crashed (P30.SS2.SH2.T8).** One read serves every page, a new read happens only when something new can be there, and after the first one only the newest records are asked for.
 - Chat: a project that was in view keeps its older lines, a second quick line shows at once, and another machine's lines still on their way are said to be "reading", not "could not be read" (P30.SS2.SH2.T8, P30.SS2.SH1.T11).
 - Counts agree: an agent whose Task is done is no longer counted as asleep, a Ship's Tasks are counted without its decisions, a project's machines count the agents that run on them, and Today says as many need you as the tile (P30.SS2.SH1.T11, P30.SS2.SH2.T8).

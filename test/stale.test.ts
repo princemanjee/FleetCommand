@@ -40,6 +40,8 @@ import { runWatcher } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-st-")));
+// What a real idle agent shows: its empty prompt.
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 function scripted(state: string, screen: { text: string }) {
@@ -286,6 +288,8 @@ describe("the scan", () => {
               term("t2", { "fleet.role": "commander" }, "working"),
             ],
           };
+        if (method === "terminal.read" || method === "terminal.get")
+          return { text: IDLE_SCREEN };
         if (typeof p.text === "string") sent.push(p.text);
         return {};
       }) as never,

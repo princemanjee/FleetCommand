@@ -132,6 +132,7 @@ import {
   inboxTasks,
   newInboxTracker,
   readReceipts,
+  typedFor,
 } from "./inbox.ts";
 import {
   type CarryCall,
@@ -1109,7 +1110,10 @@ export async function inboxDeliverPass(
         w.task,
         agent,
         async (address, text, guard) => {
-          await ops.send(address, text, guard ? { if: "idle" } : {});
+          await ops.send(address, text, {
+            ...(guard ? { if: "idle" as const } : {}),
+            guard: typedFor(text),
+          });
         },
         tracker,
         // A Commander at its prompt behind a background shell gets its messages (task P10.SS1.SH1.T162).
