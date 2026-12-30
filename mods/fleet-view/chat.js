@@ -15,12 +15,12 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
+  readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
   pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
-import { keepMateLine, mateLines, giveMateLines, laneOf, ORCHESTRATOR_LANE } from "./mateline.js";
+import { keepMateLine, mateLines, giveMateLines, laneOf, laneMate, refuseMateLine, refusedMateLines } from "./mateline.js";
 import { plainError } from "./ownerinputs.js";
 import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
@@ -437,6 +437,11 @@ function keptLine(s) {
 export function syncOwnerLines(v) {
   // Task P30.SS1.SH1.T96: the lines kept for the First Mate stand in its conversation after a restart too.
   for (const s of mateLines()) keptLine(s);
+  // Task P31.SS1.SH1.T17: one that was not delivered says so after a restart too, with its words.
+  for (const s of refusedMateLines()) {
+    const key = `fm:${s.input.to ?? FIRST_MATE}`;
+    if (!localLine(key, s.input.id)) logLocalChat(key, { to: s.input.to ?? FIRST_MATE, text: s.input.text, ts: s.input.at, input: s.input.id, failed: s.superseded, once: true });
+  }
   // A First Mate line sent again through the ledger and landed: its "not delivered" mark goes.
   if (v.fmTo?.name) {
     for (const l of localChat(`fm:${v.fmTo.name}`)) {
@@ -1501,14 +1506,18 @@ export class Chat {
   // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
   // `typed`: the composer's own words when they went with files (send(), sendWithFiles): the line sent then carries the
   // files' names too, and the saved draft is those words, not the line (task P30.SS2.SH4.T5).
-  sendFirstMate(cx, text, scripted = false, typed = null) {
+  // `answers`: the message it answers, { id, from, ts, text }; it goes along (task P31.SS1.SH1.T17).
+  sendFirstMate(cx, text, scripted = false, typed = null, answers = null) {
     const draftWords = scripted ? typed : text;
-    // Task P30.SS1.SH1.T96: with no First Mate running the line is kept, and given to it when it is back.
-    const now = liveFirstMate(this.fmTo);
+    // Task P31.SS1.SH1.T17: it goes to the machine that has a First Mate. With none in reach it is not delivered, and says so;
+    // only where the First Mate comes back to this machine is it kept for it (task P30.SS1.SH1.T96).
+    const now = reachMate(this.fmTo).mate;
     const orch = this.fmTo.role === ORCHESTRATOR, mateKey = orch ? "chat:orchestrator" : "chat:first-mate";
-    const f = { ...this.fmTo, ...(now ? { address: now.address, name: now.name } : {}), context: screenContext() };
+    const f = { ...this.fmTo, ...(now ? { address: now.address, name: now.name, ...(now.machine ? { machine: now.machine, label: now.label } : {}) } : {}), context: screenContext() };
+    const here = !f.machine && (Boolean(now) || mateComesBack(this.fmTo.role));
     this.fmTo = { ...this.fmTo, context: f.context };
-    if (f.address !== this.fmTo.address) { this.fmTo = f; if (shared("mp.fmTalk")) setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
+    if (f.address !== this.fmTo.address) { this.fmTo = f; if (shared("mp.fmTalk")) setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name, machine: f.machine ?? null, label: f.label }); }
+    const box = this.input;
     if (!scripted) { this.input.set_value(""); this.draft = ""; }
     const key = `fm:${f.name}`;
     // A scripted line is sent from render (the chat's own frame shows it): cx.notify() is not allowed there.
@@ -1523,7 +1532,7 @@ export class Chat {
       cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, now ? `That line is queued for ${whose}'s turn; it was not sent again.` : `That line is kept and goes to ${whose} when it is back.`, "info"); cx.notify(); });
       return;
     }
-    const line = logLocalChat(key, { to: f.name, text, wait: !now ? "away" : busy ? "queued" : "sending" });
+    const line = logLocalChat(key, { to: f.name, text, wait: !now && here ? "away" : busy ? "queued" : "sending" });
     toEnd(this);
     notify();
     cx.spawn(async (cx) => {
@@ -1543,7 +1552,7 @@ export class Chat {
       // until it has it (mateline.js); it went through the ledger before, which counted as delivered with nobody there.
       let input = null;
       try {
-        input = await keepMateLine({ where: slug ?? null, to: f.name, machine: f.machine ?? null, text, context: f.context });
+        input = await keepMateLine({ where: slug ?? null, to: f.name, machine: f.machine ?? null, text, context: f.context, here, answers });
         line.input = input;
         if (draftWords != null) clearDraft(mateKey, draftWords);
       } catch (e) {
@@ -1557,7 +1566,11 @@ export class Chat {
       await Chat.prototype.giveKeptLines.call(this, cx, laneOf(f.name, f.machine));
       if (line.wait === "away" && !line.waitWhy)
         toast(`${f.label} is not running`, `Your line is kept. It gets every kept line, in order, when it is back.${f.machine || orch ? "" : " You can start it from the chat."}`, "info");
-      else if (line.failed) toast(`Not delivered to ${f.label} yet`, `${line.failed}. It is kept and sent again until it lands.`, "error");
+      else if (line.failed && line.once) {
+        // Refused: the words stand in the chat, marked, and what was written goes back into its box when that is free.
+        if (draftWords != null) try { if (!box.value().trim()) { box.set_value(draftWords); if (this.input === box) this.draft = draftWords; } } catch {}
+        toast(`Not delivered to ${f.label}`, `${line.failed}. Your words stay in the chat; they are not sent again by themselves.`, "error");
+      } else if (line.failed) toast(`Not delivered to ${f.label} yet`, `${line.failed}. It is kept and sent again until it lands.`, "error");
       cx.notify();
     });
   }
@@ -1568,24 +1581,35 @@ export class Chat {
   }
   // One kept line into the First Mate's terminal as it runs now: { ok }, true only when it has the line.
   async typeKeptLine(cx, s) {
-    const { id, text, where: slug, act } = s.input, machine = s.input.machine ?? null;
-    const lane = laneOf(s.input.to, machine), role = lane === ORCHESTRATOR_LANE ? ORCHESTRATOR : null, who = role ?? FIRST_MATE;
+    const { id, text, where: slug, act } = s.input;
+    const lane = laneOf(s.input.to, s.input.machine), mate = laneMate(lane), role = mate.role ?? null, who = role ?? FIRST_MATE;
     const line = keptLine(s), key = `fm:${line.to}`;
     // Also a terminal where the last look found nobody: this looks again.
-    const now = liveFirstMate({ machine, role }, { empty: true });
+    // One kept for this machine's First Mate goes to no other: only a line just written looks for where one runs.
+    const found = line.wait === "away" ? { mate: liveFirstMate(mate, { empty: true }) } : reachMate(mate, { empty: true });
+    const now = found.mate, machine = now?.machine ?? mate.machine ?? null;
+    // Task P31.SS1.SH1.T17: said at once, and nothing waits. The ones behind it are looked at next, each on its own.
+    const refuse = (why) => { refuseMateLine(s, why); cx.notify(); return { ok: true }; };
     // The ones behind it wait for the same reason.
     const away = (why = null) => { for (const x of mateLines(lane)) Object.assign(keptLine(x), { wait: "away", waitWhy: why, failed: null }); cx.notify(); return { ok: false }; };
-    if (!now) { if (terminalsKnown()) return away(); line.wait = "sending"; line.failed = null; cx.notify(); return { ok: false }; }
+    const keeps = !machine && (act.here || mateComesBack(role ?? undefined));
+    if (!now) {
+      if (terminalsKnown() && keeps) return away();
+      // The lists that tell where one runs come a moment after the window's start; without them it is not held back for long.
+      if (!found.unread || (!keeps && Date.now() - Date.parse(s.input.at) > SEND_LIMIT_MS)) return refuse(found.why ?? "no First Mate runs");
+      line.wait = "sending"; line.failed = null; cx.notify(); return { ok: false };
+    }
     const f = { address: now.address, name: now.name, machine, label: role ? "Orchestrator" : now.label ?? "First Mate" };
     // One already shown as kept stays so until an agent is found there: each look would say "Sending" for a moment.
     const typing = () => { line.wait = firstMateBusy(f.address) ? "queued" : "sending"; cx.notify(); };
     if (line.wait !== "away") typing();
     line.failed = null;
     const shown = act.context ?? screenContext();
-    const context = withChatKept(shown, chatKeptTag(slug, machine));
+    const context = withChatKept(withAnswered(shown, act.answers), chatKeptTag(slug, machine));
     const r = await sendToFirstMate(f, firstMateMessage(context, text), typing), { err, queued } = r;
     line.wait = null;
     if (err) {
+      if (!keeps) return refuse(r.away ? `the ${role ? "Orchestrator" : "First Mate"}${machine ? ` on ${machine}` : ""} did not take it: ${plainError(err)}` : plainError(err));
       if (r.away) return away(r.gone ? null : err);
       line.failed = err;
       sentFailed(id, err);
@@ -1614,29 +1638,37 @@ export class Chat {
   // Every 3 s, also while the chat is hidden: lines still kept go to their First Mate as soon as it runs again. One whose
   // terminal held nobody at the last look is looked at again every MATE_LOOK_MS (the look may start a program).
   mateTick(cx, at = Date.now()) {
+    for (const role of [undefined, ORCHESTRATOR]) noteMateHere(role);
     const lanes = new Set(mateLines().filter((s) => !s.busy).map((s) => laneOf(s.input.to, s.input.machine)));
     const f = this.fmTo;
     if (f && foundEmpty(liveFirstMate(f, { empty: true })?.address)) lanes.add(laneOf(f.name, f.machine));
     for (const m of lanes) {
-      const now = liveFirstMate(m === ORCHESTRATOR_LANE ? { role: ORCHESTRATOR } : { machine: m }, { empty: true });
-      if (!now) continue;
+      // One just written, whose First Mate was not found yet: it is looked for on every machine, and the line sent or refused.
+      const open = mateLines(m).some((s) => !s.busy && keptLine(s).wait !== "away");
+      const now = open ? reachMate(laneMate(m), { empty: true }).mate : liveFirstMate(laneMate(m), { empty: true });
+      if (!now && !open) continue;
       const looks = (this.mateLooks ??= {}), k = m ?? "";
-      if (foundEmpty(now.address) && at - (looks[k] ?? 0) < MATE_LOOK_MS) continue;
+      if (now && foundEmpty(now.address) && at - (looks[k] ?? 0) < MATE_LOOK_MS) continue;
       looks[k] = at;
       cx.spawn(async (cx) => {
         if (mateLines(m).length) await Chat.prototype.giveKeptLines.call(this, cx, m);
-        else await agentInTerminal(now.address);
+        else if (now) await agentInTerminal(now.address);
         cx.notify();
       });
     }
   }
   // Whether the First Mate this conversation is with does not run now, and what is said of it over the lines.
   // At the window's start its terminals are not listed yet, which is no answer.
-  mateAway() { return Boolean(this.fmTo) && !demo() && terminalsKnown() && !liveFirstMate(this.fmTo); }
+  mateAway() { if (!this.fmTo || demo() || !terminalsKnown()) return false; const r = reachMate(this.fmTo); return !r.mate && (!r.unread || mateComesBack(this.fmTo.role)); }
   awayNote() {
     const f = this.fmTo, n = mateLines(laneOf(f.name, f.machine)).length;
+    // Task P31.SS1.SH1.T17: nothing is kept for a First Mate that does not come back to this machine.
+    if (f.machine || !mateComesBack(f.role)) {
+      const why = reachMate(f).why ?? "it does not run now";
+      return `Nobody gets what you write now: ${why}. A line you send is marked as not delivered, and is not sent later by itself.`;
+    }
     if (f.role === ORCHESTRATOR) return `The Orchestrator is not running on this machine. What you write is kept here, and it gets every line in order when it is back. Start it with fleetctl orchestrator start.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
-    return `The First Mate is not running${f.machine ? ` on ${f.machine}` : ""}. What you write is kept here, and it gets every line in order when it is back.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
+    return `The First Mate is not running. What you write is kept here, and it gets every line in order when it is back.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
   }
   startMate(cx) {
     if (this.mateStarting) return;
@@ -2116,9 +2148,9 @@ export class Chat {
       return;
     }
     // In the asked message's thread, so the asker sees which message this answers (P8.SS1.SH1.T40).
-    this.sendTo(cx, e.from, text, e.task, replyThread(e));
+    this.sendTo(cx, e.from, text, e.task, replyThread(e), { id: e.id ?? null, from: e.from, ts: e.ts, text: e.text });
   }
-  sendTo(cx, to, text, task, thread) {
+  sendTo(cx, to, text, task, thread, answers = null) {
     // Task P30.SS2.SH4.T10: in the First Mate's conversation (no project open, or its own space) a press on Approve did nothing.
     // The answer goes as a line written there does, to who asked; the draft and who gets the next line stay as they are.
     const orch = sameName(to, ORCHESTRATOR);
@@ -2126,7 +2158,7 @@ export class Chat {
       const was = this.fmTo;
       if (orch !== (was?.role === ORCHESTRATOR) || !was) this.fmTo = orch ? orchestratorTalk() : firstMateTalk() ?? awayFirstMate();
       const mine = this.fmTo;
-      this.sendFirstMate(cx, text, true);
+      this.sendFirstMate(cx, text, true, null, answers);
       if (mine !== was) this.fmTo = was;
       cx.notify();
       return;

@@ -5,8 +5,12 @@
 // in the owner-input backup (ownerkeep.js), so a restart of the window loses none, and the chat gives the kept lines one
 // after the other, oldest first, when the First Mate is back. A line is never sent beside another one: two programs
 // that type at the same time come out in any order.
-import { keepInput, waitingInputs, inputState, sentSuperseded } from "./ownerkeep.js";
-import { later, localLine, FIRST_MATE, UNSURE } from "./lib.js";
+//
+// Task P31.SS1.SH1.T17: a line is kept only on the machine its First Mate comes back to (`act.here`). Any other goes to the
+// machine that has one, or is refused at once (refuseMateLine): the chat says that it was not delivered, and it is never sent
+// again by itself. On 30 Dec 2026 an approval was kept on a machine that has no First Mate, "until he is back".
+import { keepInput, waitingInputs, refusedInputs, inputState, sentSuperseded } from "./ownerkeep.js";
+import { later, localLine, toast, FIRST_MATE, UNSURE } from "./lib.js";
 
 /** How a line kept for a First Mate is sent again: by the chat, into its terminal (ownerkeep.js leaves these alone). */
 export const MATE_ACT = "first-mate";
@@ -25,13 +29,18 @@ const views = () => globalThis.__fvTimer ?? null;
  * P30.SS2.SH4.T7): a line for the one never waits behind a line for the other.
  */
 export const ORCHESTRATOR_LANE = "orchestrator:";
-export const laneOf = (to, machine = null) => (String(to ?? "").toLowerCase() === "orchestrator" ? ORCHESTRATOR_LANE : machine ?? null);
+export const laneOf = (to, machine = null) => (String(to ?? "").toLowerCase() === "orchestrator" ? `${ORCHESTRATOR_LANE}${machine ?? ""}` : machine ?? null);
+/** Whose lane it is: { role, machine }, as lib.js liveFirstMate and reachMate take it. */
+export const laneMate = (lane) => (String(lane ?? "").startsWith(ORCHESTRATOR_LANE) ? { role: "orchestrator", machine: lane.slice(ORCHESTRATOR_LANE.length) || null } : { machine: lane ?? null });
 const machineOf = (input) => laneOf(input?.to, input?.machine);
 
-/** Keeps a line for the First Mate on `machine` (null: this one): keepInput, with its place in the order held meanwhile. */
-export function keepMateLine({ machine = null, context = null, ...fields }) {
+/**
+ * Keeps a line for the First Mate on `machine` (null: this one): keepInput, with its place in the order held meanwhile. `here`:
+ * whether it may wait on this machine for that First Mate; `answers`: the message it answers, { id, from, ts, text }.
+ */
+export function keepMateLine({ machine = null, context = null, here = !machine, answers = null, ...fields }) {
   const k = { at: Date.now(), machine: laneOf(fields.to, machine), views: views() };
-  k.done = keepInput({ kind: "first-mate", machine, ...fields, act: { type: MATE_ACT, context } });
+  k.done = keepInput({ kind: "first-mate", machine, ...fields, act: { type: MATE_ACT, context, here: Boolean(here), ...(answers ? { answers } : {}) } });
   Q.keeping.add(k);
   const over = () => Q.keeping.delete(k);
   k.done.then(over, over);
@@ -57,9 +66,30 @@ function takeOver() {
   }
 }
 
+const OLD = "it was kept on this machine until a First Mate would run here. It is not sent any more; send it again if it still counts";
+const CUT = "the window closed before it was sent. Send it again if it still counts";
+/** Marks a kept line as not delivered, in the chat and in the backup, for good: nothing sends it again. Its words stay. */
+export function refuseMateLine(s, why) {
+  const line = localLine(`fm:${s.input.to ?? FIRST_MATE}`, s.input.id);
+  if (line) Object.assign(line, { wait: null, waitWhy: null, failed: String(why), once: true });
+  sentSuperseded(s.input.id, why);
+}
+/** The lines that were refused, or may have arrived, oldest first: the chat shows them after a restart too, with why. */
+export const refusedMateLines = () => refusedInputs((x) => x.act?.type === MATE_ACT);
+
+// Task P31.SS1.SH1.T17: what waits though nothing will ever take it. A line of before this Task does not say where it may wait
+// (no `here`), and one for another machine was cut off by the end of the window: sent now, either would come as if new.
+function refuseLeft() {
+  const left = waiting().filter((s) => !s.busy && (typeof s.input.act.here !== "boolean" || (!s.input.act.here && s.restored)));
+  if (!left.length) return;
+  for (const s of left) refuseMateLine(s, typeof s.input.act.here === "boolean" ? CUT : OLD);
+  toast(left.length === 1 ? "A line of yours was never delivered" : `${left.length} lines of yours were never delivered`, "They are marked in the First Mate's chat, at the time you wrote them. They are not sent again by themselves.", "error");
+}
+
 /** The kept lines no First Mate has yet, oldest first; with `machine`, those for that one. The chat asks every 3 s. */
 export function mateLines(machine = undefined) {
   takeOver();
+  refuseLeft();
   return waiting(machine);
 }
 
@@ -89,7 +119,9 @@ export function giveMateLines(machine, send, hold = HOLD_MS) {
         // A line kept while this send was failing joined this run, and nobody has said yet why it waits: one more look, the
         // oldest line first as ever. Only a new line asks for it, so the run ends while the First Mate stays away.
         if (!r?.ok && mateLines(machine).some((s) => !known.has(s.input.id))) continue;
-        if (!r?.ok || (!r.held && !inputState(next.input.id)?.delivered)) return;
+        const now = inputState(next.input.id);
+        // A refused line holds up none: the next one is looked at, and refused or sent, on its own.
+        if (!r?.ok || (!r.held && !now?.delivered && !now?.superseded)) return;
       }
     } finally {
       if (Q.running.get(machine) === mine) Q.running.delete(machine);
