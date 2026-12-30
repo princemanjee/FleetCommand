@@ -451,7 +451,7 @@ export function machinesOverview(ws, t, cx) {
         .child(big("Avg CPU", average("cpu")))
         .child(big("Avg RAM", average("ram")))
         .child(big("Disks ≥ 85%", counted(fullDisks), fullDisks ? WARN : null))
-        .child(big("Not connected", counted(offline), offline ? BAD : null)))));
+        .child(big("Not connected", counted(off), off ? BAD : null)))));
 
   // Toolbar: search, status filter (counts), grouping.
   const seg = (id, items, cur, pick) => h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)

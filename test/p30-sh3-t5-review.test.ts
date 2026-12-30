@@ -199,5 +199,9 @@ describe("Words", () => {
       "is not known: not every spend read worked",
     );
     expect(await read("vmview.js")).toContain("} · ${crew.working.length}");
+    // The big "Not connected" figure counts those off, not the ones only the store's going hid.
+    expect(await read("vmview.js")).toContain(
+      'big("Not connected", counted(off), off ? BAD : null)',
+    );
   });
 });

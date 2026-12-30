@@ -1,7 +1,14 @@
 // Message 0029 of P30.SS2.SH3.T5: what six pages say before their read, after one that failed, and after a good one
 // that found nothing. By the rule of mailbox.js a nought or a "none" is said only of what was read.
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as mock from "./herdr-mod-mock.ts";
+
+// What a test leaves in the mod is put back after it: left behind, it reached the next file of the same process.
+let restore = () => {};
+beforeEach(() => {
+  restore = mock.keepModState();
+});
+afterEach(() => restore());
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
 type Any = any;
