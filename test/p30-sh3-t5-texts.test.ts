@@ -530,57 +530,6 @@ describe("the check, reading a whole row in two boxes", () => {
   });
 });
 
-describe("the header's height, asked for and not taken", () => {
-  const asked = () =>
-    mock.runCalls.filter(
-      (c) => c.name === "layout.resize" && (c.args as Any).id === "mp-header",
-    );
-  /** A header drawn again each time it asks to be, on a simulated clock; `takes` is the ask the layout obeys. */
-  async function drawUntilQuiet(takes: number) {
-    // @ts-expect-error plain JS module of the FleetView mod
-    const bar = await import("../mods/fleet-view/toolbar.js");
-    const layoutOf = (px: number) =>
-      mock.setLayoutTree({ root: { id: "mp-header", size: { px } } });
-    layoutOf(40);
-    mock.runCalls.length = 0;
-    const real = Date.now;
-    let now = real();
-    Date.now = () => now;
-    const header = Object.create(bar.Header.prototype);
-    const timers: { at: number; run: (cx: Any) => void }[] = [];
-    const cx: Any = {
-      timer: {
-        after: (ms: number, run: (cx: Any) => void) =>
-          timers.push({ at: now + ms, run }),
-      },
-      // A notify draws the header again, which asks for its height as render does.
-      notify: () => header.fit(cx, 76),
-    };
-    try {
-      header.fit(cx, 76);
-      for (let i = 0; timers.length > 0 && i < 200; i++) {
-        timers.sort((a, b) => a.at - b.at);
-        const next = timers.shift() as (typeof timers)[number];
-        now = Math.max(now, next.at);
-        next.run(cx);
-        if (asked().length === takes) layoutOf(76);
-      }
-      return { asks: asked().length, waiting: timers.length };
-    } finally {
-      Date.now = real;
-      mock.setLayoutTree({});
-    }
-  }
-
-  it("is asked for again until it takes, and then no more", async () => {
-    expect(await drawUntilQuiet(3)).toEqual({ asks: 3, waiting: 0 });
-  });
-
-  it("is given up after five asks", async () => {
-    expect(await drawUntilQuiet(99)).toEqual({ asks: 5, waiting: 0 });
-  });
-});
-
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {

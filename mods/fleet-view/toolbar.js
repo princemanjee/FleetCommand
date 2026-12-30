@@ -354,8 +354,6 @@ const KHs = (o) => { let s = KH.get(o); if (!s) KH.set(o, (s = {})); return s; }
 // Header block height (layouts/fleet-view.json "mp-header"): the breadcrumb row alone.
 export const HEADER_SINGLE = 40;
 export const HEADER_DOUBLE = 76;
-// A height that did not take is asked for again this long after, and this many times in all.
-const HEADER_AGAIN_MS = 2100, HEADER_ASKS = 5;
 // Below this width (app units) the controls go on a second row of the header.
 export const HEADER_NARROW = 820;
 // Names that were cut while room stood beside them (task P30.SS2.SH4.T5, review point 6).
@@ -443,20 +441,14 @@ export class Header {
   fit(cx, px) {
     watchSlides(cx);
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
-    if (this.fitPx !== px) this.fitTries = 0;
     this.fitPx = px;
     this.fitChk = Date.now();
     // The layout may not report the block's height; then the last height asked for (the layout file's 40 at first)
     // stands for it, so going to two rows and back still resizes it.
     const cur = layoutPxOf("mp-header") ?? this.sentPx ?? HEADER_SINGLE;
-    if (Math.abs(cur - px) < 1) { this.fitTries = 0; return; }
-    if (this.fitTries >= HEADER_ASKS) return;
-    this.fitTries += 1;
+    if (Math.abs(cur - px) < 1) return;
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
-    // An ask made while the layout was being switched was not taken, and nothing drew the header again: two rows stood
-    // in the height of one, the breadcrumb cut (task P30.SS2.SH3.T5). So it looks once more, a few times at most.
-    cx.timer.after(HEADER_AGAIN_MS, (cx) => cx.notify());
   }
 
   // The window told the header's size: kept once it has settled (HEADER_SETTLE_MS).
