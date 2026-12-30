@@ -419,8 +419,12 @@ function applyScope() {
   const missingFleet = wantedFleets.some((f) => !S.fleetSources.has(f));
   S.partial = !S.pickedSd && (scopeErrors.length > 0 || missingFleet);
   if (S.selected !== OWNER && !S.log.nodes.some((n) => n.id === S.selected)) S.selected = OWNER;
-  // The badge's own number (task P30.SS2.SH3.T1); before it has been read, the log's own waiting lines, never 0.
-  const n = needsYouNow() ?? waitingOnOwner(S.log).length;
+}
+
+// The header's number (shared "mp.shipslogN"): the badge's own, lib.js needsYouNow (task P30.SS2.SH3.T1), and none
+// while it is not read. The log's own unanswered lines are not it: they hold every notice to the owner (P31.SS1.SH1.T9).
+function publishWaiting() {
+  const n = needsYouNow() ?? undefined;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
@@ -461,13 +465,11 @@ async function readLog() {
   S.at = now();
 }
 
-// The count of lines waiting on the owner is shared (shared "mp.shipslogN") for the header.
 export async function loadShipsLog() {
   const here = livePageReady(); // read before the log's lines were in: empty, and read again once they are
   await readLog();
   S.readWhole = here;
-  const n = needsYouNow() ?? waitingOnOwner(S.log).length;
-  if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
+  publishWaiting();
 }
 
 function refresh(cx) {
@@ -770,6 +772,7 @@ function conversationColumn(t, cx, own) {
 }
 
 export function shipslogView(ws, t, cx) {
+  publishWaiting(); // the counts change between two reads of the log
   const fleetSel = selectedFleet();
   if (S.at && S.loadedFleet !== fleetSel) {
     S.loadedFleet = fleetSel;
