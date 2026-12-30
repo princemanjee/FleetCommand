@@ -1,0 +1,274 @@
+// Task P30.SS2.SH2.T9: a very large plan filled the window's script memory: its page took it in, Artifacts laid it out again,
+// and nothing gave it back when the page was left. What no page in view needs is saved on this machine and let go, and
+// comes back from there; Artifacts holds the one plan on screen.
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { liveSave } from "../src/screen-helpers.ts";
+import { clientOf, FakeStore } from "./fake-live-store.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const mod = (f: string) =>
+  new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
+await import("./herdr-mod-mock.ts");
+const store: Any = await import(mod("livestore.js"));
+const cache: Any = await import(mod("pagecache.js"));
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+const homes: string[] = [];
+afterEach(() => {
+  for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true });
+});
+
+const TASKS = 300;
+/** Two projects on this machine: Alpha with a plan of long texts, agents and answered questions, and a small Beta. */
+function filled() {
+  const s = new FakeStore();
+  s.put("fleet", "pc._.machine", { version: "1" });
+  for (const sd of ["Alpha", "Beta"]) {
+    s.put("spacedocks", `pc.${sd}.listing`, { name: sd });
+    s.put("spacedocks", `pc.${sd}.summary`, { open: [], recent: [] });
+  }
+  s.put("spacedocks", "pc.Alpha.summary", { open: ["Q1"], recent: [] });
+  for (let i = 0; i < TASKS; i++)
+    s.put("tasks", `pc.Alpha.P1.T${i}`, {
+      id: `P1.T${i}`,
+      status: "todo",
+      desc: `what ${i} asks for`,
+      detail: `more of ${i}`,
+    });
+  s.put("tasks", "pc.Beta.P1.T1", { id: "P1.T1", status: "todo", desc: "b" });
+  for (let i = 0; i < 20; i++)
+    s.put("agents", `pc.Alpha.cmd-${i}`, { name: `cmd-${i}` });
+  s.put("decisions", "pc.Alpha.Q1", { kind: "hold", id: "Q1" });
+  for (let i = 2; i < 30; i++)
+    s.put("decisions", `pc.Alpha.Q${i}`, {
+      kind: "hold",
+      id: `Q${i}`,
+      answer: { at: "2026-01-01T00:00:00Z", option: "yes" },
+    });
+  s.log("pc.Alpha.m1", { id: "m1", kind: "message.say", text: "hello" });
+  return s;
+}
+
+function windowOn(s = filled()) {
+  const home = mkdtempSync(join(tmpdir(), "big-plan-"));
+  homes.push(home);
+  const values = new store.LiveValues();
+  const cursors = new Map();
+  const at = {
+    view: { kind: "project" } as { kind: string },
+    project: "Alpha" as string | null,
+    chat: "Alpha" as string | null,
+    panel: null as string | null,
+  };
+  const disk = { fails: false, slow: null as Promise<void> | null, writes: 0 };
+  const pages = cache.createPages({
+    values,
+    cursors,
+    view: () => at.view,
+    project: () => (at.project ? { name: at.project, machine: "pc" } : null),
+    chat: () => (at.chat ? { name: at.chat, machine: "pc" } : null),
+    panel: () => at.panel,
+    meta: () => ({ here: "pc", home: "pc" }),
+    readFile: async (page: string, name: string) => {
+      const p = join(home, "live", "pages", page, name);
+      return existsSync(p) ? readFileSync(p, "utf8") : null;
+    },
+    writeFile: async (name: string, text: string) => {
+      disk.writes++;
+      await disk.slow;
+      if (disk.fails) throw new Error("the disk is full");
+      writeFileSync(join(home, name), text);
+    },
+    commit: async (name: string, page: string) =>
+      liveSave(join(home, name), home, Date.now(), page),
+    sleep,
+  });
+  const client = clientOf(s, values, cursors);
+  const poll = async () => {
+    const plan = pages.plan();
+    const r = await client.pollOne(plan.reads);
+    expect(r.ok).toBe(true);
+    await plan.done();
+  };
+  return {
+    s,
+    values,
+    at,
+    pages,
+    disk,
+    poll,
+    async go(kind: string, project: string | null = "Alpha") {
+      at.view = { kind };
+      at.project = project;
+      await pages.open();
+      await poll();
+    },
+    /** What the window holds of the buckets a plan is kept in. */
+    held: () =>
+      Object.fromEntries(
+        ["tasks", "agents", "decisions"].map((b) => [
+          b,
+          values.keys(b).filter((k: string) => k.startsWith("pc.Alpha."))
+            .length,
+        ]),
+      ),
+    all: () =>
+      ["tasks", "agents", "decisions"].flatMap((b) =>
+        values
+          .entries(b)
+          .map(([k, v]: [string, unknown]) => `${b} ${k} ${JSON.stringify(v)}`)
+          .sort(),
+      ),
+  };
+}
+const WHOLE = { tasks: TASKS, agents: 20, decisions: 29 };
+const GONE = { tasks: 0, agents: 0, decisions: 1 };
+
+describe("a plan whose page was left", () => {
+  test("is let go; the open question, the chat and what every page shares stay", async () => {
+    const w = windowOn();
+    await w.go("project");
+    expect(w.held()).toEqual(WHOLE);
+    expect(w.pages.planAt("pc.Alpha")).not.toBeNull();
+    await w.go("dashboard");
+    expect(await w.pages.letGo()).toBe(true);
+    expect(w.held()).toEqual(GONE);
+    expect(w.values.keys("decisions")).toEqual(["pc.Alpha.Q1"]);
+    expect(w.values.keys("log")).toEqual(["pc.Alpha.m1"]);
+    expect(w.values.keys("spacedocks").length).toBe(4);
+    // What is left is no whole plan, and no screen may count it as one.
+    expect(w.pages.planAt("pc.Alpha")).toBeNull();
+    expect(w.pages.baseReady()).toBe(true);
+    expect(await w.pages.letGo()).toBe(false); // nothing more to give
+  });
+
+  test("comes back whole from this machine's own copy, its texts too, and the store is asked only for what changed", async () => {
+    const w = windowOn();
+    await w.go("project");
+    const before = w.all();
+    await w.go("dashboard");
+    await w.pages.letGo();
+    w.s.sent = [];
+    w.at.view = { kind: "project" };
+    await w.pages.open();
+    expect(w.pages.ready()).toBe(true);
+    expect(w.pages.planRead()).toBe(true);
+    expect(w.all()).toEqual(before);
+    expect(w.s.sent).toEqual([]);
+    w.s.put("tasks", "pc.Alpha.P1.T7", { id: "P1.T7", status: "done" });
+    await w.poll();
+    expect(w.s.sent).toEqual(["$KV.tasks.pc.Alpha.P1.T7"]);
+    expect(w.values.get("tasks", "pc.Alpha.P1.T7").status).toBe("done");
+  });
+
+  test("holds the same after ten rounds as after one", async () => {
+    const w = windowOn();
+    const size = [];
+    for (let i = 0; i < 10; i++) {
+      await w.go("project");
+      expect(w.held()).toEqual(WHOLE);
+      await w.go("dashboard");
+      await w.pages.letGo();
+      size.push(w.values.size());
+    }
+    expect(new Set(size).size).toBe(1);
+  });
+
+  test("a Task deleted while it was away is gone when it comes back", async () => {
+    const w = windowOn();
+    await w.go("project");
+    await w.go("dashboard");
+    await w.pages.letGo();
+    w.s.del("tasks", "pc.Alpha.P1.T3");
+    await w.go("project");
+    expect(w.held()).toEqual({ ...WHOLE, tasks: TASKS - 1 });
+  });
+
+  test("stays while the page is in view, while another page shows it, and while one of its Tasks is open", async () => {
+    const w = windowOn();
+    await w.go("project");
+    expect(await w.pages.letGo()).toBe(false);
+    expect(w.held()).toEqual(WHOLE);
+    await w.go("map"); // its Tasks and agents, not its answered questions
+    await w.pages.letGo();
+    expect(w.held()).toEqual({ ...WHOLE, decisions: 1 });
+    await w.go("project"); // and these come back though the rest never left
+    expect(w.held()).toEqual(WHOLE);
+    w.at.panel = "Alpha";
+    await w.go("dashboard");
+    await w.pages.letGo();
+    expect(w.held()).toEqual(WHOLE);
+    w.at.panel = null;
+    await w.pages.letGo();
+    expect(w.held()).toEqual(GONE);
+  });
+
+  test("a change not saved yet is saved first; one that cannot be saved keeps the plan", async () => {
+    const w = windowOn();
+    await w.go("project");
+    w.values.set("tasks", "pc.Alpha.P1.T5", { id: "P1.T5", status: "new" });
+    await w.go("dashboard");
+    w.values.set("agents", "pc.Alpha.cmd-1", { name: "cmd-1", state: "x" });
+    w.disk.fails = true;
+    // The change belongs to the page that is left.
+    w.pages.known().dirty.add("project--Alpha--pc");
+    expect(await w.pages.letGo()).toBeNull(); // not now: asked again later
+    expect(w.held()).toEqual(WHOLE);
+    w.disk.fails = false;
+    expect(await w.pages.letGo()).toBe(true);
+    expect(w.held()).toEqual(GONE);
+    w.at.view = { kind: "project" };
+    await w.pages.open();
+    expect(w.values.get("agents", "pc.Alpha.cmd-1").state).toBe("x");
+  });
+
+  test("a page opened again while its plan is being saved keeps all of it", async () => {
+    const w = windowOn();
+    await w.go("project");
+    await w.go("dashboard");
+    w.pages.known().dirty.add("project--Alpha--pc");
+    let write = () => {};
+    w.disk.slow = new Promise((r) => {
+      write = r;
+    });
+    const from = w.disk.writes;
+    const going = w.pages.letGo();
+    while (w.disk.writes === from) await sleep(1);
+    w.at.view = { kind: "project" };
+    await w.pages.open();
+    write();
+    await going;
+    expect(w.held()).toEqual(WHOLE);
+    expect(w.pages.planRead()).toBe(true);
+  });
+
+  test("nothing is let go while a page is being read or a store is filled again", async () => {
+    const w = windowOn();
+    await w.go("project");
+    await w.go("dashboard");
+    const plan = w.pages.plan();
+    expect(await w.pages.letGo()).toBeNull();
+    await plan.done();
+    w.values.refill.set("tasks|pc.Alpha.>", { kept: null });
+    expect(await w.pages.letGo()).toBeNull();
+    expect(w.held()).toEqual(WHOLE);
+  });
+
+  test("the chat is the project's in view, whichever plan the page shows", async () => {
+    const w = windowOn();
+    await w.go("project", "Beta");
+    expect(w.values.keys("log")).toEqual(["pc.Alpha.m1"]);
+    expect(w.values.keys("tasks")).toEqual(["pc.Beta.P1.T1"]);
+  });
+});
