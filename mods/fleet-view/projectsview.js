@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, liveDown, lastKnown } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, liveDown, offBefore,lastKnown } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
@@ -519,7 +519,7 @@ export function machineLines(t, id, r) {
   const real = rows.filter((m) => !m.hosted);
   const boxes = rows.filter((m) => m.hosted);
   // With the store away a machine that is not heard from is not known, not offline (task P30.SS2.SH3.T5).
-  const away = (m) => m.reach === "offline" && liveDown();
+  const away = (m) => m.reach === "offline" && liveDown() && !offBefore(m.machine);
   const word = (m) => (away(m) ? "not known while the live store is away" : m.reach ? REACH_WORDS[m.reach] ?? m.reach : "");
   const color = (m) => (away(m) ? t.dim : m.reach === "offline" ? BAD : m.reach === "failed" ? WARN : m.reach === "in" ? OK : t.dim);
   const lines = real.map((m, i) => h_flex().id(`${id}-m-${i}`).gap(T.sp.md).items_center()
@@ -527,8 +527,10 @@ export function machineLines(t, id, r) {
     .child(div().flex_none().text_size(T.text.xs).font_medium().child(m.machine))
     .when(Boolean(word(m)), (e) => e.child(wrapText(t, word(m), { color: color(m), size: T.text.xs }).flex_1())));
   if (boxes.length) {
-    const off = boxes.filter((m) => m.reach === "offline").map((m) => m.machine);
-    lines.push(wrapText(t, `Test containers: ${boxes.map((m) => m.machine).join(", ")}${off.length ? ` (offline: ${off.join(", ")})` : ""}`, { color: t.dim, size: T.text.xs }).id(`${id}-boxes`));
+    const off = boxes.filter((m) => m.reach === "offline" && !away(m)).map((m) => m.machine);
+    const unknown = boxes.filter(away).map((m) => m.machine);
+    const notes = [off.length ? `offline: ${off.join(", ")}` : "", unknown.length ? `not known: ${unknown.join(", ")}` : ""].filter(Boolean).join("; ");
+    lines.push(wrapText(t, `Test containers: ${boxes.map((m) => m.machine).join(", ")}${notes ? ` (${notes})` : ""}`, { color: t.dim, size: T.text.xs }).id(`${id}-boxes`));
   }
   return lines;
 }

@@ -709,7 +709,7 @@ export function spendView(ws, t, cx) {
         // No nought, and no "none", of spend that was not all read (the rule of mailbox.js).
         .child(div().text_size(T.text.sm).text_color(t.dim).child(someMissing(S) && !p.total.requests ?"What was spent today is not known" : requestsLine(p.total)))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
-      .child(groups.length ? bars(t, groups) : empty(t, someMissing(S) ? "What was spent today is not known:not every spend read worked." : S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
+      .child(groups.length ? bars(t, groups) : empty(t, someMissing(S) ? "What was spent today is not known: not every spend read worked." : S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
       .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))

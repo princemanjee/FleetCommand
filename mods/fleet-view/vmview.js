@@ -11,7 +11,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, tagChips, machineShort, shortAgentName,
-  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, sharedRead, holdAttach, livePollNow, liveDown, } from "./lib.js";
+  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, everyPageRead, sharedRead, holdAttach, livePollNow, liveDown, offBefore,} from "./lib.js";
 import { isFirstMate, shownTags } from "./activityview.js";
 import { shared } from "herdr";
 import { machKey } from "./crew.js";
@@ -316,8 +316,14 @@ export function vmView(ws, t, v, cx) {
 // grouping by project or name prefix and "Show more" pages of 24.
 const PAGE = 24;
 const awaited = (r) => !r.m.unheard && r.on !== false && (!r.st || r.st.err === "Measuring…");
-/** With the store away a machine not heard from is not known, not offline ("1/11" on the ROG, task P30.SS2.SH3.T5). */
-export const unknownWords = (offline) => (offline && liveDown() ? ` · ${offline} not known` : "");
+/**
+ * With the store away a machine not heard from is not known, not offline ("1/11" on the ROG, task P30.SS2.SH3.T5), one
+ * that was off before still is; each is counted once: `names` of those not connected -> { unknown, off }.
+ */
+export function machineCounts(online, names) {
+  const unknown = liveDown() ? names.filter((n) => !offBefore(n)).length : 0;
+  return { unknown, off: names.length - unknown };
+}
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
   runRefresh(MS, cx, async (cx) => {
@@ -413,12 +419,13 @@ export function machinesOverview(ws, t, cx) {
   // An average of nothing is "…" while a machine is still read, and "not read" after (ticket H1: no dash).
   const average = (k) => figure(avg(k) ?? NaN, rows.some(awaited));
 
-  // Header + summary
-  const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
+  // Header + summary. In a narrow window the summary wraps, on a line of its own where need be: cut, it lost its end.
+  const { unknown, off } = machineCounts(online, rows.filter((r) => r.on === false).map((r) => r.m.name));
+  const header = h_flex().w_full().flex_wrap().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
+    .child(div().flex_1().min_w(200).whitespace_normal().text_size(T.text.sm).text_color(t.muted)
       // The plural is mended after: the window check's self-test plants its fault in the words as written here.
-      .child(!rows.length && !read ? notRead : `${rows.length} machines · ${online} online${unknownWords(offline)} ·${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1)).replace(/ 0 (?=online|agent)/g, read ? " 0 " : " – ")))
+      .child(!rows.length && !read ? notRead : `${rows.length} machines · ${online} online${unknown ? ` · ${unknown} not known` : ""} · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${off ? ` · ${off} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1)).replace(/ 0 (?=online|agent)/g, read ? " 0 " : " – ")))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.

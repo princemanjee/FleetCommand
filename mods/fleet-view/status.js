@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
 import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
@@ -527,9 +527,12 @@ export class Status {
     meterItem("cpu", "CPU", s ? s.cpu : w?.cpu, t.accent, "This computer: CPU");
     meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : w?.ram, "#7fa9cf", "This computer: memory");
     meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : w?.disk, OK, storeTip);
-    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: (this.machinesRead && !coming) || demo() ? `${offline.length && liveDown() ? `${count.online.length} online · ${offline.length} not known` : `${count.online.length}/${count.list.length} online`}${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
-      tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
-      go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
+    // With the store away a machine not heard from is not known, and paints nothing red; one that was off before still is.
+    const unknown = liveDown() ? offline.filter((n) => !offBefore(n)) : [];
+    const off = offline.filter((n) => !unknown.includes(n));
+    out.push({ id: "vms", side: "r", icon: "server", dot: off.length ? BAD : count.degraded.length ? WARN : unknown.length ? t.dim : count.list.length ? OK : t.dim, text: (this.machinesRead && !coming) || demo() ? `${unknown.length ? `${count.online.length} online · ${unknown.length} not known${off.length ? ` · ${off.length} offline` : ""}` : `${count.online.length}/${count.list.length} online`}${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
+      tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (unknown.length ? `Not known while the live store is away: ${unknown.join(", ")}\n` : "") + (off.length ? `Not connected: ${off.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${off[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
+      go: () => { if (off.length) { openVm(off[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
       // when it was read once that is a while ago (limitstext.js).

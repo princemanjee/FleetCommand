@@ -11,7 +11,7 @@ import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, offBefore, liveTopologyNow,topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
@@ -67,7 +67,7 @@ export function topologyRows(fleets) {
   for (const f of arr(fleets)) {
     // Task P10.SS1.SH1.T131: a degraded member (its upgrade failed or has not finished) stays in the tree, marked with why.
     const degraded = typeof f.degraded === "string" && f.degraded ? f.degraded : null;
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? f.note ?? countsLine(f.counts) : liveDown() ? "not known while the live store is away" : f.unheard ? `Not connected · ${f.reason}` : `not reachable: ${f.reason ?? "no answer"}` });
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? f.note ?? countsLine(f.counts) : liveDown() && !offBefore(f.name) ? "not known while the live store is away" : f.unheard ? `Not connected · ${f.reason}` : `not reachable: ${f.reason ?? "no answer"}` });
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;

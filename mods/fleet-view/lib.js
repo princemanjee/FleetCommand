@@ -13,7 +13,7 @@ import { LiveValues, temporaryFolder } from "./livestore.js";
 import { COPY_HOME_KEY, loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
-import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
+import { DOWN_SILENT_MS, HEARD_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { CHAT_LINES, PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
@@ -1507,6 +1507,16 @@ export function storeHeardAt(now = Date.now()) {
 export function silentSince(fleet) {
   if (fleet == null || isLocalFleet(fleet)) return undefined;
   return silentNow().get(liveToken(String(fleet)));
+}
+/**
+ * Whether a machine had stopped reporting before the store last answered: it is off, and the store being away hides
+ * nothing of that (task P30.SS2.SH3.T5). `name` is its name in the store or the one the pages give it.
+ */
+export function offBefore(name) {
+  const key = machKey(name), heard = storeHeardAt();
+  for (const [m, at] of silentNow())
+    if (machKey(m) === key || machKey(fleetLabel(m)) === key) return at != null && heard != null && heard - at > HEARD_MS;
+  return false;
 }
 /** "not heard from since 04:36" for a machine that is silent (with the day when it is not today), else "". */
 export function silentText(fleet) {
@@ -6539,18 +6549,31 @@ export function lastKnown(fleet) {
     agents: HEARD.at ? kept.map((r) => ({ slug: r.p?.slug ?? null, project: r.p?.name ?? null, name: String(r.name), task: String(r.task || r.a?.task || "").replace(/@.*$/, "") || null, word: r.word })) : null,
     agentsAt: HEARD.at || null,
     spend: silent ? { panel: read("panel"), usage: read("usage"), history: read("history") } : null,
-    spendAt: silent ? storeHeardAt() : null,
+    // Its own last time until it reports: once the store is back, "up to when the store told" is now, and its old
+    // figures are not of now (task P30.SS2.SH3.T5).
+    spendAt: silent ? (silentSince(fleet) ?? (LIVE.state?.phase === "live" ? null : storeHeardAt())) : null,
   };
 }
 const heardKey = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name ?? r.a?.name, r.a);
+/**
+ * What is kept of a crew row for the time the store is away: the names, numbers and words a list shows, and no more. The
+ * rows themselves hold their whole project with its plan, and keeping them kept every one of those (task P30.SS2.SH3.T5).
+ */
+const heardRow = (r) => ({
+  machine: r.machine, word: r.word, name: r.name ?? r.a?.name, task: r.task, listed: r.listed, address: r.address, state: r.state,
+  p: { slug: r.p?.slug, name: r.p?.name, fleet: r.p?.fleet, path: r.p?.path, loose: r.p?.loose },
+  a: { name: r.a?.name, role: r.a?.role, task: r.a?.task },
+});
+// By the crew itself, and weakly: the same crew is not cut down again, and none is held here.
+const HEARD_OF = new WeakMap();
 /** Keeps the crew `c` as the last one counted, while the store answers: one crew, the newest. */
 function noteHeard(c) {
   HEARD.at = Date.now();
-  if (HEARD.crew === c) return;
-  HEARD.crew = c;
-  HEARD.by = new Map([...c.running, ...c.asleep.map((r) => ({ ...r, name: r.a?.name, word: "asleep" }))].map((r) => [heardKey(r), r]));
+  let by = HEARD_OF.get(c);
+  if (!by) HEARD_OF.set(c, (by = new Map([...c.running, ...c.asleep.map((r) => ({ ...r, name: r.a?.name, word: "asleep" }))].map((r) => [heardKey(r), heardRow(r)]))));
+  HEARD.by = by;
 }
-const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map(), crew: null });
+const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map() });
 /** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
 /** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
 export function liveDirector(projects = liveProjectsNow()) {
