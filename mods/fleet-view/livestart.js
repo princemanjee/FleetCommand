@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { setShared, shared, appHome } from "herdr";
-import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
+import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote, centerShown } from "./lib.js";
 import { held } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
@@ -18,6 +18,9 @@ import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
+import { artifactPlan, letArtifactsGo } from "./artifacts.js";
+import { letPlansGo } from "./planview.js";
+import { forgetPlans } from "./planedit.js";
 
 export const SECRET_WINDOW = "livestore-window";
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
@@ -141,6 +144,40 @@ export async function watchCrew({ sleep, alive, redraw, ask, brief = crewBrief, 
 }
 /** How often the window looks whether another page or project was opened (ms). */
 export const VIEW_EVERY_MS = 100;
+
+/** A page left for longer than this gives its plan back: not one passed by, or left for a look at a terminal (ms). */
+export const LET_GO_MS = 5000;
+/**
+ * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page, and a project's plan under Artifacts is
+ * a page of that project: it takes its plan from the same saved copy as the Plan page, and not from the file a second time.
+ */
+export function pageShown() {
+  if (centerShown() !== "mp-view") return { kind: "terminals" };
+  const v = view();
+  return v?.kind === "artifacts" && artifactPlan() ? { kind: "project" } : v;
+}
+/** The project that page shows, and whose copy of it. */
+export const copyShown = () => (centerShown() === "mp-view" && view()?.kind === "artifacts" && artifactPlan()) || projectCopy();
+/**
+ * Gives back what no page or panel in view needs: the values (pagecache.js letGo), and once the projects are built without
+ * them, what the pages that are left had made of them. Resolves as pages.letGo.
+ */
+export async function letGo(pages, sleep, redraw) {
+  const gone = await pages.letGo();
+  if (gone === null) return null;
+  if (gone) {
+    const built = liveProjectsBuilt()?.at;
+    copyChanged(); liveProjectsNow();
+    for (let i = 0; i < 100 && liveProjectsBuilt()?.at === built; i++) await sleep(50);
+  }
+  const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
+  if (!artifacts) letArtifactsGo();
+  const open = !artifacts && shown === "project" ? view().slug : null;
+  letPlansGo(open, artifacts || Boolean(open));
+  if (!artifacts && !open) forgetPlans();
+  if (gone) redraw();
+  return gone;
+}
 
 // The start's steps, with their time, in shared "mp.copyTrace" (the last 30): what a proof reads to see how the open went.
 const TRACE = (globalThis.__fvCopyTrace ??= []);
@@ -273,7 +310,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     values: liveValues(),
     was: before,
     cursors: (FILL.cursors ??= new Map()),
-    view, project: projectCopy, panel: panelProject, mate: mateChatProject, wasteList: wasteListWanted, meta, sleep,
+    view: pageShown, project: copyShown, chat: projectCopy, panel: panelProject, mate: mateChatProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
       const home = HOME ?? rememberedHome();
       return home ? asked(`${page}'s saved copy`, () => readTextFile(`${copyDir(home)}/pages/${page}/${name}`)) : null;
@@ -517,13 +554,16 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   });
   spawn(async () => {
     // Another page or project opened: its cache first, drawn at once, then the store is asked for its changes.
-    let seen = null;
+    let seen = null, leftAt = Date.now();
     for (;;) {
       await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
       FILL.beat = Date.now();
       let v = null;
-      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}`; } catch {}
+      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(copyShown())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}|${centerShown()}`; } catch {}
+      if (v !== seen) leftAt = Date.now();
+      // What the page before needed is let go once this one has stood a while; with the store away all of it stays.
+      else if (leftAt != null && Date.now() - leftAt >= LET_GO_MS && liveState()?.phase === "live") { leftAt = null; spawn(async () => { if ((await letGo(pages, sleep, () => redraw.request())) === null) leftAt ??= Date.now(); }); }
       if (seen !== null && v !== seen) {
         const before = liveValues().rev;
         await pages.open().catch(() => null);

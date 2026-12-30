@@ -1694,7 +1694,8 @@ export function projectCopy() {
 // not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
 function copyInView() {
   // Whether the page reads a project at all is asked first: the Dashboard, which does not, asks this for each of its projects.
-  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT)) return null;
+  // Nor does a page behind the terminals: its values are let go meanwhile (livestart.js, task P30.SS2.SH2.T9).
+  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT) || centerShown() !== "mp-view") return null;
   const c = projectCopy();
   return c?.machine && c.name ? `${c.machine}.${liveToken(c.name)}` : null;
 }
@@ -1782,6 +1783,11 @@ const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.pl
 const machineOf = (p) => (isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)));
 /** When the last whole plan on show is from (ms), while the store it came from is filled again after a restart; else null. */
 export const planOldAt = (p) => (demo() || !p || p.loose || !liveUsable() ? null : LIVE.pages?.planOld?.(`${machineOf(p)}.${liveToken(p.name)}`) ?? null);
+/**
+ * Whether project `p`'s plan comes from this window's own copy, so its file need not be read (task P30.SS2.SH2.T9): a saved copy is
+ * being loaded, or, where the rows drawn are a `part`, all of it is in and they are being built.
+ */
+export const planSavedComing = (p, part) => liveUsable() && Boolean(LIVE.pages?.opening?.() || (part && LIVE.pages?.planAt?.(`${machineOf(p)}.${liveToken(p.name)}`) != null));
 /** That as words, "as of 11:40", or "": of one project, or the oldest of a list. */
 export const planOld = (ps) => { const at = arr(Array.isArray(ps) ? ps : [ps]).map(planOldAt).filter((x) => x != null); return at.length ? asOfText(Math.min(...at) || NaN) : ""; };
 export function planHolds(p, rows = p?.planItems) {
