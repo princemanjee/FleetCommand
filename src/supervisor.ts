@@ -262,6 +262,7 @@ export type SupervisorActionKind =
   | "stuck_saved"
   | "stuck_ended"
   | "stuck_decision"
+  | "held_back"
   | "lease_nudge"
   | "lease_released"
   | "restart"
@@ -1055,6 +1056,159 @@ function sendNudgeOptions(t: Terminal): { if?: "idle" } {
   return t.status?.state === "idle" ? { if: "idle" } : {};
 }
 
+// ---------------------------------------------------------------------------
+// Nothing is typed to an agent the safety check just refused, or that waits at a permission prompt (task
+// P30.SS2.SH5.T19): a typed line looks like the owner's own, and on 30 Dec an agent did a refused step after one.
+
+export const SUPERVISOR_HELD_KIND = "supervisor.held_back";
+
+/** Claude Code's words for a step its safety check refused. */
+const REFUSED_STEP =
+  /denied by (?:the )?(?:claude code )?auto.?mode|auto mode (?:denied|blocked)|blocked by (?:auto mode|(?:fast )?classifier)|auto mode classifier judged this action|^(?:error: )?permission for this action (?:was|has been) denied/i;
+/** The question of a permission prompt, and its first answer. */
+const PERMISSION_ASKS =
+  /\bDo you want to\b|\bAllow [^?]{1,80}\?|\bRun anyway\?/;
+const PERMISSION_YES = /^[\s│]*(?:[❯>]\s*)?1\.\s+Yes\b/;
+/** Under a step's `⎿` but not its result: a hint, or the to-do list. */
+const NOT_A_RESULT = /⎿\s*(?:Tip:|[☐☒◼◻✔])/;
+
+/** Why nothing may be typed to the agent whose last lines these are, with the words that say so. */
+function heldBackBy(
+  screen: string,
+): { why: "refused" | "permission"; said: string } | undefined {
+  const lines = screen.split(/\r?\n/);
+  const last = lines.filter((l) => l.trim() !== "").slice(-12);
+  const asks = last.findIndex((l) => PERMISSION_ASKS.test(l));
+  if (asks >= 0 && last.slice(asks).some((l) => PERMISSION_YES.test(l)))
+    return { why: "permission", said: last.join(" ").replace(/\s+/g, " ") };
+  // The result of the last step: from the last `⎿` to the next step, prompt or gap.
+  let at = lines.length - 1;
+  while (
+    at >= 0 &&
+    !(
+      (lines[at] as string).includes("⎿") &&
+      !NOT_A_RESULT.test(lines[at] as string)
+    )
+  )
+    at--;
+  if (at < 0) return undefined;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l) => l.trim() === "" || /^\s*[●⏺❯─]/.test(l));
+  const said = [lines[at] as string, ...rest.slice(0, end < 0 ? 0 : end)]
+    .join(" ")
+    .replace(/^.*?⎿/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return REFUSED_STEP.test(said.slice(0, 160))
+    ? { why: "refused", said }
+    : undefined;
+}
+
+/**
+ * Put it before the owner, once for what the screen says: a Decisions item on the agent's Task, which stays after its
+ * answer so it is not asked again, or, with no Task to hold, one wake for the First Mate. True when it was new.
+ */
+async function askOnce(a: {
+  dockName: string;
+  dockPath: string;
+  agent: string;
+  task: string | undefined;
+  address: string;
+  held: { why: "refused" | "permission"; said: string };
+  line: string;
+  isoNow: string;
+  wakes: WakeQueuePaths;
+}): Promise<boolean> {
+  const mark = createHash("sha256")
+    .update(a.held.said.replace(/\s+/g, ""))
+    .digest("hex")
+    .slice(0, 16);
+  const source = `held-back:${a.task ?? a.agent}:${a.address}:${mark}`;
+  if (a.task !== undefined)
+    try {
+      if (readPlan(a.dockPath)?.items.some((i) => i.hold?.source === source))
+        return false;
+      await holdTask(a.dockPath, {
+        origin: a.task,
+        prompt: a.line,
+        options: [
+          "I will look at its terminal and tell it what to do",
+          "Leave it waiting",
+        ],
+        reasons: `A typed line would look like your own words and could be taken as leave to go on. Its screen says: ${clip(withoutSecrets(a.held.said), 200)}`,
+        noAuto: true,
+        source,
+        reuse: (p) => p.items.find((i) => i.hold?.source === source),
+      });
+      return true;
+    } catch {
+      // No Task that can be held (done, or itself a question): the wake below says it.
+    }
+  return enqueueWake(a.wakes, {
+    id: source.replace(/:/g, "-"),
+    ts: a.isoNow,
+    spacedock: a.dockName,
+    actor: a.agent,
+    state: "blocked",
+    line: a.line,
+    reason: "supervisor-stuck",
+  });
+}
+
+/**
+ * Whether a line may be typed to the agent now; asked before every send. Screen lines that cannot be read hold it.
+ * A person's own words (`person`) still go after a refusal, being the owner's word on it, but never into a prompt.
+ */
+async function mayType(
+  ops: ReturnType<typeof createTerminalOps>,
+  a: {
+    dockName: string;
+    dockPath: string;
+    agent: string;
+    task?: string;
+    address: string;
+    isoNow: string;
+    wakes: WakeQueuePaths;
+    fleetHome: string;
+    person?: boolean;
+    emit: (action: SupervisorAction) => void;
+  },
+): Promise<boolean> {
+  let screen: string;
+  try {
+    screen = (await ops.read(a.address, HANDOFF_READ_LINES)).text ?? "";
+  } catch {
+    return false;
+  }
+  if (screen.trim() === "") return false;
+  const held = heldBackBy(screen);
+  if (held === undefined || (a.person === true && held.why === "refused"))
+    return true;
+  const on = a.task === undefined ? "" : ` on ${a.task}`;
+  const line =
+    held.why === "refused"
+      ? `The safety check refused the last step of ${a.agent}${on}, so nothing is typed to it automatically.`
+      : `${a.agent}${on} waits at a permission prompt, so nothing is typed to it.`;
+  if (await askOnce({ ...a, task: a.task, held, line })) {
+    a.emit({
+      ts: a.isoNow,
+      spacedock: a.dockName,
+      agent: a.agent,
+      ...(a.task === undefined ? {} : { task: a.task }),
+      kind: "held_back",
+      detail: line,
+    });
+    await recordSupervisorLedger(
+      a.dockPath,
+      SUPERVISOR_HELD_KIND,
+      a.agent,
+      { why: held.why, terminal: a.address, line },
+      a.fleetHome,
+    );
+  }
+  return false;
+}
+
 function pushAction(
   runtime: SupervisorRuntime,
   action: SupervisorAction,
@@ -1260,6 +1414,18 @@ export async function runSupervisorPass(
     const paused = dock.status === "paused";
     const byId = new Map((plan?.items ?? []).map((i) => [i.id, i]));
     const leases = readLeases(dock.path);
+    const free = (address: string, agent: string, task: string | undefined) =>
+      mayType(ops, {
+        dockName: dock.name,
+        dockPath: dock.path,
+        agent,
+        task,
+        address,
+        isoNow,
+        wakes,
+        fleetHome,
+        emit,
+      });
 
     // A new dispatch of a Task, or its end, ends the giving up on it.
     for (const [key, gave] of runtime.gaveUp) {
@@ -1294,7 +1460,11 @@ export async function runSupervisorPass(
           !paused
         ) {
           const live = findLiveTerminal(ownTerminals, dock.name, item.id);
-          if (live !== undefined && agentState(live) !== "working") {
+          if (
+            live !== undefined &&
+            agentState(live) !== "working" &&
+            (await free(live.address, terminalAgentName(live), item.id))
+          ) {
             const agent = terminalAgentName(live);
             const msg = `Task ${item.id} (${item.title}) is unblocked (all dependencies done). Run: fleetctl task show ${item.id}`;
             try {
@@ -1372,7 +1542,10 @@ export async function runSupervisorPass(
                 { action: "released", task: item.id, expiredAt: lease.until },
                 fleetHome,
               );
-            } else if (live !== undefined) {
+            } else if (
+              live !== undefined &&
+              (await free(live.address, ownerName, item.id))
+            ) {
               const msg = `Your claim on ${item.id} (${item.title}) expired. Renew it if you are still working on it, or release it.`;
               try {
                 await ops.send(live.address, msg, sendNudgeOptions(live));
@@ -1845,6 +2018,9 @@ export async function runSupervisorPass(
           const mins = Math.max(1, Math.round(quiet / 60_000));
           const msg = `${ASK_WORDS} for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
           try {
+            // Held is as not sent: nothing is escalated, ended or restarted on an unasked question.
+            if (!(await free(live.address, agent, taskId)))
+              throw new Error("held back");
             await ops.send(live.address, msg);
             const act: SupervisorAction = {
               ts: isoNow,
@@ -1989,6 +2165,9 @@ export async function runSupervisorPass(
             .join(", ");
           const msg = `New task${fresh.length > 1 ? "s" : ""} for you: ${taskSummaries}. Run: fleetctl task show ${fresh[0]}`;
           try {
+            // The catch leaves the Task new, so it is told when the agent may be typed to.
+            if (!(await free(live.address, agent, taskId)))
+              throw new Error("held back");
             await ops.send(live.address, msg, sendNudgeOptions(live));
             const readyList =
               plan !== undefined ? readyTasksFor(plan, taskId) : [];
@@ -2046,7 +2225,8 @@ export async function runSupervisorPass(
             candidates.length > 0 &&
             (last === undefined ||
               last.terminal !== live.address ||
-              (last.sig !== sig && now - last.ts >= t.readyEveryMs))
+              (last.sig !== sig && now - last.ts >= t.readyEveryMs)) &&
+            (await free(live.address, agent, taskId))
           ) {
             const summary = candidates
               .map((x) => `${x.id} (${x.title})`)
@@ -2672,6 +2852,33 @@ export async function flushOwnerNudges(
         findLiveTerminal(terminals, dock.name, m.agent) ??
         findLiveTerminal(terminals, dock.name, m.task);
       if (live !== undefined && agentState(live) === "idle") {
+        const free = await mayType(ops, {
+          dockName: dock.name,
+          dockPath: dock.path,
+          agent: m.agent,
+          task: m.task,
+          address: live.address,
+          isoNow,
+          wakes: wakeQueuePaths(fleetHome),
+          fleetHome,
+          person: true,
+          emit: (act) => {
+            pushAction(runtime, act);
+            actions.push(act);
+          },
+        });
+        if (!free) {
+          // The owner's words wait for a later look, unless newer ones are queued already.
+          await withLedgerLock(file, {}, () => {
+            const q = JSON.parse(readFileSync(file, "utf8")) as Record<
+              string,
+              OwnerNudgeEntry
+            >;
+            q[m.task] ??= m;
+            writeAtomic(file, `${JSON.stringify(q, null, 2)}\n`);
+          });
+          continue;
+        }
         try {
           await ops.send(
             live.address,
@@ -2734,6 +2941,8 @@ interface PendingChatTarget {
   direct?: string[];
   /** Why the team messages in `text` are for this agent. */
   team?: "mention" | "lead";
+  /** A person wrote one of the messages waiting (task P30.SS2.SH5.T19). */
+  person?: boolean;
   /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
@@ -2783,6 +2992,7 @@ function pendingOf(v: unknown, now: number): PendingChatTarget | undefined {
     team: team === "mention" || team === "lead" ? team : undefined,
     id: typeof id === "string" ? id : undefined,
     ts: typeof ts === "string" ? ts : undefined,
+    person: t.person === true,
   };
 }
 
@@ -2907,6 +3117,8 @@ function collectPendingChatTargets(
         ts: string;
       }
     >();
+    // Whom a person wrote to in this look.
+    const people = new Set<string>();
     // A team message goes behind the ones of the same look that are not handed over yet.
     const told = (n: string, text: string) => [
       ...(who.get(n)?.text ?? []),
@@ -2924,6 +3136,7 @@ function collectPendingChatTargets(
       // A proof window's line on a real project wakes nobody (task P30.SS1.SH1.T21).
       if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
+        if (isHumanSender(from)) people.add(to);
         if (to !== from && !isHumanSender(to))
           who.set(to, {
             why: "direct",
@@ -2936,6 +3149,9 @@ function collectPendingChatTargets(
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
+      if (isHumanSender(from))
+        for (const n of ms.length === 0 ? [teamAnswerer(lead)] : ms)
+          people.add(n);
       for (const n of ms)
         who.set(n, {
           why: "mention",
@@ -2975,6 +3191,7 @@ function collectPendingChatTargets(
         direct: [...(had?.direct ?? []), ...(w.direct ?? [])],
         team: w.team ?? had?.team,
         since: had?.since ?? now,
+        person: had?.person === true || people.has(agent),
         id: w.id,
         ts: w.ts,
       });
@@ -3143,15 +3360,36 @@ export async function scanChatNudges(
       waits(key, target, "no terminal was found for it");
       continue;
     }
+    // A busy agent is typed to only when it is the First Mate or the Orchestrator (below).
+    const busyLead =
+      (target.agent === FIRST_MATE_ROLE || target.agent === "orchestrator") &&
+      agentState(live) !== "idle";
+    if (!busyLead && agentState(live) !== "idle") continue;
+    const free = await mayType(ops, {
+      dockName: target.dockName,
+      dockPath: target.dockPath,
+      agent: target.agent,
+      task: live.labels?.[LABEL_TASK],
+      address: live.address,
+      isoNow,
+      wakes: wakeQueuePaths(fleetHome),
+      fleetHome,
+      person: target.person,
+      emit: (act) => {
+        pushAction(runtime, act);
+        actions.push(act);
+      },
+    });
+    if (!free) {
+      waits(key, target, "its screen does not allow typing to it");
+      continue;
+    }
     // The First Mate is busy nearly all the time (it supervises, and waits in a loop while Commanders run). A Claude
     // Code terminal takes typed input mid-turn and shows it as a new message, so the line is typed at once, busy or
     // not (task P8.SS1.SH1.T38: on the wake queue alone, which its stop hook hands over only at a turn's end, the
     // owner's line sat unanswered 10+ minutes). The wake queue is kept only for when the type fails.
     // The Orchestrator (decision D18) is as busy as a First Mate and takes a typed line the same way.
-    if (
-      (target.agent === FIRST_MATE_ROLE || target.agent === "orchestrator") &&
-      agentState(live) !== "idle"
-    ) {
+    if (busyLead) {
       runtime.chatNudgedAt.set(key, now);
       const line = chatNudgeText(target);
       let detail: string;
@@ -3187,7 +3425,6 @@ export async function scanChatNudges(
       actions.push(act);
       continue;
     }
-    if (agentState(live) !== "idle") continue;
     runtime.chatNudgedAt.set(key, now);
     try {
       await ops.send(
