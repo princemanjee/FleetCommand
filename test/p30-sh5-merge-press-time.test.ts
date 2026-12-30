@@ -1,12 +1,14 @@
 // Task P30.SS2.SH5.T14: a Merge press on a busy computer is not stopped at 30 s and called refused. On a Mac the
 // press runs fleetctl through herdr-core; the app's own `hc()` stops at 30 s, so a longer call starts the `hc`
-// program with the caller's limit. A press stopped all the same says it is not known, with the Task's state now.
-// A made-up fleet: the fleetctl here is a stand-in that "answers after N seconds" against the limit it was given.
+// program with the caller's limit. And a press runs no merge in its one call: it puts the accepted Task on the
+// landing queue, then reads until the Task is merged or refused, so a check of twenty minutes cuts nothing off.
+// A made-up fleet: the fleetctl here is a stand-in.
 import { afterEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   hcByExec,
+  hcByExecCalls,
   hcThrough,
   type RecordedElement,
   setExecHandler,
@@ -20,6 +22,8 @@ const modUrl = (file: string) =>
 const taskpanel: any = await import(modUrl("taskpanel.js"));
 // biome-ignore lint/suspicious/noExplicitAny: FleetView modules are plain JS
 const lib: any = await import(modUrl("lib.js"));
+// biome-ignore lint/suspicious/noExplicitAny: FleetView modules are plain JS
+const land: any = await import(modUrl("landpress.js"));
 
 const theme = new Proxy({}, { get: () => "#777777" });
 const opsOf = (e: unknown) => (e as RecordedElement | null)?.__ops ?? [];
@@ -47,41 +51,48 @@ function texts(e: unknown, out: string[] = []): string[] {
 }
 const said = (e: unknown) => texts(e).join(" ");
 
-/** The made-up fleet: how long `berth merge` takes, and what the branch has over the default branch. */
-function fleet(o: { mergeSecs: number }) {
-  const merges: string[][] = [];
-  const state: { ahead: number | null } = { ahead: 2 };
+type Shown = Record<string, unknown>;
+/** The made-up fleet: what `land queue` answers, and what each following `land show` says (the last one stays). */
+function fleet(o: {
+  refusal?: string;
+  silent?: boolean;
+  /** The first call of this verb is never answered, as one left by a replaced build. */
+  hang?: "queue" | "show";
+  shows?: (Shown | null)[];
+}) {
+  const calls: string[] = [];
+  let hang = o.hang;
+  const shows = [...(o.shows ?? [{ state: "queued" }])];
   setExecHandler(
-    async (_command, args, options?: { timeout?: number }) => {
+    async (_command, args) => {
       const a = args ?? [];
-      const at = a.indexOf("berth");
-      if (a[at + 1] === "diff")
-        return {
-          code: 0,
-          stdout: JSON.stringify({ ahead: state.ahead, files: [] }),
-          stderr: "",
-        };
-      if (a[at + 1] !== "merge") return { code: 0, stdout: "{}", stderr: "" };
-      merges.push(a);
-      const limit = (options?.timeout ?? 30000) / 1000;
-      // The app's own hc() stops at 30 s, whatever was asked.
-      const real = hcByExec.length ? limit : Math.min(limit, 30);
-      if (o.mergeSecs > real)
-        return { code: 124, stdout: "", stderr: "[hc] timed out: ended" };
-      state.ahead = 0;
-      return { code: 0, stdout: "merged fleet/cmd/t1 into main", stderr: "" };
+      const at = a.indexOf("land");
+      if (at < 0) return { code: 0, stdout: "{}", stderr: "" };
+      calls.push(a.slice(at, at + 3).join(" "));
+      if (a[at + 1] === hang) {
+        hang = undefined;
+        return new Promise<never>(() => {});
+      }
+      if (a[at + 1] === "queue") {
+        if (o.silent)
+          return { code: 124, stdout: "", stderr: "[hc] timed out: ended" };
+        return o.refusal
+          ? { code: 1, stdout: "", stderr: o.refusal }
+          : { code: 0, stdout: "queued t1; it is landing", stderr: "" };
+      }
+      const now = shows.length > 1 ? shows.shift() : shows[0];
+      return now
+        ? { code: 0, stdout: JSON.stringify(now), stderr: "" }
+        : { code: 1, stdout: "", stderr: "no answer" };
     },
     { raw: true },
   );
-  return { merges, state };
+  return { calls };
 }
 
 function panel() {
   setHomes({ home: "/Users/someone" });
   setRecordElements(true);
-  lib.cacheSpacedocks([
-    { slug: "dock", name: "dock", path: "/w/dock", fleet: "local" },
-  ]);
   const task = {
     id: "t1",
     title: "Add the one file",
@@ -106,9 +117,12 @@ function panel() {
       return p;
     },
   };
+  let reloads = 0;
   const host: Record<string, unknown> = {
     tpProject: project,
-    reload: () => {},
+    reload: () => {
+      reloads++;
+    },
   };
   const draw = () =>
     taskpanel.taskPanel(host, theme, { slug: "dock", id: "t1" });
@@ -126,12 +140,26 @@ function panel() {
     await click();
     await Promise.all(spawned);
   };
-  return { task, draw, press };
+  /** The view's next look at the queue, a while later. */
+  let clock = Date.now();
+  const later = async () => {
+    lib.resetReads(); // more than the 4 s of kept answers have passed
+    clock += land.LAND_IDLE_MS + 1000;
+    land.landTick("panel", cx, () => {}, taskpanel.landEnded(host), clock);
+    await Promise.all(spawned);
+  };
+  const banner = () => said(byId(draw(), "mp-tp-land"));
+  /** A look that may never end (its call hangs): not waited for. */
+  const look = (ahead: number) => {
+    lib.resetReads();
+    clock += ahead;
+    land.landTick("panel", cx, () => {}, taskpanel.landEnded(host), clock);
+  };
+  const reloaded = () => reloads;
+  return { task, draw, click, press, later, look, reloaded, banner };
 }
 
-const NEVER = Number.POSITIVE_INFINITY;
-
-describe("a Merge press on a busy computer (P30.SS2.SH5.T14)", () => {
+describe("a Merge press (P30.SS2.SH5.T14)", () => {
   afterEach(() => {
     setRecordElements(false);
     setHomes({ home: null });
@@ -139,67 +167,187 @@ describe("a Merge press on a busy computer (P30.SS2.SH5.T14)", () => {
     hcByExec.length = 0;
     lib.resetReads();
     lib.clearSpacedockCache();
+    land.resetLandPresses();
   });
 
-  it("a fleetctl that answers after 45 s merges: the press is given its 90 s", async () => {
-    const f = fleet({ mergeSecs: 45 });
-    const p = panel();
-    await p.press();
-    expect(f.merges.length).toBe(1);
-    expect(hcByExec).toContain(95000);
-    expect(byId(p.draw(), "mp-tp-unknown")).toBeUndefined();
-    expect(said(p.draw())).not.toContain("Refused");
-  });
-
-  it("a call of 30 s or less still goes through the app's hc()", async () => {
-    fleet({ mergeSecs: 1 });
+  it("a call longer than 30 s starts the hc program with its own limit; a shorter one does not", async () => {
+    fleet({});
     setHomes({ home: "/Users/someone" });
-    await lib.coreExec("fleetctl", ["x"], { timeout: 30000 });
-    expect(hcByExec).toEqual([]);
-    expect(hcThrough.length).toBe(1);
+    // Only this test's own calls are counted: the computer is a Mac here, so work another file left running in the
+    // same process would go the same way.
+    const byExec = () =>
+      hcByExecCalls
+        .filter((c) => c.args.includes("t14-own-call"))
+        .map((c) => c.timeout);
+    const byHc = () =>
+      hcThrough.filter((a) => a.includes("t14-own-call")).length;
+    hcByExecCalls.length = 0;
+    hcThrough.length = 0;
+    await lib.coreExec("fleetctl", ["t14-own-call"], { timeout: 30000 });
+    expect(byExec()).toEqual([]);
+    expect(byHc()).toBe(1);
+    await lib.coreExec("fleetctl", ["t14-own-call"], { timeout: 90000 });
+    expect(byExec()).toEqual([95000]);
   });
 
-  it("one that never answers: not known, with the Task's state, never Refused", async () => {
-    const f = fleet({ mergeSecs: NEVER });
+  it("hands the Task to the landing queue, says it is landing, then merged; no merge runs in the press", async () => {
+    const f = fleet({
+      shows: [{ state: "landing" }, { state: "landed" }],
+    });
     const p = panel();
     await p.press();
-    const note = said(byId(p.draw(), "mp-tp-unknown"));
-    expect(note).toContain("Not known whether the merge went through");
-    expect(note).toContain("not begun");
-    expect(said(p.draw())).not.toContain("Refused");
-    expect(f.merges.length).toBe(1);
+    expect(f.calls).toEqual(["land queue t1", "land show t1"]);
+    expect(p.banner()).toContain("Landing: it is being checked and merged.");
+    await p.press();
+    expect(f.calls.filter((c) => c === "land queue t1").length).toBe(1);
+    await p.later();
+    expect(p.banner()).toContain("Merged.");
   });
 
-  it("stopped after the branch moved: landing, and a further press starts no second merge", async () => {
-    const f = fleet({ mergeSecs: NEVER });
-    f.state.ahead = 0;
+  it("refused at the press, with the reason", async () => {
+    fleet({ refusal: "t1 is not merged: it is not accepted" });
     const p = panel();
     await p.press();
-    expect(said(byId(p.draw(), "mp-tp-unknown"))).toContain("landing");
-    await p.press();
-    expect(f.merges.length).toBe(1);
+    expect(p.banner()).toContain("Refused:");
+    expect(p.banner()).toContain("it is not accepted");
   });
 
-  it("marked done: merged", async () => {
-    fleet({ mergeSecs: NEVER });
+  it("refused by the landing, with the reason", async () => {
+    fleet({
+      shows: [
+        { state: "landing" },
+        { state: "stuck", step: "merge", reason: "the check failed" },
+      ],
+    });
+    const p = panel();
+    await p.press();
+    await p.later();
+    expect(p.banner()).toContain("Refused: the check failed");
+  });
+
+  it("merged but stopped at a later step is not called refused", async () => {
+    fleet({
+      shows: [
+        { state: "stuck", step: "push", reason: "no origin", merged: true },
+      ],
+    });
+    const p = panel();
+    await p.press();
+    expect(p.banner()).toContain("Merged, but the landing stopped at push");
+    expect(p.banner()).not.toContain("Refused");
+  });
+
+  it("a queue call with no answer is not known, never refused, and is read until it is", async () => {
+    const f = fleet({ silent: true, shows: [null, { state: "landing" }] });
+    const p = panel();
+    await p.press();
+    expect(p.banner()).toContain("Not known whether it was handed");
+    expect(p.banner()).not.toContain("Refused");
+    await p.press();
+    expect(f.calls.filter((c) => c === "land queue t1").length).toBe(1);
+    await p.later();
+    expect(p.banner()).toContain("Landing:");
+  });
+
+  const queued = (f: { calls: string[] }) =>
+    f.calls.filter((c) => c === "land queue t1").length;
+
+  it("a Task sent back after it landed, or landed after a refusal, sheds the old words", async () => {
+    const f = fleet({ shows: [{ state: "landed" }] });
     const p = panel();
     await p.press();
     p.task.status = "done";
-    expect(said(byId(p.draw(), "mp-tp-unknown"))).toContain("merged.");
+    expect(p.banner()).toContain("Merged.");
+    p.task.status = "review";
+    p.task.accepted = "accepted again";
+    expect(p.banner()).toBe("");
+    await p.press();
+    expect(queued(f)).toBe(2);
+
+    land.resetLandPresses();
+    fleet({ refusal: "it clashes" });
+    const q = panel();
+    await q.press();
+    expect(q.banner()).toContain("Refused:");
+    q.task.status = "done";
+    expect(q.banner()).toBe("");
   });
 
-  it("when the state cannot be read, the next press reads it and merges nothing", async () => {
-    const f = fleet({ mergeSecs: NEVER });
+  it("a landing pressed elsewhere, or before a reload, is seen by the view's own look", async () => {
+    const f = fleet({ shows: [{ state: "landing" }, { state: "landed" }] });
     const p = panel();
-    f.state.ahead = null;
+    p.draw();
+    await p.later();
+    expect(p.banner()).toContain("Landing:");
     await p.press();
-    expect(said(byId(p.draw(), "mp-tp-unknown"))).toContain(
-      "could not be read",
-    );
-    f.state.ahead = 0;
-    lib.resetReads(); // the panel's 4 s of kept answers have passed
+    expect(queued(f)).toBe(0);
+    await p.later();
+    expect(p.banner()).toContain("Merged.");
+  });
+
+  it("a run called stopped is still looked at", async () => {
+    fleet({
+      shows: [{ state: "landing", runner_died: true }, { state: "landing" }],
+    });
+    const p = panel();
     await p.press();
-    expect(f.merges.length).toBe(1);
-    expect(said(byId(p.draw(), "mp-tp-unknown"))).toContain("landing");
+    expect(p.banner()).toContain("The landing run stopped.");
+    await p.later();
+    expect(p.banner()).toContain("Landing: it is being checked and merged.");
+  });
+
+  it("a run that could not be started does not say it waits", async () => {
+    const f = fleet({
+      refusal: "queued t1, but no landing run could be started",
+    });
+    const p = panel();
+    await p.press();
+    await p.later();
+    expect(p.banner()).toContain("Not landing:");
+    expect(p.banner()).not.toContain("waits");
+    await p.press();
+    expect(queued(f)).toBe(2);
+  });
+
+  it("a read or a send that is never answered is given up after its limit", async () => {
+    const f = fleet({ hang: "show", shows: [{ state: "landed" }] });
+    const p = panel();
+    p.draw();
+    p.look(1000);
+    p.look(10_000);
+    expect(f.calls.length).toBe(1);
+    p.look(land.LAND_LOST_MS);
+    await Bun.sleep(5);
+    expect(p.banner()).toContain("Merged.");
+
+    land.resetLandPresses();
+    fleet({ hang: "queue", shows: [{ state: "landing" }] });
+    const q = panel();
+    await q.click();
+    await q.click(); // the send hangs
+    expect(q.banner()).toContain("Handing it to the landing queue");
+    q.look(land.LAND_LOST_MS + 1000);
+    await Bun.sleep(5);
+    expect(q.banner()).toContain("Landing: it is being checked and merged.");
+  });
+
+  it("a refusal keeps its reason over the looks that follow", async () => {
+    fleet({ refusal: "it clashes with t9", shows: [{ state: "none" }] });
+    const p = panel();
+    await p.press();
+    await p.later();
+    expect(p.banner()).toContain("Refused: it clashes with t9");
+  });
+
+  it("a press that takes up a dead run says no end, and Merged is said when it comes", async () => {
+    fleet({
+      shows: [{ state: "landing", runner_died: true }, { state: "landed" }],
+    });
+    const p = panel();
+    await p.press();
+    expect(p.reloaded()).toBe(0); // no notice, no end
+    await p.later();
+    expect(p.banner()).toContain("Merged.");
+    expect(p.reloaded()).toBe(1);
   });
 });

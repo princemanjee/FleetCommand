@@ -1995,7 +1995,7 @@ export async function catchupReported(
   task: string,
   o: CatchupReportOptions = {},
 ): Promise<LandState | undefined> {
-  if (!autoLandOn(root, o)) return undefined;
+  // Also with `[land] auto` off: only an entry somebody queued can wait for a worker (task P30.SS2.SH5.T14).
   const waits = (t: string) =>
     readLandQueue(root).find((e) => e.task === t && e.state !== "landed");
   if (waits(task)?.state !== "catching-up") return undefined;
