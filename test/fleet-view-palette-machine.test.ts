@@ -9,8 +9,9 @@ const src = readFileSync(
   joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "palette.js"),
   "utf8",
 );
+// The per-project rows: the agents' (agentEntries) and load(), which calls it.
 const load = src.slice(
-  src.indexOf("  async load() {"),
+  src.indexOf("  agentEntries("),
   src.indexOf("loadMachines()", src.indexOf("  async load() {")),
 );
 

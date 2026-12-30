@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   hcByExec,
+  hcByExecCalls,
   hcThrough,
   type RecordedElement,
   setExecHandler,
@@ -172,10 +173,21 @@ describe("a Merge press (P30.SS2.SH5.T14)", () => {
   it("a call longer than 30 s starts the hc program with its own limit; a shorter one does not", async () => {
     fleet({});
     setHomes({ home: "/Users/someone" });
-    await lib.coreExec("fleetctl", ["x"], { timeout: 30000 });
-    expect(hcByExec).toEqual([]);
-    await lib.coreExec("fleetctl", ["x"], { timeout: 90000 });
-    expect(hcByExec).toEqual([95000]);
+    // Only this test's own calls are counted: the computer is a Mac here, so work another file left running in the
+    // same process would go the same way.
+    const byExec = () =>
+      hcByExecCalls
+        .filter((c) => c.args.includes("t14-own-call"))
+        .map((c) => c.timeout);
+    const byHc = () =>
+      hcThrough.filter((a) => a.includes("t14-own-call")).length;
+    hcByExecCalls.length = 0;
+    hcThrough.length = 0;
+    await lib.coreExec("fleetctl", ["t14-own-call"], { timeout: 30000 });
+    expect(byExec()).toEqual([]);
+    expect(byHc()).toBe(1);
+    await lib.coreExec("fleetctl", ["t14-own-call"], { timeout: 90000 });
+    expect(byExec()).toEqual([95000]);
   });
 
   it("hands the Task to the landing queue, says it is landing, then merged; no merge runs in the press", async () => {
