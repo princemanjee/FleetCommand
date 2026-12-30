@@ -3139,6 +3139,16 @@ local_allowed = false
         // without it; it stays while the side lists are pressed.
         const put = await fetch(`${storeUrl}/ended?task=${second}`);
         if (!put.ok) throw new Error("the ended agent was not put");
+        // One more question, for the chat's "Wait": where the Mailbox was pressed too, its "Approve" took the third one.
+        const asked = fc([
+          "say",
+          "admiral",
+          "The nightly backup takes an hour. May I move it to three o'clock?",
+          "--from",
+          "cmd-p1.ss2.sh1.t1",
+        ]);
+        if (asked.code !== 0)
+          throw new Error(`the question was not asked: ${asked.text}`);
         await sleep(6000); // two passes of the feeds, as above
         // In a window just opened: what the pages' own presses left (a filter, a folded list) is not in its way.
         if (pressing !== "frame") {
