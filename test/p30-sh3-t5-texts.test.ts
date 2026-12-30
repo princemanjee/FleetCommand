@@ -545,6 +545,22 @@ describe("Artifacts, a report that could not be read", () => {
   });
 });
 
+describe("the chat of one agent, while what was sent to it is read", () => {
+  it("says it is reading, not that nobody has written", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const chat = await import("../mods/fleet-view/chat.js");
+    const box = Object.assign(Object.create(chat.Chat.prototype), {
+      project: { slug: "t5-shop", name: "t5-shop", agents: [] },
+      fmLeft: true,
+      filter: "T1",
+      convCopies: [],
+      boxInbox: { T1: { busy: true, own: null, failed: false, lines: [] } },
+    });
+    const said = box.emptyText(box.note([]));
+    expect(said).toBe("Reading what was sent to T1…");
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
