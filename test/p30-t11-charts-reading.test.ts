@@ -93,6 +93,10 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
   return {
     steps: () => steps,
     draws: () => draws,
+    /** Something changed in the window: its page is drawn. */
+    wake: () => {
+      page.dirty = true;
+    },
     said: () => {
       const text: string[] = [];
       walk(page.tree, text);
@@ -171,9 +175,9 @@ afterEach(() => {
   restore();
 });
 
-/** What the charts and the projects say while they are not read. */
+/** What the charts, the projects and the tiles with a read of their own say while they are not read. */
 const waits = (w: Any) =>
-  reading(w).filter((x) => /charts|projects|^Reading…/.test(x));
+  reading(w).filter((x) => /charts|projects|landed|^Reading…/.test(x));
 /** More steps than the page takes to open; past them nothing is lost. */
 const STEPS = 100;
 
@@ -219,12 +223,68 @@ test("working the charts out is begun again after a run that was cut off", async
   expect(dash.seriesCount()).toBe(was + 1);
 });
 
-test("once the page is whole it is not drawn again and again", async () => {
+const HOUR = 3_600_000;
+
+test("once nothing waits the page is not drawn again, for hours", async () => {
   fresh();
+  const U = (globalThis as Any).__fvDashUsage;
+  U.days = {}; // the token use is read, and the failure log and the machines are there
+  const v = lib.liveValues();
+  v.set("spend", "mac._.waste", {
+    ok: true,
+    json: { total: 0, count: 0, entries: [], file: null, note: "none" },
+  });
+  v.set("fleet", "mac._.machine", { os: "darwin", reachable: true });
+  v.set("fleet", "rog._.machine", { os: "linux", reachable: false }); // offline all the while
   const w = newWindow();
-  await w.run(40_000);
-  expect(waits(w)).toEqual([]);
+  await w.run(60_000);
+  expect(w.said().filter((x) => /reading/i.test(x))).toEqual([]);
   const had = w.draws();
-  await w.run(20_000);
-  expect(w.draws() - had).toBeLessThan(3);
+  await w.run(3 * HOUR);
+  expect(w.draws() - had).toBe(0);
+  U.days = null;
+});
+
+test("a machine offline for hours, and a tile that is never answered: a few draws, then none", async () => {
+  fresh();
+  lib.liveValues().set("spacedocks", "rog.Orchard.listing", {
+    name: "Orchard",
+    path: "/work/orchard",
+  });
+  lib
+    .liveValues()
+    .set("fleet", "rog._.machine", { os: "linux", reachable: false });
+  (globalThis as Any).__fvDashUsage.days = null; // no machine tells its token use
+  const w = newWindow();
+  await w.run(600_000);
+  expect(w.said()).toContain("reading the token use…");
+  const had = w.draws();
+  expect(had).toBeLessThan(60);
+  await w.run(3 * HOUR);
+  expect(w.draws() - had).toBe(0);
+  // Values that change draw the page; they do not begin the asking again.
+  for (let i = 0; i < 20; i++) {
+    w.wake();
+    await w.run(60_000);
+  }
+  // A draw that is asked for reads some tiles again, and each says so when it is done; no draw comes of itself after that.
+  const after = w.draws();
+  expect(after - had).toBeLessThanOrEqual(20 * 3);
+  await w.run(3 * HOUR);
+  expect(w.draws() - after).toBe(0);
+});
+
+test("the store away for hours: the page stops asking, and is whole when the store is back", async () => {
+  fresh();
+  lib.setLivePending(true);
+  const w = newWindow();
+  await w.run(600_000);
+  expect(waits(w).length).toBeGreaterThan(0);
+  const had = w.draws();
+  await w.run(3 * HOUR);
+  expect(w.draws() - had).toBe(0);
+  lib.setLivePending(false);
+  w.wake();
+  await w.run(60_000);
+  expect(waits(w)).toEqual([]);
 });

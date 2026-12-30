@@ -193,9 +193,10 @@ export function sideRead(name, cx, work) {
   if (!s) {
     s = {};
     s.run = onePass(() => new Promise((done) => {
+      s.from = Date.now();
       s.cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
-        try { await s.work(cx); } finally { done(); try { cx.notify(); } catch {} }
+        try { await s.work(cx); } finally { s.from = 0; done(); try { cx.notify(); } catch {} }
       });
     }), { silentMs: SIDE_SILENT_MS });
     SIDES.set(name, s);
@@ -203,6 +204,10 @@ export function sideRead(name, cx, work) {
   s.cx = cx;
   s.work = work;
   return s.run();
+}
+/** A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value changes. */
+function sidesAgain(cx) {
+  for (const [name, s] of SIDES) if (s.from && Date.now() - s.from > (liveUsable() ? 10000 : SIDE_SILENT_MS)) { SIDES.delete(name); sideRead(name, cx, s.work); }
 }
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
@@ -959,7 +964,7 @@ function tileList(t, G, X, cx) {
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile(wholeSpend())),
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
-    ...((w) => [{ label: "Dollars wasted", wait: w.tone === "wait" || Boolean(w.unread), value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
+    ...((w) => [{ label: "Dollars wasted", wait: w.tone === "wait" || Boolean(w.unread), away: Boolean(w.unread), value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
       onClick: () => openWasteList() }])(wasteSaid(wasteTile(undefined, cx))),
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
     ...((L) => [{ label: "Not landed", wait: landState.is === "reading", value: countText(landState), color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : stateText(landState, { what: "what has landed", none: "all accepted work has landed" }), values: [L.n, L.n], spark: WARN,
@@ -1326,6 +1331,7 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
       return [
+        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, cx); },
         () => keepDash(P.tiles, keptRows(G)),
         ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), fill: name.startsWith("tile"), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
@@ -1333,29 +1339,39 @@ function lookAgain(host, cx) {
     }];
   });
 }
-/** How often the page is drawn again while it waits. */
-const WAIT_AGAIN_MS = 1000;
+/** How often the page is drawn again while something on it waits: after 1, 2, 4 … 128 s, and then no more. */
+const WAIT_AGAIN_MS = 1000, WAIT_TIMES = 8;
+/** How long after the first draw that waits the store is looked for every 200 ms. */
+const WAIT_CLOSE_MS = 10000;
 /**
- * The page still waits: it is drawn again in a second, whatever became of the step that should have said so (task
+ * The page, or a tile on it, still waits: it is drawn again, whatever became of the step that should have said so (task
  * P30.SS2.SH1.T11). One lost step, or a read that ended with the view before this one, left the charts on "Reading" until
- * some value changed. Kept on the window's own view (`ws`): the timers of one that was dropped never come.
+ * some value changed. One rule for all that waits. A few times only: with the store away for hours the page was drawn
+ * five times a second all that time. What comes in later draws the page by itself. Kept on the window's own view (`ws`):
+ * the timers of one that was dropped never come.
  */
 function waitAgain(ws, cx) {
-  const w = (ws.dashWait ??= { at: 0, on: false });
-  w.on = true;
-  if (w.at && Date.now() - w.at < 2 * WAIT_AGAIN_MS) return;
-  w.at = Date.now();
-  try { cx.timer.after(WAIT_AGAIN_MS, (cx2) => { w.at = 0; if (w.on) try { cx2.notify(); } catch {} }); } catch {}
+  const now = Date.now(), w = (ws.dashWait ??= { on: false, from: now, n: 0, due: 0 });
+  if (!w.on) Object.assign(w, { on: true, from: now, n: 0, due: 0 });
+  if (w.n >= WAIT_TIMES || now < w.due + WAIT_AGAIN_MS) return w;
+  const ms = WAIT_AGAIN_MS * 2 ** w.n++;
+  w.due = now + ms;
+  try { cx.timer.after(ms, (cx2) => { w.due = 0; if (w.on) try { cx2.notify(); } catch {} }); } catch {}
+  return w;
+}
+/** The page is whole: it goes on asking only while one of its tiles is being read (not one that says its value is not known). */
+function tilesWait(ws, tiles, cx) {
+  if (arr(tiles).some((x) => x.wait && !x.away)) waitAgain(ws, cx);
+  else if (ws.dashWait) ws.dashWait.on = false;
 }
 export function dashboardView(ws, t, cx) {
-  if (ws.dashWait) ws.dashWait.on = false;
   // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
   if (livePageUnread()) {
-    if (!S.askedAt || Date.now() - S.askedAt > 1000) {
+    const w = waitAgain(ws, cx);
+    if (Date.now() - w.from < WAIT_CLOSE_MS && (!S.askedAt || Date.now() - S.askedAt > 1000)) {
       S.askedAt = Date.now();
       try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
     }
-    waitAgain(ws, cx);
     return waitPage(t, ws.contentW?.() ?? 1200, cx);
   }
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
@@ -1363,6 +1379,7 @@ export function dashboardView(ws, t, cx) {
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
   if (due && !busy(S)) refresh(cx);
+  sidesAgain(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   decisionRows(cx);
   const here = partsHere(cx);
@@ -1372,7 +1389,7 @@ export function dashboardView(ws, t, cx) {
   const cw = ws.contentW?.() ?? 1200;
   const host = here ? null : (ws.parts ??= newParts("dashboard"));
   if (host) {
-    host.page = { t, cw };
+    host.page = { t, cw, ws };
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
@@ -1384,6 +1401,7 @@ export function dashboardView(ws, t, cx) {
     S.greyFrom = 0;
     sample(G);
     const P = pageOf(t, cw, X, G), by = new Map(panels(P, cx).map(([name, , draw]) => [name, draw]));
+    tilesWait(ws, P.tiles, cx);
     return layout(P, (name) => by.get(name)(cx));
   }
   host.look(cx);
