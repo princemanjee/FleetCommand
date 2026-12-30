@@ -176,6 +176,11 @@ function countStart(args) {
   SLOTS.starts.push([now, startWords(args)]);
   fleetctlRate(now); // drops starts older than a minute
 }
+// A read with these words that a replaced build left unanswered is no longer joined by a new one.
+export function forgetMerged(words) {
+  const has = words.map((w) => JSON.stringify(String(w))).join(",");
+  for (const key of SLOTS.same.keys()) if (key.includes(has)) SLOTS.same.delete(key);
+}
 // A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
 export function execFleetctl(args, options) {
   pump();

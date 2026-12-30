@@ -259,7 +259,7 @@ export function taskPanel(host, t, tp) {
 // A landing's end is said once, and the screen reads the Task and its branch again (task P30.SS2.SH5.T14).
 export const landEnded = (host) => (cx, rec) => {
   const { p, task } = rec;
-  toast(rec.state === "landed" ? "Merged" : rec.merged ? "Merged, landing stopped" : rec.state === "unstarted" || rec.stopped ? "Not landing" : "Refused", landWords(rec), rec.state === "landed" ? "success" : "error");
+  toast(rec.state === "landed" ? "Merged" : rec.merged ? "Merged, landing stopped" : rec.state === "unstarted" ? "Not landing" : "Refused", landWords(rec), rec.state === "landed" ? "success" : "error");
   host.tpBranch?.delete(`${p.slug}/${task}`);
   host.reload(cx);
   const x = p.tasks?.find((y) => String(y.id) === String(task));

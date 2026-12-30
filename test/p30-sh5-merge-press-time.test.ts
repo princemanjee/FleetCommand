@@ -55,9 +55,12 @@ type Shown = Record<string, unknown>;
 function fleet(o: {
   refusal?: string;
   silent?: boolean;
+  /** The first call of this verb is never answered, as one left by a replaced build. */
+  hang?: "queue" | "show";
   shows?: (Shown | null)[];
 }) {
   const calls: string[] = [];
+  let hang = o.hang;
   const shows = [...(o.shows ?? [{ state: "queued" }])];
   setExecHandler(
     async (_command, args) => {
@@ -65,6 +68,10 @@ function fleet(o: {
       const at = a.indexOf("land");
       if (at < 0) return { code: 0, stdout: "{}", stderr: "" };
       calls.push(a.slice(at, at + 3).join(" "));
+      if (a[at + 1] === hang) {
+        hang = undefined;
+        return new Promise<never>(() => {});
+      }
       if (a[at + 1] === "queue") {
         if (o.silent)
           return { code: 124, stdout: "", stderr: "[hc] timed out: ended" };
@@ -109,9 +116,12 @@ function panel() {
       return p;
     },
   };
+  let reloads = 0;
   const host: Record<string, unknown> = {
     tpProject: project,
-    reload: () => {},
+    reload: () => {
+      reloads++;
+    },
   };
   const draw = () =>
     taskpanel.taskPanel(host, theme, { slug: "dock", id: "t1" });
@@ -138,7 +148,14 @@ function panel() {
     await Promise.all(spawned);
   };
   const banner = () => said(byId(draw(), "mp-tp-land"));
-  return { task, draw, press, later, banner };
+  /** A look that may never end (its call hangs): not waited for. */
+  const look = (ahead: number) => {
+    lib.resetReads();
+    clock += ahead;
+    land.landTick("panel", cx, () => {}, taskpanel.landEnded(host), clock);
+  };
+  const reloaded = () => reloads;
+  return { task, draw, click, press, later, look, reloaded, banner };
 }
 
 describe("a Merge press (P30.SS2.SH5.T14)", () => {
@@ -278,5 +295,47 @@ describe("a Merge press (P30.SS2.SH5.T14)", () => {
     expect(p.banner()).not.toContain("waits");
     await p.press();
     expect(queued(f)).toBe(2);
+  });
+
+  it("a read or a send that is never answered is given up after its limit", async () => {
+    const f = fleet({ hang: "show", shows: [{ state: "landed" }] });
+    const p = panel();
+    p.draw();
+    p.look(1000);
+    p.look(10_000);
+    expect(f.calls.length).toBe(1);
+    p.look(land.LAND_LOST_MS);
+    await Bun.sleep(5);
+    expect(p.banner()).toContain("Merged.");
+
+    land.resetLandPresses();
+    fleet({ hang: "queue", shows: [{ state: "landing" }] });
+    const q = panel();
+    await q.click();
+    await q.click(); // the send hangs
+    expect(q.banner()).toContain("Handing it to the landing queue");
+    q.look(land.LAND_LOST_MS + 1000);
+    await Bun.sleep(5);
+    expect(q.banner()).toContain("Landing: it is being checked and merged.");
+  });
+
+  it("a refusal keeps its reason over the looks that follow", async () => {
+    fleet({ refusal: "it clashes with t9", shows: [{ state: "none" }] });
+    const p = panel();
+    await p.press();
+    await p.later();
+    expect(p.banner()).toContain("Refused: it clashes with t9");
+  });
+
+  it("a press that takes up a dead run says no end, and Merged is said when it comes", async () => {
+    fleet({
+      shows: [{ state: "landing", runner_died: true }, { state: "landed" }],
+    });
+    const p = panel();
+    await p.press();
+    expect(p.reloaded()).toBe(0); // no notice, no end
+    await p.later();
+    expect(p.banner()).toContain("Merged.");
+    expect(p.reloaded()).toBe(1);
   });
 });

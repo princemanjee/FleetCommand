@@ -20,7 +20,6 @@ import { defaultBase } from "./berth.ts";
 import { shipBranchOf } from "./bridge-log.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import { CLASH_OPTION } from "./clashes.ts";
-import { runGitHidden } from "./git-run.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   type FleetHomeOptions,
@@ -29,6 +28,7 @@ import {
   readFleetSettings,
   spacedockMirrorDir,
 } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import {
   cancelLanding,
   enqueueLanding,

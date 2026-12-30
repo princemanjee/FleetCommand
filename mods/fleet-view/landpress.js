@@ -3,10 +3,12 @@
 // returns, and `fleetctl land show` is read until the Task is merged or refused. The reading is done by each view's
 // own repeating look (landTick), for the Task on show and every press still open, so it holds no timer of its own: a
 // reload of the screens takes it up again, and a landing pressed elsewhere is seen too.
-import { fleetctlFor } from "./lib.js";
+import { fleetctlFor, forgetMerged } from "./lib.js";
 
 export const LAND_EVERY_MS = 5000; // while it lands
 export const LAND_IDLE_MS = 30000; // a Task on show with nothing landing
+// A call's 90 s and some: past it, a read or a send was left by a build that went away and is not waited for.
+export const LAND_LOST_MS = 120000;
 // Kept on globalThis, so a press is still followed after a reload of the screens.
 const PRESSES = (globalThis.__fvLandPresses ??= new Map());
 const SHOWN = (globalThis.__fvLandShown ??= new Map()); // screen -> the Task it has on show
@@ -53,17 +55,21 @@ const record = (p, x, more) => ({ p, task: x.id, mark: markOf(x), state: "none",
 // One read of `land show`. Says in `rec.ended` that a landing seen open is now over.
 async function read(rec) {
   const was = busy(rec) && rec.state !== "unstarted";
-  rec.reading = true;
+  rec.reading ||= Date.now(); // when it began
   const r = await show(rec.p, rec.task);
-  rec.reading = false;
+  rec.reading = 0;
   rec.at = Date.now();
   if (!r.ok || !r.json?.state) { rec.unread = String(r.err || "no answer"); return; }
   const { state, step, reason, merged, runner_died } = r.json;
   rec.unread = "";
   // No run was started for it, so it does not say it waits until something takes it up.
   if (rec.state === "unstarted" && state === "queued") return;
+  // A refusal's reason stays, unless the Task is seen landing or landed after all.
+  if (rec.state === "refused" && (state === "none" || state === "stuck")) return;
   Object.assign(rec, { state, step: step ?? "", reason: String(reason ?? ""), merged: Boolean(merged), stopped: Boolean(runner_died) });
-  if (was && (state === "landed" || state === "stuck" || rec.stopped)) rec.ended = true;
+  // Open again: its end is still to be said. A run called stopped is no end (a new one may not hold the lock yet).
+  if (stillLanding(rec)) rec.ended = rec.told = false;
+  if (was && (state === "landed" || state === "stuck")) rec.ended = true;
 }
 
 function say(cx, rec, ended) {
@@ -103,8 +109,14 @@ export function landTick(screen, cx, changed, ended, now = Date.now()) {
   }
   for (const rec of PRESSES.values()) if (busy(rec) && now - rec.at >= LAND_EVERY_MS) due.add(rec);
   for (const rec of due) {
-    if (rec.reading || rec.state === "sending") continue;
-    rec.reading = true;
+    if (rec.reading && now - rec.reading < LAND_LOST_MS) continue;
+    // The next read must not join the lost one, which the calls in flight still hold.
+    if (rec.reading) forgetMerged(["land", "show", rec.task]);
+    if (rec.state === "sending") {
+      if (now - rec.sent < LAND_LOST_MS) continue;
+      rec.state = "unknown"; // the press's answer will not come: read where the Task stands
+    }
+    rec.reading = now;
     cx.spawn(async (cx) => {
       const before = seen(rec);
       await read(rec);
@@ -117,7 +129,7 @@ export function landTick(screen, cx, changed, ended, now = Date.now()) {
 
 /** The press: queue the Task and say where it stands. Resolves with the Task's record. */
 export async function pressLand(cx, p, x, changed, ended) {
-  const rec = record(p, x, { state: "sending", pressed: true });
+  const rec = record(p, x, { state: "sending", pressed: true, sent: Date.now() });
   PRESSES.set(keyOf(p, x.id), rec);
   changed(cx);
   const r = await queue(p, x.id);
