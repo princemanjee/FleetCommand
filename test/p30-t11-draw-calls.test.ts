@@ -58,7 +58,7 @@ const of = (pages: Page[], view: string) =>
 /** The most calls one draw of a page may make: 2,000, but for the plan pages, held where they are now until they are cut too. */
 const MOST: Record<string, number> = {
   "project/plan": 3300,
-  "project/epics": 3900, // in the middle of a long plan 5,300: rows are made above the screen too
+  "project/epics": 400, // its rows stand in blocks, each a view of its own (planeditview.js rowBlocks)
   "project/tasks": 3200,
   dashboard: 800, // the wait page; whole, its panels are drawn one by one
 };
@@ -75,10 +75,12 @@ test("every page is drawn with its values, and none makes more calls in one draw
   ).toEqual([]);
 });
 
-test("no panel of the Dashboard makes more than 1,200", () => {
-  const { panels } = of(large, "dashboard");
-  expect(panels.length).toBeGreaterThan(4);
-  expect(panels.filter(([, n]) => n > 1200)).toEqual([]);
+test("no panel of the Dashboard and no block of the Epics tree makes more than 1,200", () => {
+  for (const view of ["dashboard", "project/epics"]) {
+    const { panels } = of(large, view);
+    expect(panels.length).toBeGreaterThan(4);
+    expect(panels.filter(([, n]) => n > 1200)).toEqual([]);
+  }
 });
 
 test("the Plan's board makes the cards on screen and few others, and is as long as with all of them", () => {

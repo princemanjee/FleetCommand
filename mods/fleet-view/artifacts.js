@@ -15,7 +15,7 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
 import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { readState, stateLine } from "./readstate.js";
@@ -280,6 +280,7 @@ const doneText = (d, n) => `${d} of ${n} ${n === 1 ? "task" : "tasks"} done`;
 export function planTree(t, items, ns, labels = null, edit = {}) {
   const part = edit.part ?? null; // the words in place of every count while `items` are a part of the plan (task P30.SS1.SH1.T60)
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
+  o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
   if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
@@ -317,7 +318,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     el = planRow(o, t, el.hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) });
     if (lead) el = el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead));
     el = el.child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
+      .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(o.blocks?.pageCx ?? cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
       .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
         : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).font_medium().text_color(color).child(label));
     let title = rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title);
@@ -353,7 +354,9 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0)))
+          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
+          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }

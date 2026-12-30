@@ -17,6 +17,7 @@ import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX, startable, authOf, authorizedIn, saveAuthorized,
 } from "./planedit.js";
+import { newParts, partAt, partIs, partsGone, partsHere, partsLook, partsOff } from "./drawpace.js";
 
 // What is open on screen; no plan data. It outlives a redraw, a page change and a reload of the page's code.
 const U = (globalThis.__fvPlanEditUi ??= { forms: new Map(), dropped: new Map(), menu: null, drag: null, dragged: 0, draftsAsked: false });
@@ -392,12 +393,12 @@ export function priorityChip(o, t, item, where = "row") {
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
-  if (!open) return live.on_click((_e, cx) => openMenu(id, cx));
-  return pickList(t, id, live, choices(o, item), String(item.priority ?? ""), (v, cx) => setPriority(o, item, v, cx));
+  if (!open) return live.on_click((_e, cx) => openMenu(id, pageCx(o, cx)));
+  return pickList(t, id, live, choices(o, item), String(item.priority ?? ""), (v, cx) => setPriority(o, item, v, pageCx(o, cx)), (cx) => pageCx(o, cx));
 }
 /** An open list under `trigger`: `rows` are [value, words, colour], each with the number that picks it. */
-function pickList(t, id, trigger, rows, now, pick) {
-  return Popover.new(`${id}-menu`).anchor("top_left").open(true).on_open_change((on, cx) => { if (!on && U.menu === id) { U.menu = null; cx.notify(); } })
+function pickList(t, id, trigger, rows, now, pick, whose = (cx) => cx) {
+  return Popover.new(`${id}-menu`).anchor("top_left").open(true).on_open_change((on, cx) => { if (!on && U.menu === id) { U.menu = null; whose(cx).notify(); } })
     .trigger(trigger)
     .content(v_flex().id(`${id}-list`).w(210).py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover ?? t.surface).border_1().border_color(t.border).shadow_md()
       .children(rows.map(([v, label, color], i) => h_flex().id(`${id}-${v || "parent"}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -484,8 +485,9 @@ function rowNav(o, item, { toggle = null, open = false } = {}) {
 /** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
 export function planRow(o, t, el, item, how = {}) {
   const { host } = o, { toggle = null, open = false } = how;
-  const click = (_e, cx) => {
+  const click = (_e, own) => {
     if (Date.now() - U.dragged < 300) return; // the release that ended a drag
+    const cx = pageCx(o, own);
     if (o.sel === item.id && toggle) toggle(cx); else { if (toggle && !open) toggle(cx); showRow(o, item, cx); }
     cx.notify();
   };
@@ -493,6 +495,7 @@ export function planRow(o, t, el, item, how = {}) {
   el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click);
   if (U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id) el = el.opacity(0.45);
   const nav = rowNav(o, item, how);
+  if (o.blocks && host?.navShow) return host.navShow(el, nav);
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", nav.down);
 }
 /**
@@ -524,17 +527,63 @@ export function drawnPart(host, more = MORE_PX) {
   host.bandStep = Math.min(200, more * 0.6); // how far the reader goes before the next draw
   return { top: band.top - more, bottom: band.bottom + more };
 }
+// ---- rows in blocks, each a view of its own (task P30.SS2.SH1.T11)
+/** How many rows one block has: about 1,100 calls, half of what a draw has on a busy machine. */
+export const BLOCK = 10;
+/**
+ * The blocks of the tree `ns` on the page `host`, or null where a view can hold none (the screen check, most tests): the rows are
+ * then drawn in the page. The runtime gives every view its own 50 ms and draws it again only when it is told to, so the page's own
+ * draw has the places only, and a change in one row draws its block (drawpace.js).
+ */
+export function rowBlocks(host, ns, cx) {
+  if (!host?.navShow || !cx?.timer?.after || partsHere(cx)) return null;
+  const name = `tree ${ns}`;
+  if (host.treeParts?.name !== name) { if (host.treeParts) partsGone(host.treeParts); host.treeParts = newParts(name); }
+  const b = host.treeParts;
+  b.on = true;
+  // A timer's `cx` is that of the view that set it, whoever uses it: a press in a block is the page's to answer (pageCx).
+  partsLook(b, cx, (cx) => { b.pageCx = cx; });
+  return b;
+}
+/** The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. */
+const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
+/** All that a row shows besides its own fields, as text: its block is drawn again when that changes. */
+export function rowSign(o, item) {
+  const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);
+  return [item.id, item.title, item.level, item.status, item.machine, p.value, p.from?.id, p.from?.title, o.sel === item.id, o.host?.navSelKey?.() === `${o.ns}:${item.id}`,
+    Boolean(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id), n && [n.state, n.why, n.state === "saved" && Date.now() - n.at < SAVED_MS && savedWords(o, n)], o.ctx ? unsaved(o, item.id) : false,
+    a && [a.at, a.state, a.words, a.started], menu && [item.priority, choices(o, item)]];
+}
+/** The rows from `i` on, one block of them: `sign(row)` is the row's own part of its text. */
+function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
+  const some = rows.slice(i, i + BLOCK), name = `rows${i}`;
+  for (const r of some) o.host.navPush(rowNav(o, r.item, r));
+  partIs(o.blocks, name, JSON.stringify([look, some.map((r) => [rowSign(o, r.item), sign(r)])]), () => v_flex().children(some.map((r, k) => draw(r, i + k))), { room: some.length * rowH });
+  o.blockNames.add(name);
+  return partAt(o.blocks, name, some.length * rowH);
+}
 /**
  * The rows' own box: it follows a drag anywhere in the window and draws the line where the row would land. `rows`: every row, as
  * { id, parent, depth, item, toggle, open }; `draw(row, i)` makes one; `rowH`: one row's height; `top`: where the first stands.
  * Only the rows near the part on screen are made: 140 of them took more than half of what a draw has. An empty room as high as
  * the others stands in their place, so the page is as long and every row where it was; the keyboard knows them all.
  */
-export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP) {
+export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   const part = drawnPart(o.host), els = [];
   let gap = 0;
+  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), Boolean(o.ctx)] : null;
+  if (inBlocks) o.blockNames = new Set();
   const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
-  rows.forEach((r, i) => {
+  const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]);
+  if (inBlocks) {
+    for (let i = 0; i < rows.length; i += BLOCK) {
+      const n = Math.min(BLOCK, rows.length - i);
+      if (Array.from({ length: n }, (_, k) => near(i + k)).some(Boolean)) { room(); els.push(rowBlock(o, t, rows, i, draw, rowH, sign, look)); continue; }
+      gap += n;
+      for (const r of rows.slice(i, i + n)) o.host.navPush(rowNav(o, r.item, r));
+    }
+    partsOff(o.blocks, o.blockNames);
+  } else rows.forEach((r, i) => {
     const y = top + i * rowH;
     // The row whose list of priorities is open keeps it, wherever it is.
     if (!part || (y + rowH >= part.top && y <= part.bottom) || U.menu === rowMenu(o, r)) { room(); els.push(draw(r, i)); return; }

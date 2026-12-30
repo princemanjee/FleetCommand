@@ -181,7 +181,8 @@ function partDrawn(c, cx) {
     p.notBefore = 0;
     if (p.frame) p.front = 0;
     else if (p.back === c.i) { p.front = c.i; p.back = -1; cx.notify(p.entity); }
-    if (c.sig !== p.want.sig) host.queue.add(p);
+    // A page drawn while its first picture was made had asked for it a second time.
+    if (c.sig !== p.want.sig) host.queue.add(p); else host.queue.delete(p);
     pageWords(host);
     // Drawn because something in it was pressed: what that changed may stand in other panels too.
     if (!asked) host.look?.(cx);
