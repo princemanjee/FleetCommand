@@ -187,6 +187,13 @@ export function pictureReader(dir: string): Reader | { none: string } {
 }
 
 /**
+ * The window's slashed zero is read as the letter Q where it stands alone behind a sign ("+Q vs previous 7d"), and the
+ * text was then "not in the picture". No text of the window has a lone Q there.
+ */
+const zeros = (text: string): string =>
+  text.replace(/(?<![\p{L}\p{N}])([+~$−-])Q(?![\p{L}\p{N}])/gu, "$10");
+
+/**
  * Reads with the program `argv`, a picture to each run of it and `many` runs at a time. A picture with no answer is then
  * read once more, alone: with several readers at once a busy computer left some unanswered.
  */
@@ -225,7 +232,7 @@ export function readerOf(argv: string[], many: number): Reader {
                 mergeRead({
                   width: j.width,
                   height: j.height,
-                  lines: j.lines,
+                  lines: j.lines.map((l) => ({ ...l, text: zeros(l.text) })),
                 }),
               );
           } catch {
