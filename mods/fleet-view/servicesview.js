@@ -25,12 +25,18 @@ export function canonicalHost(name, thisHost = null) {
   return name;
 }
 
-/** This computer's machine name: what `services list` calls it, but never the system's own word "macos" when the
- *  machine list has a name for it. Null when neither says. */
+// What `services list` says when its list knows no name for this computer.
+const systemWord = (name) => /^(macos|windows|linux)$/i.test(name);
+
+/** This computer's machine name: what `services list` calls it, but never the system's own word when the fleet has a
+ *  name for this computer: the one `services choices` uses, known from the first draw. Null when neither says. */
 export function thisComputer(json, machines) {
   const said = typeof json?.this_host === "string" ? json.this_host : "";
-  if (said && said.toLowerCase() !== "macos") return said;
-  return said ? arr(machines).find((m) => m.local)?.name ?? null : null;
+  if (!said || !systemWord(said)) return said || null;
+  const mine = arr(machines).find((m) => m.local);
+  if (mine?.label && !systemWord(mine.label)) return mine.label;
+  // "macos" is where the list puts a service by default; the machine's own name for itself stands in for it.
+  return said.toLowerCase() === "macos" ? mine?.name ?? null : said;
 }
 
 /** The services `fleetctl services list --json` printed, as the page's rows, in fleetctl's order. */

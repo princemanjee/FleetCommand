@@ -30,3 +30,29 @@ describe("an agent named in two cases is one live run (P1.SS2.SH1.T13)", () => {
     expect(runs[0].outcome[0]).toBe("running");
   });
 });
+
+// P31.SS1.SH1.T12: a working agent writes nothing while a long command runs; its run was "ended" after ten minutes.
+describe("a working agent's newest run (P31.SS1.SH1.T12)", () => {
+  const outcomeOf = async (status: string | null) => {
+    const m = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "activityview.js"),
+      ).href
+    );
+    const then = Date.now() - 25 * 60 * 1000;
+    const items = [{ t: then, a: "quiet", k: "bash", l: "bun test" }];
+    const slug = `quiet-${status}`;
+    return m.buildRuns(items, { slug, tasks: [] }, () =>
+      status ? { status } : null,
+    )[0].outcome[0];
+  };
+
+  it("is running however long ago its last line was", async () => {
+    expect(await outcomeOf("working")).toBe("running");
+  });
+
+  it("is ended once the agent no longer works", async () => {
+    expect(await outcomeOf("idle")).toBe("ended");
+    expect(await outcomeOf(null)).toBe("ended");
+  });
+});

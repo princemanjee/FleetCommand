@@ -122,7 +122,7 @@ export function editorsCard(ws, t) {
         .child(tile(m.name, { kind: "vm", size: 16, radius: 4 }))
         .child(div().text_size(T.text.sm).font_medium().text_color(t.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(l.where ?? ""))
-        .child(iconButton(t, `mp-set-ed-${m.name}-again`, "loader", () => loadEditorList(m, true), "Look again")))
+        .child(iconButton(t, `mp-set-ed-${m.name}-again`, "loop", () => loadEditorList(m, true), "Look again")))
       .when(Boolean(l.loading), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Looking for editors…")))
       .when(Boolean(l.noLogin), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`No SSH login is known for ${name}, so its editors cannot be looked up.`)))
       .when(Boolean(l.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`Could not look for editors: ${l.error}`)))
