@@ -913,14 +913,13 @@ export function isStandingTask(item: PlanItem, plan?: Plan): boolean {
   return parent?.title === OWNER_DECISIONS_TITLE;
 }
 
-/** Whether a Task is already at work: doing, review, done, assigned, or with a live terminal. */
+/** Whether a Task is already at work: doing, review, done, or with a live terminal. */
 function isAtWork(item: PlanItem, isLive = false): boolean {
   return (
     isLive ||
     item.status === "doing" ||
     item.status === "review" ||
-    item.status === "done" ||
-    (item.assignee !== undefined && item.assignee !== "")
+    item.status === "done"
   );
 }
 
@@ -2457,7 +2456,6 @@ async function tellOrchestratorOfStanding(i: {
         !isAuthorized(t) ||
         isStandingTask(t, plan) ||
         !["backlog", "todo", "blocked"].includes(t.status) ||
-        (t.assignee !== undefined && t.assignee !== "") ||
         i.liveTasks.has(key) ||
         startedKeys.has(key)
       )

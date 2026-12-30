@@ -556,4 +556,36 @@ describe("standing Tasks and Tasks at work (P31.SS1.SH1.T21)", () => {
     expect(orch[0]).not.toContain("P12.SS1.SH1.T4");
     expect(orch[0]).not.toContain("T1 ");
   });
+
+  test("an authorized Task with an assignee whose agent stopped is still named", async () => {
+    const f = await off(1);
+    const told: string[] = [];
+    f.deps.tellOrchestrator = async (line) => {
+      told.push(line);
+    };
+    const T0 = Date.parse("2026-12-30T19:00:00Z");
+    f.deps.now = T0;
+
+    await setItem(f.repo, "T1", {
+      desc: "Fix it. Try it: 1. Check it.",
+      status: "todo",
+    });
+    await authorizeItems(f.repo, "T1", true);
+    await setItem(f.repo, "T1", { assignee: "cmd-stopped" });
+
+    // No live terminal for T1: its agent stopped.
+    f.deps.list = async () => ({ terminals: [], machines: [] });
+
+    await runDirectorPass(f.runtime, f.deps);
+    expect(item(f, "T1").authorized?.waits).toBe("cmd-stopped, who has it");
+
+    f.deps.now = T0 + 31 * 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    const orch = told.filter((l) =>
+      l.startsWith("Authorized work cannot start"),
+    );
+    expect(orch).toHaveLength(1);
+    expect(orch[0]).toContain("T1");
+    expect(orch[0]).toContain("cmd-stopped, who has it");
+  });
 });
