@@ -289,6 +289,24 @@ const passed = { on: rows(), page: plain() };
 ws.pageBand = band;
 await redraw();
 
+// The counts of a Planet and what is under it, each on one line, on a narrow page too.
+const broken: string[] = [];
+for (const width of [700, 900, 1400]) {
+  ws.width = width;
+  await redraw();
+  for (const e of walk(ws.render(flat)) as Mod[]) {
+    const text = allText(e).join("");
+    if (!/^\d+\/\d+( done)?$/.test(text)) continue;
+    const ops = opsOf(e) as [string, unknown[]][];
+    const w = ops.find(([n]) => n === "w")?.[1][0] as number | undefined;
+    if (w === undefined) continue;
+    if (w < text.length * 7 || !ops.some(([n]) => n === "whitespace_nowrap"))
+      broken.push(`${width} ${text} in ${w}`);
+  }
+}
+ws.width = 1400;
+await redraw();
+
 // How high the tree is in every frame while the reader goes up and down: a block with no picture yet has its room.
 const high = (x: unknown): number => {
   const e = held.get(x);
@@ -337,6 +355,7 @@ await new Promise<void>((done) =>
       jumped,
       beside,
       narrow,
+      broken,
       passed,
       heights: [...heights],
       empty,
