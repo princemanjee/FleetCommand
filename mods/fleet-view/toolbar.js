@@ -354,6 +354,8 @@ const KHs = (o) => { let s = KH.get(o); if (!s) KH.set(o, (s = {})); return s; }
 // Header block height (layouts/fleet-view.json "mp-header"): the breadcrumb row alone.
 export const HEADER_SINGLE = 40;
 export const HEADER_DOUBLE = 76;
+// How long after a change of its height the header is drawn once more.
+const HEADER_REDRAW_MS = 1000;
 // Below this width (app units) the controls go on a second row of the header.
 export const HEADER_NARROW = 820;
 // Names that were cut while room stood beside them (task P30.SS2.SH4.T5, review point 6).
@@ -440,6 +442,9 @@ export class Header {
   // layout reset): the running layout is re-checked at most every 2 s, the resize runs outside render.
   fit(cx, px) {
     watchSlides(cx);
+    // Taken: the next change to this height (another look puts the file's back) has its own draw. Before the 2 s rule
+    // below, which the draw a second after the change falls under.
+    if (this.redrawPx === px && layoutPxOf("mp-header") === px) this.redrawPx = null;
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
     this.fitPx = px;
     this.fitChk = Date.now();
@@ -449,6 +454,11 @@ export class Header {
     if (Math.abs(cur - px) < 1) return;
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
+    // The window took the new height after 0.8 s and drew the header no more, so two rows stood in the height of one
+    // (task P30.SS2.SH3.T5). One draw more, once for each change: a height that is never taken asks for no second.
+    if (this.redrawPx === px) return;
+    this.redrawPx = px;
+    cx.timer.after(HEADER_REDRAW_MS, (cx) => cx.notify());
   }
 
   // The window told the header's size: kept once it has settled (HEADER_SETTLE_MS).
