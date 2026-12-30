@@ -377,8 +377,6 @@ export function messageStateLines(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
   return rows.map((m) => `${String(m.num).padStart(4, "0")} ${STATE_WORDS[m.state] ?? String(m.state)}: ${m.line}${m.handled ? " (read)" : ""}`);
 }
-// Merge: the task's branch into its Ship's branch. It never runs without the Fleet Admiral's click.
-export const mergeCall = (task, root) => [["ship", "merge", String(task)], root ? { repo: root } : {}];
 
 // The berth of a task from `berth ls --json` (rows carry task, state, branch and path).
 export function berthOf(rows, task) {

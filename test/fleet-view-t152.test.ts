@@ -493,6 +493,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "git commit",
       // The owner opens a headless agent: it gets its tab in this window (task P10.SS1.SH1.T171).
       "agent show",
+      // A Merge press puts the accepted Task on the landing queue (task P30.SS2.SH5.T14).
+      "land queue",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([

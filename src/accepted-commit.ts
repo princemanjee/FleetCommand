@@ -10,7 +10,7 @@ import { originBase } from "./origin-base.ts";
 const short = (sha: string) => sha.slice(0, 7);
 
 /** The default branch as this machine and as origin have it, whichever are here. */
-function mains(root: string): string[] {
+export function mains(root: string): string[] {
   const out = new Set<string>();
   for (const name of [defaultBase, originBase])
     try {

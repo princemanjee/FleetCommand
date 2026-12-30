@@ -17,10 +17,11 @@ import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
-  waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
+  waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
+import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
@@ -635,12 +636,13 @@ function tabBody(host, t, p, s, x, cx) {
   }
   // merge: needs a second click so it never lands by accident
   const armed = st.mergeArmed === x.id;
-  const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(p, mergeCall(x.id, root)); });
+  const rec = landPress(p, x.id);
+  const merge = (_e, cx) => { st.mergeArmed = null; cx.spawn((cx) => pressLand(cx, p, x, (cx) => cx.notify())); };
   const arm = (_e, cx) => { st.mergeArmed = x.id; cx.notify(); };
   return v_flex().gap(T.sp.md)
-    .child(div().text_size(T.text.xs).text_color(t.dim).child(`Merges this task's branch into the branch of its ${s.model?.names?.sprint ?? "Ship"}. Run it only after the Fleet Admiral has said to.`))
-    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : `Merge into the ${s.model?.names?.sprint ?? "Ship"}`, armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
-    .child(out("merge", "Not merged."));
+    .child(div().text_size(T.text.xs).text_color(t.dim).child("Puts this accepted task on the landing queue: it is checked, merged and pushed, and its copy is removed."))
+    .when(!stillLanding(rec) && rec?.state !== "landed", (el) => el.child(button(t, "mp-plan-merge", armed ? "Click again to merge" : "Merge", armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" })))
+    .child(div().id("mp-plan-land").text_size(T.text.xs).text_color(landFailed(rec) ? BAD : t.foreground).whitespace_normal().child(landWords(rec) || "Not merged."));
 }
 
 // The detail of a task or work item: each field, its value (or "not recorded") and where the value came from.
@@ -655,6 +657,7 @@ function detailView(t, s, x, skillSources) {
 // The panel of the open item, whatever its level: its title, full details, priority and Edit (planeditview.js), and below them
 // a Task's run, comments, chat, changes, terminal and merge, or a work item's run.
 function itemPanelView(host, o, t, p, s, x, cx, reading) {
+  if (x.level === "task") seeLand("plan", p, x);
   const path = pathNames(s.view, x);
   const tabs = x.level === "task" ? PANEL_TABS : PANEL_TABS.slice(0, 1);
   if (x.level !== "task") s.tab = "detail";

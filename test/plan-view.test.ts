@@ -49,7 +49,6 @@ interface PlanModel {
     text: string,
     root?: string,
   ) => [string[], Record<string, unknown>];
-  mergeCall: (t: string, root?: string) => [string[], Record<string, unknown>];
   berthOf: (rows: unknown, task: string) => { path: string } | null;
   berthDiffCall: (
     t: string,
@@ -173,7 +172,6 @@ describe("plan screen engine calls", () => {
       "--from",
       "admiral",
     ]);
-    expect(lib.mergeCall("T1")[0]).toEqual(["ship", "merge", "T1"]);
   });
 
   test("diff and terminal find the task's berth and terminal", () => {

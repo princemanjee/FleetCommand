@@ -14,8 +14,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mains } from "./accepted-commit.ts";
 import { type CallerIo, refuseAgent } from "./agent-guard.ts";
 import { defaultBase } from "./berth.ts";
+import { shipBranchOf } from "./bridge-log.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import { CLASH_OPTION } from "./clashes.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -26,6 +28,7 @@ import {
   readFleetSettings,
   spacedockMirrorDir,
 } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import {
   cancelLanding,
   enqueueLanding,
@@ -34,6 +37,7 @@ import {
   landStatus,
   localLandSector,
   overdueLandings,
+  readLandQueue,
   realRun,
   runLandQueue,
   seeIdleWorkers,
@@ -42,11 +46,20 @@ import {
   waitingLine,
 } from "./land.ts";
 import { cleanMergedBranches } from "./land-branch-delete.ts";
-import { findRepoRoot } from "./plan-store.ts";
+import {
+  findItem,
+  findRepoRoot,
+  notAccepted,
+  type PlanItem,
+  requirePlan,
+} from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
+import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
+       fleetctl land queue <task> [--root DIR]
+       fleetctl land show <task> [--root DIR] [--json]
        fleetctl land retry <task> [--despite-clash "<why>"] [--root DIR]
        fleetctl land cancel <task> [--root DIR]
        fleetctl land setup [--dry-run] [--machine SECTOR]
@@ -323,6 +336,36 @@ function docks(
     .map((s) => ({ name: s.name, path: s.path }));
 }
 
+/**
+ * Whether the Task marked done did land (task P30.SS2.SH5.T14): the queue landed it since its accept, or the commit
+ * it was accepted on (else its branch) is in the default branch or its Ship's. Done alone proves nothing.
+ */
+function hasLanded(root: string, item: PlanItem): boolean {
+  if (item.status !== "done") return false;
+  const since = item.accepted?.at ?? "";
+  if (
+    readLandQueue(root).some(
+      (e) =>
+        e.task === item.id &&
+        e.state === "landed" &&
+        (e.landed_at ?? e.updated_at) >= since,
+    )
+  )
+    return true;
+  const head =
+    item.accepted?.commit ?? `refs/heads/${TASK_BRANCH_PREFIX}${item.id}`;
+  const into = [
+    ...mains(root),
+    ...(item.parent === null
+      ? []
+      : [`refs/heads/${shipBranchOf(item.parent)}`]),
+  ];
+  return into.some(
+    (to) =>
+      runGitHidden(root, ["merge-base", "--is-ancestor", head, to]).code === 0,
+  );
+}
+
 /** Run `fleetctl land ...`; returns the exit code. */
 export async function runLandCommand(
   args: string[],
@@ -389,9 +432,35 @@ export async function runLandCommand(
       }
       return 0;
     }
+    // Where one Task stands (task P30.SS2.SH5.T14): what a Merge press reads until it is over. Writes nothing.
+    if (verb === "show" && p.positional.length === 1) {
+      const root = findRepoRoot(p.root ?? ".", { home: o.home });
+      const task = p.positional[0] as string;
+      const item = findItem(requirePlan(root, { home: o.home }), task);
+      const e =
+        readLandQueue(root).find(
+          (x) => x.task === task && x.state !== "landed",
+        ) === undefined
+          ? undefined
+          : landStatus(root, lo).find((x) => x.task === task);
+      const s =
+        e === undefined
+          ? { task, state: hasLanded(root, item) ? "landed" : "none" }
+          : {
+              task,
+              state: e.state,
+              step: e.step,
+              reason: e.reason,
+              merged: e.steps.includes("merge"),
+              runner_died: e.state === "landing" && e.runner_died === true,
+            };
+      o.out(p.json ? JSON.stringify(s) : `${task}: ${s.state}`);
+      return 0;
+    }
     if (
       (verb === "run" && p.positional.length === 0) ||
-      ((verb === "retry" || verb === "cancel") && p.positional.length === 1)
+      ((verb === "retry" || verb === "queue" || verb === "cancel") &&
+        p.positional.length === 1)
     )
       await refuseAgent(
         verb === "cancel"
@@ -422,6 +491,57 @@ export async function runLandCommand(
       for (const s of r.stuck)
         o.err(`${s.task} stopped at ${s.step}: ${s.reason}`);
       return r.stuck.length > 0 ? 1 : 0;
+    }
+    // A screen's Merge press (task P30.SS2.SH5.T14): onto the queue and back at once, the run goes on by itself.
+    if (verb === "queue" && p.positional.length === 1) {
+      const root = findRepoRoot(p.root ?? ".", { home: o.home });
+      const task = p.positional[0] as string;
+      const away = landElsewhereAt(root, lo);
+      if (away !== undefined) {
+        o.err(`not landing ${task} here: ${away}; merge it on that machine`);
+        return 1;
+      }
+      const item = findItem(requirePlan(root, { home: o.home }), task);
+      // An open entry, or a Task that has landed, is answered as it stands: nothing is changed and no gate is asked
+      // again. Only a stuck entry is queued anew.
+      const open = readLandQueue(root).find(
+        (x) => x.task === task && x.state !== "landed",
+      );
+      const stands = open !== undefined && open.state !== "stuck";
+      if (!stands) {
+        if (open === undefined && hasLanded(root, item)) {
+          o.out(`${task} has landed already; nothing was queued`);
+          return 0;
+        }
+        if (item.accepted === undefined) {
+          o.err(
+            `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
+          );
+          return 1;
+        }
+        await enqueueLanding(root, task, lo);
+      }
+      const said = stands
+        ? `${task} is on the landing queue already: ${open.state}`
+        : `queued ${task}; it is landing`;
+      // A catch-up worker's entry waits for its report. A run for any other is started: with one at work it does
+      // nothing, and it takes up what a dead one left.
+      if (open?.state !== "catching-up") {
+        let started = false;
+        try {
+          started = await (o.start ?? startLandRun)(root);
+        } catch {
+          // said below, as a start that answered no
+        }
+        if (!started) {
+          o.err(
+            `queued ${task}, but no landing run could be started: fleetctl land run lands it`,
+          );
+          return 1;
+        }
+      }
+      o.out(said);
+      return 0;
     }
     if (verb === "retry" && p.positional.length === 1) {
       const root = findRepoRoot(p.root ?? ".", { home: o.home });
