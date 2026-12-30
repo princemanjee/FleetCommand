@@ -192,6 +192,18 @@ export function takes(
   );
 }
 
+/**
+ * What puts the chat back to the team's own lines, as the full-width chat is checked (task P31.SS1.SH1.T11): the × of
+ * "→ First Mate" (or the Orchestrator) over it, and the × of an agent's filter. On the ROG (30 Dec 2026) a press before
+ * had left the First Mate's conversation open, which the page rightly showed, and the team's line was not there.
+ */
+export const CHAT_BACKS = ["mp-chat-fm", "mp-chat-filter"];
+export function chatBacks(parts: Part[]): { part: "chat"; name: string }[] {
+  return CHAT_BACKS.filter(
+    (name) => findAll(parts, { part: "chat", name }).length > 0,
+  ).map((name) => ({ part: "chat" as const, name }));
+}
+
 /** The first control on these parts a step names. */
 export function findControl(
   parts: Part[],
