@@ -20,6 +20,7 @@ import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.j
 import { readsProject } from "./pagereads.js";
 import { artifactPlan, letArtifactsGo } from "./artifacts.js";
 import { letPlansGo } from "./planview.js";
+import { letChatGo } from "./chat.js";
 import { forgetPlans } from "./planedit.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -176,7 +177,7 @@ export async function letGo(pages, sleep, redraw) {
   const open = !artifacts && shown === "project" ? view().slug : null;
   letPlansGo(open, artifacts || Boolean(open));
   if (!artifacts && !open) forgetPlans();
-  if (gone) redraw();
+  if (gone) { letChatGo(); redraw(); }
   return gone;
 }
 

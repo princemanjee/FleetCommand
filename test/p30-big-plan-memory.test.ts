@@ -1,7 +1,7 @@
 // Task P30.SS2.SH2.T9: a very large plan filled the window's script memory: its page took it in, Artifacts laid it out again,
 // and nothing gave it back when the page was left. What no page in view needs is saved on this machine and let go, and
 // comes back from there; Artifacts holds the one plan on screen.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -12,15 +12,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveSave } from "../src/screen-helpers.ts";
-import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { clientOf, FakeStore, forgetLive } from "./fake-live-store.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
 const mod = (f: string) =>
   new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
-await import("./herdr-mod-mock.ts");
+const mock: Any = await import("./herdr-mod-mock.ts");
 const store: Any = await import(mod("livestore.js"));
 const cache: Any = await import(mod("pagecache.js"));
+const lib: Any = await import(mod("lib.js"));
+const start: Any = await import(mod("livestart.js"));
+const artifacts: Any = await import(mod("artifacts.js"));
+const planview: Any = await import(mod("planview.js"));
+const chat: Any = await import(mod("chat.js"));
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -270,5 +275,155 @@ describe("a plan whose page was left", () => {
     await w.go("project", "Beta");
     expect(w.values.keys("log")).toEqual(["pc.Alpha.m1"]);
     expect(w.values.keys("tasks")).toEqual(["pc.Beta.P1.T1"]);
+  });
+});
+
+describe("the window's pages", () => {
+  let restore = () => {};
+  let builder: ReturnType<typeof setInterval> | undefined;
+  beforeEach(() => {
+    restore = mock.keepModState();
+    const g = globalThis as Any;
+    Object.assign(g.__fvArt, { at: 0, busy: 0, list: [], sel: null });
+    Object.assign(g.__fvArt, { body: {}, shown: null, demo: false });
+  });
+  afterEach(() => {
+    clearInterval(builder);
+    lib.setLiveStepper(null);
+    forgetLive(lib, mock.sharedStore);
+    mock.sharedStore.delete("mp.center");
+    restore();
+  });
+  const SLUG = "local:Alpha";
+  const art = () => (globalThis as Any).__fvArt;
+  const cx: Any = { notify() {}, timer: { after() {} }, spawn() {} };
+
+  /** The window's own wiring over a store, with a plan of 300 Tasks under one Planet. */
+  function open() {
+    const s = filled();
+    s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha", path: "/x/A" });
+    s.put("spacedocks", "pc.Beta.listing", { name: "Beta", path: "/x/B" });
+    s.put("tasks", "pc.Alpha.P1", { id: "P1", level: "epic", title: "Pier" });
+    for (let i = 0; i < TASKS; i++)
+      s.put("tasks", `pc.Alpha.P1.T${i}`, {
+        id: `P1.T${i}`,
+        level: "task",
+        parent: "P1",
+        status: "todo",
+        title: `Lamp ${i}`,
+        desc: `what ${i} asks for`,
+      });
+    const values = lib.liveValues();
+    const cursors = new Map();
+    const home = mkdtempSync(join(tmpdir(), "big-plan-"));
+    homes.push(home);
+    const pages = cache.createPages({
+      values,
+      cursors,
+      sleep,
+      view: start.pageShown,
+      project: start.copyShown,
+      chat: lib.projectCopy,
+      panel: lib.panelProject,
+      meta: () => ({ here: "pc", home: "pc" }),
+      readFile: async (page: string, name: string) => {
+        const p = join(home, "live", "pages", page, name);
+        return existsSync(p) ? readFileSync(p, "utf8") : null;
+      },
+      writeFile: async (name: string, text: string) =>
+        writeFileSync(join(home, name), text),
+      commit: async (name: string, page: string) =>
+        liveSave(join(home, name), home, Date.now(), page),
+    });
+    lib.setLiveWho({ here: "pc", home: "pc" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages(pages);
+    lib.setLiveStepper({ sleep });
+    builder = setInterval(() => {
+      if (lib.projectsBuildWanted()) void lib.runProjectsBuild(sleep);
+    }, 5);
+    const client = clientOf(s, values, cursors);
+    return {
+      pages,
+      values,
+      async go(view: Any, center = "mp-view", read = true) {
+        mock.sharedStore.set("mp.view", view);
+        mock.sharedStore.set("mp.center", center);
+        if (view.slug) mock.sharedStore.set("mp.project", view.slug);
+        await pages.open();
+        if (read) {
+          const plan = pages.plan();
+          expect((await client.pollOne(plan.reads)).ok).toBe(true);
+          await plan.done();
+        }
+        lib.copyChanged();
+        lib.liveProjectsNow();
+        await sleep(60);
+      },
+      leave: () => start.letGo(pages, sleep, () => {}),
+    };
+  }
+  const alpha = () => lib.liveProjectsNow().find((x: Any) => x.slug === SLUG);
+  const rowsNow = () => alpha().planItems.map((x: Any) => JSON.stringify(x));
+  const weak = (): WeakRef<object>[] =>
+    alpha().planItems.map((x: Any) => new WeakRef(x));
+  const alive = async (refs: WeakRef<object>[]) => {
+    for (let i = 0; i < 4; i++) {
+      await sleep(5);
+      Bun.gc(true);
+    }
+    return refs.filter((r) => r.deref()).length;
+  };
+  // A row or two may still stand in a register of the test's own run.
+  const NEARLY_NONE = 10;
+
+  test("the plan page, the chat and Artifacts hold none of a plan that was left", async () => {
+    const w = open();
+    const host: Any = {};
+    const talk = Object.create(chat.Chat.prototype);
+    Object.assign(talk, { events: [], sent: [] });
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    planview.planTab(host, {}, alpha(), cx);
+    const st = host.planStates[SLUG];
+    Object.assign(st, await planview.loadPlan(alpha(), st));
+    planview.planTab(host, {}, alpha(), cx);
+    talk.project = alpha();
+    talk.sentEvents();
+    await artifacts.loadArtifacts(true);
+    expect(art().list[0].body.tree.length).toBe(TASKS + 1);
+    const refs = weak();
+    expect(refs.length).toBe(TASKS + 1);
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave()).toBe(true);
+    expect(w.values.keys("tasks").length).toBe(0);
+    expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+  });
+
+  test("the terminals over a plan page give it back, and it comes from this machine's copy as it was", async () => {
+    const w = open();
+    const page = { kind: "project", slug: SLUG, tab: "plan" };
+    await w.go(page);
+    const before = rowsNow();
+    expect(before.length).toBe(TASKS + 1);
+    await w.go(page, "mp-terms");
+    expect(await w.leave()).toBe(true);
+    expect(w.values.keys("tasks").length).toBe(0);
+    expect(alpha().name).toBe("Alpha"); // the side list, chat and status bar still have the project
+    await w.go(page, "mp-view", false); // the store is not asked
+    expect(rowsNow()).toEqual(before);
+  });
+
+  test("a plan open under Artifacts stays whole, and only that one is laid out", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    await w.go({ kind: "artifacts" });
+    await artifacts.loadArtifacts(true);
+    const at = (id: string) => art().list.find((x: Any) => x.id === id);
+    expect(art().sel).toBe(at("Alpha").key);
+    expect(start.copyShown()).toEqual({ name: "Alpha", machine: "pc" });
+    expect([at("Alpha").built, at("Beta").built]).toEqual([true, false]);
+    await w.leave();
+    expect(w.values.keys("tasks").length).toBe(TASKS + 1);
+    expect(at("Alpha").body.tree.length).toBe(TASKS + 1);
   });
 });

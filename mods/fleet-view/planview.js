@@ -37,7 +37,7 @@ const HOSTS = (globalThis.__fvPlanHosts ??= []); // the pages that hold such sta
 export function letPlansGo(shown = null, tree = Boolean(shown)) {
   if (demo()) return;
   for (const host of HOSTS) {
-    for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null });
+    for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null });
     if (!tree && host.treeParts) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
     host.project = liveNewest(host.project);
     if (Array.isArray(host.projects)) host.projects = host.projects.map(liveNewest);
