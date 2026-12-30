@@ -312,15 +312,31 @@ describe("window check: the known-faults file may not grow", () => {
     expect(knownFaultsGrew(main, main)).toEqual([]);
     expect(knownFaultsGrew([], main)).toEqual([]);
   });
-  test("a new line, a changed text, another page, place or Task is refused", () => {
+  test("a new line, a changed text, another page or place is refused", () => {
     const more = [
       line("bugs", ZERO),
       line("bugs", "another fault"),
       line("tokens", ZERO),
       line("bugs", ZERO, { part: "sidebar bugs" }),
-      line("bugs", ZERO, { task: "P30.SS2.SH2.T1" }),
     ];
     expect(knownFaultsGrew(more, main)).toEqual(more.slice(1));
+  });
+  test("a line whose only change is its Task is handed on, and is allowed", () => {
+    expect(
+      knownFaultsGrew([line("bugs", ZERO, { task: "P31.SS1.SH1.T3" })], main),
+    ).toEqual([]);
+  });
+  test("a changed text under another Task is refused", () => {
+    const changed = line("bugs", `${ZERO}!`, { task: "P31.SS1.SH1.T3" });
+    expect(knownFaultsGrew([changed], main)).toEqual([changed]);
+  });
+  test("a line doubled under a second Task is refused, each line of main's counting once", () => {
+    const handed = line("bugs", ZERO, { task: "P31.SS1.SH1.T3" });
+    const kept = line("bugs", ZERO);
+    expect(knownFaultsGrew([kept, handed], main)).toEqual([handed]);
+    expect(knownFaultsGrew([handed, kept], main)).toEqual([handed]);
+    const second = line("bugs", ZERO, { task: "P31.SS1.SH1.T4" });
+    expect(knownFaultsGrew([handed, second], main)).toEqual([second]);
   });
 
   const file = join(
