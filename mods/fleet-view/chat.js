@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen,
-  pause, claimJob, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
+  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -137,7 +137,13 @@ export function answersOnce(list) {
 }
 const NONE = [];
 /** `make()` once for as long as nothing in `parts` changes; kept on `o` under `name`. */
+const KEEPERS = (globalThis.__fvChatKeepers ??= []); // the chats that keep such lists: one for each of the two looks at most
+/** Task P30.SS2.SH2.T9: what those lists were made of holds the project as it was, its whole plan with it. The next draw makes them again. */
+export function letChatGo() {
+  for (const o of KEEPERS) { delete o.keptLines; delete o.keptSent; o.project = liveNewest(o.project); }
+}
 function keptWhile(o, name, parts, make) {
+  if (!KEEPERS.includes(o)) { KEEPERS.push(o); if (KEEPERS.length > 2) KEEPERS.shift(); }
   const was = o[name];
   if (was && was.parts.length === parts.length && was.parts.every((x, i) => Object.is(x, parts[i]))) return was.value;
   const value = make();

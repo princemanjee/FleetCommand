@@ -1704,7 +1704,8 @@ export function projectCopy() {
 // not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
 function copyInView() {
   // Whether the page reads a project at all is asked first: the Dashboard, which does not, asks this for each of its projects.
-  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT)) return null;
+  // Nor does a page behind the terminals: its values are let go meanwhile (livestart.js, task P30.SS2.SH2.T9).
+  if (!LIVE.pages?.ready() || !readsProject(view(), ANY_PROJECT) || centerShown() !== "mp-view") return null;
   const c = projectCopy();
   return c?.machine && c.name ? `${c.machine}.${liveToken(c.name)}` : null;
 }
@@ -1792,6 +1793,11 @@ const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.pl
 const machineOf = (p) => (isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)));
 /** When the last whole plan on show is from (ms), while the store it came from is filled again after a restart; else null. */
 export const planOldAt = (p) => (demo() || !p || p.loose || !liveUsable() ? null : LIVE.pages?.planOld?.(`${machineOf(p)}.${liveToken(p.name)}`) ?? null);
+/**
+ * Whether project `p`'s plan comes from this window's own copy, so its file need not be read (task P30.SS2.SH2.T9): a saved copy is
+ * being loaded, or, where the rows drawn are a `part`, all of it is in and they are being built.
+ */
+export const planSavedComing = (p, part) => liveUsable() && Boolean(LIVE.pages?.opening?.() || (part && LIVE.pages?.planAt?.(`${machineOf(p)}.${liveToken(p.name)}`) != null));
 /** That as words, "as of 11:40", or "": of one project, or the oldest of a list. */
 export const planOld = (ps) => { const at = arr(Array.isArray(ps) ? ps : [ps]).map(planOldAt).filter((x) => x != null); return at.length ? asOfText(Math.min(...at) || NaN) : ""; };
 export function planHolds(p, rows = p?.planItems) {
@@ -1962,7 +1968,11 @@ function dirtyInView(d) {
   if ((d.quiet ?? "") !== quiet) { d.quiet = quiet; d.all = true; }
   const now = LIVE.pages ? viewKey() : null;
   if (d.inView === now) return;
-  for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
+  // A whole plan whose summary says nothing else is the same from either, so it is not built again when its page is left or its read
+  // ended: a large one was in memory twice meanwhile (task P30.SS2.SH2.T9).
+  const bare = (x) => x?.replace("~", ""), from = bare(d.inView);
+  const same = from && (now === null ? from === d.inView : from === now) && LIVE.pages?.planAt?.(from) != null && !livePages.summaryNews(LIVE.values, from);
+  if (!same) for (const x of [d.inView, now]) if (x) d.set.add(bare(x).slice(x.indexOf(".") + 1));
   d.inView = now;
 }
 // Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before
@@ -1985,7 +1995,7 @@ function liveProjectsAll() {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
-  dirtyInView(d);
+  if (!LIVE.stepper) dirtyInView(d); // the build in steps asks it itself, off the draw
   const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,

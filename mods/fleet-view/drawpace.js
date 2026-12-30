@@ -80,9 +80,16 @@ export function partIs(host, name, sig, draw, { room = 80, blank = null, frame =
   p.fill = fill;
   p.off = false;
   p.want = { sig, draw };
-  if (p.front < 0 || p.copies[p.front].bad || p.copies[p.front].sig !== sig) host.queue.add(p);
+  if (oldCopy(p) || p.front < 0 || p.copies[p.front].bad || p.copies[p.front].sig !== sig) host.queue.add(p);
   else host.queue.delete(p);
 }
+/**
+ * Every panel is drawn again, both its copies, also where its words did not change: what a copy drew holds the project as it was then,
+ * and one that was let go stayed for as long as the panel stood still (task P30.SS2.SH2.T9). The pages ask for it at their next look.
+ */
+export function drawAnew() { for (const p of PLACES.by.values()) for (const c of p.copies) if (c) c.old = true; }
+/** Whether a copy waits to be drawn anew. Where only the shown one is drawn (under the pointer) the other waits until that ends. */
+const oldCopy = (p) => p.copies.some((c, i) => c?.old && (i === p.front || !drawnInPlace(p)));
 const bare = (p, room) => div().w_full().h(p?.room ?? room);
 /** Panel `name` as a child of the page: its place, or as much room before there is one. */
 export const partAt = (host, name, room = 80) => { const p = host.places.get(name); return (p?.frame ? p.copies[0]?.entity : p?.entity) ?? bare(null, room); };
@@ -148,9 +155,12 @@ export function drawParts(host, cx, now = Date.now()) {
   }
   return made;
 }
-function askPart(p, cx, now) {
+function drawnInPlace(p, now = Date.now()) {
   const slow = p.ms > PART_SLOW_MS || now - p.cutAt < PART_CUT_MS;
-  const here = p.frame || (p.front >= 0 && (p.over || p.stay) && !slow && !p.copies[p.front].bad);
+  return p.frame || (p.front >= 0 && (p.over || p.stay) && !slow && !p.copies[p.front].bad);
+}
+function askPart(p, cx, now) {
+  const here = drawnInPlace(p, now);
   const i = p.frame ? 0 : here ? p.front : p.front === 0 ? 1 : 0;
   p.asked = now;
   if (!here) p.back = i;
@@ -162,6 +172,7 @@ function askPart(p, cx, now) {
 }
 /** After a copy's draw, by a timer set as it began: a draw cut off sets nothing itself. */
 function partDrawn(c, cx) {
+  if (c.p.gone) return;
   const p = c.p, host = p.host, now = Date.now(), asked = p.asked > 0;
   const said = (DRAWS.parts[`${host.name}#${p.name}`] ??= { ms: 0, cut: 0 });
   p.asked = 0;
@@ -185,7 +196,8 @@ function partDrawn(c, cx) {
     if (p.frame) p.front = 0;
     else if (p.back === c.i) { p.front = c.i; p.back = -1; cx.notify(p.entity); }
     // A page drawn while its first picture was made had asked for it a second time.
-    if (c.sig !== p.want.sig) host.queue.add(p); else host.queue.delete(p);
+    c.old = false;
+    if (oldCopy(p) || c.sig !== p.want.sig) host.queue.add(p); else host.queue.delete(p);
     pageWords(host);
     // Drawn because something in it was pressed: what that changed may stand in other panels too.
     if (!asked) host.look?.(cx);
@@ -230,7 +242,13 @@ export function partsGone(host) {
   host.turn = (host.turn ?? 0) + 1;
   host.waitTurn = (host.waitTurn ?? 0) + 1;
   host.lookedAt = host.waits = 0;
-  for (const p of host.places.values()) PLACES.by.delete(p.no);
+  // The app holds a view while anything has its handle, and the view holds its place here: with the handles left in it the two held
+  // each other for good, and what the panel last drew, a whole plan, with them (task P30.SS2.SH2.T9).
+  for (const p of host.places.values()) {
+    PLACES.by.delete(p.no);
+    for (const c of p.copies) if (c) c.entity = c.said = null;
+    Object.assign(p, { gone: true, entity: null, copies: [], front: -1, back: -1, shown: -1, blank: null, want: { sig: null, draw: () => div() } });
+  }
   host.places.clear();
   host.queue.clear();
 }

@@ -4,9 +4,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
-import { noteLater } from "./drawpace.js";
+import { noteLater, partsGone } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
 import { rolledUp, tallied, treeOf } from "./planmodel.js";
@@ -28,8 +28,27 @@ const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Ch
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
 // One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
 // error, on all the others).
+const HOSTS = (globalThis.__fvPlanHosts ??= []); // the pages that hold such states: one for each of the two looks at most
+/**
+ * Task P30.SS2.SH2.T9: what was built of the plans that no page shows goes (`shown`: the slug of the project whose page is open,
+ * or null; `trees`: the names of the row blocks a page may show now), and with it the project as it was before its values went. What was opened, picked and
+ * typed stays.
+ */
+export function letPlansGo(shown = null, trees = [`tree plan ${shown}`, `tree p:${shown}`]) {
+  if (demo()) return;
+  for (const host of HOSTS) {
+    for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) {
+      Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null, p: liveNewest(s.p) });
+      for (const k of Object.keys(s.o ?? {})) delete s.o[k]; // what its rows and cards work on: the next draw fills it
+    }
+    if (host.treeParts && !trees.includes(host.treeParts.name)) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
+    host.project = liveNewest(host.project);
+    if (Array.isArray(host.projects)) host.projects = host.projects.map(liveNewest);
+  }
+}
 const state = (host, p) => {
   const all = (host.planStates ??= {});
+  if (!HOSTS.includes(host)) { HOSTS.push(host); if (HOSTS.length > 2) HOSTS.shift(); }
   return (all[p?.slug ?? ""] ??= { model: null, rows: null, labels: null, loading: false, error: null, open: new Set(), scope: null, sel: null, tab: "chat", panel: {} });
 };
 // fleetctl for this spacedock's own fleet (a spacedock on the Mac is read there, not on this computer).
@@ -155,14 +174,20 @@ function editable(host, p, s, cx) {
   const ctx = planCtx(p), sort = planSort(), sig = viewSig();
   if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }
   if (ctx && s.sel && s.view.byId.get(s.sel)?.desc === undefined) wantFull(ctx, cx); // a short row, with no details
-  return {
+  // One `o` and one `s.p` for the page, filled anew at each draw. A row's or card's view that did not change keeps the handlers of the
+  // draw it was made in, and the app frees no view that has drawn: with an `o` or a project of its own each held a whole plan as it
+  // was then, 10 to 50 MiB more a visit (task P30.SS2.SH2.T9). They work on the plan as it is now, too.
+  const o = (s.o ??= {});
+  for (const k of Object.keys(o)) delete o[k];
+  s.p = p;
+  return Object.assign(o, {
     host, ns: "plan", ctx, sort, sel: s.sel, names: (l) => s.model.names[l] ?? l,
     why: ctx ? "" : "This project has no folder here, so its plan cannot be changed.",
     view: { items: s.view.items, byId: s.view.byId, kids: { get: (id) => s.view.children.get(id === "" ? null : id) } },
     pick: (id) => selectItem(p, s, id),
     close: (cx) => { s.sel = null; s.scope = null; cx.notify(); },
     refresh: (cx) => { planSaved(ctx, cx); if (Array.isArray(p?.planItems)) host.reload?.(cx); else reloadPlan(host, p, cx); },
-  };
+  });
 }
 /** Opens an item in its project's Plan tab from any page, with `edit` its form too. */
 export function openInPlan(slug, id, edit = false) {
@@ -185,7 +210,7 @@ function countWhole(p, s, item, reading) {
   return livePlanetWhole(p, s.rows, top.id);
 }
 const partWord = () => (planStopped() ? "not read" : "reading…");
-function treeView(o, t, p, s, reading) {
+function treeView(o, t, s, reading) {
   const every = treeRows(s.view, s.open, reading);
   const small = cramped(o), narrow = tight(o), shade = (x) => x.bg(t.hover); // of the page, not of a row
   let whole = true; // a Planet's rows follow it in the tree
@@ -194,11 +219,11 @@ function treeView(o, t, p, s, reading) {
   const most = Math.max(o.host.shortDraw ? TREE_LIGHT : s.rowsMost ?? ROWS, at + 5), rows = every.slice(0, most);
   const countW = countWide(rows.filter((r) => r.hasKids && r.counts).map((r) => small ? `${r.counts.done}/${r.counts.total}` : progressText(r.counts)), small ? 32 : 72);
   const tree = planRows(o, t, rows.map(({ item, depth, counts, hasKids, open }) => {
-    if (depth === 0) whole = countWhole(p, s, item, reading);
+    if (depth === 0) whole = countWhole(s.p, s, item, reading);
     const toggle = hasKids ? (cx) => {
       if (open) s.open.delete(item.id);
       // A Planet opened: its tasks are read ahead of the rest of the plan (T230), so they show within the 3 s.
-      else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
+      else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(s.p.name, item.id); }
       cx.notify();
     } : null;
     return { id: item.id, parent: item.parent, depth, item, toggle, open, counts, hasKids, whole };
@@ -309,7 +334,7 @@ function columnNear(o, t, host, s, name, list, card, far, sign) {
   close();
   return els;
 }
-function board(o, host, t, p, s) {
+function board(o, host, t, s) {
   // A column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   const cols = boardCols(s), most = (st) => (host.shortDraw ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
@@ -318,7 +343,7 @@ function board(o, host, t, p, s) {
     s.delegate?.task === x.id && s.delegate, commentCount(s, x)];
   if (!boardNear(host, s)) {
     if (o.blocks) blocksOff(o.blocks, "cards", []);
-    for (const c of cols) for (const x of c.tasks.slice(0, most(c.status))) farCard(o, x, () => selectTask(p, s, x.id));
+    for (const c of cols) for (const x of c.tasks.slice(0, most(c.status))) farCard(o, x, () => selectTask(s.p, s, x.id));
     return div().id("mp-plan-board-room").h(s.boardH ?? Math.max(0, ...cols.map((c) => Math.min(c.tasks.length, most(c.status)))) * CARD_H);
   }
   const drawn = h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
@@ -328,7 +353,7 @@ function board(o, host, t, p, s) {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[priorityOf(s.view.byId, x).value] ?? PRIO.normal;
       return planCard(o, v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
-        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { selectTask(p, s, x.id); pageCx(o, cx).notify(); })
+        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { selectTask(s.p, s, x.id); pageCx(o, cx).notify(); })
         .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(x.title))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
@@ -337,10 +362,10 @@ function board(o, host, t, p, s) {
         // (task P30.SS2.SH4.T12).
         .children([
           wait.length ? div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`) : null,
-          delegateRow(host, t, p, s, x, (cx) => pageCx(o, cx)),
-          commentsLink(t, p, s, x, (cx) => pageCx(o, cx)),
-        ].filter(Boolean)), x, () => selectTask(p, s, x.id));
-    }, (x) => farCard(o, x, () => selectTask(p, s, x.id)), sign))
+          delegateRow(host, t, s, x, (cx) => pageCx(o, cx)),
+          commentsLink(t, s, x, (cx) => pageCx(o, cx)),
+        ].filter(Boolean)), x, () => selectTask(s.p, s, x.id));
+    }, (x) => farCard(o, x, () => selectTask(s.p, s, x.id)), sign))
     // While the draw is short the two cards are the limit whatever is pressed, so the rest is said, not offered: a
     // "1 more" button stood under a column of three for those seconds and a press did nothing (task P30.SS2.SH1.T14).
     .when(c.tasks.length > most(c.status), (el) => el.child(host.shortDraw
@@ -371,7 +396,7 @@ function delegate(host, p, s, id, cx) {
 }
 // The agent chip (agent · live state) and, until the card is running, the Delegate button with its picker.
 // `whose(cx)`: the `cx` of the view that answers a press, the page's also for a card in a block.
-function delegateRow(host, t, p, s, x, whose = (cx) => cx) {
+function delegateRow(host, t, s, x, whose = (cx) => cx) {
   const chip = agentChip(x, terminalOf(s.terminals, x.id, null));
   const d = s.delegate?.task === x.id ? s.delegate : null;
   // Nearly every card of a big plan: no agent and nothing to hand over (task P30.SS1.SH1.T101).
@@ -393,7 +418,7 @@ function delegateRow(host, t, p, s, x, whose = (cx) => cx) {
         .child(h_flex().gap(T.sp.xs).flex_wrap().children(cls.models.map((m) => pick(`mp-plan-dm-${x.id}-${m}`, m[0].toUpperCase() + m.slice(1), d.model === m, (_e, cx) => { d.model = m; whose(cx).notify(); })))))
       .when(Boolean(d.error), (el) => el.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(d.error)))
       .child(h_flex().gap(T.sp.sm)
-        .child(button(t, `mp-plan-dgo-${x.id}`, d.busy ? "Delegating…" : "Delegate", (_e, cx) => delegate(host, p, s, x.id, whose(cx)), { small: true, primary: true }))
+        .child(button(t, `mp-plan-dgo-${x.id}`, d.busy ? "Delegating…" : "Delegate", (_e, cx) => delegate(host, s.p, s, x.id, whose(cx)), { small: true, primary: true }))
         .child(button(t, `mp-plan-dno-${x.id}`, "Cancel", (_e, cx) => { s.delegate = null; whose(cx).notify(); }, { small: true, ghost: true })))));
 }
 
@@ -412,9 +437,9 @@ function commentCount(s, x) {
   return typeof x.comments === "number" ? x.comments : null;
 }
 // The card's way to its comments: a click opens the panel on them.
-function commentsLink(t, p, s, x, whose = (cx) => cx) {
+function commentsLink(t, s, x, whose = (cx) => cx) {
   const n = commentCount(s, x);
-  return button(t, `mp-plan-comments-${x.id}`, n ? `Comments (${n})` : "Comments", (_e, cx) => { selectTask(p, s, x.id, "comments"); whose(cx).notify(); }, { small: true, ghost: true, iconName: "messages" });
+  return button(t, `mp-plan-comments-${x.id}`, n ? `Comments (${n})` : "Comments", (_e, cx) => { selectTask(s.p, s, x.id, "comments"); whose(cx).notify(); }, { small: true, ghost: true, iconName: "messages" });
 }
 async function loadComments(p, s, x) {
   const c = ((s.comments ??= {})[x.id] ??= {});
@@ -553,12 +578,12 @@ function selectTask(p, s, id, tab = "detail") {
   const boxes = (s.commentBoxes ??= {});
   if (!boxes[id] && s.model?.byId.get(id)?.level === "task") {
     boxes[id] = InputState.new({ placeholder: "Comment on this card…" });
-    boxes[id].on?.("submit", (_e, cx) => sendComment(p, s, id, cx));
+    boxes[id].on?.("submit", (_e, cx) => sendComment(s.p, s, id, cx));
     bindDraft(boxes[id], `plan-comment:${id}`);
   }
   if (!s.input) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
-    s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
+    s.input.on?.("submit", (_e, cx) => sendChat(s.p, s, cx));
     bindDraft(s.input, "plan-commander-inbox"); // task P10.SS1.SH1.T234
   }
 }
@@ -768,7 +793,7 @@ export function planTab(host, t, p, cx) {
   // wrapped text) are drawn again at every draw of the window.
   // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
   s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
-  const cards = reading ? null : board(o, host, t, p, s);
+  const cards = reading ? null : board(o, host, t, s);
   if (!cards && o.blocks) blocksOff(o.blocks, "cards", []);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
@@ -779,7 +804,7 @@ export function planTab(host, t, p, cx) {
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => { if (s.gone) { forgetPlan(planCtx(p)?.key); s.gone = false; } reloadPlan(host, p, c); }, { small: true, ghost: true })))
       .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
       .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
-      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, p, s, reading)))
+      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, s, reading)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // What the board holds and that it scrolls (review, message 2): it showed three columns and hid the rest.

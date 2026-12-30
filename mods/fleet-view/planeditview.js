@@ -238,6 +238,7 @@ const failTitle = (item, what) => `${item.id}: ${what.map((w) => HOW[w]).join(" 
 async function saveForm(o, item, cx) {
   const k = formKey(o, item.id), f = U.forms.get(k), ctx = o.ctx;
   if (!f || f.saving || !ctx) return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
   item = withDetails(o, item); // a short row does not say what the details are now; the plan's own file does
   const d = typed(f), changes = changesOf(d);
   if (!d.title.trim()) { f.err = "The title is empty. Give it one, then save."; cx.notify(); return; }
@@ -292,6 +293,7 @@ export function setPriority(o, item, value, cx) {
   cx.notify();
   if (!o.ctx || String(item.priority ?? "") === value) return;
   const f = U.forms.get(formKey(o, item.id));
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
   cx.spawn(async (cx) => {
     const why = await saveFields(o.ctx, item, { priority: value }, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
     if (why) toast(failTitle(item, ["priority"]), sentence(why), "error");
@@ -310,6 +312,7 @@ export function setStatus(o, item, value, cx) {
   U.menu = null;
   cx.notify();
   if (!o.ctx || item.status === value) return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
   cx.spawn(async (cx) => {
     const why = await saveFields(o.ctx, item, { status: value }, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
     if (why) toast(failTitle(item, ["status"]), sentence(why), "error"); else o.refresh(cx);
@@ -322,6 +325,7 @@ const followsBelow = (o, item) => item.level !== "task" && item.level !== "item"
 /** Authorizes the item's work to start, or takes that back (task P30.SS1.SH1.T109). One press is the owner's word. */
 function authorize(o, item, tasks, on, cx) {
   if (!o.ctx || !tasks.length || saveNote(o.ctx.key, item.id)?.state === "saving") return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
   cx.spawn(async (cx) => {
     const why = await saveAuthorized(o.ctx, item, tasks, on, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
     if (why) toast(failTitle(item, ["authorized"]), sentence(why), "error"); else o.refresh(cx);
@@ -333,6 +337,7 @@ const siblingsOf = (o, item) => (o.view.kids.get(item.parent != null && o.view.b
 function moveTo(o, item, move, cx) {
   if (!o.ctx || !move) return;
   const was = siblingsOf(o, item);
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
   cx.spawn(async (cx) => {
     const why = await saveOrder(o.ctx, item, move, was, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
     if (why) toast(failTitle(item, ["order"]), sentence(why), "error"); else o.refresh(cx);

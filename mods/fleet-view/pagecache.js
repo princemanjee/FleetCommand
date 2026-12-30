@@ -71,12 +71,18 @@ function comeTo(list, bucket, key, gone = false) {
 /** Whether a machine's watcher (an older one) put a waste report in parts with no totals on its head: then its list is needed for the total. */
 const wasteHeadBare = (values) => values.entries("spend").some(([k, v]) => /\._\.waste$/.test(k) && bareWaste(v));
 
+/** What a plan is made of, and what is let go with it (letGo). The chat's lines are few, and stay. */
+const LET_GO = new Set(["tasks", "agents", "decisions"]);
+/** Half the first wait before a page left that could not be saved is tried again (doubled each time). */
+const LET_GO_WAIT_MS = 2500;
+
 /** The shared cache is saved at most this often: every machine's heartbeat moves it on every read. */
 export const BASE_SAVE_EVERY_MS = 60000;
 
 /**
  * - values, cursors: the window's values and the client's cursors
  * - view(), project(): what is on screen, and the project in view: { name, machine } (whose copy the page shows) or null
+ * - chat(): the project whose chat is on screen, where that is another one than the page's (a plan under Artifacts)
  * - panel(): the name of the project whose Task is open in the side panel, or null: its chat is read too (P30.SS1.SH1.T26)
  * - mate(): the project that keeps the First Mate conversation while the chat shows that one, or null (P30.SS1.SH1.T96)
  * - wasteList(): whether the waste report's list is open
@@ -85,7 +91,7 @@ export const BASE_SAVE_EVERY_MS = 60000;
  * - was: `known()` of the pages before these, over the same values and cursors (task P30.SS1.SH1.T64: a new start forgot which
  *   pages were here, and after a switch of the look the page said it was being read until the next poll had ended)
  */
-export function createPages({ values, cursors, view, project, panel = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
+export function createPages({ values, cursors, view, project, chat = project, panel = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   // The plans that are whole here, by the filter of their read ("<machine>.<project>.>"), whichever page asked: read from the
@@ -139,7 +145,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
   const current = () => cacheName(view(), inView());
   // The projects whose chat is on screen: the one in view, and the open Task's.
   // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.
-  const talked = () => [...new Set([inView().project, panel(), mate()].filter(Boolean))];
+  const talked = () => [...new Set([chat()?.name ?? null, panel(), mate()].filter(Boolean))];
   const chats = () => talked().map((name) => {
     const own = token(meta()?.here ?? ""), sd = token(name), machines = [];
     for (const [k] of values.entries("spacedocks")) {
@@ -160,7 +166,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
   // stood still: after 13 minutes live a restarted window said "as of 17:53" at 18:06. What every page shares moves at every
   // read, so its cache tells these times (task P30.SS1.SH1.T64).
   const readAt = new Map();
-  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets, planSeen };
+  const readsKept = new Map(); // name of a page's cache -> the reads it is made of, until they are let go (letGo)
+  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets, planSeen, readsKept };
   // Kept by a window of an older build, some of these are of another kind, or not there: they are found out again.
   for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k] ?? []) { if (to instanceof Map && !Array.isArray(x)) break; if (to instanceof Map) to.set(...x); else to.add(x); }
   for (const name of was?.loaded ?? []) opened.set(name, Promise.resolve(true));
@@ -301,13 +308,74 @@ export function createPages({ values, cursors, view, project, panel = () => null
       saves++;
     } catch (e) {
       dirty.add(name);
+      failed++;
       onError?.(name, e);
     }
     unsaved.delete(name);
   }
 
+  // Task P30.SS2.SH2.T9: what the pages in view read: every page's, the open page's, its chat's, and the project's whose Task is
+  // open in the side panel (on any machine: the panel names the project alone).
+  function readsNow() {
+    const named = decisionsNamed(values), shown = panel();
+    return [...BASE, ...openReads(named), ...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads),
+      ...(shown ? readsOf({ kind: "project" }, { project: shown }) : []), ...(reading ? readsKept.get(reading) ?? [] : [])];
+  }
+  // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
+  function covered(reads, id) {
+    const cut = id.indexOf("|"), bucket = id.slice(0, cut), rest = id.slice(cut + 1);
+    return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && keyMatches(r.filter, rest)));
+  }
+  const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|")));
+  /** The caches of pages that are left, whose values no page in view needs all of. */
+  const left = (reads) => [...readsKept].filter(([name, own]) => name !== current() && name !== reading
+    && own.some((r) => LET_GO.has(r.bucket) && !covered(reads, `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`)));
+
+  // A page that could not be saved is tried again later each time (up to some 20 minutes), and at once from another page: every try
+  // writes the whole plan, and its files stay until a save works.
+  let failed = 0, unable = { page: null, n: 0, until: 0 };
+  let letting = null; // when the last letGo began, until it ended: one the runtime cut off is taken for lost
+  /**
+   * Task P30.SS2.SH2.T9: gives back the Tasks, their texts, the agents and the decisions that no page or panel in view needs. A
+   * page left with changes is saved first, so opening it again finds all of it in its cache. Its places in the store go before
+   * its values: from then on whoever reads it reads it whole, and a break half way loses nothing.
+   * Resolves with whether anything was given back; null: not now (a page is being read or cannot be saved), ask again.
+   */
+  async function letGo() {
+    const busy = () => reading != null || opening > 0 || (values.refill?.size ?? 0) > 0;
+    if (busy() || (letting != null && now() - letting < SAVE_LOST_MS)) return null;
+    if (unable.page !== current()) unable = { page: current(), n: 0, until: 0 };
+    if (now() < unable.until) return null;
+    const mine = (letting = now()), before = failed;
+    try {
+      for (const [name, own] of left(readsNow())) if (due(name) && failed === before) await saveOwn(name, own);
+      if (failed !== before) { unable.n++; unable.until = now() + LET_GO_WAIT_MS * 2 ** Math.min(unable.n, 9); return null; }
+      if (busy()) return null;
+      let reads = readsNow();
+      const names = left(reads);
+      if (names.some(([name]) => due(name))) return null;
+      for (const [name] of names) {
+        readsKept.delete(name);
+        for (const n of [name, textName(name)]) { opened.delete(n); ready.delete(n); savedAt.delete(n); }
+      }
+      for (const m of [cursors, taken, values.progress, values.partial]) for (const id of [...(m?.keys() ?? [])]) if (planId(id) && !covered(reads, id)) m.delete(id);
+      for (const id of [...places.keys()]) if (planId(id) && !covered(reads, id.replace(/ at$/, ""))) places.delete(id);
+      for (const m of [planRead, planSeen]) for (const f of [...m.keys()]) if (!covered(reads, `tasks|${f}`)) m.delete(f);
+      let gone = false, from = now();
+      for (const b of LET_GO) for (const k of values.keys(b)) {
+        if (now() - from >= SAVE_SLICE_MS) { await sleep(1); reads = readsNow(); from = now(); } // another page may be open by now
+        if (inReads(reads, b, k)) continue;
+        put(b, k, undefined);
+        fresh.delete(`${b} ${k}`);
+        gone = true;
+      }
+      return gone;
+    } finally { if (letting === mine) letting = null; }
+  }
+
   return {
     current,
+    letGo,
     /**
      * The page on screen from the caches, each read from disk once per window, the smallest first: what every page shares,
      * then the page's own, its chat, its texts, and what is over. `onShared(meta)` runs as soon as the first is in and `onOwn()`
@@ -319,8 +387,9 @@ export function createPages({ values, cursors, view, project, panel = () => null
       try {
         const shared = await once(BASE_NAME);
         if (shared) await onShared?.(shared);
-        const own = current(), talk = chats().map(chatCache);
-        const texts = readsOf(view(), inView()).some((r) => r.bucket === "tasks");
+        const own = current(), talk = chats().map(chatCache), reads = readsOf(view(), inView());
+        const texts = reads.some((r) => r.bucket === "tasks");
+        if (reads.length && !readsKept.has(own)) readsKept.set(own, reads);
         const here = await once(own);
         for (const chat of talk) await once(chat);
         if (here) await onOwn?.();
@@ -354,6 +423,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
       const planRs = !planned ? [] : cursors.has(`tasks|${planAll.filter}`) ? [planAll] : [...before, planetsIn, planAll];
       // What the cache keeps, with how far each read had come: a restored page asks for the same reads.
       const own = planned ? [...ownRest, planAll] : ownRest;
+      if (own.length) readsKept.set(name, own);
       // The plan is in once its own reads ended. The page's decisions, bugs and money, read after it, took another 5 s for
       // FleetCommand's plan, and the page said it was reading the plan all that time (task P30.SS1.SH1.T60).
       const planIn = () => { markPlanRead(planAll.filter); planNews++; return []; };
