@@ -24,7 +24,6 @@ import {
   resolveProgram,
   whichAll,
 } from "./paths.ts";
-import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
@@ -1153,7 +1152,7 @@ function runStep(
     const killTree = () => {
       watch.endStrays();
       if (child.pid !== undefined)
-        processTreeEnd(child.pid, {
+        watch.endStep(child.pid, {
           group: posixGroup,
           ignorePids: beforePids,
         });
