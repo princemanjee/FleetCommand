@@ -6010,11 +6010,19 @@ Checks: <code class="language-plaintext highlighter-rouge">bun test test/t26-cha
 
 <h3 id="a-calls-time-limit-on-a-mac-task-p30ss2sh5t14">A call’s time limit on a Mac (task P30.SS2.SH5.T14)</h3>
 
-<p>The app’s <code class="language-plaintext highlighter-rouge">hc()</code> takes no time limit and stops at 30 s. <code class="language-plaintext highlighter-rouge">coreExec</code> (<code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code>) uses it for calls of 30 s or less, and starts the <code class="language-plaintext highlighter-rouge">hc</code> program itself, with the caller’s limit (at most 600 s), for longer ones. A Merge press stopped by that limit reads <code class="language-plaintext highlighter-rouge">worktree diff</code> again and reports merged, landing or not begun (<code class="language-plaintext highlighter-rouge">mods/fleet-view/taskpanel.js</code>); while the state is merged or landing, Merge does nothing.</p>
+<p>The app’s <code class="language-plaintext highlighter-rouge">hc()</code> takes no time limit and stops at 30 s. <code class="language-plaintext highlighter-rouge">coreExec</code> (<code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code>) uses it for calls of 30 s or less, and starts the <code class="language-plaintext highlighter-rouge">hc</code> program itself, with the caller’s limit (at most 600 s), for longer ones.</p>
 
 <p>A stopped <code class="language-plaintext highlighter-rouge">berth merge</code> can leave a merge half done: the default branch moves before the Task is marked done and before the ledger records the merge, and running the merge again answers “up to date” without doing either.</p>
 
 <p>Check: <code class="language-plaintext highlighter-rouge">bun test test/p30-sh5-merge-press-time.test.ts</code>.</p>
+
+<h3 id="a-merge-press-task-p30ss2sh5t14">A Merge press (task P30.SS2.SH5.T14)</h3>
+
+<p>The press calls <code class="language-plaintext highlighter-rouge">fleetctl land queue</code>, which starts a detached landing run and returns. It starts that run also when the charter’s <code class="language-plaintext highlighter-rouge">[land] auto</code> is off. The window then reads <code class="language-plaintext highlighter-rouge">fleetctl land show</code> every 5 s while the Task lands (<code class="language-plaintext highlighter-rouge">mods/fleet-view/landpress.js</code>). A press with no answer is shown as not known, never as refused. A refusal keeps its reason. A call with no answer for 120 s is given up, and the state is read again.</p>
+
+<p>After a restart or a reload, the window takes a running landing up again by itself when the Task is on show. It does the same for a landing started somewhere else.</p>
+
+<p>Check: <code class="language-plaintext highlighter-rouge">bun test test/p30-sh5-merge-press-time.test.ts test/p30-sh5-land-queue-cli.test.ts</code>.</p>
 
 <h2 id="previews-of-dev-servers-on-other-machines-task-p19ss3sh1t2">Previews of dev servers on other machines (task P19.SS3.SH1.T2)</h2>
 

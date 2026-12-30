@@ -641,6 +641,8 @@ fleetctl fighter accept <span class="nt">--target</span> &lt;target-id&gt;
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl land status <span class="o">[</span><span class="nt">--root</span> DIR] <span class="o">[</span><span class="nt">--json</span><span class="o">]</span>   <span class="c"># everything accepted and not landed, with how long it waited; takes up a landing nobody is running</span>
 fleetctl land retry &lt;task&gt;                   <span class="c"># run a stuck landing again from the step it stopped at</span>
 fleetctl land run                            <span class="c"># run this spacedock's queue now</span>
+fleetctl land queue &lt;task&gt;                   <span class="c"># put an accepted Task on the landing queue and return at once</span>
+fleetctl land show &lt;task&gt; <span class="o">[</span><span class="nt">--json</span><span class="o">]</span>           <span class="c"># where that Task stands: queued, landing, catching-up, stuck, landed or none</span>
 fleetctl land cancel &lt;task&gt;                  <span class="c"># drop a task from the landing queue (nothing is undone)</span>
 fleetctl land setup <span class="o">[</span><span class="nt">--dry-run</span><span class="o">]</span> <span class="o">[</span><span class="nt">--machine</span> SECTOR]  <span class="c"># write the land setting, and the machine that lands, into every registered spacedock's charter</span>
 </code></pre></div></div>
