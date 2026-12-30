@@ -153,7 +153,7 @@ export function pagesFor(o: {
       title: "Spacedock: Settings",
       go: project("settings"),
     },
-    { id: "artifacts", title: "Artifacts", go: "fleet-view.artifacts" },
+    { id: "artifacts", title: "Artifacts", go: "fleet-view.artifacts-plan" },
     {
       id: "plan-tree",
       title: "Artifacts: Plan breakdown",
