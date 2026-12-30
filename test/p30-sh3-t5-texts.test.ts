@@ -106,6 +106,241 @@ describe("an agent's tokens, when the session logs could not be read", () => {
   });
 });
 
+/** The bar's cells as the live window had them (the pictures of 29 Dec). */
+const bar = () =>
+  [
+    ["proj", "l", "sample-shop", "git-branch"],
+    ["work", "l", "2 working in sample-shop"],
+    ["fleet", "l", "5 agents · 3 working", "users"],
+    ["live", "l", "Live · 79 values · as of 17:52"],
+    ["wait", "r", "1 waiting for orders"],
+    ["cpu", "r", "CPU 23%"],
+    ["ram", "r", "RAM 40%"],
+    ["disk", "r", "Disk 50%"],
+    ["vms", "r", "2/2 online", "server"],
+    ["lim-claude", "r", "Claude 5 h 62% left"],
+    ["lim-codex", "r", "Codex week 80% left"],
+    ["keys", "r", "F6", "list"],
+  ].map(([id, side, text, icon]) => ({
+    id,
+    side,
+    text,
+    icon,
+    ...(["cpu", "ram", "disk"].includes(id as string)
+      ? { bars: [[1, 2], "#000"] }
+      : {}),
+  }));
+
+describe("the status bar in a narrow window", () => {
+  const load = () =>
+    // @ts-expect-error plain JS module of the FleetView mod
+    import("../mods/fleet-view/status.js") as Promise<Any>;
+  const ids = (xs: Any[]) => xs.map((x) => x.id);
+
+  it("changes nothing while there is room", async () => {
+    const s = await load();
+    expect(s.fitBar(bar(), 1900, 0)).toEqual(bar());
+    expect(s.fitBar(bar(), 0, 0)).toEqual(bar()); // not measured yet
+  });
+
+  it("keeps every cell that stays inside the window, and the ones that matter", async () => {
+    const s = await load();
+    for (const width of [1100, 900, 700]) {
+      const out = s.fitBar(bar(), width, 0);
+      expect(s.barNeeds(out)).toBeLessThanOrEqual(width);
+      for (const id of ["proj", "fleet", "live", "wait", "vms"])
+        expect(ids(out)).toContain(id);
+    }
+  });
+
+  it("gives up graphs before words, and words before cells", async () => {
+    const s = await load();
+    const full = s.barNeeds(bar());
+    const out = s.fitBar(bar(), full - 20, 0);
+    expect(ids(out)).toEqual(ids(bar()));
+    expect(out.some((x: Any) => x.bars)).toBe(false);
+    expect(out.find((x: Any) => x.id === "wait").text).toBe(
+      "1 waiting for orders",
+    );
+  });
+
+  it("keeps the limits as long as anything of F6, disk, RAM, CPU or the project's count stands", async () => {
+    const s = await load();
+    const rest = ["keys", "disk", "ram", "cpu", "work"];
+    for (let width = s.barNeeds(bar()); width > 300; width -= 10) {
+      const out = ids(s.fitBar(bar(), width, 0));
+      if (!out.includes("lim-claude"))
+        expect(out.filter((id: string) => rest.includes(id))).toEqual([]);
+    }
+    expect(ids(s.fitBar(bar(), 900, 0))).toContain("lim-claude");
+  });
+
+  it("is drawn with the cells that fit the window", async () => {
+    const s = await load();
+    const herdr = (await import("herdr" as string)) as Any;
+    const was = herdr.shared("mp.winW");
+    herdr.setShared("mp.winW", 700);
+    const self = Object.assign(Object.create(s.Status.prototype), {
+      items: () => bar().map((x) => ({ ...x, tip: "", go() {} })),
+      watchLink() {},
+      freshen() {},
+    });
+    mock.setRecordElements(true);
+    try {
+      const el = self.render({ timer: { after() {} }, notify() {} });
+      expect(byId(el, "mp-sb-vms")).not.toBeNull();
+      expect(byId(el, "mp-sb-keys")).toBeNull();
+    } finally {
+      mock.setRecordElements(false);
+      herdr.setShared("mp.winW", was);
+    }
+  });
+
+  it("leaves Herdr's Updated note its room inside the window", async () => {
+    const s = await load();
+    // @ts-expect-error plain JS module of the FleetView mod
+    const note = await import("../mods/fleet-view/updatenote.js");
+    const room = note.NOTE_ROOM;
+    const out = s.fitBar(bar(), 1200, room);
+    expect(s.barNeeds(out)).toBeLessThanOrEqual(1200 - room);
+  });
+});
+
+/** The element of a drawing that was given this id. */
+function byId(el: Any, id: string): Any {
+  if (!el?.__ops) return null;
+  for (const [name, args] of el.__ops) {
+    if (name === "id" && args[0] === id) return el;
+    if (name !== "child" && name !== "children") continue;
+    for (const c of (args as Any[]).flat()) {
+      const found = byId(c, id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+const has = (el: Any, op: string) =>
+  el.__ops.some(([name]: [string]) => name === op);
+
+describe("the Board in a window made narrow by the LCARS frame", () => {
+  const slug = "t5-board";
+  afterEach(() => {
+    delete (globalThis as Any).__fvBoard.by[slug];
+  });
+
+  it("wraps a ship's chips and the four figures rather than cutting the last", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/boardview.js");
+    (globalThis as Any).__fvBoard.by[slug] = {
+      at: Date.now(),
+      busy: false,
+      err: "",
+      board: {
+        counts: {
+          planets: 1,
+          readyPlanets: 0,
+          stations: 1,
+          readyStations: 0,
+          targets: 1,
+          doneTargets: 0,
+          lockedTargets: 0,
+          ships: 1,
+          readyShips: 0,
+        },
+        planets: [
+          {
+            id: "P1",
+            title: "Planet",
+            ready: false,
+            stations: [
+              {
+                id: "P1.SS1",
+                title: "Station",
+                ready: false,
+                ships: [
+                  {
+                    id: "P1.SS1.SH1",
+                    title: "Ship",
+                    ready: false,
+                    gate: { review: "pass", proof: "not-run" },
+                    velocity: { perDay: 1, done: 1, total: 3 },
+                    targets: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    let el: Any;
+    draw(() => {
+      el = view.boardTab({ rcx: { notify() {} } }, t, { slug, fleet: "local" });
+      return el;
+    });
+    for (const id of ["mp-board-sums", "mp-board-shrow-P1.SS1.SH1"])
+      expect(has(byId(el, id), "flex_wrap")).toBe(true);
+    const last = byId(el, "mp-board-n-sh");
+    expect(has(last, "min_w")).toBe(true);
+  });
+});
+
+/** The boxes of the Blocked rings drawn on a Map's sky. */
+function rings(el: Any) {
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  const walk = (e: Any) => {
+    if (!e?.__ops) return;
+    const of = (op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    if (has(e, "border_2") && of("border_color") === "#f062b0")
+      out.push({ x: of("left"), y: of("top"), w: of("w"), h: of("h") });
+    for (const [n, args] of e.__ops)
+      if (n === "child" || n === "children")
+        for (const c of (args as Any[]).flat()) walk(c);
+  };
+  walk(el);
+  return out;
+}
+
+describe("the Map of a plan with many blocked Tasks", () => {
+  for (const count of [3, 8, 14])
+    it(`draws the rings of ${count} blocked Tasks apart`, async () => {
+      // @ts-expect-error plain JS module of the FleetView mod
+      const art = await import("../mods/fleet-view/artifacts.js");
+      const item = (id: string, level: string, parent: string | null) => ({
+        id,
+        level,
+        parent,
+        title: id,
+        status: level === "task" ? "blocked" : "doing",
+      });
+      const items = [
+        item("P1", "epic", null),
+        item("P1.SS1", "feature", "P1"),
+        item("P1.SS1.SH1", "sprint", "P1.SS1"),
+        ...Array.from({ length: count }, (_, i) =>
+          item(`P1.SS1.SH1.T${i + 1}`, "task", "P1.SS1.SH1"),
+        ),
+      ];
+      let el: Any;
+      draw(() => {
+        el = art.planMap(t, items, `t5-${count}`, null, 900);
+        return el;
+      });
+      const found = rings(byId(el, `mp-pm-t5-${count}-sky`));
+      expect(found.length).toBe(count);
+      for (const [i, a] of found.entries())
+        for (const b of found.slice(i + 1)) {
+          const apart =
+            a.x + a.w <= b.x ||
+            b.x + b.w <= a.x ||
+            a.y + a.h <= b.y ||
+            b.y + b.h <= a.y;
+          expect(apart).toBe(true);
+        }
+    });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {

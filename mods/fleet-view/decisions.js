@@ -576,12 +576,26 @@ export function build(projects, sel = ALL_FLEETS) {
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
 }
 
+// Whether anything that waits in `g` holds work up: a blocked Task, or a question not all of whose Tasks are finished.
+// A question that names no Task of the plan counts as holding work up.
+function stopsWork(g) {
+  if (g.plan.some((it) => !agedText(it.p?.fleet))) return true;
+  const status = new Map();
+  for (const p of g.ps) for (const x of arr(p.tasks)) if (status.get(String(x.id)) !== "done") status.set(String(x.id), x.status);
+  return groupCounts(g.items).open.some((d) => {
+    const own = (d.links ?? []).filter((id) => status.has(id));
+    return !d.aged && !(own.length && own.every((id) => status.get(id) === "done"));
+  });
+}
+
 // A group's alert level comes from its agents' live state, which changes between data loads: worked out on every
 // call, also for groups builtFor() kept.
 function liveLevels(groups) {
   for (const g of groups) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.level = !g.waiting ? null : g.working ? "yellow" : "red";
+    // Task P30.SS2.SH4.T18: a question whose Task is finished stops no work.
+    g.stops = stopsWork(g);
+    g.level = !g.waiting ? null : g.working || !g.stops ? "yellow" : "red";
   }
   return groups;
 }
@@ -649,7 +663,9 @@ export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const s = String(sel || ALL_FLEETS);
   const groups = builtFor(projects, s);
   const n = groups.reduce((t, g) => t + g.waiting, 0);
-  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups, aged: groups.reduce((t, g) => t + (g.aged ?? 0), 0) };
+  // `idle`: nothing works and nothing that waits holds work up, so neither "stopped" nor "continues" is true.
+  const idle = n > 0 && groups.every((g) => !g.waiting || (!g.working && !g.stops));
+  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups, ...(idle ? { idle } : {}), aged:groups.reduce((t, g) => t + (g.aged ?? 0), 0) };
 }
 /** The same number for a draw that shows only the count: the published one, so the draw never builds the groups for it. */
 export function waitingCount() {
@@ -743,7 +759,7 @@ export function mailboxHeader(open) {
 // The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
   G.untold = nextUntold();
-  const { n, level, groups } = decisionsWaiting(projects);
+  const { n, level, groups, idle } = decisionsWaiting(projects);
   if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
   const old = oldText(); // the badge shows no number from old values
@@ -753,8 +769,8 @@ function publishShared(projects) {
   for (const g of groups) if (g.waiting) for (const p of g.ps) by[p.slug] = g.waiting;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || (was?.old ?? "") !== old || Boolean(was?.failed) !== failed || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
-      setShared("mp.decisions", { n, level, ...(old ? { old } : {}), ...(failed ? { failed } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
+    if (was?.n !== n || (was?.old ?? "") !== old || Boolean(was?.failed) !== failed || was?.level !== level || Boolean(was?.idle) !== Boolean(idle) ||(was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
+      setShared("mp.decisions", { n, level, ...(idle ? { idle } : {}),...(old ? { old } : {}), ...(failed ? { failed } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
   } catch {}
 }
 
@@ -1300,7 +1316,7 @@ export async function decisionById(id) {
 }
 
 // ------------------------------------------------------------ view
-const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN] };
+const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN], finished: ["Yellow alert · these wait on you, and no work is stopped", WARN] };
 const openTask = ({ x, p }) => (_e, cx) => {
   selectProject(p.slug, "tasks"); showCenter("mp-view");
   modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
@@ -1529,7 +1545,7 @@ export function decisionsView(ws, t, cx, openForm) {
     // What only a machine not heard from lists may still wait there: never "All decided" (task P30.SS1.SH1.T32).
     const old = oldText();
     const here = tabWaiting(g, onTab);
-    const [label, color] = g.level && here ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : g.others ? ["None waiting on you", OK] : ["All decided", OK];
+    const [label, color] = g.level && here ? ALERT[!g.working && !g.stops ? "finished" : g.level] :g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : g.others ? ["None waiting on you", OK] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const rows = drawn.map((r) => r.draw());
     return v_flex().gap(T.sp.md)
