@@ -52,7 +52,7 @@ import {
   twoStates,
   waitingValues,
 } from "../src/window-check.ts";
-import { pagesFor, planFacts } from "../src/window-check-pages.ts";
+import { NOT_PAGES, pagesFor, planFacts } from "../src/window-check-pages.ts";
 import { proveNumbers } from "../src/window-check-proof.ts";
 
 describe("the two figures the report column and the PC tag brought (P30.SS2.SH3.T3)", () => {
@@ -1476,13 +1476,13 @@ describe("the week and month on the Spend tile", () => {
 });
 
 describe("the machine's Editor page", () => {
-  test("has a row of its own, opened by its own address, with its place in the app's list", () => {
+  // Its editor runs in a pane that stayed over the pages opened after it (Spend, Settings), so it has no row.
+  test("is said not to be a page the check opens, with why, and has no row", () => {
     const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
       (p) => p.id === "machine-editor",
     );
-    expect(page?.go).toBe("fleet-view.go:vm:sample-mac@editor");
-    expect(page?.app).toBe("vm:editor");
-    expect(page?.view).toBe("vm/editor");
+    expect(page).toBeUndefined();
+    expect(NOT_PAGES["vm:editor"]).toMatch(/pane/);
   });
 });
 

@@ -90,6 +90,30 @@ describe("a page read in parts", () => {
       "the pictures of the page's 2 parts show 56 of its 56 texts",
     );
   });
+  // Task P30.SS2.SH1.T14: the plan's board says it scrolls sideways; in a narrow frame its Done column is off the side.
+  test("a card of a column off the side of a board that says it scrolls sideways is not looked for; other texts are", () => {
+    const sign =
+      "6 columns, scroll sideways for all: Backlog 0 · To Do 3 · In Progress 3 · Review 0 · Blocked 0 · Done 2";
+    // Three of them: one or two texts of a part not found are said in other words.
+    const card = "Zebra quilting jamboree vortex";
+    const open = (...more: string[]) => {
+      const words = [
+        ...board.words,
+        ...more.flatMap((w) =>
+          w === card ? [w, "Mohair xylophone dusk", "Fjord walrus pigment"] : w,
+        ),
+      ];
+      return proveWhole([view("first", {}, words), view("second", {}, words)], {
+        head: "Board",
+        all: words,
+      }).open.some((s) => notShown.test(s));
+    };
+    expect(open(sign, "Done", card)).toBe(false);
+    expect(open("Done", card)).toBe(true);
+    // What stands before the Done column, and after the board's last line, is looked for as before.
+    expect(open(sign, card, "Done")).toBe(true);
+    expect(open(sign, "Done", "2 Planets · 4 Space Stations", card)).toBe(true);
+  });
   test("a text cut in the further part is red", () => {
     const p = prove(
       view("first"),

@@ -183,10 +183,6 @@ const BODY: Record<string, [see: string, truth: string]> = {
     "The projects and the living agents with access to this machine; no agent that has ended.",
     "fleetctl agent ls --json; fleetctl spacedock ls --json",
   ],
-  "machine-editor": [
-    "The editor set for this machine, running in its pane (the check's made-up one says it has nothing to edit).",
-    "fleetctl screen editor list sample-mac",
-  ],
   "machine-settings": [
     "The machine's place in the order machines are used, its switches and numbers, and Save and Revert.",
     "fleetctl director show --json",

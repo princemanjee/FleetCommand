@@ -512,6 +512,13 @@ export const READINGS: Reading[] = [
     find: /^~?\$([\d.,]+) TODAY · ~?\$([\d.,]+) THIS WEEK · ~?\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE (?:\d{1,2} )?[A-Z]{3} \d{4}$/,
     truth: ["spendTileToday", "spendTileWeek", "spendTileMonth", "spendAll"],
   },
+  // The narrow strip beside the chat breaks a Task's number into lines: "P1", "1.1", "T3". The middle one is no count.
+  {
+    what: "a Task's number in lines, on the chat's strip",
+    in: "chat",
+    find: /^[1-9]\.[1-9]$/,
+    truth: [],
+  },
   // ---- the same facts on the pages: wherever one is shown it is held against the made-up fleet
   {
     what: "spend today, under its tile",

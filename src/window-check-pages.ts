@@ -153,7 +153,12 @@ export function pagesFor(o: {
       title: "Spacedock: Settings",
       go: project("settings"),
     },
-    { id: "artifacts", title: "Artifacts", go: "fleet-view.artifacts-plan" },
+    {
+      id: "artifacts",
+      title: "Artifacts",
+      go: "fleet-view.artifacts",
+      first: ["fleet-view.artifacts-plan"],
+    },
     {
       id: "plan-tree",
       title: "Artifacts: Plan breakdown",
@@ -334,12 +339,6 @@ export function pagesFor(o: {
       id: "machine-settings",
       title: "A machine's page: Settings",
       go: `fleet-view.go:vm:${o.here}@settings`,
-    },
-    // The editor is a made-up program of the made-up home (dev/window-check.ts), never the person's own.
-    {
-      id: "machine-editor",
-      title: "A machine's page: Editor",
-      go: `fleet-view.go:vm:${o.here}@editor`,
     },
     {
       id: "services",
@@ -1322,7 +1321,6 @@ const IDENT: Record<string, [string, string, string?]> = {
   "machine-services": ["vm/services", "Services", "vm:services"],
   "machine-access": ["vm/access", "Access", "vm:access"],
   "machine-settings": ["vm/settings", "Settings", "vm:settings"],
-  "machine-editor": ["vm/editor", "Editor", "vm:editor"],
   services: ["services", "Services"],
   spend: ["spend", "Spend", "view:spend"],
   tokens: ["secrets", "Tokens & Access", "view:tokens"],
@@ -1339,6 +1337,8 @@ export interface AppPages {
 
 /** Entries of the app's list that are no page of FleetView, each with the reason. They are said in the report. */
 export const NOT_PAGES: Record<string, string> = {
+  "vm:editor":
+    "starts an editor program in a pane, which then stays over the pages opened after it",
   "view:failures":
     "opens the list of failures as a dialog over the page that is open, not a page; ticket G2 reads dialogs",
   "view:report-bug":

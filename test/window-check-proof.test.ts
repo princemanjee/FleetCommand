@@ -235,6 +235,15 @@ describe("window check proofs: every number has an expected value", () => {
       "agents: the window says 6, and the made-up fleet has 5",
     ]);
   });
+  test("a Task's number broken into lines on the chat's strip is no count; on a page such a figure still is", () => {
+    const got = (part: string) =>
+      proveNumbers(
+        { part, words: ["1.1", "2.1"] },
+        { ...o, readings: READINGS },
+      ).open.length;
+    expect(got("chat")).toBe(0);
+    expect(got("view dashboard")).toBe(2);
+  });
   test("the line under a week's tile: the estimate and what was routed both have their true values", () => {
     const got = proveNumbers(
       {
