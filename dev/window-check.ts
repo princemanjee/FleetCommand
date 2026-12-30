@@ -2207,10 +2207,7 @@ local_allowed = false
     const state = (s: string, list = agents) =>
       list.filter((a) => a.status === s).length;
     const inShop = agents.filter((a) => (a.cwd ?? "").endsWith(SHOP));
-    const usage = json<{ days?: UsageDay[] }>(
-      ["usage", "--json"],
-      {},
-    );
+    const usage = json<{ days?: UsageDay[] }>(["usage", "--json"], {});
     const today = new Date();
     const dayOf = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
