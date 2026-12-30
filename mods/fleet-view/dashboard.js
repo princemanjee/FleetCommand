@@ -1349,11 +1349,13 @@ const WAIT_CLOSE_MS = 10000;
  * P30.SS2.SH1.T11). One lost step, or a read that ended with the view before this one, left the charts on "Reading" until
  * some value changed. One rule for all that waits. A few times only: with the store away for hours the page was drawn
  * five times a second all that time. What comes in later draws the page by itself. Kept on the window's own view (`ws`):
- * the timers of one that was dropped never come.
+ * the timers of one that was dropped never come. `why`: what is waited for. The count is of that alone: the store away for five
+ * minutes used it up, and one step lost of the read after it left the charts on "Reading" for hours (P30.SS2.SH2.T8, 95b93344).
  */
-function waitAgain(ws, cx) {
-  const now = Date.now(), w = (ws.dashWait ??= { on: false, from: now, n: 0, due: 0 });
-  if (!w.on) Object.assign(w, { on: true, from: now, n: 0, due: 0 });
+function waitAgain(ws, cx, why) {
+  const now = Date.now();
+  if (!ws.dashWait?.on || ws.dashWait.why !== why) { if (ws.dashWait) ws.dashWait.on = false; ws.dashWait = { on: true, why, from: now, n: 0, due: 0 }; }
+  const w = ws.dashWait;
   if (w.n >= WAIT_TIMES || now < w.due + WAIT_AGAIN_MS) return w;
   const ms = WAIT_AGAIN_MS * 2 ** w.n++;
   w.due = now + ms;
@@ -1361,14 +1363,16 @@ function waitAgain(ws, cx) {
   return w;
 }
 /** The page is whole: it goes on asking only while one of its tiles is being read (not one that says its value is not known). */
-function tilesWait(ws, tiles, cx) {
-  if (arr(tiles).some((x) => x.wait && !x.away)) waitAgain(ws, cx);
+export function tilesWait(ws, tiles, cx) {
+  // By name: one that is never answered does not use up the draws of another that waits later.
+  const wait = arr(tiles).flatMap((x, i) => (x.wait && !x.away ? [i] : []));
+  if (wait.length) waitAgain(ws, cx, `tiles ${wait}`);
   else if (ws.dashWait) ws.dashWait.on = false;
 }
 export function dashboardView(ws, t, cx) {
   // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
   if (livePageUnread()) {
-    const w = waitAgain(ws, cx);
+    const w = waitAgain(ws, cx, "store");
     if (Date.now() - w.from < WAIT_CLOSE_MS && (!S.askedAt || Date.now() - S.askedAt > 1000)) {
       S.askedAt = Date.now();
       try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
@@ -1394,10 +1398,10 @@ export function dashboardView(ws, t, cx) {
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
-  const unread = () => { if (!here) said(dashboardRows()); waitAgain(ws, cx); return waitPage(t, cw, cx, host); };
-  if (!S.at || dashUnread(S.projects)) return unread();
+  const unread = (why) => { if (!here) said(dashboardRows()); waitAgain(ws, cx, why); return waitPage(t, cw, cx, host); };
+  if (!S.at || dashUnread(S.projects)) return unread("projects");
   const X = seriesNow(cx);
-  if (!X || dashUnread(S.projects, X.of)) return unread();
+  if (!X || dashUnread(S.projects, X.of)) return unread("charts");
   if (here) {
     S.greyFrom = 0;
     sample(G);
@@ -1407,7 +1411,7 @@ export function dashboardView(ws, t, cx) {
   }
   host.look(cx);
   if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
-  return pageAt(host, "page", cx, () => { waitAgain(ws, cx); return waitPage(t, cw, cx, host); });
+  return pageAt(host, "page", cx, () => { waitAgain(ws, cx, "page"); return waitPage(t, cw, cx, host); });
 }
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {

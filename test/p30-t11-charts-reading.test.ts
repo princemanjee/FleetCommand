@@ -93,6 +93,8 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
   return {
     steps: () => steps,
     draws: () => draws,
+    ws,
+    cx: page.cx,
     /** Something changed in the window: its page is drawn. */
     wake: () => {
       page.dirty = true;
@@ -272,6 +274,28 @@ test("a machine offline for hours, and a tile that is never answered: a few draw
   expect(after - had).toBeLessThanOrEqual(20 * 3);
   await w.run(3 * HOUR);
   expect(w.draws() - after).toBe(0);
+});
+
+test("a tile that is never answered does not use up the draws of one that waits later", async () => {
+  fresh();
+  const usage = (globalThis as Any).__fvDashUsage;
+  const days = usage.days;
+  usage.days = null; // no machine tells its token use
+  const w = newWindow();
+  await w.run(600_000);
+  expect(w.said()).toContain("reading the token use…");
+  const spent = w.draws();
+  await w.run(HOUR);
+  expect(w.draws()).toBe(spent);
+  // Later that tile has its answer and another waits: the page asks again by itself for the other.
+  dash.tilesWait(w.ws, [{}, { wait: true }], w.cx);
+  const at = w.draws();
+  await w.run(600_000);
+  expect(w.draws() - at).toBeGreaterThan(4);
+  const then = w.draws();
+  await w.run(HOUR);
+  expect(w.draws()).toBe(then); // and ends
+  usage.days = days;
 });
 
 test("the store away for hours: the page stops asking, and is whole when the store is back", async () => {

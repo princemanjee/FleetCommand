@@ -266,6 +266,43 @@ describe("lost", () => {
     await inView();
     expect(lib.eventsRead(slug)).toBeNull();
   });
+  test("another machine's lines from the live copy are a part too: cut at its limit they are not taken for the whole", async () => {
+    const far = "rog:Shop";
+    const list = () =>
+      lib.cacheSpacedocks([
+        { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+        { slug: far, name: "Shop", path: "/r/Shop", fleet: "rog" },
+      ]);
+    list();
+    const put = () => {
+      const r = rec();
+      lib.liveValues().set("log", `rog.Shop.${r.id}`, {
+        id: r.id,
+        ts: r.ts,
+        kind: r.kind,
+        from: "ty",
+        to: "first-mate",
+        text: r.data.text,
+      });
+      return r.data.text;
+    };
+    live.pages = {
+      ready: () => true,
+      baseReady: () => true,
+      opening: () => false,
+      chatReady: () => true,
+      chatRead: () => true,
+    };
+    sharedStore.set("mp.project", "local:Other"); // not in view
+    const all = Array.from({ length: 30 }, put);
+    await lib.loadEvents(far);
+    expect(said(lib.eventsRead(far))).toEqual(all);
+    for (let i = 0; i < 370; i++) put(); // the copy keeps 400: older ones may be gone
+    list();
+    const shown = await lib.loadEvents(far);
+    expect(said(shown).length).toBe(400); // the chat still has what is here
+    expect(lib.eventsRead(far)).toBeNull();
+  });
   test("a read that fails after the project was in view shows the whole chat, and says so", async () => {
     for (let i = 0; i < 901; i++)
       write(i % 3 ? "usage.tokens" : "message.say", i >= 600);
@@ -283,6 +320,9 @@ describe("lost", () => {
     expect(lib.chatUnread(slug)).toContain("could not be read");
     broken = false;
     lib.resetReads();
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+    ]);
     expect(said(await lib.loadEvents(slug))).toEqual(inLedger());
     expect(lib.chatUnread(slug)).toBeNull();
   });

@@ -4195,6 +4195,8 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // works again.
   const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
   const failed = (why = "failed", all = LAST_EVENTS.get(slug) ?? []) => { EVENTS_UNREAD.set(slug, why); return brief ? all : all.filter((e) => !e.brief); };
+  // The live copy's lines of it, marked as a part: the newest of each machine only (eventsRead).
+  const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd.name)); return part; };
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
   // Task P30.SS1.SH1.T26: the open Task's project too, whose chat is in the side panel.
@@ -4202,9 +4204,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
     // Task P30.SS1.SH1.T19: its cache is going in right now; asked once and given up, Activity said "Reading…" for good.
     for (let n = 0; n < 100 && !chatHere(sd.name) && LIVE.pages.opening?.(); n++) await pause(20);
     if (!chatHere(sd.name)) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
-    const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd));
-    LIVE_PART.set(part, liveLogCut(sd.name));
-    return kept(part);
+    return kept(livePart());
   }
   if (isLocalFleet(sd.fleet)) {
     // Task P30.SS2.SH2.T8: read once for every caller, and only again when it can hold something new (heldLedgerRead).
@@ -4238,7 +4238,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // Task P30.SS2.SH2.T8 (supervisor, message 13): with the live store joined its snapshot is the live copy's, which carries no
   // records, so this is no failed read: its lines come from the live copy, and one not in it yet is being read. The note
   // "could not be read just now" stood over the First Mate's lines after a change of project, both machines online.
-  if (liveUsable()) return chatHere(sd.name) ? kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd))) : failed("reading");
+  if (liveUsable()) return chatHere(sd.name) ? kept(livePart()) : failed("reading");
   return failed();
 }
 // Why a spacedock's messages could not be read last time, by slug: "reading" (not here yet), "down" (the store cannot be
@@ -4422,7 +4422,8 @@ function liveLogCut(name) {
 }
 /**
  * The last read of `slug` as a whole (task P30.SS2.SH1.T11): a part from the live copy gives the last whole read of the ledger
- * with the part's newer lines, or itself where nothing is left out of it; null when lines are, and none was read whole.
+ * with the part's newer lines, or itself where nothing is left out of it; null when lines are, and none was read whole or the
+ * read and the part do not meet: of 500 lines that came while the project was in view the part has 400 (P30.SS2.SH2.T8, 3b836ad6).
  */
 function wholeRead(slug) {
   const last = LAST_EVENTS.get(slug), base = LEDGER_BASE.get(slug);
@@ -4431,7 +4432,7 @@ function wholeRead(slug) {
   let w = WHOLE_READ.get(last);
   if (w?.base !== base) {
     const ids = new Set(base.map((e) => e.id)), from = String(base.at(-1)?.ts ?? "");
-    WHOLE_READ.set(last, (w = { base, all: [...base, ...last.filter((e) => !ids.has(e.id) && String(e.ts) >= from)] }));
+    WHOLE_READ.set(last, (w = { base, all: !LIVE_PART.get(last) || last.some((e) => ids.has(e.id)) ? [...base, ...last.filter((e) => !ids.has(e.id) && String(e.ts) >= from)] : null }));
   }
   return w.all;
 }
