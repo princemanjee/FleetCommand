@@ -524,6 +524,17 @@ describe("window check proofs: the picture is read", () => {
     };
     expect(provePicture(other, o).wrong[0]).toContain("of another page");
   });
+  test("the two lines of one wrapped name, their boxes touching, are not texts over each other", () => {
+    const name = "Write the getting-started page";
+    const two = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 307, 40)] },
+        { ...o, all: [...words, name] },
+      ).wrong;
+    expect(two("Write the getting-started", "page")).toEqual([]);
+    // Another text over one of its lines is still found.
+    expect(two("Write the getting-started", "Blocked")).toHaveLength(1);
+  });
   test("texts over each other are named by the text the window drew there: a listed place excuses no other", () => {
     const at = (a: string, b: string) =>
       provePicture(

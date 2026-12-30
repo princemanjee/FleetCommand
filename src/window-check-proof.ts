@@ -743,6 +743,16 @@ export function provePicture(
       const [pa, pb] = [plain(a.text), plain(b.text)];
       if (pa.length < 4 || pb.length < 4) continue;
       if (nearIn(pa, pb) || nearIn(pb, pa)) continue;
+      // The two lines of one wrapped text, whose boxes the reader draws into each other: the upper and then the lower
+      // are one text the window drew ("Write the getting-started" over "page", on the plan's map).
+      const [upper, lower] = a.y <= b.y ? [pa, pb] : [pb, pa];
+      if (
+        Math.abs(a.y - b.y) > 0.4 * Math.min(a.h, b.h) &&
+        [...o.words, ...o.all].some((w) =>
+          plain(w).includes(plain(`${upper} ${lower}`)),
+        )
+      )
+        continue;
       const at = drawnAt(a.text, b.text);
       // The rows of a list whose ids take two lines and touch the next row's: one fault of the list. In which rows the
       // reader's boxes meet is chance.
