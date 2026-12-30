@@ -17,6 +17,7 @@ import {
   RULES,
   ruleFor,
   unwritten,
+  wordsOn,
 } from "../src/window-check-buttons.ts";
 import {
   notifyCalls,
@@ -672,5 +673,33 @@ describe("the written lines themselves", () => {
     expect(badRules([rule({ after: {} })])).toHaveLength(1);
     const skipped = rule({ after: undefined, skip: "a system window" });
     expect(badRules([skipped])).toEqual([]);
+  });
+});
+
+describe("the written words of this computer, by the system the check runs on", () => {
+  it("names it as the app does, and writes the key the bottom line shows", async () => {
+    const at = pathToFileURL(join(modDir, "lib.js")).href;
+    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+    const lib: any = await import(at);
+    expect(wordsOn("win32")).toEqual({
+      computer: lib.thisMachineShort("windows"),
+      paletteKey: "CTRL",
+    });
+    expect(wordsOn("darwin")).toEqual({
+      computer: lib.thisMachineShort("macos"),
+      paletteKey: "⌘",
+    });
+    expect(wordsOn("linux")).toEqual({
+      computer: lib.thisMachineShort("linux"),
+      paletteKey: "CTRL",
+    });
+  });
+
+  it("the Spend page and the bottom line are written with this computer's words", () => {
+    const here = wordsOn(process.platform);
+    const second = RULES.find((r) => r.name === "mp-sp-fleet-sample-pc");
+    expect(second?.after?.shows).toEqual([`${here.computer} not counted`]);
+    const palette = RULES.find((r) => r.name === "lcars-palette");
+    expect(palette?.what).toContain(`"${here.paletteKey} SHIFT P"`);
   });
 });
