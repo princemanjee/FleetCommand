@@ -1410,12 +1410,14 @@ export function decisionsView(ws, t, cx, openForm) {
   const countOf = (g) => (theirs ? g.others ?? 0 : tabWaiting(g, onTab));
   const nOthers = groups.reduce((n, g) => n + (g.others ?? 0), 0);
   const total = groups.reduce((n, g) => n + countOf(g), 0);
-  const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
+  // Rows kept from before a read that failed stay; no nought is said of them (the rule of mailbox.js).
+  const counted = (n) => (n || decisionsRead() ? String(n) : "–");
+  const chip =(id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { G.filter = pick; cx.notify(); })
     .when(Boolean(color), (e) => e.child(div().size(T.dot).rounded_full().bg(color)))
     .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(label))
-    .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(counted(n)));
   const chips = h_flex().id("mp-dec-chips").flex_wrap().gap(T.sp.xxs).items_center()
     .child(chip("mp-dec-c-all", "All spacedocks", total, !G.filter, null, null))
     .children(groups.map((g) => chip(`mp-dec-c-${safe(g.key)}`, g.project, countOf(g), G.filter === g.key, !theirs && g.level && tabWaiting(g, onTab) ? ALERT[g.level][1] : null, g.key)));
@@ -1567,12 +1569,12 @@ export function decisionsView(ws, t, cx, openForm) {
     .child(div().text_size(T.text.sm).text_color(t.muted).child(`${on.before + 1} to ${on.total - on.after} of ${on.total}`))
     .when(on.after > 0, (el) => el.child(turn("mp-dec-next", `Next (${on.after})`, on.page + 1))) : null;
   const nPrompts = tabTotal(groups, "prompts");
-  const onlyPrompts = onTab === "decisions" ? onlyPromptsNote(groups) : "";
+  const onlyPrompts = onTab === "decisions" && decisionsRead() ? onlyPromptsNote(groups) : "";
   const tab = (id, label, n, on) => h_flex().id(`mp-dec-tab-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx2) => { G.tab = id; cx2.notify(); })
     .child(div().text_size(T.text.base).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
-    .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(counted(n)));
   const tabs = h_flex().id("mp-dec-tabs").gap(T.sp.xxs).items_center()
     .child(tab("decisions", "Decisions", tabTotal(groups, "decisions"), G.tab !== "prompts"))
     .child(tab("prompts", "Prompts", nPrompts, G.tab === "prompts"));
@@ -1580,8 +1582,8 @@ export function decisionsView(ws, t, cx, openForm) {
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx2) => { G.whose = id; cx2.notify(); })
     .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(label))
-    .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
-  const whoseBar = onTab === "decisions" ? h_flex().id("mp-dec-whose").gap(T.sp.xxs).items_center()
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(counted(n)));
+  const whoseBar =onTab === "decisions" ? h_flex().id("mp-dec-whose").gap(T.sp.xxs).items_center()
     .child(whose("mine", "Waiting on me", tabTotal(groups, "decisions"), !theirs))
     .child(whose("others", "Held by other levels", nOthers, theirs)) : null;
   // Nothing on this list, though the page has rows elsewhere: what is empty, and how many the other levels hold.

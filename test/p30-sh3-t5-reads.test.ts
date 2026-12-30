@@ -151,6 +151,72 @@ describe("Pull requests", () => {
   });
 });
 
+describe("Decisions", () => {
+  const prompt = {
+    fleet: "local",
+    project: "t5-shop",
+    items: [
+      {
+        key: "k1",
+        kind: "permission",
+        title: "May I?",
+        options: [],
+        details: [],
+      },
+    ],
+  };
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const v = await import("../mods/fleet-view/decisions.js");
+    return having(
+      (globalThis as Any).__fvDec3,
+      {
+        busy: Date.now(),
+        projects: [],
+        filter: null,
+        sel: "all",
+        tab: "decisions",
+        sugAt: Date.now(),
+        ...state,
+      },
+      () =>
+        said(() =>
+          v.decisionsView(
+            { projects: [] },
+            t,
+            { spawn() {}, timer: { after() {} }, notify() {} },
+            () => {},
+          ),
+        ),
+    );
+  };
+
+  it("before its read says neither 'none' nor 0", async () => {
+    const text = await page({ at: 0, raw: [], error: null });
+    expect(text).not.toContain("Nothing waits on you");
+    expect(text).not.toContain("| 0 |");
+  });
+
+  it("after a failed read says it is not known", async () => {
+    const text = await page({ at: Date.now(), raw: [], error: "no answer" });
+    expect(text).toContain("is not known");
+    expect(text).not.toContain("Nothing waits on you");
+    const kept = await page({
+      at: Date.now(),
+      raw: [prompt],
+      error: "no answer",
+    });
+    expect(kept).not.toContain("No decision waits on you");
+    expect(kept.split(" | ")).not.toContain("0");
+    expect(kept.split(" | ")).toContain("–");
+  });
+
+  it("after a good empty read says nothing waits", async () => {
+    const text = await page({ at: Date.now(), raw: [], error: null });
+    expect(text).toContain("Nothing waits on you");
+  });
+});
+
 describe("Spend", () => {
   const none = { total: { requests: 0, cost_usd: 0 } };
   const empty = { ...none, week: none, month: none };
