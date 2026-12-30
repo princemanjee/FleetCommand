@@ -1236,6 +1236,14 @@ local_allowed = false
         "--from",
         "cmd-p1.ss1.sh1.t3",
       ]),
+      // Two more questions, so that "Reject" and "Wait" have one left when "Approve" has taken another; said before the
+      // certificate's, which stays the newest.
+      ...[
+        "The order page is ready on staging. May I merge it?",
+        "The courier test failed once. May I run it again?",
+      ].map((text) =>
+        fc(["say", "admiral", text, "--from", "cmd-p1.ss2.sh1.t1"]),
+      ),
       fc([
         "say",
         "admiral",
@@ -2385,7 +2393,7 @@ local_allowed = false
       // of session logs; no machine locked. Each agent runs on one machine.
       mailSnoozed: 0,
       mailDone: 0,
-      mailQuestions: 1,
+      mailQuestions: 3,
       prompts: 0,
       spendSources: 1,
       locked: 0,
