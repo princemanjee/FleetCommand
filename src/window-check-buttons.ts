@@ -1797,24 +1797,8 @@ const FRAME: ButtonRule[] = [
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-collapse")] },
   ),
-  // The strip names an agent that ended after its Task in capitals; its lines stand before those of the agents at work,
-  // whose names begin the same way.
-  frame(
-    "chat",
-    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
-    "mp-cr-*P1.SS1.SH1.T1",
-    "An agent that ended, on the strip",
-    "The chat opens with its lines.",
-    { changes: "chat" },
-    { first: [at("chat", "mp-chat-collapse")] },
-  ),
-  frame(
-    "chat",
-    "mp-cs-*P1.SS1.SH1.T1",
-    "The conversation of an agent that ended",
-    "Its lines.",
-    { at: "chat", changes: "chat" },
-  ),
+  // An agent that ended has no icon on the strip (mods/fleet-view/chat.js stripAgents, task P30.SS1.SH1.T63: agents that
+  // do not run have none, except the one whose box is on show): no rule looks for it.
   frame(
     "chat",
     "mp-cr-cmd-*",
@@ -1875,6 +1859,7 @@ const FRAME: ButtonRule[] = [
     {},
     {
       skip: "it is there only while an agent's terminal is open, and the check's window opens no space; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   frame(
@@ -2134,6 +2119,10 @@ const FRAME: ButtonRule[] = [
     'The room kept for Herdr\'s "Updated" note',
     "The room is given back to the line.",
     { changes: "lcars-bottom" },
+    {
+      skip: "the check writes down the running version, so no room is kept for Herdr's note",
+      notDrawn: true,
+    },
   ),
   frame(
     "lcars-top",
@@ -2675,7 +2664,7 @@ const FRAME: ButtonRule[] = [
     "The arrow before a made-up project of the tour",
     "Its lines are shown.",
     {},
-    { skip: UNDER_TOUR },
+    { skip: UNDER_TOUR, notDrawn: true },
   ),
   // ---- the notice
   frame(
@@ -3844,6 +3833,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     {
       skip: "it is there only when the window opens on a First Mate's Plan page kept from before: no press leads to that page; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   ...planPanel("project-plan", "plan", [
@@ -5002,7 +4992,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-sec-empty-act",
     '"Add a secret"',
     "The form for a secret.",
-    { skip: "it is there only when the fleet has no secret, and it has" },
+    {
+      skip: "it is there only when the fleet has no secret, and it has",
+      notDrawn: true,
+    },
   ),
   choice(
     "tokens",
