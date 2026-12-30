@@ -175,13 +175,14 @@ describe("the status bar in a narrow window", () => {
     expect(ids(s.fitBar(bar(), 900, 0))).toContain("lim-claude");
   });
 
-  it("keeps the words online and waiting for orders at every width", async () => {
+  it("keeps the word online at every width, and waiting for orders until only the limits could go", async () => {
     const s = await load();
     for (let width = s.barNeeds(bar()); width > 300; width -= 10) {
       const out = s.fitBar(bar(), width, 0);
       const text = (id: string) => out.find((x: Any) => x.id === id)?.text;
       expect(text("vms")).toBe("2/2 online");
-      expect(text("wait")).toBe("1 waiting for orders");
+      if (out.some((x: Any) => ["keys", "disk", "ram", "cpu"].includes(x.id)))
+        expect(text("wait")).toBe("1 waiting for orders");
     }
   });
 

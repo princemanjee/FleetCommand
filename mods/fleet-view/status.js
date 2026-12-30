@@ -225,6 +225,9 @@ export function fitBar(items, width, room = 0) {
   out = out.map((x) => ({ ...x, text: shorter(x) }));
   for (const id of DROPPED) {
     if (fits(out)) break;
+    // "waiting for orders" is cut short only when nothing but the limits is left to give.
+    if (id.source === "^lim-") out = out.map((x) => (x.id === "wait" ? { ...x, text: x.text.replace(" waiting for orders", " waiting") } : x));
+    if (fits(out)) break;
     out = out.filter((x) => !id.test(x.id));
   }
   return out;
