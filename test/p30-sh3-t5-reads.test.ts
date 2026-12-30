@@ -741,6 +741,56 @@ describe("Side list", () => {
   });
 });
 
+describe("Header title beside the window buttons", () => {
+  /** The draw calls on the row that holds the title, in a header of two rows. */
+  const titleRow = async (folded: boolean) => {
+    const v = await mod("toolbar.js");
+    const key = v.LEFT.key;
+    const was = mock.sharedStore.get(key);
+    mock.sharedStore.set(key, folded);
+    mock.setWindowState({ buttons: true, active: true, platform: "macos" });
+    mock.setRecordElements(true);
+    try {
+      const head = v.Header.prototype.frame.call(
+        { two: true },
+        t,
+        "TITLE",
+        null,
+        null,
+        null,
+      );
+      const kids = (el: Any): Any[] =>
+        (el?.__ops ?? [])
+          .filter(([n]: Any) => n === "child")
+          .map(([, a]: Any) => a[0]);
+      const row = kids(head).find((c) => texts(c).includes("TITLE"));
+      const calls: string[] = [];
+      for (const [name, args] of row.__ops) {
+        if (name === "when" && args[0]) {
+          args[1](
+            new Proxy({}, { get: (_o, k) => () => calls.push(String(k)) }),
+          );
+        } else calls.push(name);
+      }
+      return calls;
+    } finally {
+      mock.setRecordElements(false);
+      mock.resetWindowState();
+      mock.sharedStore.set(key, was);
+    }
+  };
+
+  it("stays on the buttons' line with the side list folded", async () => {
+    const calls = await titleRow(true);
+    expect(calls).toContain("flex_1");
+    expect(calls).not.toContain("w_full");
+  });
+
+  it("has the whole first row with the side list open", async () => {
+    expect(await titleRow(false)).toContain("w_full");
+  });
+});
+
 describe("Palette", () => {
   it("says nothing matches only once everything was looked through", async () => {
     const v = await mod("palette.js");

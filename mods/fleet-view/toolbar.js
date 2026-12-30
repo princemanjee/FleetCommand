@@ -686,7 +686,9 @@ export class Header {
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(collapsed && window().buttons, (el) => el.child(windowDots(t, this.hover, "mp-h")))
       .when(this.two, (el) => el.flex_wrap().content_center().gap_y(T.sp.xs))
-      .child(h_flex().when(this.two, (e) => e.w_full()).when(!this.two, (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
+      // Beside the window buttons the title takes what is left of their line: at full width it wrapped to a line of
+      // its own under them ("Dashboard" at 900 wide, task P30.SS2.SH3.T5).
+      .child(h_flex().when(this.two && !(collapsed && window().buttons), (e) => e.w_full()).when(!this.two || Boolean(collapsed && window().buttons), (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
         // The subtitle (fleet and folder) gives way long before the breadcrumb does (task 154: at full width with
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
         // Review point 6 of task P30.SS2.SH4.T5: it still took a few pixels from every crumb ("Spacedoc…" with room
