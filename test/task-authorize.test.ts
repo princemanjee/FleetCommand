@@ -439,3 +439,121 @@ test("with start = true an authorized Task goes before an urgent one that is not
   expect(started(f)[0]).toBe("T3");
   expect(started(f)).toHaveLength(3);
 });
+
+describe("standing Tasks and Tasks at work (P31.SS1.SH1.T21)", () => {
+  test("standing Tasks and a Task at work raise no waiting alert; only an authorized Task truly lacking a file list does, once", async () => {
+    const f = await off(1);
+    const told: string[] = [];
+    f.deps.tellOrchestrator = async (line) => {
+      told.push(line);
+    };
+    const T0 = Date.parse("2026-12-30T19:00:00Z");
+    f.deps.now = T0;
+
+    // Standing Ship and the two standing Tasks (P12.SS1.SH1.T2 and T4 shape).
+    await addItem(f.repo, {
+      level: "epic",
+      id: "P12",
+      title: "Owner decisions",
+    });
+    await addItem(f.repo, {
+      level: "feature",
+      id: "P12.SS1",
+      parent: "P12",
+      title: "Owner decisions",
+    });
+    await addItem(f.repo, {
+      level: "sprint",
+      id: "P12.SS1.SH1",
+      parent: "P12.SS1",
+      title: "Owner decisions",
+      desc: "The standing Ship for owner decisions recorded as open in a spec, ticket or ADR.",
+    });
+    await addItem(f.repo, {
+      level: "task",
+      id: "P12.SS1.SH1.T2",
+      parent: "P12.SS1.SH1",
+      title: "Publish the docs update",
+      status: "backlog",
+      desc: "The standing Task for the docs update decision. Between decisions the Task waits in the backlog; there is nothing to dispatch.",
+    });
+    await addItem(f.repo, {
+      level: "task",
+      id: "P12.SS1.SH1.T4",
+      parent: "P12.SS1.SH1",
+      title: "Lesson scan",
+      status: "backlog",
+      desc: "The standing Task for `fleetctl lesson scan`: each scan's proposals are held here as one multi-choice decision.",
+    });
+    await authorizeItems(f.repo, "P12.SS1.SH1.T2", true);
+    await authorizeItems(f.repo, "P12.SS1.SH1.T4", true);
+
+    // One Task at work (doing, and also a live terminal).
+    await setItem(f.repo, "T1", {
+      desc: "Build it. Try it: 1. Look at it.\nFiles: src/t1.ts",
+    });
+    await authorizeItems(f.repo, "T1", true);
+    await setItem(f.repo, "T1", { status: "doing" });
+    f.deps.list = async () => ({
+      terminals: [
+        {
+          address: "t3dk",
+          state: "live",
+          labels: {
+            [CLASS_LABEL]: "claude-code",
+            [LABEL_ROLE]: "commander",
+            [LABEL_SPACEDOCK]: "standin",
+            [LABEL_TASK]: "T1",
+          },
+        } as unknown as Terminal,
+      ],
+      machines: [],
+    });
+
+    // Step 1: no alert for the two standing Tasks or the Task at work.
+    await runDirectorPass(f.runtime, f.deps);
+    expect(listPending(wakeQueuePaths(f.fleetHome))).toHaveLength(0);
+    expect(item(f, "P12.SS1.SH1.T2").authorized?.waits).toBeUndefined();
+    expect(item(f, "P12.SS1.SH1.T4").authorized?.waits).toBeUndefined();
+    expect(told).toEqual([]);
+
+    // Step 2: add one authorized Task without a file list (it has try-it steps).
+    await addItem(f.repo, {
+      level: "task",
+      id: "T_NO_FILES",
+      parent: "SH1",
+      title: "Task missing files",
+      status: "backlog",
+      desc: "Fix it. Try it: 1. Check it.",
+    });
+    await authorizeItems(f.repo, "T_NO_FILES", true);
+    f.deps.now = T0 + 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    const wakes = listPending(wakeQueuePaths(f.fleetHome));
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.line).toContain("T_NO_FILES");
+    expect(wakes[0]?.line).toContain("file list");
+    expect(wakes[0]?.line).not.toContain("try-it steps");
+    expect(wakes[0]?.line).not.toContain("P12.SS1.SH1.T2");
+    expect(wakes[0]?.line).not.toContain("P12.SS1.SH1.T4");
+    expect(wakes[0]?.line).not.toContain("T1 ");
+
+    // Step 3: run it again with nothing changed -> no second alert.
+    f.deps.now = T0 + 120_000;
+    await runDirectorPass(f.runtime, f.deps);
+    expect(listPending(wakeQueuePaths(f.fleetHome))).toHaveLength(1);
+
+    // Even 31 minutes later, the Orchestrator only hears about T_NO_FILES, never standing Tasks or T1.
+    f.deps.now = T0 + 32 * 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    const orch = told.filter((l) =>
+      l.startsWith("Authorized work cannot start"),
+    );
+    expect(orch).toHaveLength(1);
+    expect(orch[0]).toContain("T_NO_FILES");
+    expect(orch[0]).toContain("file list");
+    expect(orch[0]).not.toContain("P12.SS1.SH1.T2");
+    expect(orch[0]).not.toContain("P12.SS1.SH1.T4");
+    expect(orch[0]).not.toContain("T1 ");
+  });
+});
