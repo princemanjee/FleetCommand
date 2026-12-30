@@ -1368,6 +1368,23 @@ local_allowed = false
     const docTask = firstTask(docs, env1);
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
+    // An agent that has lost its terminal (it ends at once): the "Ended" lists have one.
+    const second = json<{ id: string }[]>(
+      ["task", "list", "--json"],
+      [],
+      docs,
+      env1,
+    )[1]?.id;
+    if (second)
+      agent(
+        env1,
+        DOCS,
+        docs,
+        "cmd-docs-2",
+        second,
+        "claude-code",
+        "process.exit(0);\n",
+      );
     const theirs = Object.fromEntries(
       [
         "HOME",
