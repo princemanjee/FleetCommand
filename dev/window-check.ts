@@ -117,6 +117,7 @@ import {
   type Step,
   takes,
   unwritten,
+  wordsOn,
 } from "../src/window-check-buttons.ts";
 import {
   putFault,
@@ -3226,7 +3227,11 @@ local_allowed = false
 
 /** Every page the check has a row for, in the order they are visited. */
 const allRows = () =>
-  pagesFor({ shop: SHOP, here: HERE, ...(win ? { kind: "PC" } : {}) });
+  pagesFor({
+    shop: SHOP,
+    here: HERE,
+    kind: wordsOn(process.platform).computer,
+  });
 
 /** Judge what the windows saw, write the report, and say how many findings no line covers. */
 function judge(

@@ -448,6 +448,16 @@ const on =
     after: After,
     more: More = {},
   ): ButtonRule => ({ page, part, name, what, see, after, ...more });
+/**
+ * The words of the app that differ by the system the check runs on: what it calls this computer (lib.js
+ * `thisMachineShort`) and the key written in the bottom line (lcars.js).
+ */
+export const wordsOn = (platform: NodeJS.Platform) => ({
+  computer:
+    platform === "win32" ? "PC" : platform === "darwin" ? "Mac" : "Linux",
+  paletteKey: platform === "darwin" ? "⌘" : "CTRL",
+});
+const WORDS = wordsOn(process.platform);
 const at = (part: string, name: string, more: Partial<Step> = {}): Step => ({
   part,
   name,
@@ -2112,7 +2122,7 @@ const FRAME: ButtonRule[] = [
   frame(
     "lcars-bottom",
     "lcars-palette",
-    '"⌘ SHIFT P" in the bottom line',
+    `"${WORDS.paletteKey} SHIFT P" in the bottom line`,
     "Herdr's own command list opens.",
     { overlay: "frame-palette" },
   ),
@@ -5643,7 +5653,7 @@ const PAGE_RULES: ButtonRule[] = [
     "mp-sp-fleet-sample-pc",
     "The fleet choice of the second machine",
     "Only what that machine spent.",
-    { at: "view", shows: ["Mac not counted"] },
+    { at: "view", shows: [`${WORDS.computer} not counted`] },
   ),
   choice(
     "spend",
