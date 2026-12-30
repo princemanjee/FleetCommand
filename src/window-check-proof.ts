@@ -1146,6 +1146,8 @@ export function secondLook(
   read?: Read,
 ): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
   const once: string[] = [];
+  // A text this short is a name or a number ("P1.2.1"), which the reader now and then ends in dots.
+  const SHORT_NAME = 12;
   // The reader also stops half way along a row it could read at another size. A text that is really cut can never be
   // read whole at its own place, so the text itself, every letter of it, read there at any size beats a size that reads
   // it cut. A whole copy elsewhere, or another text that begins the same, shows nothing.
