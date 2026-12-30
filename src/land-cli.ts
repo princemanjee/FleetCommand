@@ -34,6 +34,7 @@ import {
   landStatus,
   localLandSector,
   overdueLandings,
+  readLandQueue,
   realRun,
   runLandQueue,
   seeIdleWorkers,
@@ -42,11 +43,18 @@ import {
   waitingLine,
 } from "./land.ts";
 import { cleanMergedBranches } from "./land-branch-delete.ts";
-import { findRepoRoot } from "./plan-store.ts";
+import {
+  findItem,
+  findRepoRoot,
+  notAccepted,
+  requirePlan,
+} from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
+       fleetctl land queue <task> [--root DIR]
+       fleetctl land show <task> [--root DIR] [--json]
        fleetctl land retry <task> [--despite-clash "<why>"] [--root DIR]
        fleetctl land cancel <task> [--root DIR]
        fleetctl land setup [--dry-run] [--machine SECTOR]
@@ -389,9 +397,35 @@ export async function runLandCommand(
       }
       return 0;
     }
+    // Where one Task stands (task P30.SS2.SH5.T14): what a Merge press reads until it is over. Writes nothing.
+    if (verb === "show" && p.positional.length === 1) {
+      const root = findRepoRoot(p.root ?? ".", { home: o.home });
+      const task = p.positional[0] as string;
+      const item = findItem(requirePlan(root, { home: o.home }), task);
+      const e =
+        readLandQueue(root).find(
+          (x) => x.task === task && x.state !== "landed",
+        ) === undefined
+          ? undefined
+          : landStatus(root, lo).find((x) => x.task === task);
+      const s =
+        e === undefined
+          ? { task, state: item.status === "done" ? "landed" : "none" }
+          : {
+              task,
+              state: e.state,
+              step: e.step,
+              reason: e.reason,
+              merged: e.steps.includes("merge"),
+              runner_died: e.runner_died,
+            };
+      o.out(p.json ? JSON.stringify(s) : `${task}: ${s.state}`);
+      return 0;
+    }
     if (
       (verb === "run" && p.positional.length === 0) ||
-      ((verb === "retry" || verb === "cancel") && p.positional.length === 1)
+      ((verb === "retry" || verb === "queue" || verb === "cancel") &&
+        p.positional.length === 1)
     )
       await refuseAgent(
         verb === "cancel"
@@ -422,6 +456,30 @@ export async function runLandCommand(
       for (const s of r.stuck)
         o.err(`${s.task} stopped at ${s.step}: ${s.reason}`);
       return r.stuck.length > 0 ? 1 : 0;
+    }
+    // A screen's Merge press (task P30.SS2.SH5.T14): onto the queue and back at once, the run goes on by itself.
+    if (verb === "queue" && p.positional.length === 1) {
+      const root = findRepoRoot(p.root ?? ".", { home: o.home });
+      const task = p.positional[0] as string;
+      const away = landElsewhereAt(root, lo);
+      if (away !== undefined) {
+        o.err(`not landing ${task} here: ${away}; merge it on that machine`);
+        return 1;
+      }
+      const item = findItem(requirePlan(root, { home: o.home }), task);
+      if (item.accepted === undefined) {
+        o.err(
+          `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
+        );
+        return 1;
+      }
+      await enqueueLanding(root, task, lo);
+      o.out(
+        (await (o.start ?? startLandRun)(root))
+          ? `queued ${task}; it is landing`
+          : `queued ${task}; no landing run could be started: fleetctl land run lands it`,
+      );
+      return 0;
     }
     if (verb === "retry" && p.positional.length === 1) {
       const root = findRepoRoot(p.root ?? ".", { home: o.home });

@@ -12,8 +12,9 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet, isTimeoutError, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
 } from "./lib.js";
+import { pressLand, landPress, landWords, landFailed, stillLanding } from "./landpress.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
@@ -225,10 +226,12 @@ export function taskPanel(host, t, tp) {
       // The agent is listed under Details (no duplicate here), so Merge / Archive keep their room.
       .child(div().flex_1())
       .child(headerActions(host, t, p, x, w, ws, key)))
-    .when(host.tpUnknown?.key === key, (el) => el.child(
-      h_flex().id("mp-tp-unknown").w_full().min_w(0).gap(T.sp.sm).items_start().px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(WARN).bg(`${WARN}14`)
-        .child(iconEl("alert-circle", WARN, 13))
-        .child(div().flex_1().min_w(0).text_size(T.text.xs).line_height(1.45).text_color(t.foreground).whitespace_normal().child(unknownText(host.tpUnknown, x)))))
+    .when(Boolean(landPress(p, x.id)), (el) => {
+      const rec = landPress(p, x.id), c = landFailed(rec) ? BAD : rec.state === "landed" ? OK : WARN;
+      return el.child(h_flex().id("mp-tp-land").w_full().min_w(0).gap(8).pl(T.sp.md).py(T.sp.xs).border_l_2().border_color(c).items_start()
+        .child(iconEl(landFailed(rec) ? "alert" : "git-merge", c, 14))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).line_height(1.45).text_color(landFailed(rec) ? BAD : t.foreground).whitespace_normal().child(landWords(rec))));
+    })
     .when(host.tpRefused?.key === key && Boolean(host.tpRefused.text), (el) => el.child(
       h_flex().id("mp-tp-refused").gap(8).pl(T.sp.md).py(T.sp.xs).border_l_2().border_color(BAD).items_start()
         .child(iconEl("alert", BAD, 14))
@@ -253,31 +256,6 @@ export function taskPanel(host, t, tp) {
     .when(Boolean(moreDd), (el) => el.child(moreDd)))).child(head).child(body));
 }
 
-// A Merge press that was stopped by the time limit says nothing about the merge (task P30.SS2.SH5.T14), so the
-// Task's state is read again: merged (marked done), landing (the default branch has the commits, the Task is not
-// done yet) or not begun. `u.ahead`: the branch's commits the default branch does not have; null when not read.
-function mergeState(u, x) {
-  if (x.status === "done") return "merged";
-  if (u.ahead === null) return "";
-  return u.ahead === 0 ? "landing" : "not begun";
-}
-function unknownText(u, x) {
-  const state = mergeState(u, x);
-  const now = state === "merged" ? "The Task is now: merged."
-    : u.reading ? "Reading the Task's state again…"
-    : state === "landing" ? "The Task is now: landing. The default branch has its commits; the Task is not marked done yet."
-    : state ? `The Task is now: not begun. The default branch does not have its ${u.ahead} commit${u.ahead === 1 ? "" : "s"}.`
-    : "Its state could not be read. Press Merge to read it again.";
-  return `Not known whether the merge went through: fleetctl did not answer in time. ${now}`;
-}
-async function readMergeState(host, cx, p, x, u) {
-  u.reading = true; cx.notify();
-  const r = await hp(["worktree", "diff", String(x.id)], { p: p.slug, as: "ty", json: true }, 90000);
-  let ahead = null;
-  if (r.ok) { try { ahead = JSON.parse(r.out).ahead ?? null; } catch { /* stays unread */ } }
-  u.ahead = ahead; u.reading = false; cx.notify();
-}
-
 // Task P30.SS2.SH4.T18: how many commits of a done Task's branch the default branch does not have (the Changes tab's diff is
 // read only once that is opened); null while not known. Read once for each opening of the Task, and again only when its
 // branch or status changed, never by the clock: the window is likely never to free what a program printed. fleetctl has no
@@ -299,27 +277,17 @@ function branchAhead(host, p, x, key) {
   return k.ahead;
 }
 
-// Merge (task branch → default branch, hp worktree merge → fleetctl berth merge) and Archive (prune the worktree, mark done).
+// Merge (the accepted Task goes onto the landing queue, landpress.js) and Archive (prune the worktree, mark done).
 function headerActions(host, t, p, x, w, ws, key) {
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   const sure = (k) => host.tpSure === `${key}:${k}`;
   const arm = (k, cx) => { host.tpSure = `${key}:${k}`; cx.notify(); cx.timer.after(3000, (cx) => { if (host.tpSure === `${key}:${k}`) { host.tpSure = null; cx.notify(); } }); };
   const run2 = (cx, steps, done) => cx.spawn(async (cx) => {
-    host.tpBusy = key; host.tpRefused = null; host.tpUnknown = null; cx.notify();
+    host.tpBusy = key; host.tpRefused = null; cx.notify();
     for (const [args, opts] of steps) {
       const r = await hp(args, { p: p.slug, as: "ty", ...opts }, 90000);
-      if (args[1] === "merge" && !r.ok && r.error?.kind === "exec_failed" && isTimeoutError(r.err)) {
-        const u = (host.tpUnknown = { key, ahead: null, reading: true });
-        toast("Not known", "Whether the merge went through is not known. Reading the Task's state again.", "warning");
-        host.reload(cx);
-        await readMergeState(host, cx, p, x, u);
-        host.tpBusy = null;
-        if (w && wtState(p, x)) wtLoad(cx, p, x);
-        cx.notify(); return;
-      }
       // The notice holds one line and goes after seconds, so the whole refusal stays in the panel (P30.SS2.SH1.T5).
       if (!r.ok) { host.tpBusy = null; host.tpRefused = { key, text: String(r.err ?? "") }; toast("Refused", r.err, "error"); cx.notify(); host.reload(cx); return; }
-      if (args[1] === "merge") toast("Merged", r.out.replace(/^ok:\s*/, ""), "success");
     }
     host.tpBusy = null;
     host.tpBranch?.delete(key); // the branch may have moved: read again
@@ -329,6 +297,19 @@ function headerActions(host, t, p, x, w, ws, key) {
     cx.notify();
   });
   const busy = host.tpBusy === key;
+  const rec = landPress(p, x.id), landing = stillLanding(rec);
+  // The landing's end is said once, and the screen reads the Task and its branch again.
+  const landChanged = (cx) => {
+    const r = landPress(p, x.id);
+    if (r && !r.told && (r.state === "landed" || landFailed(r))) {
+      r.told = true;
+      toast(r.state === "landed" ? "Merged" : r.merged ? "Merged, landing stopped" : r.stopped ? "Landing stopped" : "Refused", landWords(r), r.state === "landed" ? "success" : "error");
+      host.tpBranch?.delete(key);
+      host.reload(cx);
+      if (w && wtState(p, x)) wtLoad(cx, p, x);
+    }
+    cx.notify();
+  };
   const el = h_flex().flex_none().gap(4).items_center();
   host.tpBranchRead = false; // this draw shows what was read
   if (x.status !== "done") host.tpBranch?.delete(key); // done again later: read again
@@ -339,9 +320,8 @@ function headerActions(host, t, p, x, w, ws, key) {
   if (w?.merged) mergeEl = h_flex().id("mp-tp-merged").h(24).px(6).gap(6).items_center().text_size(T.text.sm).text_color(OK)
     .tooltip(`${w.branch} merged ${fmtDate(w.merged)}${w.merge_sha ? ` (${w.merge_sha})` : ""}`).child(div().size(T.dot).rounded_full().bg(OK)).child("Merged");
   else if (liveWt && !w.machine && engineHas("worktree", "merge") && !(x.status === "done" && (ws?.ahead ?? branchAhead(host, p, x, key)) === 0)) {
-    const unknown = host.tpUnknown?.key === key ? host.tpUnknown : null;
-    const went = unknown && ["merged", "landing"].includes(mergeState(unknown, x));
-    const why = went ? "The merge went through: there is nothing to merge again"
+    const why = landing ? "It is landing already"
+      : rec?.state === "landed" ? "Merged: there is nothing to merge again"
       : !(x.status === "review" || x.status === "done") ? "Merge when the task is in Review or Done"
       : isEngineProject(p) && !demo() && !x.accepted ? `Accept the task first (fleetctl task accept ${x.id} "<words>")`
       : ws && ws.dirty > 0 ? `${ws.dirty} uncommitted change(s) in the worktree: the agent should commit first`
@@ -349,19 +329,17 @@ function headerActions(host, t, p, x, w, ws, key) {
     mergeEl = h_flex().id("mp-tp-merge").h(T.h.btnSm).px(8).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
       .border_1().border_color(why ? t.border : sure("merge") ? OK : t.border).bg(sure("merge") ? `${OK}22` : t.raised)
       .text_size(T.text.sm).font_medium().text_color(why ? t.dim : sure("merge") ? OK : t.foreground).hover((s) => s.bg(t.hover))
-      .tooltip(why || `Merge ${w.branch} into the default branch under this repo's merge rule (refused on conflicts or uncommitted changes).`)
+      .tooltip(why || `Put ${w.branch} on the landing queue: it is checked, merged and pushed, and its copy is removed.`)
       .on_click((_e, cx) => {
         if (busy) return;
         if (why) { toast("Not ready to merge", why, "warning"); return; }
-        // The last press's outcome is still unread: read it, never merge blind.
-        if (unknown && !mergeState(unknown, x)) { if (!unknown.reading) cx.spawn((cx) => readMergeState(host, cx, p, x, unknown)); return; }
         if (!sure("merge")) { arm("merge", cx); return; }
         host.tpSure = null;
         if (demo()) { w.merged = new Date().toISOString(); w.merge_sha = "a1b2c3d"; toast("Merged", `${w.branch} into main. Demo mode: nothing was merged.`, "success"); cx.notify(); return; }
-        run2(cx, [[["worktree", "merge", String(x.id)], {}]]);
+        cx.spawn((cx) => pressLand(cx, p, x.id, landChanged));
       })
       .child(iconEl("git-merge", why ? t.dim : sure("merge") ? OK : t.muted, 12))
-      .child(busy ? "Working…" : sure("merge") ? "Confirm merge" : "Merge");
+      .child(landing ? "Landing…" : busy ? "Working…" : sure("merge") ? "Confirm merge" : "Merge");
   }
   // Archive: shown until the task is done with no live worktree.
   const archEl = x.status === "done" && !liveWt ? null : h_flex().id("mp-tp-archive").h(T.h.btnSm).px(8).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -369,6 +347,7 @@ function headerActions(host, t, p, x, w, ws, key) {
     .tooltip(liveWt ? "Remove the worktree folder (the branch stays) and mark the task done" : "Mark the task done")
     .on_click((_e, cx) => {
       if (busy) return;
+      if (landing) { toast("Not now", "It is landing; archive it when that is over.", "warning"); return; }
       if (!isEngineProject(p)) return notHere("Archive");
       if (!sure("arch")) { arm("arch", cx); return; }
       host.tpSure = null;
