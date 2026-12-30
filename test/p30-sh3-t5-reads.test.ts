@@ -399,6 +399,50 @@ describe("Clipboard", () => {
   it("after a good empty read says nothing is saved", async () => {
     expect(await page([])).toContain("Nothing saved yet.");
   });
+
+  /** A new snippet saved over a clipboard.json that `read` gives: what was written. */
+  const save = async (read: () => Promise<string | null>) => {
+    const v = await mod("clipboard.js");
+    mock.setReadTextFileHandler(read);
+    mock.writeTextFileCalls.length = 0;
+    try {
+      const ok = await v.changeClips((all: Any[]) => [{ id: "n" }, ...all]);
+      return { ok, writes: [...mock.writeTextFileCalls] };
+    } finally {
+      mock.resetReadTextFileHandler();
+    }
+  };
+
+  it("never writes over a file that cannot be parsed: it is set aside first", async () => {
+    for (const broken of ["{ broken", "[1, 2]"]) {
+      const { ok, writes } = await save(async () => broken);
+      expect(ok).toBe(true);
+      expect(writes[0]?.path).toMatch(/clipboard\.unreadable-[\dT-]+\.json$/);
+      expect(writes[0]?.text).toBe(broken);
+      expect(writes[0]?.snapshot).toBeNull();
+      expect(writes[1]?.path).toEndWith("/clipboard.json");
+      expect(writes[1]?.snapshot).toBe(broken);
+      const text = await page([]);
+      expect(text).toContain("could not be read. It is kept as");
+      expect(text).toContain(String(writes[0]?.path));
+    }
+  });
+
+  it("leaves a file that cannot be opened as it is", async () => {
+    const refused = async () => {
+      throw new Error("too large");
+    };
+    const { ok, writes } = await save(refused);
+    expect(ok).toBe(false);
+    expect(writes).toEqual([]);
+    const v = await mod("clipboard.js");
+    mock.setReadTextFileHandler(refused);
+    const { items } = await v.loadClips(true);
+    mock.resetReadTextFileHandler();
+    const text = await page(items);
+    expect(text).not.toContain("Nothing saved yet.");
+    expect(text).toContain("It is left as it is.");
+  });
 });
 
 /** With no agent left in the window by another test file. */
