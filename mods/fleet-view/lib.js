@@ -1590,6 +1590,8 @@ export async function liveListReady(ms = 5000) {
 export const sharedRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady()));
 /** The same for what is counted from the projects (agents, ships): until then a bar says it is reading, never 0. */
 export const everyPageRead = () => sharedRead() && (!liveListed() || (liveProjectsReady() && (!LIVE.own || ownCurrent() || Boolean(LIVE.own.error))));
+/** Whether other machines' lists may still be on their way, so nothing is counted over all of them yet (the store's first read has not ended). */
+export const fleetsComing = () => !everyPageRead() || (liveListed() && LIVE.values.complete === false);
 /** Whether the project is in the local copy and built from it, live store or not; asks for the build when it is not. */
 export const projectInCopy = (slug) => liveUsable() && liveProjectsNow().some((x) => x.slug === slug);
 /** Resolves when the shared values are in (or after `ms`), so what waits for them starts then and not at the next draw. */

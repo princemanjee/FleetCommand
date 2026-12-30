@@ -11,7 +11,7 @@ import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, fleetsComing, livePageUnread, demo } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
@@ -139,7 +139,7 @@ async function refresh(cx) {
   await null;
   // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
   if (liveJoined()) {
-    if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
+    if (fleetsComing()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
     S.fleets = [...topologyWithFleet(liveTopologyNow())].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.down = false; S.at = Date.now(); S.loading = 0;
     keepTopology(S.fleets);
