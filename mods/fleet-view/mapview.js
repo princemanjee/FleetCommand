@@ -1071,7 +1071,7 @@ export function mapView(ws, t, cx) {
   const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
   const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
   zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
-  const sub = all.length || nBlocked || known.at ? `${by.working ?? 0} working${workingAsOf} ·${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `${stateText(fleetState(0), FLEET)}${yours}`;
+  const sub = all.length || nBlocked || known.at ? `${by.working ?? 0} working${workingAsOf} · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked}${least} ${blockedLabel(nBlocked)}` : ""}${yours}${planAge ? ` · ${planAge}` : ""}` : `${stateText(fleetState(0), FLEET)}${yours}`;
   // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
   if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");

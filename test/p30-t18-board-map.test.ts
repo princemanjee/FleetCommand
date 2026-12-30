@@ -173,6 +173,25 @@ const drawMap = () => {
 };
 
 describe("the Map", () => {
+  // Message 0053 of P30.SS2.SH3.T5: "working ·0 waiting for orders" stood in the header.
+  it("writes its header's line with a space on both sides of each dot", async () => {
+    crews();
+    await null;
+    g.__fvMap.projects = lib.liveProjectsNow();
+    const spawned: Promise<unknown>[] = [];
+    Object.assign(g.__fvMap, { at: Date.now(), W: 900, H: 700 });
+    draw(() =>
+      map.mapView({ contentW: () => 900 }, t, {
+        ...cx,
+        spawn: (f: Any) => spawned.push(Promise.resolve(f(cx))),
+      }),
+    );
+    await Promise.all(spawned);
+    expect(sharedStore.get("mp.mapSub")).toBe(
+      "2 working · 0 waiting for orders",
+    );
+  });
+
   it("keeps the agents counted last, with their time, while the store is away", async () => {
     crews();
     const words = async () => {

@@ -191,6 +191,27 @@ describe("The crew kept for the store being away", () => {
   });
 });
 
+describe("A dot between two parts of a line", () => {
+  it("has a space on both sides, in every file this Task changed", async () => {
+    const files =
+      "activityview agentsview artifacts boardview bugsview chat clipboard decisions editorpick form lcars lib limitsview mapview palette projectactivity projectsmodel projectsview prs secretwizard servicesview shipslog sidebar spendview status templatesview toolbar topologyview vmview";
+    // decisions.js joins a Task's ids into one word with a dot: no line of parts.
+    const ids = /\}·\$\{(m\[2\]|parts\[parts)/;
+    const bad: string[] = [];
+    for (const f of files.split(" ")) {
+      const text = await Bun.file(
+        `${import.meta.dir}/../mods/fleet-view/${f}.js`,
+      ).text();
+      text.split("\n").forEach((line, i) => {
+        if (/^\s*(\/\/|\*|\/\*)/.test(line) || ids.test(line)) return;
+        if (/[^ "'`](·|\\u00b7)|(·|\\u00b7)[^ "'`]/.test(line))
+          bad.push(`${f}.js:${i + 1}`);
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("Words", () => {
   it("have their spaces", async () => {
     const read = (f: string) =>
