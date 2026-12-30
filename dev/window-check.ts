@@ -52,7 +52,6 @@ import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
-import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
@@ -61,6 +60,7 @@ import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
 import { localSectorName } from "../src/sector-names.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
+import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { getVersion } from "../src/version.ts";
 import {
   type Capture,
@@ -79,6 +79,7 @@ import {
   type PageSpec,
   type Part,
   partName,
+  READ_LIMIT,
   type Read,
   renderReport,
   rowVerdict,
@@ -87,9 +88,10 @@ import {
   sameTwice,
   sampleLogTimes,
   spendTile,
+  stillReading,
   stoppedShort,
-  terminalOver,
   type Truth,
+  terminalOver,
   type UsageDay,
   waitingValues,
   within,
@@ -1790,11 +1792,21 @@ local_allowed = false
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
-      const from = Date.now();
+      let from = Date.now();
       // A hidden window draws nothing by itself: it draws when a picture is asked for. A window on a screen draws a
       // page the moment it is opened, and the page starts to read then, so one picture is asked for here and thrown
       // away. Each picture below is taken first and the words read after it: they are the words of that picture.
       sh(app, ["shot", join(tree, "first-draw.png")]);
+      // A page whose numbers say "not read yet" until a read of its own is in: the read is waited for, with a limit,
+      // and the page's clock starts then. Past the limit it is judged as it is, and the mark is found.
+      if (spec.waits !== undefined) {
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (stillReading(await words(), spec.waits) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
       const captures: Capture[] = [];
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();

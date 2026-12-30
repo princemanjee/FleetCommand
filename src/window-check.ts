@@ -122,6 +122,8 @@ export interface PageSpec {
   go: string;
   /** Commands run before `go`, with two seconds for the window to settle: the page the window must be on first. */
   first?: string[];
+  /** A word the page draws for "not read yet": it is waited out, up to LIMITS.read seconds, before the page's clock starts. */
+  waits?: string;
   /** Commands that put the window back as it was, run after the page was recorded. */
   after?: string[];
   /** The page is one whose layout shows the chat column (a project's pages, an agent's). */
@@ -217,6 +219,14 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/** How long a page's own read is waited for (PageSpec.waits) before the page is judged as it is, in seconds. */
+export const READ_LIMIT = 30;
+/** Whether a page still draws its word for "not read yet" (task P30.SS2.SH1.T14). */
+export const stillReading = (
+  parts: { part: string; words: string[] }[],
+  mark: string,
+): boolean =>
+  parts.some((p) => p.part.startsWith("view") && p.words.includes(mark));
 
 /**
  * When each of the sample session logs' seven days was, the oldest first: an hour ago and the same time on the days before.

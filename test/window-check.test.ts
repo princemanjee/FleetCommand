@@ -22,7 +22,6 @@ import {
   readersFor,
 } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
-import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
@@ -43,15 +42,17 @@ import {
   sameTwice,
   sampleLogTimes,
   spendTile,
+  stillReading,
   stoppedShort,
   tabsAgainstRows,
   terminalOver,
-  type UsageDay,
-  within,
   totalsAgainstRows,
   twoStates,
+  type UsageDay,
   waitingValues,
+  within,
 } from "../src/window-check.ts";
+import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
 import { NOT_PAGES, pagesFor, planFacts } from "../src/window-check-pages.ts";
 import { proveNumbers } from "../src/window-check-proof.ts";
 
@@ -1472,6 +1473,21 @@ describe("the week and month on the Spend tile", () => {
         routedAgents: ["a"],
       }),
     ).toBe("5.00");
+  });
+});
+
+describe("a page that says it has not read yet", () => {
+  test("is waited for: its mark in the page, not in the frame around it", () => {
+    const part = (name: string, ...words: string[]) => [{ part: name, words }];
+    expect(
+      stillReading(part("view project/activity", "a · Mac", "–"), "–"),
+    ).toBe(true);
+    expect(stillReading(part("view project/activity", "0"), "–")).toBe(false);
+    expect(stillReading(part("status", "–"), "–")).toBe(false);
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "project-activity",
+    );
+    expect(page?.waits).toBe("–");
   });
 });
 

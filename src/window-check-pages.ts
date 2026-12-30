@@ -135,6 +135,8 @@ export function pagesFor(o: {
       id: "project-activity",
       title: "Spacedock: Activity",
       go: project("activity"),
+      // An agent's count is a dash until the project's events are read (mods/fleet-view/projectactivity.js).
+      waits: "–",
     },
     {
       id: "project-prs",
