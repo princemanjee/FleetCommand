@@ -453,3 +453,20 @@ describe("the panel", () => {
     expect(byId(tree, `mp-pe-${ns}-edit`)).toBeUndefined();
   });
 });
+
+describe("open above done", () => {
+  const mk = (id: string, status: string, priority: string, order: number) =>
+    ({ id, level: "epic", parent: null, title: id, status, priority, order }) as Any;
+  const items = [
+    mk("P1", "done", "urgent", 1),
+    mk("P2", "todo", "low", 2),
+    mk("P3", "done", "high", 3),
+    mk("P4", "doing", "medium", 4),
+  ];
+  test("in My order and in Priority, open stand first and each half keeps its order", () => {
+    const ids = (s: string) =>
+      pe.planView(null, items, s).kids.get("").map((x: Any) => x.id);
+    expect(ids("mine")).toEqual(["P2", "P4", "P1", "P3"]);
+    expect(ids("priority")).toEqual(["P4", "P2", "P1", "P3"]);
+  });
+});
