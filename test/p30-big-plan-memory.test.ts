@@ -450,7 +450,7 @@ describe("the window's pages", () => {
         lib.liveProjectsNow();
         await sleep(60);
       },
-      leave: () => start.letGo(pages, sleep, () => {}),
+      leave: (o: Any = {}) => start.letGo(pages, sleep, () => {}, o),
     };
   }
   const alpha = () => lib.liveProjectsNow().find((x: Any) => x.slug === SLUG);
@@ -803,6 +803,81 @@ describe("the window's pages", () => {
     expect(await w.leave()).toBe(true);
     expect(host.project.slug).toBe(SLUG);
     expect(host.project.planItems.length).toBe(0);
+  });
+
+  test("the plan left a moment ago keeps its values and its one build, and the one left before it goes", async () => {
+    const w = open();
+    const host: Any = {};
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    planview.planTab(host, {}, alpha(), cx);
+    const st = host.planStates[SLUG];
+    Object.assign(st, await planview.loadPlan(alpha(), st));
+    planview.planTab(host, {}, alpha(), cx);
+    const { model, view } = st;
+    const kept = { name: w.pages.current(), slug: SLUG };
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave({ kept })).toBe(false);
+    expect(w.values.keys("tasks").length).toBe(TASKS + 1);
+    expect([st.model, st.view]).toEqual([model, view]);
+    // Opened again, its rows stand without a read or a build.
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" }, "mp-view", false);
+    expect(w.pages.planRead()).toBe(true);
+    expect(st.model).toBe(model);
+    // Its time is over, or another plan was left since: it goes as any other.
+    const refs = weak();
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave({ kept: { name: "project--Beta--pc" } })).toBe(true);
+    expect(w.values.keys("tasks").length).toBe(0);
+    expect(st.model).toBeNull();
+    expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+  });
+
+  test("a kept plan that goes for another one is not held by what was made of it either", async () => {
+    const w = open();
+    const host: Any = {};
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    planview.planTab(host, {}, alpha(), cx);
+    host.project = alpha();
+    const refs = weak();
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave({ soon: true })).toBe(true); // the build without it is not waited for
+    expect(w.values.keys("tasks").length).toBe(0);
+    expect(await w.leave()).toBe(true); // so the next time gives back the rest
+    expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+    expect(await w.leave()).toBe(false);
+  });
+
+  test("which plan is kept: the last one left, for two minutes, and none beside another large one", () => {
+    let page = "dashboard";
+    const items: Record<string, number> = { a: 3000, b: 2000, small: 40 };
+    const keeper = start.createKeeper({
+      pages: { current: () => page, planShown: () => items[page] ?? null },
+      slug: () => (items[page] ? `local:${page}` : null),
+    });
+    const go = (to: string, at: number) => {
+      page = to;
+      return keeper.look(at);
+    };
+    const kept = () => keeper.kept()?.name ?? null;
+    expect([go("dashboard", 0), kept()]).toEqual([false, null]);
+    expect([go("a", 1000), kept()]).toEqual([false, null]);
+    expect([go("dashboard", 5000), kept()]).toEqual([false, "a"]);
+    expect(keeper.kept().slug).toBe("local:a");
+    go("agents", 60_000); // another page without a plan: the time goes on
+    expect([keeper.over(124_999), kept()]).toEqual([false, "a"]);
+    expect([keeper.over(125_000), kept()]).toEqual([true, null]);
+    expect(keeper.over(125_100)).toBe(false);
+    go("a", 130_000);
+    go("dashboard", 131_000);
+    expect([go("a", 140_000), kept()]).toEqual([false, null]); // back on screen
+    go("dashboard", 141_000);
+    expect([go("small", 142_000), kept()]).toEqual([false, "a"]);
+    expect([go("dashboard", 143_000), kept()]).toEqual([false, "small"]);
+    go("a", 144_000);
+    go("dashboard", 145_000);
+    expect([go("b", 146_000), kept()]).toEqual([true, null]);
+    expect([go("b", 146_100), kept()]).toEqual([false, null]);
+    expect([go("a", 147_000), kept()]).toEqual([true, null]); // from one large plan to the next
   });
 
   test("the terminals over a plan page give it back, and it comes from this machine's copy as it was", async () => {
