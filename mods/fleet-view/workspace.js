@@ -54,6 +54,7 @@ import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./planview.js";
+import { landTick } from "./landpress.js";
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
@@ -172,6 +173,8 @@ export class Workspace {
     // top row moved into another day); the daily Mailbox report (dailyreport.js, once per day).
     this.agentPickState();
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
+    // The Plan page's open Task follows its landing (task P30.SS2.SH5.T14).
+    repeat(cx, 3000, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "plan") landTick("plan", cx, (cx) => cx.notify()); }, claimJob("view.land"));
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
     repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && this.project?.slug === v.slug && !prsLoaded(v.slug)) { loadPrs(cx, this.project); cx.notify(); } }, claimJob("view.prs"));
     // The Map in Artifacts (T101) and the plan's rows (P30.SS2.SH2.T3) are drawn near the part on screen; one who scrolled on gets

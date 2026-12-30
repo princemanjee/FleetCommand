@@ -14,7 +14,7 @@ import {
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
   berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
 } from "./lib.js";
-import { pressLand, landPress, landWords, landFailed, stillLanding } from "./landpress.js";
+import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
@@ -226,7 +226,7 @@ export function taskPanel(host, t, tp) {
       // The agent is listed under Details (no duplicate here), so Merge / Archive keep their room.
       .child(div().flex_1())
       .child(headerActions(host, t, p, x, w, ws, key)))
-    .when(Boolean(landPress(p, x.id)), (el) => {
+    .when(Boolean(landWords(seeLand("panel", p, x))), (el) => {
       const rec = landPress(p, x.id), c = landFailed(rec) ? BAD : rec.state === "landed" ? OK : WARN;
       return el.child(h_flex().id("mp-tp-land").w_full().min_w(0).gap(8).pl(T.sp.md).py(T.sp.xs).border_l_2().border_color(c).items_start()
         .child(iconEl(landFailed(rec) ? "alert" : "git-merge", c, 14))
@@ -255,6 +255,16 @@ export function taskPanel(host, t, tp) {
     .when(Boolean(planCtx(p)), (el) => el.child(iconButton(t, "mp-tp-edit", "pencil", () => modOf("planview", () => import("./planview.js")).then((m) => m.openInPlan(p.slug, x.id, true)), "Edit its title, details, priority and place in the plan")))
     .when(Boolean(moreDd), (el) => el.child(moreDd)))).child(head).child(body));
 }
+
+// A landing's end is said once, and the screen reads the Task and its branch again (task P30.SS2.SH5.T14).
+export const landEnded = (host) => (cx, rec) => {
+  const { p, task } = rec;
+  toast(rec.state === "landed" ? "Merged" : rec.merged ? "Merged, landing stopped" : rec.state === "unstarted" || rec.stopped ? "Not landing" : "Refused", landWords(rec), rec.state === "landed" ? "success" : "error");
+  host.tpBranch?.delete(`${p.slug}/${task}`);
+  host.reload(cx);
+  const x = p.tasks?.find((y) => String(y.id) === String(task));
+  if (x?.worktree && wtState(p, x)) wtLoad(cx, p, x);
+};
 
 // Task P30.SS2.SH4.T18: how many commits of a done Task's branch the default branch does not have (the Changes tab's diff is
 // read only once that is opened); null while not known. Read once for each opening of the Task, and again only when its
@@ -298,18 +308,6 @@ function headerActions(host, t, p, x, w, ws, key) {
   });
   const busy = host.tpBusy === key;
   const rec = landPress(p, x.id), landing = stillLanding(rec);
-  // The landing's end is said once, and the screen reads the Task and its branch again.
-  const landChanged = (cx) => {
-    const r = landPress(p, x.id);
-    if (r && !r.told && (r.state === "landed" || landFailed(r))) {
-      r.told = true;
-      toast(r.state === "landed" ? "Merged" : r.merged ? "Merged, landing stopped" : r.stopped ? "Landing stopped" : "Refused", landWords(r), r.state === "landed" ? "success" : "error");
-      host.tpBranch?.delete(key);
-      host.reload(cx);
-      if (w && wtState(p, x)) wtLoad(cx, p, x);
-    }
-    cx.notify();
-  };
   const el = h_flex().flex_none().gap(4).items_center();
   host.tpBranchRead = false; // this draw shows what was read
   if (x.status !== "done") host.tpBranch?.delete(key); // done again later: read again
@@ -336,7 +334,7 @@ function headerActions(host, t, p, x, w, ws, key) {
         if (!sure("merge")) { arm("merge", cx); return; }
         host.tpSure = null;
         if (demo()) { w.merged = new Date().toISOString(); w.merge_sha = "a1b2c3d"; toast("Merged", `${w.branch} into main. Demo mode: nothing was merged.`, "success"); cx.notify(); return; }
-        cx.spawn((cx) => pressLand(cx, p, x.id, landChanged));
+        cx.spawn((cx) => pressLand(cx, p, x, (cx) => cx.notify(), landEnded(host)));
       })
       .child(iconEl("git-merge", why ? t.dim : sure("merge") ? OK : t.muted, 12))
       .child(landing ? "Landing…" : busy ? "Working…" : sure("merge") ? "Confirm merge" : "Merge");

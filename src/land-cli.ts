@@ -14,10 +14,13 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mains } from "./accepted-commit.ts";
 import { type CallerIo, refuseAgent } from "./agent-guard.ts";
 import { defaultBase } from "./berth.ts";
+import { shipBranchOf } from "./bridge-log.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import { CLASH_OPTION } from "./clashes.ts";
+import { runGitHidden } from "./git-run.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   type FleetHomeOptions,
@@ -47,9 +50,11 @@ import {
   findItem,
   findRepoRoot,
   notAccepted,
+  type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
+import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
@@ -331,6 +336,36 @@ function docks(
     .map((s) => ({ name: s.name, path: s.path }));
 }
 
+/**
+ * Whether the Task marked done did land (task P30.SS2.SH5.T14): the queue landed it since its accept, or the commit
+ * it was accepted on (else its branch) is in the default branch or its Ship's. Done alone proves nothing.
+ */
+function hasLanded(root: string, item: PlanItem): boolean {
+  if (item.status !== "done") return false;
+  const since = item.accepted?.at ?? "";
+  if (
+    readLandQueue(root).some(
+      (e) =>
+        e.task === item.id &&
+        e.state === "landed" &&
+        (e.landed_at ?? e.updated_at) >= since,
+    )
+  )
+    return true;
+  const head =
+    item.accepted?.commit ?? `refs/heads/${TASK_BRANCH_PREFIX}${item.id}`;
+  const into = [
+    ...mains(root),
+    ...(item.parent === null
+      ? []
+      : [`refs/heads/${shipBranchOf(item.parent)}`]),
+  ];
+  return into.some(
+    (to) =>
+      runGitHidden(root, ["merge-base", "--is-ancestor", head, to]).code === 0,
+  );
+}
+
 /** Run `fleetctl land ...`; returns the exit code. */
 export async function runLandCommand(
   args: string[],
@@ -410,14 +445,14 @@ export async function runLandCommand(
           : landStatus(root, lo).find((x) => x.task === task);
       const s =
         e === undefined
-          ? { task, state: item.status === "done" ? "landed" : "none" }
+          ? { task, state: hasLanded(root, item) ? "landed" : "none" }
           : {
               task,
               state: e.state,
               step: e.step,
               reason: e.reason,
               merged: e.steps.includes("merge"),
-              runner_died: e.runner_died,
+              runner_died: e.state === "landing" && e.runner_died === true,
             };
       o.out(p.json ? JSON.stringify(s) : `${task}: ${s.state}`);
       return 0;
@@ -467,18 +502,45 @@ export async function runLandCommand(
         return 1;
       }
       const item = findItem(requirePlan(root, { home: o.home }), task);
-      if (item.accepted === undefined) {
-        o.err(
-          `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
-        );
-        return 1;
-      }
-      await enqueueLanding(root, task, lo);
-      o.out(
-        (await (o.start ?? startLandRun)(root))
-          ? `queued ${task}; it is landing`
-          : `queued ${task}; no landing run could be started: fleetctl land run lands it`,
+      // An open entry, or a Task that has landed, is answered as it stands: nothing is changed and no gate is asked
+      // again. Only a stuck entry is queued anew.
+      const open = readLandQueue(root).find(
+        (x) => x.task === task && x.state !== "landed",
       );
+      const stands = open !== undefined && open.state !== "stuck";
+      if (!stands) {
+        if (open === undefined && hasLanded(root, item)) {
+          o.out(`${task} has landed already; nothing was queued`);
+          return 0;
+        }
+        if (item.accepted === undefined) {
+          o.err(
+            `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
+          );
+          return 1;
+        }
+        await enqueueLanding(root, task, lo);
+      }
+      const said = stands
+        ? `${task} is on the landing queue already: ${open.state}`
+        : `queued ${task}; it is landing`;
+      // A catch-up worker's entry waits for its report. A run for any other is started: with one at work it does
+      // nothing, and it takes up what a dead one left.
+      if (open?.state !== "catching-up") {
+        let started = false;
+        try {
+          started = await (o.start ?? startLandRun)(root);
+        } catch {
+          // said below, as a start that answered no
+        }
+        if (!started) {
+          o.err(
+            `queued ${task}, but no landing run could be started: fleetctl land run lands it`,
+          );
+          return 1;
+        }
+      }
+      o.out(said);
       return 0;
     }
     if (verb === "retry" && p.positional.length === 1) {

@@ -99,15 +99,10 @@ function panel() {
     tasks: [task],
   };
   const spawned: Promise<unknown>[] = [];
-  const timers: ((cx: object) => void)[] = [];
   const cx = {
     notify: () => {},
     stop_propagation: () => {},
-    timer: {
-      after: (ms: number, f: (cx: object) => void) => {
-        if (ms === land.LAND_EVERY_MS) timers.push(f);
-      },
-    },
+    timer: { after: () => {} },
     spawn: (f: (cx: object) => Promise<unknown>) => {
       const p = f(cx);
       spawned.push(p);
@@ -134,14 +129,16 @@ function panel() {
     await click();
     await Promise.all(spawned);
   };
-  /** The next look at the queue, as the timer would take it. */
+  /** The view's next look at the queue, a while later. */
+  let clock = Date.now();
   const later = async () => {
     lib.resetReads(); // more than the 4 s of kept answers have passed
-    for (const f of timers.splice(0)) f(cx);
+    clock += land.LAND_IDLE_MS + 1000;
+    land.landTick("panel", cx, () => {}, taskpanel.landEnded(host), clock);
     await Promise.all(spawned);
   };
   const banner = () => said(byId(draw(), "mp-tp-land"));
-  return { task, draw, press, later, banner, timers };
+  return { task, draw, press, later, banner };
 }
 
 describe("a Merge press (P30.SS2.SH5.T14)", () => {
@@ -176,7 +173,6 @@ describe("a Merge press (P30.SS2.SH5.T14)", () => {
     expect(f.calls.filter((c) => c === "land queue t1").length).toBe(1);
     await p.later();
     expect(p.banner()).toContain("Merged.");
-    expect(p.timers.length).toBe(0);
   });
 
   it("refused at the press, with the reason", async () => {
@@ -185,7 +181,6 @@ describe("a Merge press (P30.SS2.SH5.T14)", () => {
     await p.press();
     expect(p.banner()).toContain("Refused:");
     expect(p.banner()).toContain("it is not accepted");
-    expect(p.timers.length).toBe(0);
   });
 
   it("refused by the landing, with the reason", async () => {
@@ -223,5 +218,65 @@ describe("a Merge press (P30.SS2.SH5.T14)", () => {
     expect(f.calls.filter((c) => c === "land queue t1").length).toBe(1);
     await p.later();
     expect(p.banner()).toContain("Landing:");
+  });
+
+  const queued = (f: { calls: string[] }) =>
+    f.calls.filter((c) => c === "land queue t1").length;
+
+  it("a Task sent back after it landed, or landed after a refusal, sheds the old words", async () => {
+    const f = fleet({ shows: [{ state: "landed" }] });
+    const p = panel();
+    await p.press();
+    p.task.status = "done";
+    expect(p.banner()).toContain("Merged.");
+    p.task.status = "review";
+    p.task.accepted = "accepted again";
+    expect(p.banner()).toBe("");
+    await p.press();
+    expect(queued(f)).toBe(2);
+
+    land.resetLandPresses();
+    fleet({ refusal: "it clashes" });
+    const q = panel();
+    await q.press();
+    expect(q.banner()).toContain("Refused:");
+    q.task.status = "done";
+    expect(q.banner()).toBe("");
+  });
+
+  it("a landing pressed elsewhere, or before a reload, is seen by the view's own look", async () => {
+    const f = fleet({ shows: [{ state: "landing" }, { state: "landed" }] });
+    const p = panel();
+    p.draw();
+    await p.later();
+    expect(p.banner()).toContain("Landing:");
+    await p.press();
+    expect(queued(f)).toBe(0);
+    await p.later();
+    expect(p.banner()).toContain("Merged.");
+  });
+
+  it("a run called stopped is still looked at", async () => {
+    fleet({
+      shows: [{ state: "landing", runner_died: true }, { state: "landing" }],
+    });
+    const p = panel();
+    await p.press();
+    expect(p.banner()).toContain("The landing run stopped.");
+    await p.later();
+    expect(p.banner()).toContain("Landing: it is being checked and merged.");
+  });
+
+  it("a run that could not be started does not say it waits", async () => {
+    const f = fleet({
+      refusal: "queued t1, but no landing run could be started",
+    });
+    const p = panel();
+    await p.press();
+    await p.later();
+    expect(p.banner()).toContain("Not landing:");
+    expect(p.banner()).not.toContain("waits");
+    await p.press();
+    expect(queued(f)).toBe(2);
   });
 });
