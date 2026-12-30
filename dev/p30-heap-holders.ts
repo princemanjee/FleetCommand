@@ -15,6 +15,7 @@
 // Results go to <out>/heap.txt as they come.
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -327,6 +328,31 @@ function growLedger(n: number): void {
   writeFileSync(file, `${all.join("\n")}\n`);
   note(`this machine's ledger: ${mib(size)}, ${all.length} records`);
 }
+// --local-lines <ms>: every <ms> a line is written to this machine's ledger, a chat line and a report in turn, and its log
+// line goes to the store, as a busy fleet writes a line every few seconds.
+const LOCAL_LINES = Number(flag("local-lines") ?? 0);
+let lined = 0;
+function localLine(): void {
+  const w = { machine: HERE, spacedock: DOCK };
+  const chat = lined % 2 === 0;
+  const rec = {
+    v: 1,
+    id: `00000000-0000-4000-a000-${(lined++).toString(16).padStart(12, "0")}`,
+    ts: new Date().toISOString(),
+    kind: chat ? "message.say" : "ship.report",
+    actor: chat ? "first-mate" : "cmd-P1.SS1.SH1.T1",
+    data: chat
+      ? { from: "first-mate", to: "admiral", text: `a line ${lined}` }
+      : { state: "working", line: `a report ${lined}` },
+  };
+  appendFileSync(
+    join(repo, ".fleet", "ledger", "events.jsonl"),
+    `${JSON.stringify(rec)}\n`,
+  );
+  const cur = (b: string, k: string) => vals.get(`${b}/${k}`);
+  for (const c of recordChanges(w, rec as never, cur as never))
+    if (c.op === "append") store.log(c.key, c.value);
+}
 function writeMadeUpPlanOnly(): void {
   writeFileSync(
     join(repo, ".fleet", "ledger", "plan.json"),
@@ -427,6 +453,7 @@ function sayCalls(seconds: number): void {
 
 let core: ReturnType<typeof startCore> | undefined;
 let beating: ReturnType<typeof setInterval> | undefined;
+let lining: ReturnType<typeof setInterval> | undefined;
 let win: ProofWindow | undefined;
 let heap: HeapReader | undefined;
 let failed = 0;
@@ -441,6 +468,7 @@ const run = (a: string[]) =>
   }).exited;
 async function stop() {
   clearInterval(beating);
+  clearInterval(lining);
   heap?.close();
   try {
     win?.close();
@@ -527,6 +555,8 @@ try {
   env = { ...env, ...core.env, HERDR_APP_PATH: app, FLEET_HOME: home };
   fill();
   beating = setInterval(() => still || beat(), 3000);
+  if (LOCAL_LINES)
+    lining = setInterval(() => still || localLine(), LOCAL_LINES);
   const words: string[] = [];
   const code = runInstallCommand(["ui"], {
     out: (l) => words.push(l),
