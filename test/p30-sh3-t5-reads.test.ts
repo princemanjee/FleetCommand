@@ -413,6 +413,22 @@ describe("Clipboard", () => {
     }
   };
 
+  // Herdr's own words for readTextFile (gpui-kit.d.ts): "Reads UTF-8 text (up to 1 MiB), or null if absent."
+  it("with no file at all, says nothing is saved and saves the first snippet", async () => {
+    const none = async () => null;
+    const v = await mod("clipboard.js");
+    mock.setReadTextFileHandler(none);
+    const { items } = await v.loadClips(true);
+    mock.resetReadTextFileHandler();
+    expect(items.unread).toBeUndefined();
+    expect(await page(items)).toContain("Nothing saved yet.");
+    const { ok, writes } = await save(none);
+    expect(ok).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.path).toEndWith("/clipboard.json");
+    expect(writes[0]?.snapshot).toBeNull();
+  });
+
   it("never writes over a file that cannot be parsed: it is set aside first", async () => {
     for (const broken of ["{ broken", "[1, 2]"]) {
       const { ok, writes } = await save(async () => broken);
