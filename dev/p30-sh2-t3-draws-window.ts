@@ -21,8 +21,10 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { availableParallelism, loadavg, tmpdir } from "node:os";
@@ -55,6 +57,24 @@ const look = flag("look") ?? "standard";
 const WINDOWS = Number(flag("windows") ?? 3);
 const DWELL = Number(flag("dwell") ?? 2500);
 const CHARTS = Number(flag("charts") ?? 0);
+const MANY = (flag("at") ?? "").split(",").length > 3;
+const seen = new Map<string, number>();
+/** The files under the window's mod folder that changed since the last look. */
+const writtenIn = (w: { home: string }) => {
+  const top = join(w.home, "mods", "fleet-view");
+  const now: string[] = [];
+  for (const f of readdirSync(top, { recursive: true }) as string[]) {
+    let at = 0;
+    try {
+      at = statSync(join(top, f)).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (seen.get(f) !== at) now.push(f);
+    seen.set(f, at);
+  }
+  return now.length > 8 ? `${now.length} files` : now.join(" ") || "nothing";
+};
 const LOAD = Math.min(availableParallelism(), Number(flag("load") ?? 0));
 const ENDS = process.argv.includes("--end");
 const from = resolve(flag("mod") ?? join(root, "mods", "fleet-view"));
@@ -470,7 +490,7 @@ try {
   if (code !== 0) throw new Error(`install ui: ${words.join("\n")}`);
   const mod = join(first, "mods", "fleet-view");
   if (flag("mod")) cpSync(from, mod, { recursive: true, force: true });
-  measured(mod);
+  if (!MANY) measured(mod); // many pictures: the mod as it is, nothing traced
   // The windows' fleetctl is this copy's, but for the store's password, which is made up.
   const standIn = join(tree, "fleetctl.ts");
   writeFileSync(
@@ -552,13 +572,20 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     const w = wins[0] as Win;
     // As the window check does it (window-check.ts visit): another page is open while the look is switched, ten quiet
     // seconds, then one picture thrown away and one at 1, 3 and 10 s after the Dashboard is opened.
-    await go("projects-page");
-    await frames(600);
-    await layout(other);
-    await sleep(3000);
-    await layout(mine);
-    await sleep(10_000);
-    await go("go:dashboard");
+    // --visit: one page after another as the check opens them, the look left as it is.
+    if (process.argv.includes("--visit")) {
+      const [name, cmd] = PAGES[(n - 1) % PAGES.length] as [string, string];
+      note(`visit ${n}: ${name}`);
+      await go(cmd);
+    } else {
+      await go("projects-page");
+      await frames(600);
+      await layout(other);
+      await sleep(3000);
+      await layout(mine);
+      await sleep(10_000);
+      await go("go:dashboard");
+    }
     const opened = Date.now();
     const from = opened % 1000000;
     await run(w, ["shot", join(w.home, "first.png")]);
@@ -566,7 +593,33 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     for (const second of (flag("at") ?? "1,3,10").split(",").map(Number)) {
       await sleep(Math.max(0, opened + second * 1000 - Date.now()));
       const file = join(out, `charts-${n}-${second}s.png`);
+      // --poke: a file written just before some pictures, to see whether the app then lets its pictures go.
+      const poke = process.argv.includes("--poke")
+        ? {
+            10: "mods/fleet-view/.gen/poke-new.svg",
+            20: "mods/fleet-view/.gen/poke-new.svg",
+            30: "mods/fleet-view/icons/bugs.png",
+            40: "poke-home.txt",
+          }[second]
+        : undefined;
+      if (poke) {
+        const path = join(w.home, poke);
+        if (poke.endsWith(".png")) writeFileSync(path, readFileSync(path));
+        else
+          writeFileSync(
+            path,
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${second}" height="1"/>`,
+          );
+        note(`poke before picture ${second}s: ${poke}`);
+        await sleep(400);
+      }
       await run(w, ["shot", file]);
+      // Many pictures (the pictures that come and go, task P30.SS2.SH2.T5): none is read, so that they keep their seconds;
+      // the files of the mod written since the picture before are said instead.
+      if (MANY) {
+        note(`picture ${second}s: written since the last: ${writtenIn(w)}`);
+        continue;
+      }
       const read = (await reader.read([file])).get(file);
       const text = (read?.lines ?? []).map((l) => l.text).join(" | ");
       const at = read ? text.search(/Reading (the|what)/) : 0;
