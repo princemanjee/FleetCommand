@@ -507,6 +507,7 @@ export const rowTitle = (id, title) => div().id(id).flex_1().min_w(0).max_h(T.h.
 const cardNav = (o, item, open) => ({ key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } });
 /** A Task's card on the board: the keyboard can land on it, Enter opens it and E edits it, as on its row. */
 export function planCard(o, el, item, open) {
+  if (o.blocks && o.host?.navShow) return o.host.navShow(el, cardNav(o, item, open), true); // the page's draw has told the keyboard of it
   return o.host?.navMark ? o.host.navMark(el, cardNav(o, item, open), true) : el;
 }
 /** A card not drawn, far from the part on screen: the keyboard passes over it as over the others. */
@@ -557,6 +558,15 @@ export function rowSign(o, item) {
   return [item.id, item.title, item.level, item.status, item.machine, p.value, p.from?.id, p.from?.title, o.sel === item.id, o.host?.navSelKey?.() === `${o.ns}:${item.id}`,
     Boolean(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id), n && [n.state, n.why, n.state === "saved" && Date.now() - n.at < SAVED_MS && savedWords(o, n)], o.ctx ? unsaved(o, item.id) : false,
     a && [a.at, a.state, a.words, a.started], menu && [item.priority, choices(o, item)]];
+}
+/** How many cards of a column one block has: about 360 calls. */
+export const CARD_BLOCK = 4;
+/** One block of a column's cards: `sign(x)` is all that a card shows, as text; `room` how high they are together. */
+export function cardBlock(o, t, name, list, card, sign, room, stay) {
+  partIs(o.blocks, name, JSON.stringify([t, o.ns, Boolean(o.ctx), list.map((x) => [sign(x), o.host.navSelKey() === `${o.ns}:card:${x.id}`])]),
+    () => v_flex().gap(T.sp.sm).children(list.map(card)), { room, stay });
+  (o.cardNames ??= new Set()).add(name);
+  return partAt(o.blocks, name, room);
 }
 /** The rows from `i` on, one block of them: `sign(row)` is the row's own part of its text. */
 function rowBlock(o, t, rows, i, draw, rowH, sign, look) {

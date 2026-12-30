@@ -57,7 +57,7 @@ const of = (pages: Page[], view: string) =>
 
 /** The most calls one draw of a page may make: 2,000, but for the plan pages, held where they are now until they are cut too. */
 const MOST: Record<string, number> = {
-  "project/plan": 600, // its rows in blocks too; at the board more, see below
+  "project/plan": 600, // its rows and its board in blocks too
   "project/epics": 400, // its rows stand in blocks, each a view of its own (planeditview.js rowBlocks)
   "project/tasks": 3200,
   dashboard: 800, // the wait page; whole, its panels are drawn one by one
@@ -90,24 +90,21 @@ test("the Plan's board makes the cards on screen and few others, and is as long 
   boards.forEach((x, i) => {
     expect(x.error).toBeUndefined();
     expect(x.cols.length).toBe(6);
+    expect(x.most).toBeLessThan(600);
+    expect(x.panels.filter(([, n]) => n > 1200)).toEqual([]);
     const top = BOARD_AT[i] as number;
     for (const [status, els] of x.cols) {
-      const cards = els.reduce(
-        (n, [id, h]) =>
-          n + (id.startsWith("mp-plan-card-") ? 1 : (h + GAP) / (HIGH + GAP)),
-        0,
-      );
+      const cards = els.reduce((n, [, h]) => n + (h + GAP) / (HIGH + GAP), 0);
       expect([status, cards]).toEqual([status, Math.round(cards)]); // whole cards
       if (status === "done") expect(cards).toBe(20);
       // No room reaches into the screen. The first card stands about 200 below the tree's height (ROWS_TOP and BOARD_HEAD).
       let y = 200 + x.treeHigh;
       for (const [id, h] of els) {
-        const high = id.startsWith("mp-plan-card-") ? HIGH : h;
         if (id.startsWith("mp-plan-room-")) {
-          expect(y + high < top || y > top + 1000).toBe(true);
+          expect(y + h < top || y > top + 1000).toBe(true);
           from[i] = (from[i] ?? 0) + 1;
         }
-        y += high + GAP;
+        y += h + GAP;
       }
     }
   });

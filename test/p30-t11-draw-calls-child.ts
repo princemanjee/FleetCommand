@@ -187,17 +187,22 @@ for (const view of VIEWS) {
             idOf(e),
             Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
           ]);
-        // The board's columns: their cards (no height of their own here) and the empty rooms between them.
+        // The board's columns: their blocks of cards, each with its room, and the empty rooms between them.
         cols = walk(tree)
           .filter((e) => /^mp-plan-col-/.test(idOf(e)))
           .map((col) => [
             idOf(col).slice(12),
-            walk(col)
-              .filter((e) => /^mp-plan-(card|room)-/.test(idOf(e)))
-              .map((e): [string, number] => [
-                idOf(e),
-                Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
-              ]),
+            childrenOf(col)
+              .filter((e) => held.has(e) || /^mp-plan-room-/.test(idOf(e)))
+              .map((e): [string, number] => {
+                const p = held.get(e)?.view.p;
+                return p
+                  ? [p.name, p.room]
+                  : [
+                      idOf(e),
+                      Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
+                    ];
+              }),
           ]);
         // How high the Plan's tree is: its rows and the empty rooms among them.
         const tree1 = walk(tree).find((e) => idOf(e) === "mp-pe-plan-rows");
