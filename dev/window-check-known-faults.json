@@ -212,12 +212,6 @@
   {
     "page": "templates@dark",
     "part": "view",
-    "text": "a text is cut off in the picture, only its beginning is shown: \"commander · claude-code · opus · high\"",
-    "task": "P30.SS2.SH3.T3"
-  },
-  {
-    "page": "templates@dark",
-    "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
     "task": "P30.SS2.SH1.T14"
   },
