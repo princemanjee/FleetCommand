@@ -201,7 +201,40 @@ export const GIVE_MIN = 56;
  */
 export const leftGive = (id) => (id === "work" ? 1000 : id === "fleet" ? 1 : 30);
 
+// Task P30.SS2.SH3.T5: in a narrow window the bar ran out of it, and Herdr's "Updated" note stood over its right end. The
+// bar now says less until it fits. A cell's width is worked out from its text (11 px, monospace): nothing measures it.
+const CHAR_W = 6.7;
+const cellWidth = (x) => 14 + (x.icon ? 16 : 0) + (x.dot ? 10 : 0) + (x.bars ? 24 : 0) + Math.ceil(String(x.text ?? "").length * CHAR_W);
+/** How wide the bar is with these cells. */
+export const barNeeds = (items) => items.reduce((n, x) => n + cellWidth(x) + 2, 12);
+const shorter = (x) => (x.id === "wait" ? x.text.replace(" waiting for orders", " waiting")
+  : x.id === "vms" ? x.text.replace(" online", "")
+  : x.id === "live" ? x.text.replace(/ · \d+ values/, "")
+  : x.text);
+// Cells that go, first to last, once graphs and words are gone. Each is also on a page, or in the tip of a cell that stays.
+const DROPPED = [/^keys$/, /^disk$/, /^ram$/, /^cpu$/, /^work$/, /^lim-/]; // the limits last: the owner looks at them most
+/**
+ * The cells that fit a window `width` wide with `room` of it left free: graphs go first, then words, then cells. A width
+ * not measured yet (0) changes nothing.
+ */
+export function fitBar(items, width, room = 0) {
+  if (!width) return items;
+  const most = width - room;
+  const fits = (list) => barNeeds(list) <= most;
+  let out = items;
+  if (fits(out)) return out;
+  out = out.map(({ bars, ...x }) => x);
+  if (fits(out)) return out;
+  out = out.map((x) => ({ ...x, text: shorter(x) }));
+  for (const id of DROPPED) {
+    if (fits(out)) break;
+    out = out.filter((x) => !id.test(x.id));
+  }
+  return out;
+}
+
 const shipKey = (s) => `${s.p.slug}|${s.a.name}`;
+/**
 /**
  * The next agent that "N waiting for orders" counts, after the one shown last (task P30.SS1.SH1.T93: the press asked for
  * agents stopped at a prompt only, so an idle one was never shown). null when the figure counts none.
@@ -529,8 +562,10 @@ export class Status {
     if (KS(this).fh) (globalThis.__fvFH ??= {}).status = KS(this).fh;
     const kbOn = Boolean(KS(this).fh?.is_focused?.());
     this.freshen(cx); // only a bar that is drawn gets here: the one on screen
-    const items = this.items(t);
-    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
+    // In the LCARS look the note sits below this bar, over the frame's bottom strip, which leaves the room (lcars.js).
+    const room = shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0;
+    const items = fitBar(this.items(t), Number(shared("mp.winW")) || 0, room);
+    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: room });
     KS(this).items = items;
     if (!items.some((x) => x.id === this.sel)) this.sel = items[0]?.id;
     // `gives`: how readily a left cell gives way when the bar is too long for the window (0: never, a right cell). Its

@@ -55,10 +55,11 @@ function shipBlock(t, s, level) {
   const gate = Object.entries(s.gate ?? {});
   const v = s.velocity;
   return v_flex().id(`mp-board-sh-${s.id}`).gap(T.sp.xs).pl(T.sp.lg)
-    .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
+    // The chips go onto a second line where the window is narrow (the LCARS look): the last was cut (task P30.SS2.SH3.T5).
+    .child(h_flex().id(`mp-board-shrow-${s.id}`).min_h(T.h.row).flex_wrap().gap(T.sp.md).items_center()
       .child(iconEl("rocket", t.muted, 13))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.id))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(s.title))
+      .child(div().flex_1().min_w(160).whitespace_normal().text_size(T.text.sm).font_medium().child(s.title))
       .children(gate.map(([k, val]) => chip(t, `${k} ${val}`, gateColor(val))))
       .when(s.drift?.conflicts, (e) => e.child(chip(t, "conflicts", BAD)))
       .when(s.drift && !s.drift.conflicts && s.drift.behind > 0, (e) => e.child(chip(t, `${s.drift.behind} behind`, WARN)))
@@ -89,7 +90,7 @@ export function boardTab(ws, t, p) {
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${c.readyPlanets}/${c.planets} ${level.planet}s ready`)))
     .child(bar)
-    .child(h_flex().gap(T.sp.md).children(summary.map(([label, n, id]) => card(t, id).flex_1().p(T.pad.card)
+    .child(h_flex().id("mp-board-sums").flex_wrap().gap(T.sp.md).children(summary.map(([label, n, id]) => card(t, id).flex_1().min_w(150).p(T.pad.card)
       .child(div().text_size(T.text.xl).font_semibold().child(n))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))
     .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", `No ${level.planet} in the plan yet.`)))
