@@ -312,6 +312,27 @@ const noticeBox = (rid, n, sel) => {
     .child(sel("notice-why", `${n.why} ${n.kept} ${n.next}`));
 };
 
+// A machine that is away may have its rows dropped from the page (no live store to keep them). An answer that waits for
+// it still gets a row, from what was kept with the answer: else the page read "Nothing waits on you".
+function unlistedAnswers(groups) {
+  const listed = (x) => {
+    const w = String(x.where), f = fleetName(x.fleet);
+    return (G.raw ?? []).some((r) => (r.items ?? []).some((m) => fleetName(m.fleet ?? r.fleet) === f && (String(m.key) === w || m.links?.includes(w)) && (!x.project || (m.project ?? r.project) === x.project)))
+      || groups.some((g) => g.plan.some((it) => String(it.x.id) === w));
+  };
+  const by = new Map();
+  for (const s of waitingInputs((x) => x.kind === "decision")) if (!s.delivered && s.err && !listed(s.input)) by.set(`${fleetName(s.input.fleet)}|${s.input.project}|${s.input.where}`, s);
+  return [...by.values()];
+}
+const unlistedCard = (t, rows) => card(t, "mp-dec-unlisted").children(rows.map((s, i) => {
+  const x = s.input;
+  const sel = (part, text, look = {}) => selectable(t, `mp-sel-unlisted-${i}-${part}`, text, look);
+  return v_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.xs)
+    .child(sel("title", String(x.title ?? x.where), { size: T.text.base, weight: 500 }))
+    .child(sel("where", `${x.project ?? x.where} · ${fleetLabel(x.fleet)} · your answer: ${x.choice ?? x.text}`, { color: t.muted }))
+    .child(noticeBox(`unlisted-${i}`, answerNotice(s.err, x.fleet), sel));
+}));
+
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
 // Suggested options by decision (fleet, root and id): {options, at}, options null when no model answered. They come
@@ -1435,7 +1456,9 @@ export function decisionsView(ws, t, cx, openForm) {
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
   const alarm = unsyncedBanner(t) ?? waitingAnswersBanner(t);
-  const bar = offlineNote || note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)) : bar0;
+  const orphans = G.tab === "prompts" ? [] : unlistedAnswers(groups);
+  const lost = orphans.length ? unlistedCard(t, orphans) : null;
+  const bar = offlineNote || note || alarm || lost ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)).when(Boolean(lost), (el) => el.child(lost)) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
   const grill = grillingSection(t);
@@ -1444,7 +1467,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : noneText(hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you."))));
+      .when(!grill && !lost, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : G.error ? `Whether a decision waits on you is not known. ${lastGood()} The page tries again by itself.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : noneText(hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you."))));
   }
   // Task P30.SS1.SH1.T91: each tab counts only what it lists.
   const onTab = G.tab === "prompts" ? "prompts" : "decisions";

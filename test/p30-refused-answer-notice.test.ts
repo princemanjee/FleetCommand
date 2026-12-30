@@ -196,6 +196,16 @@ describe("an answer that is refused says so on its row", () => {
     expect(said).not.toContain("refused");
   });
 
+  it("keeps a row for the question when the away machine's rows are no longer listed", async () => {
+    answerResult = fails("far-machine is unreachable: no route");
+    await answer("far-machine");
+    G().raw = [];
+    const said = page();
+    expect(said).toContain("Your answer waits for far-machine");
+    expect(said).toContain("made-up · far-machine");
+    expect(said).not.toContain("Nothing waits on you");
+  });
+
   it("gives any other refusal in the program's own first clause", () => {
     const n = dec.answerNotice(
       "fleetctl answer: refused: P1.D1 is held by the Captain of SH1, and the First Mate runs this. Only that level answers",
