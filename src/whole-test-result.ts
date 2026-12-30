@@ -18,7 +18,6 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import type { GroupResult } from "../scripts/test-all.ts";
 import { mains } from "./accepted-commit.ts";
 import { runGitHidden } from "./git-run.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
@@ -57,6 +56,18 @@ export interface WholeResult extends Outcome {
   main: string[];
 }
 
+/**
+ * What is read of a group's result (`GroupResult`, scripts/test-all.ts). Named here, as `src` imports nothing from
+ * `scripts`: a copy of the repository without that folder must still type check.
+ */
+interface RunGroup {
+  exitCode: number | null;
+  crashedFiles?: string[];
+  timedOut?: boolean;
+  failures?: { file: string; tests: string[] }[];
+  passedAfter?: { file: string }[];
+}
+
 interface Options {
   platform?: Platform;
   home?: string;
@@ -65,7 +76,7 @@ interface Options {
 
 /** What failed in a run of every file, from the runner's own results. */
 export function outcomeOf(
-  results: readonly GroupResult[],
+  results: readonly RunGroup[],
   strays: readonly string[],
 ): Outcome {
   const failures: string[] = [];

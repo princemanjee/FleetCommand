@@ -223,7 +223,7 @@ describe("the whole-test gate", () => {
 });
 
 describe("outcomeOf", () => {
-  const group = { files: ["./a.test.ts"], counts: null, exitCode: 1 };
+  const group = { exitCode: 1 };
 
   test("a file that passed when run again is no failure; a crash and a time limit are", () => {
     expect(
@@ -232,7 +232,6 @@ describe("outcomeOf", () => {
           {
             ...group,
             exitCode: 0,
-            counts: { pass: 1, fail: 0, skip: 0 },
             failures: [{ file: "./a.test.ts", tests: ["x"] }],
           },
         ],
