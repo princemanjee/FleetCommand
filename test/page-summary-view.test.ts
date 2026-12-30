@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { forgetLive } from "./fake-live-store.ts";
 import {
+  resetReadTextFileHandler,
   setExecHandler,
   setReadTextFileHandler,
   sharedStore,
@@ -23,7 +24,11 @@ let store: Mod;
 let model: Mod;
 let read: Mod;
 
-afterAll(() => forgetLive(lib, sharedStore));
+afterAll(() => {
+  forgetLive(lib, sharedStore);
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+});
 
 beforeAll(async () => {
   setReadTextFileHandler(async () => null);
