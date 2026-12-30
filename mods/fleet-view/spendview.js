@@ -121,12 +121,15 @@ export function logSpend(usages, day, since = day) {
 // Command (since T80 Claude Code and Codex launch on their own logins). That fleet's `fleetctl usage` report, with
 // the agents the gateway carried any of today (panel agents with gateway_tokens > 0) taken out, so what the
 // gateway priced is not counted twice. The rest is the session-log estimate of what went round the gateway.
-export function outsideUsage(usage, panelAgents) {
+// The panel's agents are `day`'s (today's; else the report's newest): only that day is taken out. Taken out of every
+// day, one request today left a week and a month of logs uncounted, $2.00 beside $15.68 since (task P30.SS2.SH1.T14).
+export function outsideUsage(usage, panelAgents, day) {
   const routed = new Set((panelAgents ?? []).filter((a) => (Number(a?.gateway_tokens) || 0) > 0).map((a) => a.agent));
   if (!usage) return null;
+  const today = day ?? (usage.days ?? []).map((d) => d.day).sort().pop();
   return {
     ...usage,
-    days: (usage.days ?? []).map((d) => ({ ...d, agents: Object.fromEntries(Object.entries(d.agents ?? {}).filter(([k]) => !routed.has(k))) })),
+    days: (usage.days ?? []).map((d) => (d.day === today ? { ...d, agents: Object.fromEntries(Object.entries(d.agents ?? {}).filter(([k]) => !routed.has(k))) } : d)),
   };
 }
 // Today as the session logs count it: the local calendar day (src/session-logs.ts). P1.SS2.SH1.T10: the UTC day
@@ -251,7 +254,7 @@ function refresh(cx, S) {
     S.outsideRaw = await outsideReports(ok.map((g) => g.fleet));
     S.outsidePending = false;
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
-    const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
+    const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet), day)).filter(Boolean);
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.outside = outs.length ? logSpend(outs, day) : null;
     S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;

@@ -50,6 +50,30 @@ describe("today's routed requests", () => {
   });
 });
 
+// The made-up fleet's figures: $2.24 a day in the logs for seven days, and $2.00 through StarFleet Command today.
+describe("the week and the month beside what was routed today", () => {
+  const days = [23, 24, 25, 26, 27, 28, 29].map((d) => ({
+    day: `2026-12-${d}`,
+    agents: { claude: { tokens: 1000, costUsd: 2.24 } },
+  }));
+  const routed = [{ agent: "claude", gateway_tokens: 153_600 }];
+  const out = () => [spend.outsideUsage({ days }, routed, "2026-12-29")];
+  it("keeps the logs of the days before", () => {
+    const week = spend.logSpend(out(), "2026-12-29", "2026-12-23");
+    expect(week.costUsd).toBeCloseTo(6 * 2.24);
+    const total = { requests: 6, cost_usd: 2 };
+    expect(
+      spend.spendWeek({
+        panel: { total, week: { since: "2026-12-23", total } },
+        outsideWeek: week,
+      }).value,
+    ).toBe("~$15.44");
+  });
+  it("does not count today's twice", () => {
+    expect(spend.logSpend(out(), "2026-12-29").costUsd).toBe(0);
+  });
+});
+
 describe('the "Since" tile', () => {
   const hist = {
     since: "2023-09-18",
