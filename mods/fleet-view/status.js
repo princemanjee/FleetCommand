@@ -207,9 +207,7 @@ const CHAR_W = 6.7;
 const cellWidth = (x) => 14 + (x.icon ? 16 : 0) + (x.dot ? 10 : 0) + (x.bars ? 24 : 0) + Math.ceil(String(x.text ?? "").length * CHAR_W);
 /** How wide the bar is with these cells. */
 export const barNeeds = (items) => items.reduce((n, x) => n + cellWidth(x) + 2, 12);
-const shorter = (x) => (x.id === "wait" ? x.text.replace(" waiting for orders", " waiting")
-  : x.id === "live" ? x.text.replace(/ · \d+ values/, "")
-  : x.text);
+const shorter = (x) => (x.id === "live" ? x.text.replace(/ · \d+ values/, "") : x.text);
 // Cells that go, first to last, once graphs and words are gone. Each is also on a page, or in the tip of a cell that stays.
 const DROPPED = [/^keys$/, /^disk$/, /^ram$/, /^cpu$/, /^work$/, /^lim-/]; // the limits last: the owner looks at them most
 /**
