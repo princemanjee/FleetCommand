@@ -102,11 +102,11 @@ describe("Machines while the store is away", () => {
       (globalThis as Any).__fvLive,
       { here: "here", state: { phase: "down" } },
       () => {
-        expect(v.onlineWords(1, 10)).toBe("1 online · 10 not known");
-        expect(v.onlineWords(11, 0)).toBe("11 online");
+        expect(v.unknownWords(10)).toBe(" · 10 not known");
+        expect(v.unknownWords(0)).toBe("");
       },
     );
-    expect(v.onlineWords(1, 10)).toBe("1 online");
+    expect(v.unknownWords(10)).toBe("");
   });
 
   it("are not counted against the total in the status bar", async () => {

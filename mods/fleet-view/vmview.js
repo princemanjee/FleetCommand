@@ -317,7 +317,7 @@ export function vmView(ws, t, v, cx) {
 const PAGE = 24;
 const awaited = (r) => !r.m.unheard && r.on !== false && (!r.st || r.st.err === "Measuring…");
 /** With the store away a machine not heard from is not known, not offline ("1/11" on the ROG, task P30.SS2.SH3.T5). */
-export const onlineWords = (online, offline) => `${online} online${offline && liveDown() ? ` · ${offline} not known` : ""}`;
+export const unknownWords = (offline) => (offline && liveDown() ? ` · ${offline} not known` : "");
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
   runRefresh(MS, cx, async (cx) => {
@@ -418,7 +418,7 @@ export function machinesOverview(ws, t, cx) {
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
       // The plural is mended after: the window check's self-test plants its fault in the words as written here.
-      .child(!rows.length && !read ? notRead : `${rows.length} machines · ${onlineWords(online, offline)} · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1)).replace(/ 0 (?=online|agent)/g, read ? " 0 " : " – ")))
+      .child(!rows.length && !read ? notRead : `${rows.length} machines · ${online} online${unknownWords(offline)} ·${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`.replace(/^1 machines/, machinesWord(1)).replace(/ 0 (?=online|agent)/g, read ? " 0 " : " – ")))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
