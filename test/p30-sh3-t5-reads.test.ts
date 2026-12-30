@@ -588,9 +588,16 @@ describe("New secret's projects", () => {
 describe("Activity, full page", () => {
   it("counts no runs before they are read", async () => {
     const v = await mod("projectactivity.js");
-    expect(v.agentCount({ eventsOf: null }, { slug: "p" }, 0)).toBe("–");
-    expect(v.agentCount({ eventsOf: "p" }, { slug: "p" }, 0)).toBe("0");
-    expect(v.agentCount({ eventsOf: null }, { slug: "p" }, 3)).toBe("3");
+    const n = (eventsOf: string | null, count: number) =>
+      v.agentCount({ eventsOf }, { slug: "p" }, count);
+    const A = (globalThis as Any).__fvActivity;
+    // Another file's failed read of the session logs is put aside.
+    having(A, { err: null }, () => {
+      expect(n(null, 0)).toBe("–");
+      expect(n("p", 0)).toBe("0");
+      expect(n(null, 3)).toBe("3");
+    });
+    having(A, { err: "helper: no" }, () => expect(n("p", 0)).toBe("–"));
   });
 });
 

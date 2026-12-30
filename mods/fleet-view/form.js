@@ -506,7 +506,8 @@ export class Form {
     take("fleets", listFleets, undefined);
     take("secrets", loadSecrets, []);
     cx.spawn(async (cx) => {
-      try { this.data.projects = await listProjects(); this.data.projectsRead = true; } catch { this.data.projects = []; this.data.projectsFailed = true; }
+      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; this.data.projectsFailed = true; }
+      this.data.projectsRead = true;
       refresh(); cx.notify();
       const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
       if (targetSlug) { try { this.data.project = await loadProject(targetSlug); } catch {} }
