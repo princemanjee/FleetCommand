@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared, notify, appHome } from "herdr";
 import { temporaryFolder } from "./livestore.js";
 import {
-  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
+  demo, arr, showAgentTerminal, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
   fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
@@ -185,6 +185,16 @@ export const originOf = (h) => String(h?.origin ?? "") || (/^(.+)\.D\d+$/.exec(S
 // The id `fleetctl hold` gave the new decision ("held <id>: ...").
 export const heldId = (out) => /^held (\S+):/m.exec(String(out ?? ""))?.[1] ?? null;
 
+// Task P31.SS1.SH1.T19: the supervisor's question about a refused step (source "held-back:<agent>:<terminal>:<mark>",
+// its reasons end "It says: <the refused lines>"). Says what the agent wanted, the lines, and which terminal to open.
+export function refusedView(h) {
+  const m = /^held-back:([^:]+):(.+):[0-9a-f]+$/.exec(String(h?.source ?? ""));
+  if (!m || !/refused the last step/.test(String(h?.prompt ?? ""))) return null;
+  const [, agent, address] = m;
+  const said = /It says: ([\s\S]*)$/.exec(String(h?.reasons ?? ""))?.[1]?.trim() ?? "";
+  return { agent, address, remote: address.includes("/"), lines: said, wanted: `${agent} wanted to take a step, and the safety check refused it. Nothing is typed to it, so it waits for you.` };
+}
+
 // Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
 // Each group carries the fleet that owns it (`fleet` on a group of a merged document, "local" otherwise), so a
 // same-named spacedock of two fleets stays two groups and an answer goes to the fleet the decision came from.
@@ -199,6 +209,9 @@ export function bearingsToRaw(bearings) {
   for (const d of decisionGroups(bearings)) {
     const g = group(d.spacedock, d.path, d.fleet);
     for (const h of d.holds) {
+      const refused = refusedView(h);
+      // The First Mate's own open question about the same task covers the refusal: the automatic one closes.
+      if (refused && d.holds.some((o) => o !== h && o.state !== "deferred" && !refusedView(o) && originOf(o) && originOf(o) === originOf(h))) continue;
       const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
       g.items.push({
         project: d.spacedock,
@@ -219,7 +232,8 @@ export function bearingsToRaw(bearings) {
         gates: h.gates,
         ...heldBy(h),
         note,
-        why: h.reasons,
+        why: refused ? refused.wanted : h.reasons,
+        refused,
         answer: null,
         // Task P10.SS1.SH1.T74: its recommended route is taken by fleetctl, so build() leaves it out while open.
         routed: routedHold({ ...h, options: h.details }),
@@ -1527,6 +1541,11 @@ export function decisionsView(ws, t, cx, openForm) {
         .when(Boolean(d.why), (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Why"))
           .child(div().flex_1().min_w(0).child(sel("why", d.why, { size: T.text.base, line: T.lh.base })))))
+        .when(Boolean(d.refused) && !a, (el) => el.child(h_flex().gap(T.sp.md).items_start()
+          .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Refused lines"))
+          .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
+            .child(sel("refused", d.refused?.lines || "(the screen showed no lines)", { size: T.text.sm, line: T.lh.sm, color: WARN }))
+            .child(div().flex_none().child(button(t, `mp-dec-term-${rid}`, "Show its terminal", (_e, cx) => { showAgentTerminal(null, d.refused.agent, { address: d.refused.address, remote: d.refused.remote }); cx.stop_propagation(); }, { small: true }))))))
         .when(Boolean(d.fallback) && !a, (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
         .when(Boolean(d.note), (el) => el.child(sel("note", d.note, { size: T.text.base, line: T.lh.base })))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
