@@ -4,9 +4,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
-import { noteLater } from "./drawpace.js";
+import { noteLater, partsGone } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
 import { rolledUp, tallied, treeOf } from "./planmodel.js";
@@ -28,8 +28,27 @@ const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Ch
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
 // One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
 // error, on all the others).
+const HOSTS = (globalThis.__fvPlanHosts ??= []); // the pages that hold such states: one for each of the two looks at most
+/**
+ * Task P30.SS2.SH2.T9: what was built of the plans that no page shows goes (`shown`: the slug of the project whose page is open,
+ * or null; `tree`: a page shows one as a tree), and with it the project as it was before its values went. What was opened, picked and
+ * typed stays.
+ */
+export function letPlansGo(shown = null, tree = Boolean(shown)) {
+  if (demo()) return;
+  for (const host of HOSTS) {
+    for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) {
+      Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null, p: liveNewest(s.p) });
+      for (const k of Object.keys(s.o ?? {})) delete s.o[k]; // what its rows and cards work on: the next draw fills it
+    }
+    if (!tree && host.treeParts) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
+    host.project = liveNewest(host.project);
+    if (Array.isArray(host.projects)) host.projects = host.projects.map(liveNewest);
+  }
+}
 const state = (host, p) => {
   const all = (host.planStates ??= {});
+  if (!HOSTS.includes(host)) { HOSTS.push(host); if (HOSTS.length > 2) HOSTS.shift(); }
   return (all[p?.slug ?? ""] ??= { model: null, rows: null, labels: null, loading: false, error: null, open: new Set(), scope: null, sel: null, tab: "chat", panel: {} });
 };
 // fleetctl for this spacedock's own fleet (a spacedock on the Mac is read there, not on this computer).

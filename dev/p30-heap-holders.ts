@@ -4,7 +4,7 @@
 // folders. Nothing of the owner's is read, sent to or shown.
 //
 //   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
-//       [--every 4000] [--records] [--remote] [--count] [--ledger-mib <n>] [--mod <another copy's mods/fleet-view>]
+//       [--every 4000] [--text <n>] [--records] [--remote] [--count] [--ledger-mib <n>] [--mod <another copy's mods/fleet-view>]
 // --records  the 26 other projects get agents, reports, talk and tokens too, not only their plans
 //
 // Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
@@ -35,6 +35,7 @@ import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { startCore } from "./dev-gate.ts";
+import { openMacHeap } from "./mac-heap.ts";
 import {
   madeUpPlan,
   madeUpRecords,
@@ -62,8 +63,8 @@ const AWAY = Array.from({ length: 9 }, (_, i) => `away${i + 1}`);
 /** The project open in the window: the big plan's (see BIG below). */
 const SLUG = process.argv.includes("--remote")
   ? `${AWAY[0]}:Bridge`
-  : "local:Harbour";
-const DOCK = "Harbour";
+  : "local:Cove";
+const DOCK = "Cove";
 const app = findHerdrApp({ includeDefault: true }) as string;
 const platform = process.platform as Platform;
 const hc = resolveProgram("hc", {
@@ -97,6 +98,8 @@ const PAGES: Record<string, string> = {
   "tasks-page": "tasks-page",
   machines: "go:machines",
   spend: "go:spend",
+  breakdown: "go:artifacts@tree",
+  terminal: "toggle-terminals", // from a page to the terminals, and back
 };
 const TRIALS = (
   flag("trials") ??
@@ -138,6 +141,15 @@ const BIG = REMOTE
   ? { machine: AWAY[0] as string, spacedock: "Bridge" }
   : { machine: HERE, spacedock: DOCK };
 const plan = madeUpPlan(BIG.spacedock, Number(flag("tasks") ?? 900));
+// --text <characters>: the details of each Task of the big plan are that long (1700 with --tasks 1900 is the owner's plan:
+// about 3,000 values and 3.3 MB of long texts).
+const TEXT = Number(flag("text") ?? 0);
+if (TEXT)
+  for (const x of plan.items)
+    if (x.level === "task") {
+      const s = `${x.detail} `;
+      x.detail = s.repeat(Math.ceil(TEXT / s.length)).slice(0, TEXT);
+    }
 const localPlan = REMOTE ? madeUpPlan(DOCK, FAR) : plan;
 const vals = new Map<string, unknown>();
 const store = new FakeStore();
@@ -489,27 +501,74 @@ const alive = () => {
   }
 };
 
+// --shots: after each trial, what the window holds and shows then: its live values, and a frame of the page in the out folder.
+const SHOTS = process.argv.includes("--shots");
+let shots = 0;
+function sayPage(name: string): void {
+  const file = `${String(++shots).padStart(2, "0")}-${name}.png`;
+  try {
+    cpSync(join(appHome, "f.png"), join(out, file));
+    const live = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
+      "mp.live"
+    ];
+    note(
+      `   ${live?.phase}, ${live?.keys} values${live?.error ? ` (${live.error})` : ""}; ${file}`,
+    );
+  } catch (e) {
+    note(`   no frame: ${String((e as Error).message)}`);
+  }
+}
+
+/** What the window's start and its store link said, newest last (lib.js "mp.copyTrace"). */
+function sayTrace(): void {
+  try {
+    const all = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+    for (const l of all["mp.copyTrace"] ?? []) note(`   trace ${l}`);
+    note(`   ${JSON.stringify(all["mp.live"])}`);
+  } catch {}
+}
+
+/** How many live values the window says it holds. */
+function valuesHeld(): number {
+  try {
+    const all = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+    return all["mp.live"]?.keys ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Stands on `page` for `seconds`, working or not; the heap's least and most and where it ended. */
 async function trial(name: string, seconds: number) {
   const { page, work: busy, dark, still: quiet } = trialOf(name);
   still = quiet;
   await run(["do", `fleet-view.${PAGES[page]}`]);
-  const until = Date.now() + seconds * 1000;
+  let until = Date.now() + seconds * 1000;
   let least = Number.POSITIVE_INFINITY;
   let most = 0;
   let last = Number.NaN;
   let nextWork = Date.now();
   let nextFrame = Date.now();
+  // The plan page's seconds count from when its plan is in: until then they measure a window without it.
+  const asked = Date.now();
+  let coming = page === "plan";
   while (Date.now() < until && alive()) {
+    if (coming) {
+      coming = valuesHeld() < plan.items.length && Date.now() - asked < 60_000;
+      if (!coming) note(`   the plan came in ${Date.now() - asked} ms`);
+      until = Date.now() + seconds * 1000;
+    }
     if (busy && Date.now() >= nextWork) {
       work();
       nextWork += EVERY;
     }
     if (!dark && Date.now() >= nextFrame) {
       void run(["shot", join(appHome, "f.png")]);
-      nextFrame += 1000;
+      nextFrame += platform === "darwin" ? 3000 : 1000;
     }
-    heap ??= openHeap(win?.pid as number);
+    heap ??= (platform === "darwin" ? openMacHeap : openHeap)(
+      win?.pid as number,
+    );
     last = heap.bytes();
     if (!Number.isNaN(last)) {
       if (last < least) least = last;
@@ -521,6 +580,7 @@ async function trial(name: string, seconds: number) {
   note(
     `${name.padEnd(18)} least ${told ? mib(least) : "unknown"}, most ${told ? mib(most) : "unknown"}, at the end ${Number.isNaN(last) ? `unknown (${heap?.why()})` : mib(last)}${alive() ? "" : "; THE WINDOW ENDED"}`,
   );
+  if (SHOTS) sayPage(name);
   if (COUNT) sayCalls(seconds);
   if (!alive()) throw new Error(`the window ended in ${name}`);
 }
@@ -614,10 +674,14 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
   await trial("idle", Number(flag("settle") ?? 60)).catch((e) => {
     throw e;
   });
+  // One terminal of its own, for the pages that are left for it.
+  if (TRIALS.some((t) => trialOf(t).page === "terminal"))
+    await run(["do", "terminal.open"]);
   note("(the first trial above is the opening)");
   for (let r = 1; r <= ROUNDS; r++) {
     note(`round ${r}`);
     for (const t of TRIALS) await trial(t, SECONDS);
+    if (SHOTS) sayTrace();
   }
 } catch (e) {
   failed++;
