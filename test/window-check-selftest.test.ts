@@ -86,6 +86,7 @@ describe("window check: its test of itself, in the window", () => {
       "wrong-count",
       "prs-cut-title",
       "dead-button",
+      "dashboard-text-over-text",
     ]);
     // the third review's dead button is put in and expected as not checked: nothing is pressed yet
     expect(WINDOW_FAULTS.filter((f) => f.notChecked).map((f) => f.id)).toEqual([
