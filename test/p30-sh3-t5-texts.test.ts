@@ -285,6 +285,62 @@ describe("the Board in a window made narrow by the LCARS frame", () => {
   });
 });
 
+/** The boxes of the Blocked rings drawn on a Map's sky. */
+function rings(el: Any) {
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  const walk = (e: Any) => {
+    if (!e?.__ops) return;
+    const of = (op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    if (has(e, "border_2") && of("border_color") === "#f062b0")
+      out.push({ x: of("left"), y: of("top"), w: of("w"), h: of("h") });
+    for (const [n, args] of e.__ops)
+      if (n === "child" || n === "children")
+        for (const c of (args as Any[]).flat()) walk(c);
+  };
+  walk(el);
+  return out;
+}
+
+describe("the Map of a plan with many blocked Tasks", () => {
+  for (const count of [3, 8, 14])
+    it(`draws the rings of ${count} blocked Tasks apart`, async () => {
+      // @ts-expect-error plain JS module of the FleetView mod
+      const art = await import("../mods/fleet-view/artifacts.js");
+      const item = (id: string, level: string, parent: string | null) => ({
+        id,
+        level,
+        parent,
+        title: id,
+        status: level === "task" ? "blocked" : "doing",
+      });
+      const items = [
+        item("P1", "epic", null),
+        item("P1.SS1", "feature", "P1"),
+        item("P1.SS1.SH1", "sprint", "P1.SS1"),
+        ...Array.from({ length: count }, (_, i) =>
+          item(`P1.SS1.SH1.T${i + 1}`, "task", "P1.SS1.SH1"),
+        ),
+      ];
+      let el: Any;
+      draw(() => {
+        el = art.planMap(t, items, `t5-${count}`, null, 900);
+        return el;
+      });
+      const found = rings(byId(el, `mp-pm-t5-${count}-sky`));
+      expect(found.length).toBe(count);
+      for (const [i, a] of found.entries())
+        for (const b of found.slice(i + 1)) {
+          const apart =
+            a.x + a.w <= b.x ||
+            b.x + b.w <= a.x ||
+            a.y + a.h <= b.y ||
+            b.y + b.h <= a.y;
+          expect(apart).toBe(true);
+        }
+    });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {
