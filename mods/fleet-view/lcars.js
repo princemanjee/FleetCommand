@@ -198,11 +198,11 @@ class LcarsPart {
         // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
         // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
         try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
-        if (everyPageRead()) try { const all = await listAllProjects(), f = shipCounts(all); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+        if (everyPageRead()) try { const all = await listAllProjects(), f = shipCounts(all); const failed = this.fleetFailed; this.fleetFailed = false; if (failed || JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch { this.fleetFailed = true; c.notify(); }
       }
       // Task P30.SS1.SH1.T63: the side panel names the fleet's agents. The window's terminals say who runs; what the projects
       // add (who sleeps) is read here.
-      if (this.part === "side") { try { if (liveListed()) await liveListReady(); await listAllProjects(); } catch {} c.notify(); }
+      if (this.part === "side") { try { if (liveListed()) await liveListReady(); await listAllProjects(); this.crewFailed = false; } catch { this.crewFailed = true; } c.notify(); }
       let next = null;
       try { next = await shepherdr(); } catch {}
       this.polling = 0;
@@ -296,7 +296,7 @@ class LcarsPart {
     const ownMember = (a) => line(`lcars-agent-${a.address}`, C.gray, false, `${a.program?.name ?? a.app ?? "agent"} · ${a.tab_name}`, Boolean(a.focused), `STARTED BY HAND · ${up(a.space_name)}`,
       () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); }).on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })));
     // Before the agents are known the panel says so, never 00.
-    const read = all.running.length > 0 || everyPageRead();
+    const read = all.running.length > 0 || (everyPageRead() && !this.crewFailed);
     const open = Boolean(shared("mp.lcarsAsleep")), openEnded = Boolean(shared("mp.lcarsEnded"));
     const offLine = (r) => line(`lcars-off-${r.key}`, C.gray, false, shortAgentName(r.a.name), false, up([offText(r), machineShort(r.machine)].join(" · ")), null);
     const list2 = v_flex().id("lcars-crew").w_full().flex_1().min_h(0).gap(2).pr(4).overflow_y_scrollbar()
@@ -385,7 +385,7 @@ class LcarsPart {
     const N = { ...statusCounts(F ? shipCounts(crewProjects()) : F, crew, needsYouNow()), working: now.working.length };
     const count = (s) => N[s] ?? 0;
     // A count not read yet is a dash, never 00.
-    const read = everyPageRead() && (Boolean(F) || !liveListed());
+    const read = everyPageRead() && !this.fleetFailed && (Boolean(F) || !liveListed());
     const shown = (s) => ((s === "blocked" ? N.blocked !== null : read || (s === "working" && now.running.length > 0)) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);

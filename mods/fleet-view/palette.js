@@ -469,6 +469,7 @@ export class Palette {
     this.at = 0;
     this.scroll = 0;
     this.items = [];
+    this.read = "reading";
     this.stack = [];      // drill frames: { title, entries, keys?, at, query }
     this.confirm = null;  // id of a danger entry waiting for its second Enter
     this.recent = loadRecent();
@@ -508,9 +509,17 @@ export class Palette {
       if (this.p.mode === "keys") this.pushKeys();
       else if (this.p.drill) await this.drill({ ref: this.p.drill, title: refLabel(this.p.drill) }, cx);
       cx.notify();
-      this.items = await this.load();
+      try { this.items = await this.load(); this.read = "read"; } catch { this.read = "failed"; }
       cx.notify();
     });
+  }
+
+  // "Nothing matches" only of what was looked through (task P30.SS2.SH3.T5). An entity's actions are their own list.
+  noRows(f) {
+    if (f && !this.query) return "Loading…";
+    if (!f && this.read === "failed") return "Not everything could be read, so what matches is not known.";
+    if (!f && this.read === "reading") return "Loading…";
+    return `Nothing matches "${this.query}".`;
   }
 
   close() { this.closed = true; globalThis.__fvPal = null; globalThis.__fvPalAlive = 0; try { closeOverlay(this.p.overlay); } catch {} }
@@ -794,7 +803,7 @@ export class Palette {
               cx.notify();
             })
             .children(list)
-          : div().flex_none().h(LIST_H).px(12).py(8).text_size(T.text.sm).text_color(t.dim).child(f && !this.query ? "Loading…" : `Nothing matches "${this.query}".`))
+          : div().flex_none().h(LIST_H).px(12).py(8).text_size(T.text.sm).text_color(t.dim).child(this.noRows(f)))
       // Footer: the keys of the palette itself, and one tip (Superhuman: teach the shortcut).
       .child(footer);
   }

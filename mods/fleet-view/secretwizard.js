@@ -119,7 +119,7 @@ export class SecretWizard {
       if (prov) { this.prov = prov; this.step = 2; const type = prov.types.find((x) => x.id === this.p.type) ?? (prov.types.length === 1 ? prov.types[0] : null); if (type) this.pick(prov, type); }
     }
     cx.spawn(async (cx) => {
-      this.projects = await listProjects();
+      try { this.projects = await listProjects(); this.projectsRead = true; } catch { this.projectsFailed = true; }
       this.secrets = await loadSecrets();
       if (!e) {
         this.fleets = await listFleets().catch(() => this.fleets);
@@ -131,6 +131,9 @@ export class SecretWizard {
   }
 
   close() { closeOverlay(this.p.overlay); }
+
+  // "No projects yet" only of a list that was read (task P30.SS2.SH3.T5).
+  noProjects() { return this.projectsFailed ? "Which projects there are is not known" : this.projectsRead ? "No projects yet" : "Reading the projects…"; }
 
   // Task P10.SS1.SH1.T66: an edit shows the stored value in the value box, masked, with an eye to show it. The
   // value is read through `fleetctl secret get` (the machine that holds it) and lives only in the box; it is
@@ -404,7 +407,7 @@ export class SecretWizard {
         ? h_flex().flex_wrap().gap(6).children(projs.map((q) => this.chip(t, `mp-sw-sh-${q.slug}`, q.loose ? `${q.agents[0]?.name ?? q.name} (agent)` : q.name, this.share.has(q.slug), () => {
           if (this.share.has(q.slug)) this.share.delete(q.slug); else this.share.add(q.slug);
         }, { check: true })))
-        : div().text_size(T.text.xs).text_color(t.dim).child("No projects yet")));
+        : div().text_size(T.text.xs).text_color(t.dim).child(this.noProjects())));
     return v_flex().children(rows);
   }
 

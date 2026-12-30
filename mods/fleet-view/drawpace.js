@@ -124,8 +124,11 @@ export function pageAt(host, name, cx, reading) {
   const el = div().relative().w_full().child(reading());
   return entity ? el.child(div().absolute().top(0).left(0).w_full().h(0).overflow_hidden().child(entity)) : el;
 }
-/** Every panel but `names` is gone from the page. */
-export function partsOff(host, names) { for (const p of host.places.values()) if (!p.frame && !names.has(p.name)) { p.off = true; host.queue.delete(p); } }
+/**
+ * Every panel but `names` is gone from the page. One that was asked to draw and is gone before it did draws no more: it is not
+ * waited for, or the panels that came in its place stayed empty (a plan's rows passed by quickly; task P30.SS2.SH1.T11).
+ */
+export function partsOff(host, names) { for (const p of host.places.values()) if (!p.frame && !names.has(p.name)) { p.off = true; p.asked = 0; host.queue.delete(p); } }
 
 /** Draws what changed, as many panels as fit a frame; the rest when those are done. Not from inside a draw. */
 export function drawParts(host, cx, now = Date.now()) {
@@ -181,7 +184,8 @@ function partDrawn(c, cx) {
     p.notBefore = 0;
     if (p.frame) p.front = 0;
     else if (p.back === c.i) { p.front = c.i; p.back = -1; cx.notify(p.entity); }
-    if (c.sig !== p.want.sig) host.queue.add(p);
+    // A page drawn while its first picture was made had asked for it a second time.
+    if (c.sig !== p.want.sig) host.queue.add(p); else host.queue.delete(p);
     pageWords(host);
     // Drawn because something in it was pressed: what that changed may stand in other panels too.
     if (!asked) host.look?.(cx);

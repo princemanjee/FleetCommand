@@ -18,6 +18,7 @@ import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
+import { drawnPart } from "./planeditview.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
@@ -164,6 +165,25 @@ const heading = (t, id, text) =>
   div().id(id).pt(T.sp.md).text_size(T.text.sm).font_medium().text_color(t.foreground).child(text);
 const line = (t, id, color, text) => div().id(id).text_size(T.text.xs).text_color(color).child(text);
 
+const GAP = 2, HEAD_HIGH = 30, LINE_HIGH = 18; // the last two about: MORE_PX is made on both sides of the screen
+/**
+ * The page's list: `put` adds a heading or a line, `row` a row of one height, made only when it is near the part on screen (task
+ * P30.SS2.SH1.T11): with 900 Tasks shown a draw made 25,323 calls, many times what it has. An empty room as high as
+ * the rows not made stands in their place, so the page is as long and every row where it was.
+ */
+function nearList(root, ws) {
+  const part = drawnPart(ws), step = T.h.rowDense + GAP;
+  let y = HEAD_HIGH, far = 0, rooms = 0;
+  const close = () => { if (far) root.child(div().id(`mp-tasks-room-${rooms++}`).flex_none().h(far * step - GAP)); far = 0; };
+  return {
+    put(el, high = LINE_HIGH) { close(); root.child(el); y += high + GAP; },
+    row(make) {
+      if (!part || (y + step >= part.top && y <= part.bottom)) { close(); root.child(make().flex_none()); } else far++;
+      y += step;
+    },
+    end() { close(); return root; },
+  };
+}
 export function tasksView(ws, t, cx, now = Date.now()) {
   // A read when the answer is old (one at a time), and a redraw a few seconds on, so a change shows by itself.
   // Task P26.SS4.SH1.T2: from the live values the page is read again when a value it draws changed (a memory read, at most
@@ -191,12 +211,12 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   }
   if (!S.at) return root.child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading fleetctl…"));
 
-  const agents = agentsNow();
-  root.child(heading(t, "mp-tasks-agents", "Running agents"));
-  if (S.agentsError) root.child(line(t, "mp-tasks-agents-err", BAD, S.agentsError));
-  else if (!agents.length) root.child(line(t, "mp-tasks-agents-none", t.dim, "No agent is running"));
+  const agents = agentsNow(), list = nearList(root, ws);
+  list.put(heading(t, "mp-tasks-agents", "Running agents"), HEAD_HIGH);
+  if (S.agentsError) list.put(line(t, "mp-tasks-agents-err", BAD, S.agentsError));
+  else if (!agents.length) list.put(line(t, "mp-tasks-agents-none", t.dim, "No agent is running"));
   for (const a of agents)
-    root.child(h_flex().id(`mp-tasks-agent-${a.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+    list.row(() => h_flex().id(`mp-tasks-agent-${a.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
       .cursor_pointer().hover((s) => s.opacity(0.8))
       .on_click((_e, cx2) => { openAgentTerminal(a.address, a.name); cx2.notify(); })
       .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
@@ -206,56 +226,56 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
   // A machine not heard from: nothing says whether its agents run, so they are named here and in no list of running ones.
   if (!demo()) for (const { machine: m, since, rows: l, old } of crewNow().away)
-    root.child(line(t, `mp-tasks-away-${m}${old ? "-old" : ""}`, BAD, old ? `${machineShort(m)}: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`
+    list.put(line(t, `mp-tasks-away-${m}${old ? "-old" : ""}`, BAD, old ? `${machineShort(m)}: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`
       : `${machineShort(m)} is not heard from${since ? ` ${sinceText(since)}` : ""}${!l.length ? "" : `: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => r.name).join(", ")})`}`));
 
-  if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No project here yet. Add the folder of a git repository with Add a project on the Dashboard; its Tasks then show here."));
+  if (!S.repos.length) list.put(heading(t, "mp-tasks-norepo", "No project here yet. Add the folder of a git repository with Add a project on the Dashboard; its Tasks then show here."), HEAD_HIGH);
   for (const r of S.repos) {
     const k = repoKey(r);
-    root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${repoTitle(r)}`));
+    list.put(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${repoTitle(r)}`), HEAD_HIGH);
     if (r.away) {
-      root.child(div().id(`mp-tasks-open-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
+      list.put(div().id(`mp-tasks-open-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { setShared("mp.project", r.slug); cx2.notify(); })
         .child("Show its tasks"));
       continue;
     }
-    if (live && !liveProjectsReady()) { root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
+    if (live && !liveProjectsReady()) { list.put(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
     // Until its plan is in, its summary is drawn: every open task, but not how many are finished.
     // Nor is a plan read in part counted, or said to have no open task (task P30.SS1.SH1.T60).
     const partial = live && (!livePageReady() || r.holds !== undefined);
-    if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
+    if (r.error) { list.put(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
-      root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
+      list.put(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
       if (!r.machine && !r.holder)
-        root.child(div().id(`mp-tasks-startplan-${k}`).text_size(T.text.xs).text_color(t.foreground).cursor_pointer()
+        list.put(div().id(`mp-tasks-startplan-${k}`).text_size(T.text.xs).text_color(t.foreground).cursor_pointer()
           .hover((s) => s.opacity(0.8))
           .on_click((_e, cx2) => { cx2.spawn(async (cx3) => { await startRepoPlan(r.path); try { (cx3 ?? cx2).notify(); } catch {} }); })
           .child("Start a plan (fleetctl plan init)"));
-      if (r.startError) root.child(line(t, `mp-tasks-starterr-${k}`, BAD, r.startError));
+      if (r.startError) list.put(line(t, `mp-tasks-starterr-${k}`, BAD, r.startError));
       continue;
     }
     const all = tasksOf(k);
-    if (!all.length && !partial) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
+    if (!all.length && !partial) list.put(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const { open, finished } = splitFinished(all);
     const shown = (S.shown ??= new Set()).has(k);
     const rows = tasksNow(shown ? all : open, agents);
-    if (all.length && !open.length && !shown && r.holds !== null) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
+    if (all.length && !open.length && !shown && r.holds !== null) list.put(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
     const prompts = promptsOf(r);
     for (const x of rows)
-      root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+      list.row(() => h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { openTaskTerminal(x); cx2.notify(); })
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(rowTitle(x.title, prompts.has(x.id))))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
-    if (r.old) root.child(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
-    if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
+    if (r.old) list.put(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
+    if (partial) list.put(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
     else if (finished.length)
-      root.child(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
+      list.put(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })
         .child(shown ? `Hide the ${finished.length} finished` : `${finished.length} finished · show`));
   }
-  return root;
+  return list.end();
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
