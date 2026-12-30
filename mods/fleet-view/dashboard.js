@@ -911,6 +911,14 @@ export function stillCurrent(rows, freed, aged = agedText) {
 /** The failure log's tile: with the store away nothing is being read, so it does not say it is (it said so for good). */
 export const wasteSaid = (w) => (w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim", unread: true } : w);
 /** The tiles in order: what each says and what a press on it does. */
+/**
+ * The line under "Agents working". Asleep are the ones the LCARS side list names (the crew's): one whose Task is done is over, and
+ * shipCounts had it among them (task P30.SS2.SH1.T11).
+ */
+export function agentsSub(projects, RA = runningAgents(projects)) {
+  const c = shipCounts(projects);
+  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${crewNow().asleep.length} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`;
+}
 function tileList(t, G, X, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
@@ -935,7 +943,7 @@ function tileList(t, G, X, cx) {
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   return [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
-    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
+    { label: "Agents working", value: RA.working, sub: aged(agentsSub(S.projects, RA)), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
     { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
