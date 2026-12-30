@@ -69,6 +69,9 @@ function standInCore(terminals: { address: string; task: string }[]) {
               })),
           };
         }
+        // What a real idle agent shows: its empty prompt.
+        if (method === "terminal.read")
+          return { text: "──────────────────────\n❯ \n──────────────────────" };
         if (method === "terminal.send") {
           sent.push({ address: params.terminal, text: params.text });
           return { started: true };
