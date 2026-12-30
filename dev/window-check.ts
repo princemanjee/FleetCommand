@@ -117,6 +117,7 @@ import {
   type Step,
   takes,
   unwritten,
+  WINDOW,
 } from "../src/window-check-buttons.ts";
 import {
   putFault,
@@ -131,7 +132,7 @@ import {
   planFacts,
   uncovered,
 } from "../src/window-check-pages.ts";
-import { isLongPage } from "../src/window-check-whole.ts";
+import { isLongPage, sideOf } from "../src/window-check-whole.ts";
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -1227,19 +1228,19 @@ local_allowed = false
       ],
       shop,
     );
-    const card = json<{ notes?: { ts: string }[] }>(
-      ["task", "show", "P2.SS1.SH1.T1", "--json"],
-      {},
-      shop,
-      env1,
-    );
+    // From the plan's own file: no fleetctl list gives a comment's time.
+    const unsent = readPlan(shop)
+      ?.items.find((i) => i.id === "P2.SS1.SH1.T1")
+      ?.notes?.at(-1)?.ts;
+    if (unsent === undefined)
+      throw new Error("the owner's unsent comment is not in the plan");
     await appendEvent(
       shop,
       {
         kind: COMMENT_NOT_SENT,
         data: {
           task: "P2.SS1.SH1.T1",
-          note: card.notes?.at(-1)?.ts,
+          note: unsent,
           why: "the message could not be written (EACCES: permission denied)",
         },
       },
@@ -1409,23 +1410,25 @@ local_allowed = false
     const docTask = firstTask(docs, env1);
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
-    // An agent that has lost its terminal (it ends at once): the "Ended" lists have one.
+    // An agent that has lost its terminal (it ends at once), with its Task open. Nothing says that it was sent out until
+    // the side lists are pressed (endedAgent below): no page counts it before.
     const second = json<{ id: string }[]>(
       ["task", "list", "--json"],
       [],
       docs,
       env1,
     )[1]?.id;
-    if (second)
-      agent(
-        env1,
-        DOCS,
-        docs,
-        "cmd-docs-2",
-        second,
-        "claude-code",
-        "process.exit(0);\n",
-      );
+    if (!second)
+      throw new Error(`${DOCS} has no second Task for the agent that ended`);
+    agent(
+      env1,
+      DOCS,
+      docs,
+      "cmd-docs-2",
+      second,
+      "claude-code",
+      "process.exit(0);\n",
+    );
     const theirs = Object.fromEntries(
       [
         "HOME",
@@ -1923,16 +1926,65 @@ local_allowed = false
       }
       // A page longer than the window is scrolled, and a picture is taken of each further part of it.
       const whole = captures.at(-1);
-      if (whole !== undefined && !spec.full && isLongPage(spec.id))
+      if (whole !== undefined && !spec.full && isLongPage(spec.id)) {
+        const draw = () => sh(app, ["shot", join(tree, "first-draw.png")]);
+        const board = sideOf(spec.id);
+        /** Show the page's part that scrolls sideways to its right end; false where there is nothing more to see. */
+        const side = async (name: string, to: "end" | "off") => {
+          const steps = to === "end" ? ["hold", "end"] : ["off"];
+          for (const step of steps) {
+            const a = await press({ part: "view", name, side: step });
+            // The area's sizes are known, and its new place is drawn, only after a picture was asked for.
+            draw();
+            await sleep(500);
+            draw();
+            if (a.error === undefined) continue;
+            if (!a.error.includes("in its whole width"))
+              note(`${spec.id}: ${a.error}`);
+            return false;
+          }
+          return true;
+        };
         whole.rest = await takeParts({
           picture: whole.picture,
           run: (c) => sh(app, ["do", c]),
-          draw: () => sh(app, ["shot", join(tree, "first-draw.png")]),
+          draw,
           take: (file) => take(whole.second, file, from),
           sleep,
+          ...(board === undefined
+            ? {}
+            : { side: (to: "end" | "off") => side(board, to) }),
         });
+      }
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
       return captures;
+    };
+    const pressFile = join(dirname(wordsFile), "window-press.json");
+    type Answer = {
+      tag?: string;
+      ok?: boolean;
+      error?: string;
+      out?: { url?: string; clipboard?: string }[];
+    };
+    /** Press one control of the window. The window answers once the page's own code has run. */
+    const press = async (step: Step & { side?: string }): Promise<Answer> => {
+      const tag = `p${++tagN}`;
+      sh(app, [
+        "do",
+        `fleet-view.words:press:${JSON.stringify({ ...step, tag })}`,
+      ]);
+      for (let i = 0; i < 160; i++) {
+        try {
+          const a = JSON.parse(readFileSync(pressFile, "utf8")) as Answer;
+          if (a.tag === tag) return a;
+        } catch {
+          // not written yet, or half written
+        }
+        // A hidden window now and then lets its work wait until a picture is asked for.
+        if (i % 40 === 39) sh(app, ["shot", join(tree, "first-draw.png")]);
+        await sleep(50);
+      }
+      return { error: "the window did not answer the press within 8 s" };
     };
     const openWindow = async () => {
       pw = openProofWindow({
@@ -2732,38 +2784,11 @@ local_allowed = false
         await closeWindow();
         await openWindow();
       }
-      const pressFile = join(dirname(wordsFile), "window-press.json");
       const openedFile = join(tree, "opened.log");
       const opened = () =>
         existsSync(openedFile)
           ? readFileSync(openedFile, "utf8").split("\n").filter(Boolean)
           : [];
-      type Answer = {
-        tag?: string;
-        ok?: boolean;
-        error?: string;
-        out?: { url?: string; clipboard?: string }[];
-      };
-      /** Press one control of the window. The window answers once the page's own code has run. */
-      const press = async (step: Step): Promise<Answer> => {
-        const tag = `p${++tagN}`;
-        sh(app, [
-          "do",
-          `fleet-view.words:press:${JSON.stringify({ ...step, tag })}`,
-        ]);
-        for (let i = 0; i < 160; i++) {
-          try {
-            const a = JSON.parse(readFileSync(pressFile, "utf8")) as Answer;
-            if (a.tag === tag) return a;
-          } catch {
-            // not written yet, or half written
-          }
-          // A hidden window now and then lets its work wait until a picture is asked for.
-          if (i % 40 === 39) sh(app, ["shot", join(tree, "first-draw.png")]);
-          await sleep(50);
-        }
-        return { error: "the window did not answer the press within 8 s" };
-      };
       /** The parts as they are drawn now; the picture is thrown away. */
       const look = async () => {
         sh(app, ["shot", join(tree, "first-draw.png")]);
@@ -2916,6 +2941,13 @@ local_allowed = false
           ];
           for (const [i, step] of steps.entries()) {
             const last = i === steps.length - 1;
+            if (step.part === WINDOW) {
+              sh(app, ["do", step.name]);
+              // The page opens and the chat follows it: two draws.
+              for (let n = 0; n < 2; n++) await look();
+              await sleep(1000);
+              continue;
+            }
             // Asked before the step's own control is waited for: that one may never come.
             if (
               step.unless !== undefined &&
@@ -3089,6 +3121,26 @@ local_allowed = false
       const project = allPages.find((p) => p.id === "project-overview");
       const [from, to] = share?.frame ?? [0, 1];
       if (pressing !== "page" && project !== undefined && to > from) {
+        // The agent that ended with its Task open: sent out by the project's records, with no terminal any more. Every page
+        // was read and pressed before this, so their counts are without it.
+        await appendEvent(
+          docs,
+          {
+            kind: "ship.dispatch",
+            data: {
+              task: second,
+              ship: second.replace(/\.T\d+$/, ""),
+              spacedock: DOCS,
+              class: "claude-code",
+              kind: "build",
+              name: "cmd-docs-2",
+              model: "sonnet",
+              machine: HERE,
+            },
+          },
+          { mirrorDir: null },
+        );
+        await sleep(6000); // two passes of the feeds, as above
         // In a window just opened: what the pages' own presses left (a filter, a folded list) is not in its way.
         if (pressing !== "frame") {
           await closeWindow();

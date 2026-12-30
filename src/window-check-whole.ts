@@ -20,6 +20,8 @@ export interface PagePart {
   read?: Read;
   /** The same picture read at other sizes (needsSecondLook). */
   again?: Read[];
+  /** Taken with a part of the page scrolled sideways: the page itself stands as in the picture before it. */
+  side?: true;
 }
 
 /** One part as it is judged: the picture's lines, and those of them the page can stand in. */
@@ -28,6 +30,7 @@ export interface View {
   place: Read;
   words: string[];
   again?: Read[];
+  side?: true;
 }
 
 /**
@@ -47,6 +50,14 @@ export const LONG_PAGES = new Set([
 ]);
 export const isLongPage = (id: string): boolean =>
   LONG_PAGES.has(id.split("@")[0] as string);
+/**
+ * The pages with a part that is wider than its place and scrolls sideways, by the name the page gives that part. The Plan's
+ * board has six columns: beside the chat the last one, Done, is off its right side.
+ */
+export const SIDE_PAGES = new Map([["project-plan", "mp-plan-board"]]);
+/** The part of this page that is shown to its right end for one more picture. */
+export const sideOf = (id: string): string | undefined =>
+  SIDE_PAGES.get(id.split("@")[0] as string);
 
 const same = (s: string) =>
   s
@@ -155,9 +166,10 @@ export function proveWhole(
     details[text] = every((p) =>
       p.details[text] === undefined ? [] : [p.details[text]],
     ).join("; ");
-  const moves = views
+  const down = views.filter((v) => !v.side);
+  const moves = down
     .slice(1)
-    .map((v, i) => movedBy((views[i] as View).place, v.place));
+    .map((v, i) => movedBy((down[i] as View).place, v.place));
   const how = moves.includes(undefined)
     ? "the pictures of the page's parts do not meet: what lies between them was not read"
     : moves.every((d) => d === 0)

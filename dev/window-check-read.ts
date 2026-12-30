@@ -32,6 +32,11 @@ export async function takeParts(o: {
     file: string,
   ) => Promise<{ picture: string; parts: { part: string; words: string[] }[] }>;
   sleep: (ms: number) => Promise<unknown>;
+  /**
+   * Show a part that scrolls sideways to its right end ("end"), and let it go again ("off"). False: there is nothing more
+   * to see. Left out: the page has no such part (src/window-check-whole.ts SIDE_PAGES).
+   */
+  side?: (to: "end" | "off") => Promise<boolean>;
 }): Promise<PagePart[]> {
   const out: PagePart[] = [];
   // No first picture, or one that was withheld for what it showed: no further one either.
@@ -41,14 +46,24 @@ export async function takeParts(o: {
     o.draw();
     await o.sleep(1000);
   };
-  for (const [i, command] of SCROLLS.entries()) {
-    await go(command);
-    const shot = await o.take(o.picture.replace(/\.png$/, `-part${i + 2}.png`));
+  let n = 1;
+  const keep = async (side?: true) => {
+    const shot = await o.take(o.picture.replace(/\.png$/, `-part${++n}.png`));
     if (shot.picture !== "")
       out.push({
         picture: shot.picture,
         words: shot.parts.find((p) => p.part.startsWith("view"))?.words ?? [],
+        ...(side ? { side } : {}),
       });
+  };
+  for (const command of SCROLLS) {
+    await go(command);
+    await keep();
+  }
+  // At the page's bottom, where the Plan's board stands.
+  if (o.side) {
+    if (await o.side("end")) await keep(true);
+    await o.side("off");
   }
   await go("fleet-view.page:top");
   return out;

@@ -26,6 +26,7 @@ export interface Control {
 
 /** A press: on which part, which control, and what is typed in it or which key it gets. */
 export interface Step {
+  /** The part of the window; WINDOW for a command of the window itself, for what no control on the page leads to. */
   part: string;
   name: string;
   /** What stands on it, in part, where its name goes by its place. */
@@ -102,6 +103,9 @@ export interface ButtonRule {
   /** Pressed after the others of its page, the higher the later: it uses itself up, or leaves something open. */
   late?: number;
 }
+
+/** The part of a step that runs a command of the window. */
+export const WINDOW = "window";
 
 /** Seconds after a press at which the window is recorded. */
 export const SETTLE = 1;
@@ -723,6 +727,16 @@ const PROGRAM_BOX =
     : "/Applications/App.app";
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
+/** The agent of a finished Task of the sample plan: its terminal is gone. */
+const ENDED_AGENT = "cmd-p1.ss1.sh1.t1";
+/**
+ * Its own page, on which the chat shows its box. No list of the project names it any more (a finished Task's agent is
+ * history, mods/fleet-view/lib.js isListed), so it is opened by the window's command.
+ */
+const endedBox: Step = {
+  part: WINDOW,
+  name: `fleet-view.go-agent:sample-shop|${ENDED_AGENT}`,
+};
 const asksInChat = [
   at("sidebar", "mp-tr-p:local:sample-shop"),
   at("chat", "mp-cs-cmd-p1.ss2.sh1.t1"),
@@ -1798,23 +1812,23 @@ const FRAME: ButtonRule[] = [
     { first: [at("chat", "mp-chat-collapse")] },
   ),
   // An agent that ended has an icon on the strip only while its box is on show (mods/fleet-view/chat.js stripAgents,
-  // task P30.SS1.SH1.T63). The strip names it after its Task in capitals; its lines stand before those of the agents at
-  // work, whose names begin the same way.
+  // task P30.SS1.SH1.T63), so its box is opened first. Its lines stand before those of the agents at work, whose names
+  // begin the same way.
   frame(
     "chat",
-    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
-    "mp-cr-*P1.SS1.SH1.T1",
+    `mp-cr-${ENDED_AGENT}`,
     "An agent that ended, on the strip",
     "The chat opens with its lines.",
-    { changes: "chat" },
-    { first: [at("chat", "mp-chat-collapse")] },
+    { changes: "chat", at: "chat", shows: [ENDED_AGENT] },
+    { first: [endedBox, at("chat", "mp-chat-collapse")] },
   ),
   frame(
     "chat",
-    "mp-cs-*P1.SS1.SH1.T1",
+    `mp-cs-${ENDED_AGENT}`,
     "The conversation of an agent that ended",
-    "Its lines.",
-    { at: "chat", changes: "chat" },
+    "Its lines stay: it is the box on show.",
+    { at: "chat", same: "chat", shows: [ENDED_AGENT] },
+    { first: [endedBox] },
   ),
   frame(
     "chat",
@@ -2671,6 +2685,15 @@ const FRAME: ButtonRule[] = [
     '"Ended" under a project',
     "Its agents that ended are listed.",
     { changes: "sidebar" },
+    {
+      first: [
+        at("sidebar", "mp-tr-p:local:sample-docs"),
+        // Pressed where the agents are listed already, the arrow would fold them.
+        at("sidebar", "mp-tr-chev-p:local:sample-docs/agents", {
+          unless: "mp-tr-p:*/agents/ended",
+        }),
+      ],
+    },
   ),
   frame(
     "sidebar",

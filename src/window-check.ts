@@ -1517,15 +1517,21 @@ export function provePage(
       };
       // A page longer than the window: each part of it that was read, the first from its top.
       const views = [
-        { read: c.read, again: c.again, words: page?.words ?? [] },
+        {
+          read: c.read,
+          again: c.again,
+          words: page?.words ?? [],
+          side: undefined,
+        },
         ...(c.rest ?? []),
-      ].flatMap(({ read, again, words }) =>
+      ].flatMap(({ read, again, words, side }) =>
         read === undefined
           ? []
           : [
               {
                 read,
                 words,
+                ...(side ? { side } : {}),
                 place: bandOf(read, "view", c, spec.full),
                 again: (again ?? []).map((r) =>
                   bandOf(r, "view", c, spec.full),
