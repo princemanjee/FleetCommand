@@ -8,7 +8,80 @@ import { existsSync } from "node:fs";
 import { availableParallelism, freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
+import type { PagePart } from "../src/window-check-whole.ts";
 import { thisShare } from "./window-check-split.ts";
+
+/** How a long page is scrolled after its first picture, a picture after each (mods/fleet-view/palette.js). */
+export const SCROLLS = ["fleet-view.page:bottom"];
+
+/**
+ * The further pictures of a page that is longer than the window. A hidden window draws only when a picture is asked for:
+ * the first one after a scroll makes it draw, and is thrown away. The page is left at its top again.
+ */
+export async function takeParts(o: {
+  /** The page's first picture ("dashboard-10s.png"): the further ones are "dashboard-10s-part2.png" and so on. */
+  picture: string;
+  run: (command: string) => void;
+  /** Ask for a picture that is thrown away. */
+  draw: () => void;
+  /** Take a picture under this name; its file is "" where there is none or it was withheld. */
+  take: (
+    file: string,
+  ) => Promise<{ picture: string; parts: { part: string; words: string[] }[] }>;
+  sleep: (ms: number) => Promise<unknown>;
+}): Promise<PagePart[]> {
+  const out: PagePart[] = [];
+  // No first picture, or one that was withheld for what it showed: no further one either.
+  if (o.picture === "") return out;
+  const go = async (command: string) => {
+    o.run(command);
+    o.draw();
+    await o.sleep(1000);
+  };
+  for (const [i, command] of SCROLLS.entries()) {
+    await go(command);
+    const shot = await o.take(o.picture.replace(/\.png$/, `-part${i + 2}.png`));
+    if (shot.picture !== "")
+      out.push({
+        picture: shot.picture,
+        words: shot.parts.find((p) => p.part.startsWith("view"))?.words ?? [],
+      });
+  }
+  await go("fleet-view.page:top");
+  return out;
+}
+
+/**
+ * Read those pictures. One that `doubtful` says shows a cut or covered text is read at the other sizes too. Gives the
+ * names of the pictures that could not be read.
+ */
+export async function readParts(
+  reader: Reader,
+  /** The file of a picture, by its name. */
+  file: (picture: string) => string,
+  parts: { part: PagePart; doubtful: (read: Read) => boolean }[],
+): Promise<string[]> {
+  const read = await reader.read(parts.map((p) => file(p.part.picture)));
+  for (const { part } of parts) {
+    const r = read.get(file(part.picture));
+    if (r) part.read = r;
+  }
+  const again = parts.filter((p) => p.part.read && p.doubtful(p.part.read));
+  for (const scale of again.length > 0 ? LOOK_AGAIN : []) {
+    const more = await reader.read(
+      again.map((p) => file(p.part.picture)),
+      scale,
+    );
+    for (const { part } of again) {
+      const r = more.get(file(part.picture));
+      if (r) part.again = [...(part.again ?? []), r];
+    }
+  }
+  // A size that could not be read leaves no second look, and every finding stands.
+  for (const { part } of again)
+    if (part.again?.length !== LOOK_AGAIN.length) delete part.again;
+  return parts.filter((p) => !p.part.read).map((p) => p.part.picture);
+}
 
 export interface Reader {
   /**
