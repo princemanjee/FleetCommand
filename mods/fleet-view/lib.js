@@ -4368,13 +4368,32 @@ export const LEDGER_NEW = 200;
  * not overlap (more than `limit` records came, or the ledger was written anew): then it is read whole. `records`: how many
  * records fleetctl gave (some may make no event).
  */
-export function ledgerTail(had, tail, limit = LEDGER_NEW, records = tail?.length ?? 0) {
+export function ledgerTail(had, tail, limit = LEDGER_NEW, records = tail?.length ?? 0, keep = LEDGER_TAIL, now = Date.now()) {
   if (!Array.isArray(tail)) return null;
   if (records < limit) return tail; // fewer records than asked for: that is all of it
   const first = tail[0]?.id;
   if (!first || !Array.isArray(had)) return null;
-  for (let i = had.length - 1; i >= 0; i--) if (had[i]?.id === first) return [...had.slice(0, i), ...tail];
+  for (let i = had.length - 1; i >= 0; i--) if (had[i]?.id === first) return ledgerBound([...had.slice(0, i), ...tail], keep, now);
   return null;
+}
+/** The records `screen events --older-days` keeps whole however old (src/screen-helpers.ts MAIL_KINDS). */
+const LEDGER_MAIL = new Set(["message.say", "approval.ask", "approval.decide"]);
+/**
+ * Events joined line by line held no more than a whole read does: the last `keep` whole, and before them as `screen events
+ * --older-days` cuts them (eventsForScreen) a message or approval whole, another event of the last LEDGER_OLDER_DAYS days
+ * as its time and kind only, an older one not at all.
+ */
+export function ledgerBound(list, keep = LEDGER_TAIL, now = Date.now()) {
+  if (list.length <= keep) return list;
+  const since = now - LEDGER_OLDER_DAYS * 86400000;
+  const cut = list.length - keep, out = [];
+  for (let i = 0; i < cut; i++) {
+    const e = list[i];
+    if (LEDGER_MAIL.has(e?.kind) && !e.brief) out.push(e);
+    else if (Date.parse(String(e?.ts ?? "")) >= since) out.push(e.brief ? e : { id: e.id, ts: e.ts, kind: e.kind, type: "system", from: "", to: "all", text: "", task: null, brief: true });
+  }
+  for (let i = cut; i < list.length; i++) out.push(list[i]);
+  return out;
 }
 /** The messages of a project this window has read, as its own page lists them; null when it has read none yet. Asks no program. */
 const SHOWN_EVENTS = new WeakMap(); // the same list again for the same read, so what is made of it is kept

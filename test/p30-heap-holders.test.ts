@@ -277,6 +277,51 @@ describe("T8: a local ledger is not read again and again", () => {
     );
   });
 
+  it("joined line by line, the list holds no more than a whole read does", () => {
+    const now = Date.parse("2026-12-29T12:00:00Z");
+    const at = (days: number) => new Date(now - days * 86400000).toISOString();
+    const ev = (id: string, kind: string, days: number) => ({
+      id,
+      kind,
+      ts: at(days),
+      type: kind === "message.say" ? "message" : "system",
+      text: id,
+    });
+    let had = [
+      ev("m-old", "message.say", 90),
+      ev("r-old", "ship.report", 90),
+      ev("r-1", "ship.report", 3),
+      ev("r-2", "ship.report", 2),
+    ];
+    // A thousand new lines, ten at a time, with room for four whole.
+    for (let n = 0; n < 100; n++) {
+      const tail = [
+        had.at(-1) as Any,
+        ...Array.from({ length: 9 }, (_, i) =>
+          ev(`n-${n}-${i}`, "usage.tokens", 0),
+        ),
+      ];
+      had = lib.ledgerTail(had, tail, 10, 10, 4, now);
+    }
+    const ids = had.map((e: Any) => e.id);
+    // The old message whole; the report of 90 days gone; the recent ones as time and kind only; the last four whole.
+    expect(had[0]).toMatchObject({ id: "m-old", text: "m-old" });
+    expect(ids).not.toContain("r-old");
+    expect(had.find((e: Any) => e.id === "r-1")).toMatchObject({
+      brief: true,
+      text: "",
+    });
+    expect(had.slice(-4).every((e: Any) => !e.brief)).toBe(true);
+    expect(had.slice(-4).map((e: Any) => e.id)).toEqual([
+      "n-99-5",
+      "n-99-6",
+      "n-99-7",
+      "n-99-8",
+    ]);
+    // Brief ones grow with the lines of the last 31 days, as a whole read's do; none whole beyond the last four.
+    expect(had.filter((e: Any) => !e.brief).length).toBe(5);
+  });
+
   it("the chat-only file is held the same way", async () => {
     // The chat-only file beside the ledger (fleetctl say writes it too): loadChatEvents reads it, not the ledger.
     appendFileSync(
