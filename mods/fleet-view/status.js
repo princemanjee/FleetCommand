@@ -212,7 +212,7 @@ const shorter = (x) => (x.id === "wait" ? x.text.replace(" waiting for orders", 
   : x.id === "live" ? x.text.replace(/ · \d+ values/, "")
   : x.text);
 // Cells that go, first to last, once graphs and words are gone. Each is also on a page, or in the tip of a cell that stays.
-const DROPPED = [/^keys$/, /^lim-/, /^disk$/, /^ram$/, /^cpu$/, /^work$/];
+const DROPPED = [/^keys$/, /^disk$/, /^ram$/, /^cpu$/, /^work$/, /^lim-/]; // the limits last: the owner looks at them most
 /**
  * The cells that fit a window `width` wide with `room` of it left free: graphs go first, then words, then cells. A width
  * not measured yet (0) changes nothing.

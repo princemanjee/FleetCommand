@@ -164,6 +164,17 @@ describe("the status bar in a narrow window", () => {
     );
   });
 
+  it("keeps the limits as long as anything of F6, disk, RAM, CPU or the project's count stands", async () => {
+    const s = await load();
+    const rest = ["keys", "disk", "ram", "cpu", "work"];
+    for (let width = s.barNeeds(bar()); width > 300; width -= 10) {
+      const out = ids(s.fitBar(bar(), width, 0));
+      if (!out.includes("lim-claude"))
+        expect(out.filter((id: string) => rest.includes(id))).toEqual([]);
+    }
+    expect(ids(s.fitBar(bar(), 900, 0))).toContain("lim-claude");
+  });
+
   it("is drawn with the cells that fit the window", async () => {
     const s = await load();
     const herdr = (await import("herdr" as string)) as Any;
