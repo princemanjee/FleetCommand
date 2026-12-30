@@ -341,6 +341,45 @@ describe("the Map of a plan with many blocked Tasks", () => {
     });
 });
 
+describe("the Map, pressed again before it is drawn again", () => {
+  it("opens the item pressed last, going by what is open now", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const item = (id: string, level: string, parent: string | null) => ({
+      id,
+      level,
+      parent,
+      title: id,
+      status: "todo",
+    });
+    const items = [
+      item("P1", "epic", null),
+      item("P1.SS1", "feature", "P1"),
+      item("T1", "task", "P1.SS1"),
+      item("T2", "task", "P1.SS1"),
+    ];
+    const picked = (globalThis as Any).__fvArt.pick;
+    picked["t5-press"] = "T1";
+    let el: Any;
+    draw(() => {
+      el = art.planMap(t, items, "t5-press", null, 900);
+      return el;
+    });
+    const press = (id: string) =>
+      byId(el, `mp-pm-t5-press-t-${id}`).__ops.find(
+        ([n]: [string]) => n === "on_click",
+      )[1][0](null, {
+        notify() {},
+      });
+    press("T2");
+    press("T1");
+    expect(picked["t5-press"]).toBe("T1");
+    press("T1");
+    expect(picked["t5-press"]).toBeUndefined();
+    delete picked["t5-press"];
+  });
+});
+
 describe("Artifacts, a plan's heading", () => {
   it("keeps room for the title, so the tabs go onto the next line rather than cut it", async () => {
     // @ts-expect-error plain JS module of the FleetView mod

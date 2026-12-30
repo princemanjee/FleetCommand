@@ -434,7 +434,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const hot = (s) => s === "doing" || s === "review";
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
-  const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
+  const show = (id) => (_e, cx) => { if (A.pick[ns] === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
   const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
   if (sel && o.host) o.host.navEsc = () => o.close({ notify() {} });
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
