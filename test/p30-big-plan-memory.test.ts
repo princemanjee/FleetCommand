@@ -25,6 +25,7 @@ const lib: Any = await import(mod("lib.js"));
 const start: Any = await import(mod("livestart.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
 const planview: Any = await import(mod("planview.js"));
+const edits: Any = await import(mod("planeditview.js"));
 const chat: Any = await import(mod("chat.js"));
 const pace: Any = await import(mod("drawpace.js"));
 const GPUI: string = "gpui-kit"; // a name only the app and the stand-in have, not the type check
@@ -78,6 +79,7 @@ function windowOn(s = filled()) {
     project: "Alpha" as string | null,
     chat: "Alpha" as string | null,
     panel: null as string | null,
+    later: 0, // ms the window's clock is ahead
   };
   const disk = { fails: false, slow: null as Promise<void> | null, writes: 0 };
   const pages = cache.createPages({
@@ -101,6 +103,7 @@ function windowOn(s = filled()) {
     commit: async (name: string, page: string) =>
       liveSave(join(home, name), home, Date.now(), page),
     sleep,
+    now: () => Date.now() + at.later,
   });
   const client = clientOf(s, values, cursors);
   const poll = async () => {
@@ -115,6 +118,7 @@ function windowOn(s = filled()) {
     at,
     pages,
     disk,
+    client,
     poll,
     async go(kind: string, project: string | null = "Alpha") {
       at.view = { kind };
@@ -234,11 +238,59 @@ describe("a plan whose page was left", () => {
     expect(await w.pages.letGo()).toBeNull(); // not now: asked again later
     expect(w.held()).toEqual(WHOLE);
     w.disk.fails = false;
+    w.at.later = 60_000;
     expect(await w.pages.letGo()).toBe(true);
     expect(w.held()).toEqual(GONE);
     w.at.view = { kind: "project" };
     await w.pages.open();
     expect(w.values.get("agents", "pc.Alpha.cmd-1").state).toBe("x");
+  });
+
+  test("a plan whose first read was cut off comes back whole, on another page of the project too", async () => {
+    const s = filled();
+    const w = windowOn(s);
+    await w.pages.open();
+    const plan = w.pages.plan();
+    const set = w.values.set.bind(w.values);
+    let n = 0;
+    w.values.set = (b: string, k: string, v: unknown) => {
+      const r = set(b, k, v);
+      if (b === "tasks" && ++n === 100) s.stop();
+      return r;
+    };
+    expect((await w.client.pollOne(plan.reads)).ok).toBe(false);
+    w.values.set = set;
+    s.down = false;
+    const part = w.held().tasks;
+    expect(part).toBeGreaterThan(0);
+    expect(part).toBeLessThan(TASKS);
+    await w.go("dashboard");
+    expect(await w.pages.letGo()).toBe(true);
+    await w.go("map");
+    expect(w.pages.planRead()).toBe(true);
+    expect(w.held().tasks).toBe(TASKS);
+  });
+
+  test("a page that cannot be saved is tried a few times, later each time, and again from another page", async () => {
+    const w = windowOn();
+    await w.go("project");
+    await w.go("dashboard");
+    w.pages.known().dirty.add("project--Alpha--pc");
+    w.disk.fails = true;
+    const from = w.disk.writes;
+    const tried = () => w.disk.writes - from;
+    for (let i = 0; i < 10; i++) expect(await w.pages.letGo()).toBeNull();
+    expect(tried()).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      w.at.later += 60_000;
+      expect(await w.pages.letGo()).toBeNull();
+    }
+    expect(tried()).toBe(4);
+    expect(w.held()).toEqual(WHOLE);
+    w.disk.fails = false;
+    w.at.view = { kind: "agents" };
+    expect(await w.pages.letGo()).toBe(true);
+    expect(w.held()).toEqual(GONE);
   });
 
   test("a page opened again while its plan is being saved keeps all of it", async () => {
@@ -413,6 +465,135 @@ describe("the window's pages", () => {
     expect(await w.leave()).toBe(true);
     expect(w.values.keys("tasks").length).toBe(0);
     expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+  });
+
+  test("a change on its way when the plan is let go ends as if the page were open", async () => {
+    const w = open();
+    let reloads = 0;
+    const host: Any = { reload: () => void reloads++ };
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    planview.planTab(host, {}, alpha(), cx);
+    const st = host.planStates[SLUG];
+    Object.assign(st, await planview.loadPlan(alpha(), st));
+    planview.planTab(host, {}, alpha(), cx);
+    // The programs that save answer only after the plan was let go.
+    let answer = () => {};
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    mock.setExecHandler(
+      async () => {
+        await held;
+        return { code: 0, stdout: "{}", stderr: "" };
+      },
+      { raw: true },
+    );
+    const jobs: Promise<unknown>[] = [];
+    const maker: Any = { ...cx, spawn: (f: Any) => void jobs.push(f(maker)) };
+    const row = (n: number) => st.view.byId.get(`P1.T${n}`);
+    edits.setPriority(st.o, row(5), "high", maker);
+    edits.setStatus(st.o, row(6), "done", maker);
+    edits.moveStep(st.o, row(7), "up", maker);
+    expect(jobs.length).toBe(3);
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave()).toBe(true);
+    expect(st.o).toEqual({});
+    const threw: unknown[] = [];
+    for (const j of jobs) j.catch((e) => threw.push(e));
+    answer();
+    for (let i = 0; i < 100 && reloads < 3 && !threw.length; i++)
+      await sleep(10);
+    expect(threw).toEqual([]);
+    expect(reloads).toBe(3);
+  });
+
+  test("Artifacts whose rows were given back does not call them the last ones read when its list fails", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    await artifacts.loadArtifacts(true);
+    const words = (e: Any): string[] =>
+      typeof e === "string"
+        ? [e]
+        : Array.isArray(e)
+          ? e.flatMap(words)
+          : (e?.__ops ?? []).flatMap(([op, v]: [string, Any[]]) =>
+              op === "child" || op === "children" ? words(v[0]) : [],
+            );
+    const theme = new Proxy({}, { get: () => "#123456" });
+    const page = () => {
+      mock.setRecordElements(true);
+      try {
+        const ws = { contentW: () => 1200 };
+        return words(artifacts.artifactsView(ws, theme, cx)).join("\n");
+      } finally {
+        mock.setRecordElements(false);
+      }
+    };
+    art().err = new Error("no answer");
+    expect(page()).toContain("These are the last ones read");
+    art().err = null;
+    await w.go({ kind: "dashboard" });
+    await w.leave();
+    art().err = new Error("no answer");
+    art().at = Date.now();
+    const text = page();
+    expect(text).not.toContain("These are the last ones read");
+    expect(text).toContain("no answer");
+  });
+
+  test("a panel under the pointer draws its other copy anew once the pointer is gone", () => {
+    const wanted = new Set<Any>();
+    const timers: ((cx: Any) => void)[] = [];
+    const maker: Any = {
+      notify: (e: Any) => void (e && wanted.add(e.view)),
+      timer: { after: (_ms: number, f: (cx: Any) => void) => timers.push(f) },
+      new(View: Any, props: Any) {
+        const view = new View();
+        view.init(props);
+        wanted.add(view);
+        return { view };
+      },
+    };
+    const page = pace.newParts("pointer");
+    const drew = new Map<number, string>();
+    let draws = 0;
+    let plan = "old";
+    const look = () => {
+      pace.partIs(page, "panel", "same words", () => {
+        draws++;
+        return kit.div();
+      });
+      pace.drawParts(page, maker);
+      for (let i = 0; i < 200 && (wanted.size || timers.length); i++) {
+        const views = [...wanted];
+        wanted.clear();
+        for (const v of views) {
+          v.render(maker);
+          if (v.i !== undefined) drew.set(v.i, plan);
+        }
+        for (const f of timers.splice(0)) f(maker);
+      }
+    };
+    look();
+    pace.partIs(page, "panel", "other words", () => kit.div());
+    pace.drawParts(page, maker);
+    look();
+    look();
+    expect(drew.size).toBe(2);
+    const p = page.places.get("panel");
+    const front = p.front;
+    plan = "new";
+    p.over = true;
+    pace.drawAnew();
+    look();
+    expect(p.front).toBe(front); // what is pressed is not taken away
+    expect(drew.get(front)).toBe("new");
+    p.over = false;
+    look();
+    expect([...drew.values()]).toEqual(["new", "new"]);
+    draws = 0;
+    look();
+    expect(draws).toBe(0);
   });
 
   test("row blocks that are gone hold no plan, though the app still holds their views", async () => {

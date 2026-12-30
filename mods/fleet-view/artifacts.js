@@ -88,6 +88,7 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
     title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
     size: from.length, has: (id) => Boolean(from?.some((x) => String(x.id) === id)),
     get built() { return body != null; },
+    get left() { return from == null; }, // its rows were given back
     get body() { return from ? (body ??= planBody(sd, from, one, part, name, at)) : { text: "", tree: [], labels: null, project: name, loading: true, at: 0 }; },
     letBody(all = false) { body = null; if (all) from = sd = one = null; } }; // the project it was made from holds the plan too
 }
@@ -794,7 +795,7 @@ const PLANS = { what: "the plans", none: "No plans yet: no spacedock has a plan 
 const PICK_WAIT_MS = 6000;
 const plansWhole = () => Boolean(A.at) && !A.unread && !A.list.some((x) => x.part);
 /** How far the breakdown of `a` is read, of which `n` rows are here. */
-const breakdownState = (a, body, n, part) => readState({ done: !part && !(body.loading && !body.at) && !body.err && !a.err, n, err: body.err ?? a.err });
+const breakdownState = (a, body, n, part) => readState({ done: !part && !(body.loading && !body.at) && !body.err && !a.err, n, err: body.err ?? a.err ?? (a.left ? A.err : null) });
 
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
@@ -874,7 +875,7 @@ export function artifactsView(ws, t, cx) {
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
         : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
-    .when(Boolean(A.err), (el) => el.child(empty(t, `The plans could not be read again: ${String(A.err?.message ?? A.err)}. These are the last ones read.`)))
+    .when(Boolean(A.err) && !a.left, (el) => el.child(empty(t, `The plans could not be read again: ${String(A.err?.message ?? A.err)}. These are the last ones read.`)))
     .when(st.is === "failed" || (st.is === "reading" && !part), (el) => el.child(stateLine(t, st, { what: st.is === "failed" ? "this plan" : "this report" })))
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
     .when(!a.spacedock && st.is === "empty", (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)

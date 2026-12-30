@@ -566,7 +566,8 @@ export function createLiveClient(o) {
   const lineSeq = new Map(); // a log line's key -> its place in the log, for the lines read since the window started
   const link = { on: false, sock: null, end: null, wake: null, busy: null, turn: 0, beat: 0, heard: 0, rounds: 0, links: 0, lost: 0, cause: null };
   // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
-  const partial = new Map();
+  // Beside the values: who lets values go forgets how far their read had come too (pagecache.js letGo, task P30.SS2.SH2.T9).
+  const partial = (values.partial = new Map());
   const rawKey = (b, k) => `${b}\u0000${k}`;
   // `linked`: the link this one goes on from ({ liveAt }), after a switch of the look: it is live until a poll says otherwise.
   const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, term: join.term ?? 0, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
