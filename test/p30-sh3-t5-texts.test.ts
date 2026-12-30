@@ -653,6 +653,22 @@ describe("Activity, when it could not be read", () => {
 });
 
 // Message 0027: by the rule of mailbox.js, a nought or a "none" is said only of what was read.
+describe("the status bar, when the projects could not be read", () => {
+  it("says the agents and the project are not known, never none or 0", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const s = await import("../mods/fleet-view/status.js");
+    const status = Object.assign(Object.create(s.Status.prototype), {
+      machines: [],
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    await status.readProjects(() => Promise.reject(new Error("no answer")));
+    const said = status.items(t).map((x: Any) => x.text);
+    expect(said).toContain("agents: not known");
+    expect(said.join(" | ")).not.toContain("0 agents");
+    expect(said.join(" | ")).not.toContain("0 waiting");
+  });
+});
+
 describe("Templates, before a read worked", () => {
   const S = () => (globalThis as Any).__fvTemplates;
   let was: Any;
