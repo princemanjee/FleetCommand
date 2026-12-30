@@ -302,8 +302,36 @@ function rings(el: Any) {
   return out;
 }
 
+/** The middles of the "!" marks drawn on a Map's sky. */
+function marks(el: Any) {
+  const out: { x: number; y: number }[] = [];
+  const walk = (e: Any) => {
+    if (!e?.__ops) return;
+    const of = (op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    if (of("child") === "!" && of("bg") === "#f062b0" && of("left") != null)
+      out.push({ x: of("left") + of("w") / 2, y: of("top") + of("h") / 2 });
+    for (const [n, args] of e.__ops)
+      if (n === "child" || n === "children")
+        for (const c of (args as Any[]).flat()) walk(c);
+  };
+  walk(el);
+  return out;
+}
+
+/** How far a point is from the edge of a fully rounded box. */
+function offEdge(
+  p: { x: number; y: number },
+  b: { x: number; y: number; w: number; h: number },
+) {
+  const r = Math.min(b.w, b.h) / 2;
+  const dx = Math.max(Math.abs(p.x - b.x - b.w / 2) - (b.w / 2 - r), 0);
+  const dy = Math.max(Math.abs(p.y - b.y - b.h / 2) - (b.h / 2 - r), 0);
+  return Math.abs(Math.hypot(dx, dy) - r);
+}
+
 describe("the Map of a plan with many blocked Tasks", () => {
-  for (const count of [3, 8, 14])
+  for (const count of [1, 3, 8, 14])
     it(`draws the rings of ${count} blocked Tasks apart`, async () => {
       // @ts-expect-error plain JS module of the FleetView mod
       const art = await import("../mods/fleet-view/artifacts.js");
@@ -338,6 +366,11 @@ describe("the Map of a plan with many blocked Tasks", () => {
             b.y + b.h <= a.y;
           expect(apart).toBe(true);
         }
+      // Each Task's mark sits on the edge of its own ring, whatever size the ring is drawn.
+      const signs = marks(byId(el, `mp-pm-t5-${count}-sky`));
+      expect(signs.length).toBe(count);
+      for (const [i, sign] of signs.entries())
+        expect(offEdge(sign, found[i] as Any)).toBeLessThanOrEqual(1.5);
     });
 });
 

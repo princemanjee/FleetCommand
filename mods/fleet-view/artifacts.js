@@ -508,8 +508,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(((pic) => (isHot ? div().absolute().left(0).top(0).w(w).h(h).when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })).child(pic) : pic))(
         image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
-    if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
-      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
+    if (ring) ring.mark = els.push(null) - 1;
     // The task's open work items fly beside it as small raiders: up to three, then "+N".
     if (isDone) return;
     const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
@@ -575,8 +574,13 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const rooms = ringRooms(blockedRings);
   blockedRings.forEach((r, i) => {
     if (r.slot < 0) return;
+    const w = Math.floor(r.w * rooms[i]), h = Math.floor(r.h * rooms[i]);
     els[r.slot] = at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })),
-      r.tx, r.ty, Math.floor(r.w * rooms[i]), Math.floor(r.h * rooms[i]));
+      r.tx, r.ty, w, h);
+    // Its "!" sits on the ring's own edge, up and to the right, at the size the ring is drawn.
+    const end = Math.min(w, h) / 2, out = end * Math.SQRT1_2;
+    els[r.mark] = at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
+      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), r.tx + w / 2 - end + out, r.ty - h / 2 + end - out, 16, 16);
   });
 
   // Items firstmate holds for the owner's call that are not in this plan (its work queue): drawn as
