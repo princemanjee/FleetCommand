@@ -186,8 +186,22 @@ const usageMissing = (fleet) => liveJoined() && Boolean(liveSpendRead(fleet, "us
 export const usageUnread = (names, ok, raw) => names.some(usageMissing) || (ok.length > 0 && !raw);
 const WAIT = { value: "…", sub: "reading spend", tone: "wait" };
 const isMoney = (tile) => /[1-9]/.test(tile.value);
+/** Name each machine once: short tag when distinct, its own name when two share a tag (e.g. two Macs). */
+export function machineNames(list) {
+  const unique = [];
+  const seen = new Set();
+  for (const f of list ?? []) {
+    const label = fleetLabel(f);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    unique.push({ label, short: machineShort(f) });
+  }
+  const counts = new Map();
+  for (const x of unique) counts.set(x.short, (counts.get(x.short) ?? 0) + 1);
+  return unique.map((x) => (counts.get(x.short) > 1 ? x.label : x.short)).join(", ");
+}
 // Task P30.SS2.SH4.T6: with the copy read and no report of a machine in it, "reading spend" stood there for good; it names the machine.
-const unreported = (st) => ({ value: "–", sub: `no spend reported yet by ${st.unreported.map((f) => machineShort(f)).join(", ")}`, tone: "wait" });
+const unreported = (st) => ({ value: "–", sub: `no spend reported yet by ${machineNames(st.unreported)}`, tone: "wait" });
 /** A tile that comes to nothing while a machine's usage was not read says it is being read, or which machine has not reported. */
 const known = (st, tile) => (st.usageMissing && tile.tone !== "bad" && !isMoney(tile) ? (st.unreported?.length ? unreported(st) : WAIT) : tile);
 
@@ -473,7 +487,7 @@ const sure = (st, tile) => (someMissing(st) && tile.value === "$0" ? { ...tile, 
 const someMissing = (st) => Boolean(st.err || st.awaited?.length);
 // A report not here yet is no failed read ("Spend could not be read" stood there before anything was read, on the ROG,
 // task P30.SS2.SH3.T5): it is being read, and once the copy is read the machine is named.
-const notYet = (st) => (st.awaited?.length && liveUsable() ? { value: "–", sub: `no spend reported yet by ${st.awaited.map((f) => machineShort(f)).join(", ")}`, tone: "wait" } : WAIT);
+const notYet = (st) => (st.awaited?.length && liveUsable() ? { value: "–", sub: `no spend reported yet by ${machineNames(st.awaited)}`, tone: "wait" } : WAIT);
 export const spendTile = (st = S) => dated(st, sure(st, known(st, unfinished(st, tileOf(st)))));
 // The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
 const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
@@ -688,7 +702,7 @@ export function spendView(ws, t, cx) {
     const L = S.logs;
     return v_flex().gap(12).child(bar)
       .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
-      .child(S.err ? spendBanner(t, S.err) : S.awaited?.length && liveUsable() ? card(t, "mp-sp-awaited").child(empty(t, `No spend reported yet by ${S.awaited.map((f) => machineShort(f)).join(", ")}.`)) : skeleton(t, 6))
+      .child(S.err ? spendBanner(t, S.err) : S.awaited?.length && liveUsable() ? card(t, "mp-sp-awaited").child(empty(t, `No spend reported yet by ${machineNames(S.awaited)}.`)) : skeleton(t, 6))
       // Logs no machine has reported are not "No usage in the logs today" (task P30.SS2.SH4.T6).
       .when(Boolean(someMissing(S) && L) &&(L.tokens > 0 || !S.unreported?.length), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
       .child(historyCard(t));

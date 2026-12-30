@@ -415,4 +415,39 @@ describe("fleetctl services list", () => {
       ),
     ).toMatchObject({ host: "windows", answers: [{ name: "a" }] });
   });
+  it("names the machine that owes the check by its own name, seen from this machine and from another", () => {
+    const probe = { engine: true };
+    const file = {
+      machines: {
+        "sample-mac": { host: "different-mac-host", sector: "macos" },
+        "sample-pc": { host: "different-pc-host", sector: "windows" },
+      },
+      services: [
+        { name: "omniroute", what: "router", host: "macos", probe },
+        { name: "pc-tool", what: "tool", host: "windows", probe },
+        { name: "fleet-watcher", what: "watcher", host: "every", probe },
+      ],
+    };
+    const fromMac = listRows(file, home("macos"));
+    expect(fromMac.find((r) => r.name === "omniroute")?.saw).toBe(
+      "no check from sample-mac yet",
+    );
+    expect(fromMac.find((r) => r.name === "pc-tool")?.saw).toBe(
+      "no check from sample-pc yet",
+    );
+    expect(fromMac.find((r) => r.name === "fleet-watcher")?.saw).toBe(
+      "no check from sample-mac yet",
+    );
+
+    const fromPc = listRows(file, home("windows"));
+    expect(fromPc.find((r) => r.name === "omniroute")?.saw).toBe(
+      "no check from sample-mac yet",
+    );
+    expect(fromPc.find((r) => r.name === "pc-tool")?.saw).toBe(
+      "no check from sample-pc yet",
+    );
+    expect(fromPc.find((r) => r.name === "fleet-watcher")?.saw).toBe(
+      "no check from sample-pc yet",
+    );
+  });
 });
