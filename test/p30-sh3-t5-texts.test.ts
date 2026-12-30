@@ -491,6 +491,45 @@ describe("Artifacts, a plan's heading", () => {
   });
 });
 
+describe("the check, reading a whole row in two boxes", () => {
+  const below = "commander · claude-code · opus · high";
+  const words = [below, "commander · claude-code · sonnet · medium"];
+  // As the reader boxed the saved picture of Templates, dark (templates-dark-10s.png).
+  const line = (text: string, x: number, y: number, w: number) => ({
+    text,
+    x,
+    y,
+    w,
+    h: 8,
+    sure: 1,
+  });
+  const start = line("commander • claude-code", 305, 616, 153);
+  const rest = line("* claude-code • sonnet • medium", 372, 617, 204);
+  const cut = async (lines: ReturnType<typeof line>[]) => {
+    const proof = await import("../src/window-check-proof.ts");
+    return proof.textsInPicture({ width: 1900, height: 1000, lines }, words)
+      .cut;
+  };
+
+  it("does not take its first box for the start of a text below the window", async () => {
+    // The other row of that kind stands whole further down.
+    const whole = line(
+      "commander • claude-code • sonnet • medium",
+      303,
+      729,
+      273,
+    );
+    expect(await cut([start, rest, whole])).toEqual([]);
+  });
+
+  it("still sees a text that is cut, alone or with another column beside it", async () => {
+    expect(await cut([start])).toContain(below);
+    expect(await cut([start, line("check fails", 466, 617, 76)])).toContain(
+      below,
+    );
+  });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {
