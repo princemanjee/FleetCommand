@@ -75,7 +75,13 @@ beforeAll(() => {
   for (const f of ["package.json", "biome.json", "tsconfig.json"]) {
     cpSync(join(repoRoot, f), join(scratch, f));
   }
-  for (const d of ["src", "examples", "spikes/secret-store", "spikes/hc-rpc"]) {
+  for (const d of [
+    "src",
+    "examples",
+    "spikes/secret-store",
+    "spikes/hc-rpc",
+    "assets/demo",
+  ]) {
     cpSync(join(repoRoot, d), join(scratch, d), { recursive: true });
   }
   // The hook runs the docs plain-word check first: it needs the contract test and the docs it reads.
