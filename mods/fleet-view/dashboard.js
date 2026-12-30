@@ -613,7 +613,7 @@ function tabs(t, G) {
       const on = S.filter === g;
       return h_flex().id(`mp-dk-c-${g ?? "all"}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
         .bg(on ? t.raised : clear).when(!on, (e) => e.hover((s) => s.bg(t.hover)))
-        .on_click((_e, cx) => { S.filter = on ? null : g; S.sel = -1; if (g === "done") S.doneOpen = true; cx.notify(); })
+        .on_click((_e, cx) => { S.filter = S.filter === g ? null : g; S.sel = -1; if (g === "done") S.doneOpen = true; cx.notify(); })
         .child(txt(T.text.sm, on ? t.foreground : t.muted).font_medium().child(label))
         .child(txt(T.text.xs, t.dim).child(String(n)));
     }));
@@ -993,11 +993,11 @@ function activityPanel(t, X, h) {
     .child(actChip(t, "mp-dk-act-all", "All projects", null, !V.sel, false, "Show every project, on the full scale", () => setAct(null)))
     .children(X.act.map((p, i) => {
       const on = V.sel === p.name;
-      return actChip(t, `mp-dk-act-l${i}`, p.name, p.color, on, Boolean(V.sel) && !on, on ? "Click again to show all projects" : `Show ${p.name} alone, on its own scale`, () => setAct(actToggle(V.sel, p.name)));
+      return actChip(t, `mp-dk-act-l${i}`, p.name, p.color, on, Boolean(V.sel) && !on, on ? "Click again to show all projects" : `Show ${p.name} alone, on its own scale`, () => setAct(actToggle(shared("mp.dashAct"), p.name)));
     }));
   return panel(t, "mp-dk-act")
     .child(chartHead(t, "Activity", `${fmtNum(V.total)} events · 30 days${V.sel ? ` · ${V.sel} only` : ""}`, legendRow))
-    .child(columnChart(t, "mp-dk-actc", cols, { h, max: V.max, onSeg: (_i, k) => setAct(actToggle(V.sel, V.shown[k]?.name)) }));
+    .child(columnChart(t, "mp-dk-actc", cols, { h, max: V.max, onSeg: (_i, k) => setAct(actToggle(shared("mp.dashAct"), V.shown[k]?.name)) }));
 }
 function tokensPanel(t, X, h) {
   const total = sum(X.claude) + sum(X.codex) + sum(X.other) + sum(X.gemini), agy = sum(X.agy);
