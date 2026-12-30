@@ -589,6 +589,27 @@ function sayTrace(): void {
   } catch {}
 }
 
+// --full <n>: a visit of the plan page counts from when the window holds that many live values.
+const FULL = Number(flag("full") ?? 0);
+// --blocks: after each trial off the plan page, macOS's own list of the window's memory blocks by size, in <out>/blocks-NN.txt.
+const BLOCKS = process.argv.includes("--blocks");
+let blocks = 0;
+async function sayBlocks(name: string): Promise<void> {
+  const p = Bun.spawn(["heap", "-s", String(win?.pid)], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 60_000,
+  });
+  const [text, err] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+  ]);
+  writeFileSync(
+    join(out, `blocks-${String(++blocks).padStart(2, "0")}-${name}.txt`),
+    text || err,
+  );
+}
+
 /** How many live values the window says it holds. */
 function valuesHeld(): number {
   try {
@@ -615,7 +636,8 @@ async function trial(name: string, seconds: number) {
   let coming = page === "plan";
   while (Date.now() < until && alive()) {
     if (coming) {
-      coming = valuesHeld() < plan.items.length && Date.now() - asked < 60_000;
+      const want = FULL || plan.items.length;
+      coming = valuesHeld() < want && Date.now() - asked < 90_000;
       if (!coming) note(`   the plan came in ${Date.now() - asked} ms`);
       until = Date.now() + seconds * 1000;
     }
@@ -642,6 +664,7 @@ async function trial(name: string, seconds: number) {
     `${name.padEnd(18)} least ${told ? mib(least) : "unknown"}, most ${told ? mib(most) : "unknown"}, at the end ${Number.isNaN(last) ? `unknown (${heap?.why()})` : mib(last)}${alive() ? "" : "; THE WINDOW ENDED"}`,
   );
   if (SHOTS) sayPage(name);
+  if (BLOCKS && page !== "plan") await sayBlocks(name);
   if (COUNT) sayCalls(seconds);
   if (!alive()) throw new Error(`the window ended in ${name}`);
 }
