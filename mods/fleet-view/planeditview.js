@@ -490,7 +490,8 @@ export function planRow(o, t, el, item, how = {}) {
     cx.notify();
   };
   // The open one has an outline, as an open Task's card has: the row under the mouse is shaded too.
-  el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
+  el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click);
+  if (U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id) el = el.opacity(0.45);
   const nav = rowNav(o, item, how);
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", nav.down);
 }

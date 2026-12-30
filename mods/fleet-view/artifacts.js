@@ -309,26 +309,32 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
     const mark = rowMark(o, t, x);
-    return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
-      .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
-      .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
+    // Only the calls that say something, and the small size of the words once, on the row (task P30.SS2.SH1.T11): 33 rows of 120
+    // calls were most of what a draw has.
+    const picked = A.pick[ns] === x.id, small = tight(o), counts = has && x.level !== "task";
+    let el = h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).text_size(T.text.xs);
+    if (picked) el = el.bg(t.selected ?? t.hover);
+    el = planRow(o, t, el.hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) });
+    if (lead) el = el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead));
+    el = el.child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
       .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
-        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
-      .child(rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title).when(x.level === "epic", (el) => el.text_size(T.text.base))
-        .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
-        .text_color(x.level === "item" ? t.muted : t.foreground))
-      .when(Boolean(mark), (el) => el.child(mark))
-      // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-      .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
-      // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !tight(o) && !part, (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`)))
-      .child(priorityChip(o, t, x))
-      // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
-      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!tight(o), (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!tight(o), (el) => el.child(stLabel)));
+        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).font_medium().text_color(color).child(label));
+    let title = rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title);
+    if (x.level === "epic") title = title.text_size(T.text.base);
+    if (x.level === "epic" || x.level === "feature") title = title.font_medium();
+    el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
+    if (mark) el = el.child(mark);
+    // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
+    // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
+    if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
+    if (counts) el = el.child(div().flex_none().w(52).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
+    // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
+    let st = h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().gap(T.sp.sm).items_center().text_color(stColor).tooltip(`Status: ${stLabel}`)
+      .child(div().size(T.dot).rounded_full().bg(stColor));
+    if (!small) st = st.w(92).child(stLabel);
+    return el.child(priorityChip(o, t, x)).child(st);
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
