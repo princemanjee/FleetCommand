@@ -5591,7 +5591,7 @@ export function reachMate(fm, o = {}) {
   const ix = turnIndex(), off = (m) => isAway(m, ix), mate = all.find((x) => !off(x.machine));
   if (mate) return { mate };
   const cut = all[0]?.machine ?? (machine && off(machine) ? machine : null);
-  if (cut) return { mate: null, why: `the ${who} is on ${cut}, and ${cut} is off or cannot be reached` };
+  if (cut) return { mate: null, why: `${cut} is off or cannot be reached, and the ${who} runs there` };
   const unread = !terminalsKnown() || !fleetAnswered();
   return { mate: null, unread, why: unread ? `this window could not find out where the ${who} runs` : machine ? `no ${who} runs on ${machine}` : `no ${who} runs on this machine or on any other it can reach` };
 }

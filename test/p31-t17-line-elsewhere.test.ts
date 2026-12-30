@@ -12,6 +12,7 @@ import {
 } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { walk } from "../src/screen-check-host.ts";
 import {
   keepModState,
   notifyCalls,
@@ -19,6 +20,7 @@ import {
   setExecHandler,
   setHcHandler,
   setMachinesList,
+  setRecordElements,
   setTerminalsList,
 } from "./herdr-mod-mock.ts";
 
@@ -178,6 +180,16 @@ const asked = (from: string) => ({
 const line = (text: string, who = "first-mate") =>
   lib.localChat(`fm:${who}`).find((l: Any) => l.text === text);
 const says = (l: Any) => String(lib.sentLineState(l)?.text);
+/** The words under the box. */
+const under = (c: Any) => {
+  setRecordElements(true);
+  try {
+    const el = c.teamHint(new Proxy({}, { get: () => "#888" }));
+    return JSON.stringify(walk(el).map((x) => (x as Any).__ops));
+  } finally {
+    setRecordElements(false);
+  }
+};
 
 describe("a line written on a machine where no First Mate runs", () => {
   for (const role of ["first-mate", "orchestrator"])
@@ -210,6 +222,7 @@ describe("a line written on a machine where no First Mate runs", () => {
     fleet();
     G.__fvStore.fleet = { val: null };
     const { c, cx, settle } = panel();
+    expect(under(c)).toContain("First Mate on alpha · typed into its terminal");
     c.sendFirstMate(cx, "found by the core");
     await settle();
     expect(typed.map((t) => t.to)).toEqual(["alpha/t7"]);
@@ -235,6 +248,7 @@ describe("a line written on a machine where no First Mate runs", () => {
       }
       expect(box()).toBe("and one I wrote");
       expect(c.awayNote()).toContain("marked as not delivered");
+      expect(under(c)).toContain("Not delivered if you send it now · alpha is");
 
       // The machine is back: neither is sent late.
       fleet({ role });

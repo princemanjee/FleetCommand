@@ -1114,12 +1114,13 @@ export class Chat {
     }
     // Talking to a First Mate: the line says which one gets it (task P8.SS1.SH1.T41: it said "→ team").
     if (this.fmTo) {
-      const now = liveFirstMate(this.fmTo);
-      const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine", who = this.fmTo.role === ORCHESTRATOR ? "Orchestrator" : "First Mate";
+      // As a line sent now would go (task P31.SS1.SH1.T17): to the machine that has one, kept here, or to nobody.
+      const { mate: now, why } = reachMate(this.fmTo), at = now?.machine ?? this.fmTo.machine;
+      const where = at ? `on ${at}` : "on this machine", who = this.fmTo.role === ORCHESTRATOR ? "Orchestrator" : "First Mate";
       // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
       seen("chatScreen", now ? screenContext() : "");
       return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
-        .child(now ? `→ ${who} ${where} · typed into its terminal with ${screenContext()}` : terminalsKnown() ? `No ${who} runs ${where} now · your line is kept and given to it when it is back` : `→ ${who} ${where}`);
+        .child(now ? `→ ${who} ${where} · typed into its terminal with ${screenContext()}` : !this.mateAway() ? `→ ${who} ${where}` : !at && mateComesBack(this.fmTo.role) ? `No ${who} runs ${where} now · your line is kept and given to it when it is back` : `Not delivered if you send it now · ${why}`);
     }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
