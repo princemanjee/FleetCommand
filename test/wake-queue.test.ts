@@ -89,7 +89,14 @@ function term(over: Partial<Terminal>): Terminal {
   } as Terminal;
 }
 
-function scripted(t: Terminal | undefined, failSend = false, text = "") {
+// What a real idle agent shows: its empty prompt.
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
+
+function scripted(
+  t: Terminal | undefined,
+  failSend = false,
+  text = IDLE_SCREEN,
+) {
   const sent: string[] = [];
   const guards: (string | undefined)[] = [];
   const client = {
@@ -249,7 +256,7 @@ describe("a First Mate whose turn has ended while background work runs (P30.SS1.
     name: string,
     wake: WakeEntry,
     t: Terminal,
-    text = "",
+    text = IDLE_SCREEN,
   ) {
     const paths = wakeQueuePaths(join(base, name));
     enqueueWake(paths, wake);

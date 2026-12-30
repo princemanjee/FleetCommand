@@ -32,6 +32,7 @@ import { loadCharter } from "./charter.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, spacedockNameOf } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { HeldError } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
@@ -626,10 +627,15 @@ export async function deliverStanding(
       await createTerminalOps(client).send(
         terminal.address,
         `Fleet wake: ${claimed.map((e) => ("question" in e ? e.line : changeLine(e.change, to))).join(" | ")}`,
-        terminal.status?.state === "idle" ? { if: "idle" } : {},
+        {
+          ...(terminal.status?.state === "idle" ? { if: "idle" as const } : {}),
+          guard: "program",
+        },
       );
     } catch (e) {
       releaseClaimed(paths, claimed);
+      // One that may not be typed to now keeps its wakes, and the others still get theirs.
+      if (e instanceof HeldError) continue;
       throw e;
     }
     finishClaimed(paths, claimed);

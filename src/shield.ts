@@ -835,11 +835,10 @@ export async function resumeShip(
     const ops = createTerminalOps(client);
     for (const [address, t] of targets) {
       try {
-        await ops.send(
-          address,
-          message,
-          agentState(t) === "blocked" ? { force: true } : {},
-        );
+        await ops.send(address, message, {
+          guard: "program",
+          force: agentState(t) === "blocked",
+        });
         resumedAgents.push(address);
       } catch (e) {
         warnings.push(

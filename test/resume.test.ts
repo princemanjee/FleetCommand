@@ -25,6 +25,7 @@ import {
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT } from "../src/dispatch.ts";
+import { AUTOMATIC_PREFIX } from "../src/herdr/held.ts";
 import { thisSector } from "../src/fleet-home.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
@@ -375,6 +376,43 @@ describe("fleetctl resume", () => {
       preflight: "missing",
       session: "new-session",
     });
+  });
+
+  test("a Commander whose last step was refused is not told to carry on (P30.SS2.SH5.T19)", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    const dir = join(
+      base,
+      ".claude",
+      "projects",
+      berth.replace(/[^A-Za-z0-9]/g, "-"),
+    );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "s.jsonl"),
+      JSON.stringify({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              is_error: true,
+              content:
+                "Permission for this action was denied by the Claude Code auto mode classifier.",
+            },
+          ],
+        },
+      }),
+    );
+    const c = core(berth);
+    const f = fakeLaunch(c);
+    await resumeTask(
+      c.client,
+      { task: TASK, repo },
+      { home: base, ledger: LEDGER, launch: f.launch, makeSession: () => "s2" },
+    );
+    expect(f.runs[0]?.opts.message).toStartWith(AUTOMATIC_PREFIX);
+    expect(f.runs[0]?.opts.message).toContain("That refusal stands");
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("handoff text the watcher kept goes into the fresh launch's message", async () => {
