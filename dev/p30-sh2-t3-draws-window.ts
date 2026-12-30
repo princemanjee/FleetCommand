@@ -15,6 +15,8 @@
 //           10 s and pictured once, as the window check does it. A picture that still says "Reading" fails, and what the
 //           Dashboard and its frame did is written to trace-<n>.json.
 //   --load  that many busy programs run meanwhile (at most as many as there are processors)
+//   --states <n>  (task P31.SS1.SH1.T5) after the pages, a stand-in agent changes its state <n> times with the Agents list open:
+//           how long until its row at the left is drawn with the new sign. One that takes over a second fails.
 // Exit 1 when a draw was cut off or a page was never drawn.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -57,6 +59,8 @@ const DWELL = Number(flag("dwell") ?? 2500);
 const CHARTS = Number(flag("charts") ?? 0);
 const LOAD = Math.min(availableParallelism(), Number(flag("load") ?? 0));
 const ENDS = process.argv.includes("--end");
+const STATES = Number(flag("states") ?? 0);
+const AGENT = "stand-in";
 const from = resolve(flag("mod") ?? join(root, "mods", "fleet-view"));
 const HERE = "pc64";
 const AWAY = "mac64";
@@ -240,6 +244,24 @@ function measured(dir: string): void {
       `else body = this.projectView(t, v, cx);\n    ${took('"view: body " + v.kind + (v.tab ? "/" + v.tab : "")')}\n`,
     ],
   ]);
+
+  // When the stand-in agent's row was first drawn with another sign (--states).
+  if (STATES) {
+    change("sidebar.js", [
+      [
+        "K(this).kbList = flat;",
+        `K(this).kbList = flat;
+    const dot5 = flat.find((x) => x.addr && x.label === "${AGENT}")?.right?.dot, dots5 = (globalThis.__dots ??= []);
+    if (dot5 && dots5.at(-1)?.[1] !== dot5) dots5.push([Date.now(), dot5]);`,
+      ],
+    ]);
+    change("views.js", [
+      [
+        "every: globalThis.__t3 ?? {},",
+        "every: globalThis.__t3 ?? {}, dots: globalThis.__dots ?? [],",
+      ],
+    ]);
+  }
 
   // The Overview's sections and the Projects page's cards, each by itself.
   change("views.js", [
@@ -604,6 +626,62 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     }
     await go("t3-scroll:0");
     await frames(400);
+  }
+  if (STATES) {
+    // A real process in the private core that says its state as a harness does (OSC 7501), each time its file has another word.
+    const file = join(tree, "state");
+    writeFileSync(file, "working");
+    const made = spawnSync(
+      hc,
+      [
+        "run",
+        "--bg",
+        "--json",
+        "--no-parent",
+        "--name",
+        "stand-in",
+        "--label",
+        "fleet.class=claude-code",
+        "--label",
+        "fleet.role=commander",
+        "--label",
+        "fleet.task=P22.SS1.SH1.T1",
+        "--label",
+        `fleet.spacedock=${DOCK}`,
+        "--",
+        process.execPath,
+        "-e",
+        `const fs = require("node:fs"); let was = ""; setInterval(() => { const s = fs.readFileSync(${JSON.stringify(file)}, "utf8"); if (s && s !== was) { was = s; process.stdout.write("\\x1b]7501;state=" + s + "\\x07"); } }, 20);`,
+      ],
+      { env, encoding: "utf8", windowsHide: true, timeout: 30_000 },
+    );
+    if (made.status !== 0)
+      throw new Error(`the stand-in agent: ${made.stdout}${made.stderr}`);
+    await go("click-agents");
+    await frames(5000);
+    await shot("states-before");
+    const changed: number[] = [];
+    for (let i = 0; i < STATES; i++) {
+      changed.push(Date.now());
+      writeFileSync(file, i % 2 ? "working" : "blocked");
+      await frames(2500);
+    }
+    await shot("states-after");
+    await frames(1500);
+    for (const w of wins) {
+      const dots =
+        (shared(w)["mp.drawCuts"] as { dots?: [number, string][] })?.dots ?? [];
+      const took = changed.map((at, i) => {
+        const next = changed[i + 1] ?? Number.POSITIVE_INFINITY;
+        const seen = dots.find(([t]) => t >= at && t < next);
+        return seen ? seen[0] - at : null;
+      });
+      const late = took.some((ms) => ms === null || ms > 1000);
+      if (late) failed++;
+      note(
+        `${late ? "FAIL" : "PASS"} window ${w.n}: an agent's row followed its state after ${took.map((ms) => (ms === null ? "never" : `${ms} ms`)).join(", ")}`,
+      );
+    }
   }
   await frames(1500); // the counts are said once a second
 

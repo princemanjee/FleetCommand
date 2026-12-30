@@ -779,6 +779,12 @@ export const UNDRAWN: [
     '"Add an agent" on the map',
     "The form for a new agent.",
   ],
+  [
+    "decisions",
+    "mp-dec-term-*",
+    '"Show its terminal" on a refused step decision',
+    "The agent's terminal opens where the step was refused.",
+  ],
 ];
 
 /** Calls of a button helper that draw a label, not a control. */

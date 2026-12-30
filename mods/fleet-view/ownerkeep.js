@@ -219,6 +219,10 @@ export const markOf = (id) => {
 export function waitingInputs(pred = () => true) {
   return [...S.states.values()].filter((s) => !s.superseded && (!s.delivered || (!s.kept && s.copyErr)) && pred(s.input)).sort((a, b) => a.input.at.localeCompare(b.input.at));
 }
+/** Inputs that were not delivered and are not tried any more, oldest first; `pred` picks some (task P31.SS1.SH1.T17). */
+export function refusedInputs(pred = () => true) {
+  return [...S.states.values()].filter((s) => s.superseded && !s.delivered && pred(s.input)).sort((a, b) => a.input.at.localeCompare(b.input.at));
+}
 
 /**
  * Task P30.SS1.SH1.T91: the owner's lines typed into a terminal from the chat of one of the spaces `wheres` (a Herdr space's
