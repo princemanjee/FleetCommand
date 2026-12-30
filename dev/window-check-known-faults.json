@@ -4,53 +4,5 @@
     "part": "reader",
     "text": "the text reader did not find one or two texts of a part in the picture, so cut text is not checked for those",
     "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "frame",
-    "part": "draws",
-    "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
-    "task": "P31.SS1.SH1.T5"
-  },
-  {
-    "page": "frame",
-    "part": "chat",
-    "text": "\"mp-cr-*P1.SS1.SH1.T1\" (An agent that ended, on the strip) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "frame",
-    "part": "chat",
-    "text": "\"mp-cs-*P1.SS1.SH1.T1\" (The conversation of an agent that ended) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "frame",
-    "part": "palette",
-    "text": "\"hvpl-drill-*\" (\"Actions\" on the marked line of the command list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T4"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-side",
-    "text": "\"lcars-ended-label\" (\"+ Ended\" at the left) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "frame",
-    "part": "sidebar",
-    "text": "\"mp-tr-p:*/agents/ended\" (\"Ended\" under a project) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P31.SS1.SH1.T3"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "\"mp-plan-comment-raw-*\" (\"Details\" of a comment) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P31.SS1.SH1.T3"
   }
 ]
