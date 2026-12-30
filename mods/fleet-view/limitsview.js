@@ -58,8 +58,21 @@ function askInputs(keys, cx) {
 }
 const val = (k) => { try { return String(S.inputs[k]?.value() ?? ""); } catch { return ""; } };
 const setVal = (k, v) => { TYPED[k] = String(v ?? ""); try { S.inputs[k]?.set_value(TYPED[k]); } catch {} };
-// A box shows the charter's value until the person types: when the charter's value changes (a change from here, or fleetctl) it is shown again.
-const seedBox = (k, v) => { const s = String(v ?? ""); if (S.seed[k] !== s && S.inputs[k]) { S.seed[k] = s; setVal(k, s); } };
+// A box shows the charter's value `v` and follows it when it changes (a change from here, or fleetctl), until the person
+// types: what is typed stays, whatever is read meanwhile (task P31.SS1.SH1.T25).
+const seedBox = (k, v) => {
+  const s = String(v ?? ""), was = S.seed[k];
+  if (was === s || !S.inputs[k]) return;
+  S.seed[k] = s;
+  if (was === undefined || val(k) === was) setVal(k, s);
+};
+// "Saved: claude-code is 60" stands while the charter says 60: once it was read so and then says another number, the line goes.
+S.saved ??= {};
+const checkSaved = (w, cap) => {
+  const x = S.saved[w];
+  if (x && cap === x.n) x.seen = true;
+  else if (x?.seen) { delete S.saved[w]; S.result[w] = null; }
+};
 
 // What runs now, by class: the local copy's agents, the count the status bar shows; the Director's dry run, which takes many
 // seconds, gives the counts per model and per machine.
@@ -141,8 +154,14 @@ const chip = (t, id, text, on, onClick, { color = null, tip = null } = {}) => h_
   .when(Boolean(tip), (e) => e.tooltip(tip))
   .on_click((_e, cx) => { onClick(cx); cx.notify(); })
   .child(div().text_size(T.text.sm).text_color(color ?? (on ? t.foreground : t.muted)).child(text));
-const box = (t, k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
-  .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div().h(T.h.input).w(w ?? 80));
+// The box takes the keyboard on a press; the middle pane around it (workspace.js, mp-view) takes it on every press that
+// reaches it, so the press ends here (task P31.SS1.SH1.T25: a click did nothing, no number could be typed).
+const box = (t, k, w) => {
+  if (!S.inputs[k]) return div().h(T.h.input).w(w ?? 80);
+  const sized = (e) => (w ? e.w(w).flex_none() : e.w_full().min_w(0));
+  return sized(h_flex()).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .child(sized(Input.new(S.inputs[k])).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground));
+};
 const label = (t, text, w = 150) => div().w(w).flex_none().text_size(T.text.sm).text_color(t.muted).child(text);
 const note = (t, text) => div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(text);
 const refusalBox = (t, id, lines) => v_flex().id(id).gap(T.sp.xs).p(T.sp.lg).rounded(T.r.ctrl).bg(`${BAD}18`).border_1().border_color(BAD)
@@ -172,7 +191,8 @@ export function machineLimitsCard(t, name, cx) {
   const dr = mdraft(name, m);
   if (dr.from !== JSON.stringify(m)) { dr.from = JSON.stringify(m); dr.d = M.draftOfMachine(m); } // the charter changed: show it
   const d = dr.d;
-  for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) { const k = `m:${name}:${f}`; seedBox(k, d[f]); }
+  const held = M.draftOfMachine(m);
+  for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) seedBox(`m:${name}:${f}`, held[f]);
   for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) if (S.inputs[`m:${name}:${f}`]) d[f] = val(`m:${name}:${f}`);
   const planned = S.run?.machines?.[m.name] ?? null, now = runningOn(m, name);
   const run = now ? { ...planned, ...now } : planned;
@@ -244,7 +264,7 @@ export function limitsView(ws, t, cx) {
   if (S.show) {
     const need = [...capKeys().map((c) => [`cap:${c.key}`, ""]), ["ov:value", "number"], ["ov:why", "Why (kept in the charter)"]];
     askInputs(need, cx);
-    for (const c of capKeys()) seedBox(`cap:${c.key}`, c.cap);
+    for (const c of capKeys()) { seedBox(`cap:${c.key}`, c.cap); checkSaved(`cap:${c.key}`, c.cap); }
   }
   if (S.err && !S.show) return card(t, "mp-lim-err").child(div().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the agent limits: ${S.err}`));
   if (!S.show) return card(t, "mp-lim-wait").child(div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 5)));
@@ -326,7 +346,11 @@ async function setCap(key, cx) {
   const w = `cap:${key}`;
   const n = M.wholeOf(raw);
   if (n === null) { S.refusal[w] = [`The cap is a whole number, 0 or more, not "${raw}"`]; S.result[w] = null; cx?.notify(); return; }
-  await change(w, M.capCall(key, n), `Saved: ${key} is ${n}. fleetctl director show now says the same.`, cx);
+  if (!S.saving) delete S.saved[w];
+  if (!await change(w, M.capCall(key, n), `Saved: ${key} is ${n}. fleetctl director show now says the same.`, cx)) return;
+  S.saved[w] = { n, seen: false };
+  if (val(w).trim() === raw) setVal(w, n); // "030" is 30, so the box follows the charter again
+  cx?.notify();
 }
 
 async function addOverride(cx) {
