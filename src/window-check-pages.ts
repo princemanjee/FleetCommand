@@ -648,6 +648,8 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
       REPORTS.filter((r) => r.actor === `cmd-${id}`).length +
       COMMANDERS.filter((c) => c === name).length;
   }
+  // The owner's one comment on the first bug's card.
+  out["made:comments:P2.SS1.SH1.T1"] = 1;
   return out;
 }
 
@@ -1251,7 +1253,12 @@ const LINES: Record<string, string[][]> = {
     ["Review", "{status:review}"],
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
-    ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
+    // The first bug's card holds the owner's one comment (the unsent one, dev/window-check.ts).
+    ...BUG_TASKS.map(([id, title], i) => [
+      title,
+      `#{ref:${id}}`,
+      ...(i === 0 ? ["*", "Delegate", `Comments ({made:comments:${id}})`] : []),
+    ]),
   ],
   "project-tasks": [
     // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
