@@ -3081,7 +3081,7 @@ export function fleetShips(projects) {
       why: "its machine has sent no newer sign, so it is not counted", works: false })),
     ...crew.rest.map(({ p, a }) => {
       const s = ship(p, a, liveAgent(p, a.name));
-      return { ...s, works: false, ...(s.state === "stopped" && !a.starting ? { state: "gone", why: "it ended; no terminal" } : {}) };
+      return { ...s, works: false, ...(s.word === "asleep" ? { word: "ended" } : {}), ...(s.state === "stopped" && !a.starting ? { state: "gone", why: "it ended; no terminal" } : {}) };
     }),
   ];
 }
