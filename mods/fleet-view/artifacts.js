@@ -404,6 +404,21 @@ export function mapSum(x, ts) {
   const state = x.status === "done" ? "done" : a ? "attack" : b ? "blocked" : d ? "part" : "idle";
   return { n: ts.length, d, a, b, state };
 }
+/**
+ * How much of its size each ring {tx, ty, w, h} may keep (at most 1) so that no two boxes overlap: for two of them, their
+ * middles' distance over half their sizes added, along the way where they are farther apart. A pixel is left for rounding.
+ */
+function ringRooms(rings) {
+  const room = rings.map(() => 1);
+  for (let i = 0; i < rings.length; i++)
+    for (let j = i + 1; j < rings.length; j++) {
+      const a = rings[i], b = rings[j];
+      const k = Math.max((Math.abs(a.tx - b.tx) - 2) / ((a.w + b.w) / 2), (Math.abs(a.ty - b.ty) - 2) / ((a.h + b.h) / 2), 0);
+      if (k < room[i]) room[i] = k;
+      if (k < room[j]) room[j] = k;
+    }
+  return room;
+}
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
@@ -449,6 +464,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   // kept, and it is two elements. 1,158 of them built anew took 48 ms of each draw, and the Map was cut off (task P30.SS1.SH1.T101).
   const spots = spotsOf(o.view, `${ns}\0${W}\0${LEVELS.map(name).join("\0")}`);
   let later = false; // the row being drawn waits for the full draw: without its done Tasks' pictures
+  const blockedRings = [];
   // The sky begins about SKY_TOP down the page, below what the page has over it; an open item's panel over it makes that unknown,
   // and then all is drawn. A row far from the part on screen is not drawn at all: the sky keeps its height, and with 189 Tasks
   // blocked, each of three pictures, the Map took 52 ms and was cut off (task P30.SS2.SH2.T3).
@@ -470,13 +486,16 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       return;
     }
     const [tx, ty] = where();
-    if (off(ty)) return;
     const n = (kids.get(x.id) ?? []).length;
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
+    // A ring's place is kept now and it is made at the end, when its neighbours are known (one off screen is a neighbour too).
+    const ring = isBlk ? { tx, ty, w: w + 18, h: h + 16, slot: -1 } : null;
+    if (ring) blockedRings.push(ring);
+    if (off(ty)) return;
     const stl = isHot ? "Under attack" : isBlk ? "Blocked" : (STATE[x.status] ?? STATE.backlog)[0];
-    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
+    if (ring) ring.slot = els.push(null) - 1; // under the ship
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
       .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}`)
@@ -545,6 +564,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
         .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 39, 230, 36));
     });
+  });
+
+  // Rings of Tasks that stand close are drawn smaller, so no two lie over each other (task P30.SS2.SH3.T5).
+  const rooms = ringRooms(blockedRings);
+  blockedRings.forEach((r, i) => {
+    if (r.slot < 0) return;
+    els[r.slot] = at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })),
+      r.tx, r.ty, Math.floor(r.w * rooms[i]), Math.floor(r.h * rooms[i]));
   });
 
   // Items firstmate holds for the owner's call that are not in this plan (its work queue): drawn as

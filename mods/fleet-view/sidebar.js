@@ -761,10 +761,10 @@ export class Sidebar {
       const key = keyOf(a.cmd);
       const alert = a.id === "decisions" ? decColor : null;
       const lost = a.id === "decisions" && dec.unsynced ? `\nWarning: ${dec.unsynced} answer${dec.unsynced === 1 ? "" : "s"} not on origin` : "";
-      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}${lost}`;
+      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : dec.idle ? ", no work is stopped" : ", work continues"}` : ""}${lost}`;
       return h_flex().id(`mp-act-${a.id}`).relative().flex_none().w(RAIL).h(CELL).items_center().justify_center().cursor_pointer().tooltip(tip)
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
-        .on_click((_e, cx) => this.activate(a, cx))
+        .on_click((_e, cx) => this.activate(a, cx, active))
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
         .child(h_flex().size(a.img || a.div ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
@@ -784,9 +784,10 @@ export class Sidebar {
   }
 
   // Mode switch. The lit mode's icon again: show / hide the explorer (remembered for the mode).
-  activate(a, cx) {
+  // `lit`: whether the icon was drawn as this mode's: only then the press means "Again", which folds the list (task P30.SS2.SH1.T11).
+  activate(a, cx, lit = true) {
     if (a.id === "settings") { run("app.settings", {}); return; }
-    if (modeOf(view()) === a.id && MODES[a.id]?.section) { userToggleLeft(cx); return; }
+    if (lit && modeOf(view()) === a.id && MODES[a.id]?.section) { userToggleLeft(cx); return; }
     openMode(a.id);
   }
 

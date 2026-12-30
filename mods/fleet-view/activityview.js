@@ -42,13 +42,22 @@ export const stepsOf = (slug, a) => {
   const lists = namesOfAgent(a).map((n) => actItems(slug, n)).filter((l) => l.length);
   return lists.length > 1 ? lists.flat().sort((x, y) => y.t - x.t) : lists[0] ?? [];
 };
+// The Dashboard and the Map ask for every row at every draw, so the answer is kept (task P30.SS2.SH1.T14) until the
+// agent has a new record, or its newest session or its logs name another model: all told without walking its steps.
+const MODELS = new Map(); // slug and names -> { key, sid, newest, model }
 /** The model an agent's sessions ran: the newest session's, else the one most used; "" when no log names one. */
 export function sessionModel(slug, a) {
-  const s = stepsOf(slug, a).find((x) => x.s && x.s !== "hp");
-  const newest = s && actSession(slug, s.s)?.model;
-  if (newest) return newest;
+  const names = namesOfAgent(a);
+  const who = `${slug}\n${names.join("\n")}`;
+  const key = names.map((n) => { const l = actItems(slug, n); return `${l.length}:${l[0]?.t ?? ""}:${Object.keys(actTokens(slug, n).models).join()}`; }).join("|");
+  const kept = MODELS.get(who);
+  if (kept?.key === key && (kept.sid && actSession(slug, kept.sid)?.model) === kept.newest) return kept.model;
+  const sid = stepsOf(slug, a).find((x) => x.s && x.s !== "hp")?.s;
+  const newest = sid && actSession(slug, sid)?.model;
   const sum = (v) => v[0] + v[1] + v[2] + v[3];
-  return namesOfAgent(a).flatMap((n) => Object.entries(actTokens(slug, n).models)).sort((x, y) => sum(y[1]) - sum(x[1]))[0]?.[0] ?? "";
+  const model = newest || (names.flatMap((n) => Object.entries(actTokens(slug, n).models)).sort((x, y) => sum(y[1]) - sum(x[1]))[0]?.[0] ?? "");
+  MODELS.set(who, { key, sid, newest, model });
+  return model;
 }
 /** An agent's harness and model chips (ticket D2): what its terminal records, else what its sessions ran, never "default". */
 export function shownTags(slug, a, live, narrow = false) {
