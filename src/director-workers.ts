@@ -46,11 +46,10 @@ export function workerOps(connect?: ConnectOptions): {
           !(state === "working" && (await turnEnded(c, terminal)))
         )
           return false;
-        await createTerminalOps(c).send(
-          terminal.address,
-          line,
-          terminal.status?.state === "idle" ? { if: "idle" } : {},
-        );
+        await createTerminalOps(c).send(terminal.address, line, {
+          ...(terminal.status?.state === "idle" ? { if: "idle" as const } : {}),
+          guard: "program",
+        });
         return true;
       }),
   };

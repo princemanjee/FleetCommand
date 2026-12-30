@@ -160,6 +160,9 @@ function core(terminals: Terminal[]) {
   const client = {
     call: async (method: string, params: Record<string, unknown>) => {
       if (method === "terminal.list") return { terminals, machines: [] };
+      // What a real idle agent shows: its empty prompt.
+      if (method === "terminal.read")
+        return { text: "──────────────────────\n❯ \n──────────────────────" };
       if (method === "terminal.send") {
         sent.push(params as { terminal: string; text: string });
         return {};
@@ -361,6 +364,26 @@ describe("delivery to an orchestrator", () => {
     // Its shell may not start an agent: it is told whom to ask.
     expect(text).toContain("fleetctl admiral send P1");
   });
+
+  for (const held of ["t1", "t2"])
+    test(`one that must not be typed to (${held}) does not keep the others from theirs (P30.SS2.SH5.T19)`, async () => {
+      const f = setup();
+      f.set(plan("doing", "doing"));
+      const both = [f.admiral(), f.commodore()];
+      await f.pass(both);
+      const { client, sent } = core(both);
+      const call = client.call.bind(client);
+      const guarded = {
+        call: ((method: string, params: { terminal?: string }) =>
+          method === "terminal.read" && params.terminal === held
+            ? Promise.resolve({ text: "" })
+            : call(method as never, params as never)) as never,
+      };
+      await deliverStanding(guarded, f.fleetHome);
+      expect(sent.map((s) => s.terminal)).toEqual([
+        held === "t1" ? "t2" : "t1",
+      ]);
+    });
 
   test("one that ended before it was told: the next level up gets it, at the end the First Mate", async () => {
     const f = setup();

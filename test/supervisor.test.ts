@@ -177,6 +177,9 @@ function makeTerminal(over: Partial<Terminal> & { address: string }): Terminal {
   } as Terminal;
 }
 
+/** What a real idle agent shows: its empty prompt. */
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
+
 function scriptedCore(
   terminals: Terminal[],
   screens: Record<string, string> = {},
@@ -198,7 +201,7 @@ function scriptedCore(
         return {
           complete: true,
           how: "screen",
-          text: screens[params.terminal] ?? "",
+          text: screens[params.terminal] ?? IDLE_SCREEN,
         };
       if (method === "terminal.send") {
         sent.push({
