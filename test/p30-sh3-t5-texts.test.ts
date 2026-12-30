@@ -530,6 +530,79 @@ describe("the check, reading a whole row in two boxes", () => {
   });
 });
 
+describe("the header, after its height was changed", () => {
+  /** A header on a set clock, drawn again each time it asks to be, as render does: by asking for its height. */
+  async function onAClock(takes: boolean) {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const bar = await import("../mods/fleet-view/toolbar.js");
+    const layoutOf = (px: number) =>
+      mock.setLayoutTree({ root: { id: "mp-header", size: { px } } });
+    layoutOf(40);
+    const real = Date.now;
+    let now = real();
+    Date.now = () => now;
+    const header = Object.create(bar.Header.prototype);
+    const timers: { at: number; run: (cx: Any) => void }[] = [];
+    const draws: number[] = [];
+    let px = 76;
+    const start = now;
+    const cx: Any = {
+      timer: {
+        after: (ms: number, run: (cx: Any) => void) =>
+          timers.push({ at: now + ms, run }),
+      },
+      notify: () => {
+        draws.push(now - start);
+        header.fit(cx, px);
+      },
+    };
+    /** Ask for `want`, then let every timer run. */
+    const ask = (want: number) => {
+      px = want;
+      now += 5000;
+      header.fit(cx, px);
+      for (let i = 0; timers.length > 0 && i < 50; i++) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers.shift() as (typeof timers)[number];
+        now = Math.max(now, next.at);
+        next.run(cx);
+        if (takes) layoutOf(px);
+      }
+      return { draws: draws.splice(0).length, waiting: timers.length };
+    };
+    const end = () => {
+      Date.now = real;
+      mock.setLayoutTree({});
+    };
+    return { ask, end, layoutOf, draws, start, at: () => now };
+  }
+
+  it("is drawn once more about a second after each change", async () => {
+    const c = await onAClock(true);
+    try {
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      expect(c.ask(76)).toEqual({ draws: 0, waiting: 0 });
+      expect(c.ask(40)).toEqual({ draws: 1, waiting: 0 });
+      // The layout went back to its file's height (another look was chosen): that is a change too.
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      c.layoutOf(40);
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+    } finally {
+      c.end();
+    }
+  });
+
+  it("is not drawn again and again where the height is never taken", async () => {
+    const c = await onAClock(false);
+    try {
+      expect(c.ask(76)).toEqual({ draws: 1, waiting: 0 });
+      expect(c.ask(76)).toEqual({ draws: 0, waiting: 0 });
+    } finally {
+      c.end();
+    }
+  });
+});
+
 describe("Activity, when it could not be read", () => {
   let was: Any;
   afterEach(() => {

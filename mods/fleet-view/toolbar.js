@@ -354,6 +354,8 @@ const KHs = (o) => { let s = KH.get(o); if (!s) KH.set(o, (s = {})); return s; }
 // Header block height (layouts/fleet-view.json "mp-header"): the breadcrumb row alone.
 export const HEADER_SINGLE = 40;
 export const HEADER_DOUBLE = 76;
+// How long after a change of its height the header is drawn once more.
+const HEADER_REDRAW_MS = 1000;
 // Below this width (app units) the controls go on a second row of the header.
 export const HEADER_NARROW = 820;
 // Names that were cut while room stood beside them (task P30.SS2.SH4.T5, review point 6).
@@ -446,9 +448,14 @@ export class Header {
     // The layout may not report the block's height; then the last height asked for (the layout file's 40 at first)
     // stands for it, so going to two rows and back still resizes it.
     const cur = layoutPxOf("mp-header") ?? this.sentPx ?? HEADER_SINGLE;
-    if (Math.abs(cur - px) < 1) return;
+    if (Math.abs(cur - px) < 1) { this.redrawPx = null; return; }
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
+    // The window took the new height after 0.8 s and drew the header no more, so two rows stood in the height of one
+    // (task P30.SS2.SH3.T5). One draw more, once for each change: a height that is never taken asks for no second.
+    if (this.redrawPx === px) return;
+    this.redrawPx = px;
+    cx.timer.after(HEADER_REDRAW_MS, (cx) => cx.notify());
   }
 
   // The window told the header's size: kept once it has settled (HEADER_SETTLE_MS).
