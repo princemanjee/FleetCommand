@@ -6462,6 +6462,7 @@ export function topologyWithCrew(fleets) {
 export function crewBrief() {
   try {
     const c = crewNow();
+    agentsKnown(); // whatever page is open: the last counts are at hand when the store goes
     // When each terminal was seen last: since when an agent that ends from now on is stopped.
     const now = Date.now(), here = hereKeysNow();
     const on = new Set(), lost = new Set(c.away.filter((m) => !m.old).map((m) => machKey(m.machine, here)));
@@ -6491,23 +6492,35 @@ export function runningAgents(projects, live = liveAgent) {
  * The same while the store does not answer (task P30.SS2.SH1.T11): an agent only the store tells of was dropped from the count a
  * minute after the store went, "0 of 0 running" under a banner that said the last values stand. Those counted last and not heard
  * of since stay, and `at` is when they were; null when every one is known now. So too for the moment after the store is back,
- * until the machines have said something new.
+ * until the machines have said something new. `kept`: the rows of those that stay, as the crew had them, the sleeping ones too
+ * (word "asleep"; they are not among the running): every figure and list that names what the agents do adds them, or the card
+ * said "26 working" over "0 waiting for orders" and a list of none.
  */
 export function agentsKnown(projects) {
-  const c = crewNow(projects), now = Date.now(), out = { running: c.running.length, working: c.working.length, at: null };
-  const keyOf = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name, r.a);
+  const c = crewNow(projects), now = Date.now(), out = { running: c.running.length, working: c.working.length, at: null, kept: [] };
   const back = LIVE.backAt != null && now >= LIVE.backAt && now - LIVE.backAt < 2 * SIGN_MS;
   if (demo() || !liveJoined() || (!liveDown() && !back)) {
-    HEARD.at = now;
-    HEARD.by = new Map(c.running.map((r) => [keyOf(r), r.word === "working"]));
+    noteHeard(c);
     return out;
   }
   // One of a machine not heard from may stand in no list at all: what the store held of it says "ended" then (livepages.js pageValues).
-  const on = new Set(c.running.map(keyOf)), unheard = new Set(c.away.flatMap((m) => m.rows.map((r) => r.key))), gone = new Set(c.away.filter((m) => !m.old).map((m) => machKey(m.machine, hereKeysNow())));
-  for (const [k, works] of HEARD.by) if (!on.has(k) && (unheard.has(k) || gone.has(k.split("\0")[0]))) { out.running++; if (works) out.working++; out.at = HEARD.at; }
+  const on = new Set([...c.running, ...c.asleep].map(heardKey)), unheard = new Set(c.away.flatMap((m) => m.rows.map((r) => r.key))), gone = new Set(c.away.filter((m) => !m.old).map((m) => machKey(m.machine, hereKeysNow())));
+  for (const [k, r] of HEARD.by) if (!on.has(k) && (unheard.has(k) || gone.has(k.split("\0")[0]))) {
+    out.kept.push(r); out.at = HEARD.at;
+    if (r.word !== "asleep") out.running++;
+    if (r.word === "working") out.working++;
+  }
   return out;
 }
-const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map() });
+const heardKey = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name ?? r.a?.name, r.a);
+/** Keeps the crew `c` as the last one counted, while the store answers: one crew, the newest. */
+function noteHeard(c) {
+  HEARD.at = Date.now();
+  if (HEARD.crew === c) return;
+  HEARD.crew = c;
+  HEARD.by = new Map([...c.running, ...c.asleep.map((r) => ({ ...r, name: r.a?.name, word: "asleep" }))].map((r) => [heardKey(r), r]));
+}
+const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map(), crew: null });
 /** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
 /** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
 export function liveDirector(projects = liveProjectsNow()) {

@@ -487,12 +487,15 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
     }
   }
   // Task P30.SS1.SH1.T63: the agents working are the crew's: the rows here are the number every other place shows.
-  for (const r of crewNow(P).working) {
-    const { p, a } = r, live = crewLive(r);
+  // With the store away the ones counted last stay among them, each with its time (lib.agentsKnown).
+  const known = agentsKnown(P), kept = new Set(known.kept);
+  for (const r of [...crewNow(P).working, ...known.kept.filter((x) => x.word === "working")]) {
+    const p = bySlug.get(r.p?.slug) ?? r.p, { a } = r, live = crewLive(r);
     const task = p.loose ? null : currentTask(p, a.name) ?? arr(p.tasks).find((x) => r.task && String(x.id) === r.task) ?? null;
     const now = actCurrent(p.slug, a.name);
     const doing = now && !now.done ? now.text : null;
     const parts = [doing, task ? `#${task.id} ${task.title}` : r.task ? `#${r.task}` : null].filter(Boolean);
+    if (kept.has(r)) parts.push(asOfText(known.at));
     working.push({ key: `a:${p.slug}:${r.name}`, dot: OK, name: r.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
       text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: r.listed ? openAgent(p, a.name) : jump(p, a.name, live) });
   }
@@ -947,8 +950,11 @@ export const wasteSaid = (w) => (w.tone === "wait" && noReport("waste") ? { valu
  * shipCounts had it among them (task P30.SS2.SH1.T11).
  */
 export function agentsSub(projects, RA = runningAgents(projects)) {
-  const c = shipCounts(projects);
-  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${crewNow().asleep.length} asleep${c.unheard && !RA.at ? ` · ${c.unheard} not counted` : ""}`;
+  const c = { ...shipCounts(projects) };
+  let asleep = crewNow().asleep.length;
+  // Those counted last and not heard of since the store went (lib.agentsKnown), each by what it did.
+  for (const r of RA.kept ?? []) { if (r.word === "asleep") asleep++; else { const k = r.word === "finished" ? "review" : r.word; c[k] = (c[k] ?? 0) + 1; } }
+  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${asleep} asleep${c.unheard && !RA.at ? ` · ${c.unheard} not counted` : ""}`;
 }
 function tileList(t, G, X, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
