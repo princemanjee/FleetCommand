@@ -51,7 +51,7 @@ export function serviceRows(json, thisHost = null) {
     } : null,
     locked: typeof s.locked === "string" && s.locked ? s.locked : null,
     state: ["up", "down", "planned", "unknown"].includes(s.state) ? s.state : "unknown",
-    saw: String(s.saw ?? ""),
+    saw: me ? String(s.saw ?? "").replace(/\bno check from macos yet\b/gi, `no check from ${me} yet`) : String(s.saw ?? ""),
     keeper: typeof s.keeper === "string" ? s.keeper : null,
   }));
 }
@@ -120,11 +120,14 @@ export function setArgs(choice, draft) {
     ...(draft.backup !== (choice.backup ?? null) ? ["--backup", draft.backup ?? "none"] : [])];
 }
 /** The "Can also run on" cell: the machines that can, or that none can now; "" until the machines have answered. */
-export function alsoOn(choice) {
+export function alsoOn(choice, machines = []) {
   if (!choice) return "";
   if (choice.primary === "every") return "every machine";
   const can = arr(choice.choices).filter((m) => m.ok && m.machine !== choice.primary).map((m) => m.machine);
-  return can.length ? can.join(", ") : arr(choice.choices).some((m) => m.machine !== choice.primary) ? "no other now" : "there is no other machine";
+  if (can.length) return can.join(", ");
+  if (arr(choice.choices).some((m) => m.machine !== choice.primary)) return "no other now";
+  const hasOther = arr(machines).filter((m) => !m?.all && !m?.hosted && !m?.via).length > 1;
+  return hasOther ? "no other now" : "there is no other machine";
 }
 /** What moves with a service, or "": the parts of a group, or two sites that one container serves. */
 export function movesWith(choice) {
@@ -364,7 +367,7 @@ function tableRow(t, row, cx) {
         .children(why.map((w, i) => lockLine(t, `mp-sv-r-${row.name}-${i}`, w, Boolean(row.locked)))))
       .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
       .child(hostCell(t, `mp-sv-b-${row.name}`, row.host === "every" ? "—" : row.backup ?? "none", Boolean(row.backup)))
-      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice) || (CH.err ? "not known" : "asking…")))
+      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice, fleetChoicesNow()) || (CH.err ? "not known" : "asking…")))
       .child(h_flex().w(COL.action).flex_none().when(row.host !== "every" && !open, (e) => e.child(button(t, `mp-sv-a-${row.name}`, "Change", (_e, cx2) => openEdit(row.name, cx2 ?? cx), { small: true })))))
     .when(open, (e) => e.child(editPanel(t, row, cx)));
 }

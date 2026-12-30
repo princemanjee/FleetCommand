@@ -315,6 +315,21 @@ describe("what is picked", () => {
     expect(sv.whyNoOther(choice)).toEqual([]);
     expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
   });
+  it("never says there is no other machine when the fleet has another machine", () => {
+    const solo = {
+      name: "web",
+      primary: "sample-mac",
+      choices: [{ machine: "sample-mac", ok: true, why: "" }],
+    };
+    const two = [
+      { value: "local", label: "sample-mac", local: true, all: false },
+      { value: "sample-pc", label: "sample-pc", local: false, all: false },
+      { value: "all", label: "All fleets", local: false, all: true },
+    ];
+    expect(sv.alsoOn(solo, two)).toBe("no other now");
+    expect(sv.alsoOn(solo, [two[0], two[2]])).toBe("there is no other machine");
+    expect(sv.alsoOn(solo)).toBe("there is no other machine");
+  });
   it("shows who is in charge and why, two-machine notice, and one machine name everywhere", () => {
     expect(sv.canonicalHost("macos", "mac-studio")).toBe("mac-studio");
     expect(sv.canonicalHost("rog", "mac-studio")).toBe("rog");
@@ -371,5 +386,65 @@ describe("what is picked", () => {
         },
       }),
     ).toContain("a takeover needs a third machine");
+  });
+  it("names this machine instead of raw macos in no-check text", () => {
+    const withName = sv.serviceRows(
+      {
+        this_host: "sample-mac",
+        services: [
+          {
+            name: "omniroute",
+            what: "router",
+            host: "macos",
+            backup: null,
+            state: "unknown",
+            saw: "no check from macos yet",
+          },
+          {
+            name: "ok-svc",
+            what: "ok",
+            host: "macos",
+            backup: null,
+            state: "up",
+            saw: "answering",
+          },
+        ],
+      },
+      null,
+    );
+    expect(withName[0].host).toBe("sample-mac");
+    expect(withName[0].saw).toBe("no check from sample-mac yet");
+    expect(withName[1].saw).toBe("answering");
+    const withArg = sv.serviceRows(
+      {
+        this_host: "macos",
+        services: [
+          {
+            name: "omniroute",
+            what: "router",
+            host: "macos",
+            backup: null,
+            state: "unknown",
+            saw: "no check from macos yet",
+          },
+        ],
+      },
+      "sample-mac",
+    );
+    expect(withArg[0].saw).toBe("no check from sample-mac yet");
+    const unknown = sv.serviceRows({
+      this_host: "macos",
+      services: [
+        {
+          name: "omniroute",
+          what: "router",
+          host: "macos",
+          backup: null,
+          state: "unknown",
+          saw: "no check from macos yet",
+        },
+      ],
+    });
+    expect(unknown[0].saw).toBe("no check from macos yet");
   });
 });
