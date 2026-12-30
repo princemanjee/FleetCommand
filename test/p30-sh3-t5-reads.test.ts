@@ -78,6 +78,52 @@ describe("Limits", () => {
   });
 });
 
+describe("Projects", () => {
+  const counts = {
+    total: 0,
+    admiral: 0,
+    asks: 0,
+    working: 0,
+    waiting: 0,
+    idle: 0,
+    unread: 0,
+  };
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const v = await import("../mods/fleet-view/projectsview.js");
+    return having(
+      (globalThis as Any).__fvProjectsPage,
+      { at: Date.now(), busy: Date.now(), errors: [], counts, ...state },
+      () => ({
+        text: said(() =>
+          v.projectsView({}, t, { spawn() {}, timer: { after() {} } }),
+        ),
+        header: v.projectsHeader(),
+      }),
+    );
+  };
+
+  it("before its read counts nothing and says no 'none'", async () => {
+    const before = await page({ rows: null, counts: null });
+    expect(before.text).not.toContain("No projects");
+    expect(before.header).not.toBe("No projects");
+  });
+
+  it("after a failed read gives no nought and no 'none'", async () => {
+    const failed = await page({ rows: [], errors: ["The Mac did not answer"] });
+    expect(failed.text).not.toContain("No projects registered");
+    expect(failed.text.split(" | ")).not.toContain("0");
+    expect(failed.text).toContain("is not known");
+    expect(failed.header).not.toBe("No projects");
+  });
+
+  it("after a good empty read says there is none", async () => {
+    const good = await page({ rows: [] });
+    expect(good.text).toContain("No projects registered");
+    expect(good.header).toBe("No projects");
+  });
+});
+
 describe("Spend", () => {
   const none = { total: { requests: 0, cost_usd: 0 } };
   const empty = { ...none, week: none, month: none };
