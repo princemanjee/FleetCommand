@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseCharter } from "../src/charter.ts";
+import { machineStates, planStarts } from "../src/director.ts";
 import { allText } from "../src/screen-check-host.ts";
 import {
   type RecordedElement,
@@ -272,6 +274,53 @@ describe("the activity bar's tooltip", () => {
 
   it("an unfinished Task's: work is stopped", () => {
     expect(tip("doing")).toContain("work is stopped");
+  });
+});
+
+describe("the machine limits: this machine under the charter's other name for it", () => {
+  const charter = parseCharter(`schema_version = 1
+
+[director]
+start = true
+classes = ["claude-code"]
+
+[director.caps]
+claude-code = 15
+
+[[director.machines]]
+name = "mac"
+
+[[director.machines]]
+name = "rog"
+`).director as NonNullable<ReturnType<typeof parseCharter>["director"]>;
+  // The Director calls a Mac "macos"; the core lists only the other machines.
+  const states = machineStates(charter, [], new Map(), "macos", new Map());
+
+  it("is not said to be missing from the machine list, and one that is missing still is", () => {
+    expect(states[0]?.unavailable).toBe(
+      'is named "mac" in the charter and "macos" to the Director, so it gets nothing new',
+    );
+    expect(states[1]?.unavailable).toBe("is not in herdr-core's machine list");
+  });
+
+  it("starts stay as they were: nothing starts on either", () => {
+    const { starts, skips } = planStarts({
+      def: charter,
+      machines: states,
+      classTotals: {},
+      tasks: [
+        {
+          spacedock: "s",
+          root: "/r",
+          id: "T1",
+          title: "t",
+          priority: "normal",
+        },
+      ],
+      login: () => ({ signedIn: true, detail: "", at: "" }),
+    });
+    expect(starts).toEqual([]);
+    expect(skips).toHaveLength(1);
   });
 });
 
