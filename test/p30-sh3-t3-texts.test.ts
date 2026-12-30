@@ -130,6 +130,20 @@ describe("the Dashboard cuts no words", () => {
     expect(name?.ops.map(([op]) => op)).toContain("flex_none");
   });
 
+  it("a card of the board shows its whole title, on as many lines as it takes", () => {
+    const title =
+      "Grill, spec and tickets: Show the delivery date on the order page";
+    const drawn = draw(() =>
+      dash.boardCard(t, {
+        x: { id: "P1.SS1.SH1.T1", title, status: "todo", priority: "normal" },
+        p: { slug: "local:sample-shop", name: "sample-shop", agents: [] },
+      }),
+    );
+    whole(drawn, title);
+    const ops = drawn.find(([s]) => s === title)?.[1].ops.map(([op]) => op);
+    expect(ops).toContain("whitespace_normal");
+  });
+
   it("a row's agent name, project and line are whole", () => {
     const text = "The staging certificate ends on Friday. May I renew it?";
     const drawn = draw(() =>
