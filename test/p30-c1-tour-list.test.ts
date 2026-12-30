@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { forgetLive } from "./fake-live-store.ts";
 import {
+  resetReadTextFileHandler,
   setExecHandler,
   setReadTextFileHandler,
   sharedStore,
@@ -52,6 +53,9 @@ afterAll(() => {
   for (const w of [...g.__fvCopyWatch])
     if (!watching.has(w)) g.__fvCopyWatch.delete(w);
   forgetLive(lib, sharedStore);
+  // The mock's file reader and program runner are shared too: put back what it starts with.
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
 });
 
 /** A screen's cx whose sleeps last as long as they say. */
