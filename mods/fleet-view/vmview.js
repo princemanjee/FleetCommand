@@ -188,14 +188,14 @@ export function machineScope(allProjects, m) {
 
 export function vmView(ws, t, v, cx) {
   const m = machinesNow(ws.machines).find((x) => x.name === v.name); // as it is now (task P30.SS1.SH1.T37)
-  if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
+  // No nought and no "none" or "does not exist" before the page's read, or after one that failed (task P30.SS2.SH3.T5).
+  const read = sharedRead() && (!ws.key || ws.loadedKey === ws.key(v));
+  if (!m) return card(t, "mp-vm-missing").child(empty(t, read ? `Machine ${v.name} does not exist.` : "The machines are not read yet."));
   const st = m.unheard ? undefined : vmStats()[m.name]; // what was measured before it fell silent says nothing of now
   const lost = m.unheard ? `Not connected · ${m.state}` : null;
   const { attachable, projects, agents } = machineScope(ws.projects, m);
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
-  // No nought and no "none" of projects or their agents before the page's read, or after one that failed (task P30.SS2.SH3.T5).
-  const read = sharedRead() && (!ws.key || ws.loadedKey === ws.key(v));
   const counted = (n) => (n || read ? n : "–");
 
   const waiting = !m.unheard && (!st || st.err === "Measuring…");

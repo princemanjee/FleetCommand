@@ -692,4 +692,66 @@ describe("Machines page", () => {
     expect(over).toContain("Projects | 0");
     expect(await one("access", true)).toContain("No projects yet.");
   });
+
+  const gone = async (loaded: boolean) => {
+    const v = await mod("vmview.js");
+    const ws = {
+      machines: [],
+      loadedKey: loaded ? "vm" : null,
+      key: () => "vm",
+    };
+    return said(() => v.vmView(ws, t, { kind: "vm", name: "x" }, cx));
+  };
+
+  it("says a machine does not exist only once the machines are read", async () => {
+    // Before the read and after a failed one the page's key is not set.
+    const early = await gone(false);
+    expect(early).not.toContain("does not exist");
+    expect(early).toContain("The machines are not read yet.");
+    expect(await gone(true)).toContain("Machine x does not exist.");
+  });
+});
+
+describe("Side list", () => {
+  const before = { read: false, failed: false };
+  const failed = { read: false, failed: true };
+  const good = { read: true, failed: false };
+
+  it("counts nothing and says nothing matches only of what was read", async () => {
+    const v = await mod("sidebar.js");
+    const group = { count: 0 };
+    expect(v.sideHead(group, before)).toBe("reading…");
+    expect(v.sideHead(group, failed)).toBe("not known");
+    expect(v.sideHead(group, good)).toBe("0");
+    expect(v.sideNothing("q", before)).toBe("Reading…");
+    expect(v.sideNothing("q", failed)).toContain("Not known");
+    expect(v.sideNothing("q", good)).toBe('Nothing matches "q"');
+    expect(v.sideFound(0, before)).toBe("–");
+    expect(v.sideFound(0, failed)).toBe("–");
+    expect(v.sideFound(0, good)).toBe("0");
+  });
+
+  it("knows each section's read", async () => {
+    const v = await mod("sidebar.js");
+    expect(v.sideState({}, "vms")).toEqual(before);
+    expect(v.sideState({ machinesRead: true }, "vms")).toEqual(good);
+    expect(v.sideState({ machinesFailed: true }, "vms")).toEqual(failed);
+    expect(v.sideState({}, "projects").read).toBe(false);
+    expect(v.sideState({ listsFailed: true }, "projects").failed).toBe(true);
+  });
+});
+
+describe("Palette", () => {
+  it("says nothing matches only once everything was looked through", async () => {
+    const v = await mod("palette.js");
+    const said = (read: string) => {
+      const p = new v.Palette();
+      p.query = "zz";
+      p.read = read;
+      return p.noRows(null);
+    };
+    expect(said("reading")).toBe("Loading…");
+    expect(said("failed")).toContain("not known");
+    expect(said("read")).toBe('Nothing matches "zz".');
+  });
 });
