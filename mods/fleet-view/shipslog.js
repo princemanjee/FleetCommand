@@ -546,6 +546,8 @@ function sendReply(cx, input) {
 const RANK_COLOR = { "fleet-admiral": WARN, spacedock: INFO, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
 const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, unknown: WARN, paused: WARN };
 const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders", beacon: "tells the" };
+// The owner's own lines read "You say to", not "You says to".
+const KIND_WORD_YOU = { say: "say to", report: "report to", status: "report to", order: "order", beacon: "tell the" };
 export const SUPERVISOR_ACTION_WORD = {
   checked: "checked",
   nudged: "nudged",
@@ -696,7 +698,7 @@ export function line(t, e, i, waitingSet, showSource) {
         .when(e.source === "watcher", (x) => x.child(div().text_size(T.text.xs).text_color(t.dim).child("auto")))
         .when(Boolean(e.rule), (x) => x.child(div().text_size(T.text.xs).text_color(INFO).child(`rule ${e.rule}`))))
       .when(!sup, (el) => el
-        .child(div().text_size(T.text.xs).text_color(t.dim).child(`${KIND_WORD[e.kind] ?? "to"} ${target}`)))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(`${(mine ? KIND_WORD_YOU : KIND_WORD)[e.kind] ?? "to"} ${target}`)))
       .when(Boolean(e.state), (el) => el.child(div().text_size(T.text.xs).text_color(STATE_COLOR[e.state] ?? t.dim).child(e.state)))
       .when(e.kind === "order" && e.handled, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("acknowledged")))
       .when(waiting, (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("waiting for you")))
@@ -708,8 +710,9 @@ export function line(t, e, i, waitingSet, showSource) {
     .when(files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2).children(files.map((f, k) => fileChip(t, `mp-sl-f-${i}-${k}`, f)))));
 }
 
-// Who the reply goes to, whole: a long one wraps beside the field (task P30.SS2.SH3.T3).
-export const replyTo = (t, label) => div().flex_none().max_w(260).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(label);
+// Who the reply goes to, whole: a long one wraps beside the field (task P30.SS2.SH3.T3). An agent, its spacedock and its
+// fleet stand on one line: at 260 the last word of "This fleet" went under the other (task P30.SS2.SH4.T18).
+export const replyTo = (t, label) => div().flex_none().max_w(420).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(label);
 
 function conversationColumn(t, cx, own) {
   // Newest first, so the newest line is at the top under the reply field (P1.SS2.SH1.T11: the brief's "newest
@@ -736,6 +739,14 @@ function conversationColumn(t, cx, own) {
   if (scroll && lines.length && own.shown !== key) {
     own.shown = key;
     cx.timer.after(1, (cx) => { try { scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
+  }
+  // The commands that scroll a long page (page:top, page:middle, page:bottom, palette.js): these lines scroll on their
+  // own, so `window check` reads the ones below the fold through them (task P30.SS2.SH4.T18).
+  const cmd = shared("mp.pageScroll");
+  if (scroll && lines.length && cmd && cmd.n !== own.scrolled && Date.now() - cmd.n < 5000) {
+    own.scrolled = cmd.n;
+    const to = cmd.dir === "page:top" ? 0 : cmd.dir === "page:bottom" ? lines.length - 1 : Math.floor(lines.length / 2);
+    cx.timer.after(1, (cx) => { try { scroll.scroll_to_item(to); } catch {} cx.notify(); });
   }
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
