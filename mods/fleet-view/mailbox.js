@@ -267,7 +267,10 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
-const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
+const EMPTY = () => ({ items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 });
+const S = EMPTY();
+/** The page as before its first read. For tests: on Windows the next test file gets this same page. */
+export function forgetMailbox() { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, EMPTY()); }
 const itemKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
 // One set of all marks, made again only when a mark changed (task P30.SS2.SH2.T1): it was made for every item, several times a
 // draw, and with 771 marks Herdr cut the page off. Herdr hands out a new copy of a shared value at each read, so it is read

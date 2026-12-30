@@ -155,6 +155,7 @@ describe("a fast double press", () => {
 
   it("a mail's check mark ends where it began (mailbox.js)", async () => {
     const mb = await load("mailbox.js");
+    mb.forgetMailbox();
     sharedStore.set(
       mb.MAILBOX_SAVED_KEY,
       mb.compactMailbox(

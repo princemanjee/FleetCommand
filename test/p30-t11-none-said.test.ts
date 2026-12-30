@@ -63,6 +63,7 @@ afterAll(() => {
   setRecordElements(false);
   forgetLive(lib, sharedStore);
   lib.forgetSecrets();
+  mailbox.forgetMailbox(); // on Windows the next test file gets this same page
   lib.resetReads();
   resetSharedStore();
   setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
