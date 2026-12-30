@@ -15,7 +15,7 @@ import { commission } from "../src/commission.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import { readSpacedockRegistry, thisSector } from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { ADMIRAL, SAY_KIND } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { addItem, readPlan, setItem } from "../src/plan-store.ts";
@@ -246,6 +246,30 @@ describe("a lead and an unreadable screen", () => {
     expect(s.sent).toEqual([]);
     expect(says(s.repo)).toHaveLength(1);
     expect(says(s.repo)[0]?.data?.text).toContain("permission prompt");
+  });
+
+  test("a refused First Mate without a Task: the chat line only, no Task it last worked on is blocked", async () => {
+    const s = await setUp(REFUSED);
+    s.terminal.labels = { [LABEL_ROLE]: "first-mate" };
+    await appendEvent(s.repo, {
+      kind: "made.up",
+      actor: "first-mate",
+      data: { task: "T1" },
+    });
+    await s.looks();
+    expect(s.asked()).toHaveLength(0);
+    expect(says(s.repo)).toHaveLength(1);
+  });
+
+  test("a second permission prompt with the same question is told too", async () => {
+    const prompt = (command: string) =>
+      [" Bash command", `   ${command}`, "", ASKING].join("\n");
+    const s = await setUp(prompt("made-up-one"));
+    await s.pass(1_000);
+    s.core.shown = prompt("made-up-two");
+    await s.pass(40_000);
+    await s.pass(80_000);
+    expect(s.asked()).toHaveLength(2);
   });
 
   test("blank for over 10 minutes: one wake to the First Mate", async () => {

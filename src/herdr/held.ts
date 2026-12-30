@@ -64,10 +64,11 @@ export function promptOn(screen: string): string | undefined {
     if (lines.slice(i + 1).some((l) => EMPTY_INPUT.test(l))) return undefined;
     const from = Math.max(0, i - 30);
     const asks = lines.slice(from, i).findIndex((l) => PROMPT_ASKS.test(l));
+    // The lines above the question name the step: without them two prompts read the same.
     return asks < 0
       ? undefined
       : lines
-          .slice(from + asks)
+          .slice(Math.max(0, from + asks - 6))
           .join(" ")
           .replace(/\s+/g, " ");
   }
@@ -219,6 +220,7 @@ export interface HeldTerminal {
   address: string;
   cwd?: string;
   labels?: Record<string, string>;
+  status?: { state?: string; kind?: string | null; msg?: string } | null;
 }
 
 /** Why nothing of FleetCommand's own may be typed into this terminal now; undefined when it may. */
@@ -236,9 +238,20 @@ export async function heldAt(
   } catch {
     screen = "";
   }
-  if (screen.trim() === "") return { why: "unreadable", said: "" };
   const prompt = promptOn(screen);
   if (prompt !== undefined) return { why: "permission", said: prompt };
+  // The core's word that it waits for a person holds whatever the screen says: a menu of its own reads like none.
+  if (t.status?.state === "blocked") {
+    const tail = screen
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .slice(-12);
+    return {
+      why: "permission",
+      said: tail.join(" ").replace(/\s+/g, " ") || (t.status.msg ?? "blocked"),
+    };
+  }
+  if (screen.trim() === "") return { why: "unreadable", said: "" };
   // Only a Task's Commander works in a folder of its own, so only its newest session file is surely its own.
   const session =
     t.cwd !== undefined &&
@@ -267,6 +280,7 @@ export async function textToType(
     address,
     cwd: info?.cwd,
     labels: info?.labels,
+    status: info?.status,
   });
   if (held === undefined) return text;
   if (held.why === "refused") {

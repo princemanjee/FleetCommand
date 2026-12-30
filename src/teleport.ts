@@ -864,6 +864,7 @@ export async function teleportTask(
         .send(
           interrupted,
           `The teleport of ${task} to ${input.to} stopped (${why}). Carry on with Task ${task} here, commit your work and report with fleetctl report.`,
+          { guard: "program" },
         )
         .catch(() => undefined);
     throw new TeleportError(kind, `${task} was not teleported: ${why}`, stage);

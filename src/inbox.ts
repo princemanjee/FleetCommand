@@ -1517,9 +1517,7 @@ function missingWords(task: string, address: string): string {
 
 /** Whose words the typed text of a message are, for the send's check (src/herdr/held.ts). */
 export const typedFor = (text: string): "program" | "person" =>
-  /^Message \d+ from the (?:admiral|owner)\b/i.test(text)
-    ? "person"
-    : "program";
+  /^Message \d+ from the (?:admiral|owner):/i.test(text) ? "person" : "program";
 
 /** The text typed into an agent for message `num`: the message itself and how to clear it. */
 export function messageForAgent(

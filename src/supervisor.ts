@@ -1211,7 +1211,10 @@ function taskFor(
   const own = docks.find((d) => d.name === terminalSpacedock(t));
   const task = t.labels?.[LABEL_TASK];
   if (own !== undefined && task !== undefined) return { dock: own, task };
-  for (const dock of own === undefined ? docks : [own]) {
+  // A lead works on no Task of its own: one its records name is another agent's, and a question there blocks it.
+  const role = t.labels?.[LABEL_ROLE];
+  const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
+  for (const dock of lead ? [] : own === undefined ? docks : [own]) {
     const last = [...readLedger(ledgerPath(dock.path)).records]
       .reverse()
       .find((r) => r.actor === agent && typeof r.data?.task === "string");
@@ -1281,7 +1284,7 @@ async function tellOwnerOfHeld(
     const line =
       held.why === "refused"
         ? `The safety check refused the last step of ${agent}${on}, so nothing is typed to it automatically.`
-        : `${agent}${on} waits at a permission prompt, so nothing is typed to it.`;
+        : `${agent}${on} waits at a permission prompt or a question, so nothing is typed to it.`;
     const said = clip(withoutSecrets(held.said), 200);
     try {
       let asked = false;

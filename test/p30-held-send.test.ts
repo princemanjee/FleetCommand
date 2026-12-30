@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AUTOMATIC_PREFIX } from "../src/herdr/held.ts";
 import { createTerminalOps, type SendOptions } from "../src/herdr/terminal.ts";
+import { typedFor } from "../src/inbox.ts";
 
 const home = mkdtempSync(join(tmpdir(), "fc-held-"));
 const savedHome = process.env.HOME;
@@ -74,7 +75,11 @@ const NOT_HELD: Record<string, string> = {
 
 function core(
   shown: string | Error,
-  terminal: { labels?: Record<string, string>; cwd?: string } = {},
+  terminal: {
+    labels?: Record<string, string>;
+    cwd?: string;
+    status?: { state: string; kind?: string };
+  } = {},
 ) {
   const sent: Array<{ text: string; force?: boolean }> = [];
   const client = {
@@ -237,6 +242,28 @@ describe("the session file, where the program keeps one", () => {
   });
 });
 
+describe("an agent the core reports as blocked", () => {
+  const menu = screen(" Which one?", " ❯ 1. Delete the old file", "   2. Keep");
+  for (const kind of ["question", "permission", undefined])
+    test(`${kind ?? "no kind said"}: nothing is typed, whatever the screen says`, async () => {
+      const c = core(menu, { status: { state: "blocked", kind } });
+      for (const guard of ["program", "person"] as const)
+        await expect(c.send({ guard, force: true })).rejects.toMatchObject({
+          why: "permission",
+        });
+      expect(c.sent).toEqual([]);
+    });
+});
+
+test("only 'admiral:' and 'owner:' are a person", () => {
+  const from = (who: string) => typedFor(`Message 0001 from the ${who}: x`);
+  expect([from("admiral"), from("owner")]).toEqual(["person", "person"]);
+  expect([from("admiral-P30"), from("owner-bot")]).toEqual([
+    "program",
+    "program",
+  ]);
+});
+
 test("every automatic path marks its sends", () => {
   for (const file of [
     "quota-continue",
@@ -248,12 +275,13 @@ test("every automatic path marks its sends", () => {
     "standing-orchestrators",
     "director-workers",
     "supervisor",
+    "teleport",
   ]) {
     const source = readFileSync(
       join(import.meta.dir, "..", "src", `${file}.ts`),
       "utf8",
     );
-    const sends = source.split(/(?:ops|createTerminalOps\(\w+\))\.send\(/);
+    const sends = source.split(/(?:ops|createTerminalOps\(\w+\))\s*\.send\(/);
     expect(sends.length, file).toBeGreaterThan(1);
     for (const after of sends.slice(1))
       expect(after.slice(0, 260), file).toMatch(/guard|sendNudgeOptions/);
