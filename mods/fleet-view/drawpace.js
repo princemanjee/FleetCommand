@@ -162,6 +162,7 @@ function askPart(p, cx, now) {
 }
 /** After a copy's draw, by a timer set as it began: a draw cut off sets nothing itself. */
 function partDrawn(c, cx) {
+  if (c.p.gone) return;
   const p = c.p, host = p.host, now = Date.now(), asked = p.asked > 0;
   const said = (DRAWS.parts[`${host.name}#${p.name}`] ??= { ms: 0, cut: 0 });
   p.asked = 0;
@@ -230,7 +231,13 @@ export function partsGone(host) {
   host.turn = (host.turn ?? 0) + 1;
   host.waitTurn = (host.waitTurn ?? 0) + 1;
   host.lookedAt = host.waits = 0;
-  for (const p of host.places.values()) PLACES.by.delete(p.no);
+  // The app holds a view while anything has its handle, and the view holds its place here: with the handles left in it the two held
+  // each other for good, and what the panel last drew, a whole plan, with them (task P30.SS2.SH2.T9).
+  for (const p of host.places.values()) {
+    PLACES.by.delete(p.no);
+    for (const c of p.copies) if (c) c.entity = c.said = null;
+    Object.assign(p, { gone: true, entity: null, copies: [], front: -1, back: -1, shown: -1, blank: null, want: { sig: null, draw: () => div() } });
+  }
   host.places.clear();
   host.queue.clear();
 }

@@ -26,6 +26,9 @@ const start: Any = await import(mod("livestart.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
 const planview: Any = await import(mod("planview.js"));
 const chat: Any = await import(mod("chat.js"));
+const pace: Any = await import(mod("drawpace.js"));
+const GPUI: string = "gpui-kit"; // a name only the app and the stand-in have, not the type check
+const kit: Any = await import(GPUI);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -403,6 +406,42 @@ describe("the window's pages", () => {
     expect(await w.leave()).toBe(true);
     expect(w.values.keys("tasks").length).toBe(0);
     expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+  });
+
+  test("row blocks that are gone hold no plan, though the app still holds their views", async () => {
+    const app: Any[] = []; // as the app does while anything has a view's handle: here, for good
+    const timers: ((cx: Any) => void)[] = [];
+    const maker: Any = {
+      notify() {},
+      timer: { after: (_ms: number, f: (cx: Any) => void) => timers.push(f) },
+      new(View: Any, props: Any) {
+        const v = new View();
+        v.init(props);
+        app.push(v);
+        return { view: v };
+      },
+    };
+    const blocks = pace.newParts("tree");
+    const drawing = () => {
+      const plan = { rows: ["a large plan"] };
+      pace.partIs(blocks, "rows 1", "1", () => {
+        plan.rows.length;
+        return kit.div();
+      });
+      return new WeakRef(plan);
+    };
+    const plan = drawing();
+    pace.drawParts(blocks, maker);
+    const copy = app.find((v) => v.c);
+    copy.render(maker);
+    pace.partsGone(blocks);
+    // A draw and a timer that were already asked for still come, and make nothing anew.
+    const made = app.length;
+    for (const v of app) v.render(maker);
+    for (const f of timers.splice(0)) f(maker);
+    expect(app.length).toBe(made);
+    expect(await alive([plan])).toBe(0);
+    expect(app.length).toBe(made); // read last, so the views are held until here
   });
 
   test("a build that was on its way when the plan went is not taken for the one without it", async () => {
