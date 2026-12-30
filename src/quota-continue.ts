@@ -837,11 +837,10 @@ export async function resumeQuotaHolds(
     const alreadyMessaged = o.skipTerminals?.has(hold.terminal) === true;
     if (!alreadyMessaged) {
       try {
-        await ops.send(
-          hold.terminal,
-          message,
-          agentState(live) === "blocked" ? { force: true } : {},
-        );
+        await ops.send(hold.terminal, message, {
+          guard: "program",
+          force: agentState(live) === "blocked",
+        });
       } catch (e) {
         // Keep the hold so the next pass retries delivery.
         o.log?.(

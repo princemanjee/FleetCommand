@@ -626,7 +626,10 @@ export async function deliverStanding(
       await createTerminalOps(client).send(
         terminal.address,
         `Fleet wake: ${claimed.map((e) => ("question" in e ? e.line : changeLine(e.change, to))).join(" | ")}`,
-        terminal.status?.state === "idle" ? { if: "idle" } : {},
+        {
+          ...(terminal.status?.state === "idle" ? { if: "idle" as const } : {}),
+          guard: "program",
+        },
       );
     } catch (e) {
       releaseClaimed(paths, claimed);

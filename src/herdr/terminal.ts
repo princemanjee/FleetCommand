@@ -7,6 +7,7 @@
 // object with the client's `call`, so tests run it against a fake. Standard
 // library only.
 import { type HcClient, HcError } from "./client.ts";
+import { textToType } from "./held.ts";
 import type {
   InterruptResult,
   KeysResult,
@@ -32,7 +33,13 @@ export const DEFAULT_WAIT_SECONDS = 5;
 export type RunOptions = Omit<TerminalRunRequest, "argv" | "line">;
 
 /** What `send` accepts besides the terminal and the text. */
-export type SendOptions = Omit<TerminalSendRequest, "terminal" | "text">;
+export type SendOptions = Omit<TerminalSendRequest, "terminal" | "text"> & {
+  /**
+   * Whose line this is, for every line FleetCommand types itself (src/herdr/held.ts): `program` for its own words,
+   * `person` for words a person wrote and it passes on. Absent: a person types it now.
+   */
+  guard?: "program" | "person";
+};
 
 export interface WaitOptions {
   /**
@@ -124,11 +131,17 @@ export function createTerminalOps(client: Pick<HcClient, "call">): TerminalOps {
         throw new HcError(
           `send needs the text as a string, got ${typeof text}`,
         );
-      return client.call("terminal.send", {
-        ...options,
-        terminal: checkTerminal(terminal),
-        text,
-      });
+      const { guard, ...rest } = options;
+      const address = checkTerminal(terminal);
+      const type = (line: string) =>
+        client.call("terminal.send", {
+          ...rest,
+          terminal: address,
+          text: line,
+        });
+      return guard === undefined
+        ? type(text)
+        : textToType(client, address, text, guard).then(type);
     },
     read: (terminal, lines) =>
       client.call("terminal.read", {

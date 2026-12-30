@@ -276,6 +276,9 @@ function scriptedCore(terminals: Terminal[]) {
         if (found) found.status = { state: "idle" } as never;
         return { key: "esc", outcome: "stopped" };
       }
+      // What a real idle agent shows: its empty prompt.
+      if (method === "terminal.read")
+        return { text: "──────────────────────\n❯ \n──────────────────────" };
       if (method === "terminal.send") {
         sent.push({
           terminal: params.terminal,

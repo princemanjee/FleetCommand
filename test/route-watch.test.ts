@@ -133,6 +133,9 @@ function scriptedCore(
               ...more,
             ],
           };
+        // What a real idle agent shows: its empty prompt.
+        if (method === "terminal.read")
+          return { text: "──────────────────────\n❯ \n──────────────────────" };
         if (method === "terminal.send") {
           sent.push(params.text as string);
           sentTo.push(params.terminal as string);
