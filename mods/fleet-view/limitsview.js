@@ -280,11 +280,14 @@ export function limitsView(ws, t, cx) {
     const w = `cap:${c.key}`;
     const known = c.running !== undefined;
     const full = known && c.cap !== undefined && c.running >= c.cap;
+    const free = Boolean(c.model) && c.cap === undefined;
     return v_flex().id(`mp-lim-cap-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`).gap(T.sp.sm).py(T.sp.md).border_t_1().border_color(t.border)
       .child(h_flex().gap(T.sp.lg).items_center().pl(indent ? T.sp.xl : 0)
         .child(div().w(180).flex_none().truncate().text_size(T.text.sm).font_medium().child(c.model ? c.model : className(c.cls)))
-        .child(div().w(120).flex_none().text_size(T.text.sm).text_color(full ? WARN : t.muted).child(`${known ? `${c.running} running of` : "reading… of"} ${c.cap ?? "no cap"}`))
-        .child(div().flex_1().min_w(0).child(runBar(t, `${w}-bar`, c.running ?? 0, c.cap)))
+        .child(div().w(120).flex_none().text_size(T.text.sm).text_color(full ? WARN : t.muted).child(free ? "no limit" : `${known ? `${c.running} running of` : "reading… of"} ${c.cap ?? "no cap"}`))
+        .child(free ? div().flex_1() : div().flex_1().min_w(0).child(runBar(t, `${w}-bar`, c.running ?? 0, c.cap)))
+        // The model's limit is taken away; its class's cap still holds (task P31.SS1.SH1.T26).
+        .when(Boolean(c.model) && !free, (e) => e.child(button(t, `mp-lim-set-none-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, "No limit", (_e, cx) => { later(cx, (cx) => setCap(c.key, cx, true)); }, { small: true, ghost: true })))
         .child(box(t, w, 64))
         .child(button(t, `mp-lim-set-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.saving === w ? "Saving…" : "Set", (_e, cx) => { later(cx, (cx) => setCap(c.key, cx)); }, { small: true })))
       .when(Boolean(S.refusal[w]), (e) => e.child(refusalBox(t, `mp-lim-ref-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.refusal[w])))
@@ -345,15 +348,16 @@ export function limitsView(ws, t, cx) {
     .child(div().text_size(T.text.xs).text_color(t.dim).child(`Charter: ${show.file}${S.home ? ` on ${fleetLabel(S.home)}; change the limits there` : ""}${S.dev ? ` · ${S.dev}` : ""}`));
 }
 
-async function setCap(key, cx) {
+// `none`: the model's limit is taken away, whatever stands in its box.
+async function setCap(key, cx, none = false) {
   const raw = val(`cap:${key}`).trim();
   const w = `cap:${key}`;
-  const n = M.wholeOf(raw);
+  const n = none ? undefined : M.wholeOf(raw);
   if (n === null) { S.refusal[w] = [`The cap is a whole number, 0 or more, not "${raw}"`]; S.result[w] = null; cx?.notify(); return; }
   if (!S.saving) delete S.saved[w];
-  if (!await change(w, M.capCall(key, n), `Saved: ${key} is ${n}. fleetctl director show now says the same.`, cx)) return;
+  if (!await change(w, M.capCall(key, n ?? "none"), `Saved: ${key} ${none ? "has no limit" : `is ${n}`}. fleetctl director show now says the same.`, cx)) return;
   S.saved[w] = { n, seen: false };
-  if (val(w).trim() === raw) setVal(w, n); // "030" is 30, so the box follows the charter again
+  if (val(w).trim() === raw) setVal(w, n ?? ""); // "030" is 30, so the box follows the charter again
   cx?.notify();
 }
 
@@ -379,7 +383,7 @@ export async function devLimits(op, arg = "") {
   S.dev = `${op}${arg ? ` ${arg}` : ""}`;
   if (op === "open" || op === "") { await reloadNow(); return; }
   await until(() => !S.busy && S.at > 0);
-  if (op === "cap") { const [k, n] = arg.split("="); await makeInputs([[`cap:${k}`, ""]]); setVal(`cap:${k}`, n); await setCap(k, cx); }
+  if (op === "cap") { const [k, n] = arg.split("="); await makeInputs([[`cap:${k}`, ""]]); if (n !== "none") setVal(`cap:${k}`, n); await setCap(k, cx, n === "none"); }
   else if (op === "machine") {
     // machine:<name>|<field>=<value>[,<field>=<value>...]
     const [name, rest = ""] = arg.split("|");

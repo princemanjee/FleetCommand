@@ -234,6 +234,25 @@ describe("a text box Herdr released", () => {
     expect(said()).not.toContain("Saved: claude-code");
   });
 
+  it("a model with no limit says so and has its box; one with a limit can have it taken away (P31.SS1.SH1.T26)", async () => {
+    sharedStore.set("mp.demo", true);
+    S.show = M.showOf({ ...SHOW, model_caps: { "claude-code.opus": 5 } });
+    const draw = () => limits.limitsView({}, theme, cx);
+    draw();
+    await settle();
+    const row = (k: string) =>
+      textsOf(byId(draw(), `mp-lim-cap-claude-code_${k}`));
+    expect(row("haiku")).toEqual(["haiku", "no limit", "Set"]);
+    expect(row("opus")).toEqual(["opus", "reading… of 5", "No limit", "Set"]);
+    expect(S.inputs["cap:claude-code.haiku"].value()).toBe("");
+    find(draw(), "mp-lim-set-none-claude-code_opus", "on_click")({}, cx);
+    await settle();
+    expect(S.result["cap:claude-code.opus"]).toBe(
+      "Saved: claude-code.opus has no limit. fleetctl director show now says the same.",
+    );
+    expect(S.inputs["cap:claude-code.opus"].value()).toBe("");
+  });
+
   it('"Saved" goes when the value is changed another way', async () => {
     const said = () =>
       JSON.stringify(textsOf(limits.limitsView({}, theme, cx)));
@@ -270,15 +289,17 @@ function find(
   id: string,
   op: string,
 ): (e: unknown, c: unknown) => void {
-  const seek = (x: unknown): unknown =>
-    opsOf(x).some(([o, a]) => o === "id" && a[0] === id)
-      ? x
-      : kidsOf(x).map(seek).find(Boolean);
-  const f = opsOf(seek(el))
+  const f = opsOf(byId(el, id))
     .find(([o]) => o === op)?.[1]
     .at(-1);
   if (typeof f !== "function") throw new Error(`no ${op} on ${id}`);
   return f as (e: unknown, c: unknown) => void;
 }
+const byId = (el: unknown, id: string): unknown =>
+  opsOf(el).some(([o, a]) => o === "id" && a[0] === id)
+    ? el
+    : kidsOf(el)
+        .map((k) => byId(k, id))
+        .find(Boolean);
 const textsOf = (el: unknown): string[] =>
   typeof el === "string" ? [el] : kidsOf(el).flatMap(textsOf);

@@ -129,10 +129,47 @@ describe("agent limits pages (P27.SS2.SH1.T4)", () => {
     expect(rows[0].running).toBe(7);
     expect(rows[0].models.map((m: Mod) => [m.model, m.cap, m.running])).toEqual(
       [
+        ["fable", undefined, undefined],
         ["opus", 5, 2],
         ["sonnet", 7, 0],
+        ["haiku", undefined, undefined],
       ],
     );
+  });
+
+  // Task P31.SS1.SH1.T26.
+  it("lists the models each shown service offers, then others the charter names, and no service it does not", () => {
+    const names = (show: Mod) =>
+      M.capRows(show, null).map((r: Mod) => [
+        r.cls,
+        r.models.map((m: Mod) => m.key),
+      ]);
+    expect(
+      names({
+        caps: { antigravity: 5, codex: 2 },
+        modelCaps: { "antigravity.Neon": 3, "codex.gpt-5.5": 1 },
+      }),
+    ).toEqual([
+      [
+        "antigravity",
+        ["antigravity.carbon", "antigravity.Neon", "antigravity.hydrogen"],
+      ],
+      ["codex", ["codex.gpt-5.5"]],
+    ]);
+  });
+
+  it("a model's limit is added, changed and taken away through the page's own calls", () => {
+    const { file } = charter();
+    const cap = () => show(file).modelCaps["claude-code.haiku"];
+    expect(cap()).toBeUndefined();
+    for (const n of [9, 4]) {
+      expect(fleetctl(M.capCall("claude-code.haiku", n), file).ok).toBe(true);
+      expect(cap()).toBe(n);
+    }
+    const r = fleetctl(M.capCall("claude-code.haiku", "none"), file);
+    expect([r.ok, r.err]).toEqual([true, ""]);
+    expect(cap()).toBeUndefined();
+    expect(show(file).modelCaps["claude-code.opus"]).toBe(5);
   });
 
   it("the running counts are the Director's own count, by machine, class and model", () => {
