@@ -15,10 +15,11 @@
 // last answer. Long text wraps; nothing is cut off.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, shared } from "herdr";
+import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
 import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
@@ -636,6 +637,37 @@ function countsStrip(t, c) {
     .child(cell("idle", c.idle, "idle", "#8a8f98"));
 }
 
+// Only the cards near the part on screen are made (task P30.SS2.SH1.T11): 27 of them took 7,474 calls, about three times what a
+// draw has. A card is as high as its words, so each says its height once it is laid out; one not made yet counts as high as the
+// others are on average. A height that was not the one counted with draws the page again.
+const CARD_HIGH = 300;
+const CARDS_TOP = 90; // the counts above the first card; a little off does no harm (planeditview.js MORE_PX)
+function cardsNear(ws, t, rows) {
+  const part = drawnPart(ws), width = ws?.contentW?.() ?? 0;
+  if (!part) return rows.map((r) => projectCard(t, r));
+  if (P.high?.width !== width) P.high = { width, by: new Map() };
+  const by = P.high.by, known = rows.map((r) => by.get(r.key)).filter(Boolean);
+  const guess = known.length ? Math.round(known.reduce((n, h) => n + h, 0) / known.length) : CARD_HIGH;
+  const els = [];
+  let y = CARDS_TOP, room = 0;
+  const close = () => { if (room) els.push(div().id(`mp-pj-room-${els.length}`).flex_none().h(room - T.sp.lg)); room = 0; };
+  for (const r of rows) {
+    const high = by.get(r.key) ?? guess;
+    if (y + high < part.top || y > part.bottom) room += high + T.sp.lg;
+    else {
+      close();
+      els.push(projectCard(t, r).flex_none().on_size_change((size, cx) => {
+        const h = Math.round(size.height / (settings().zoom || 1));
+        by.set(r.key, h);
+        if (Math.abs(h - high) > 1) cx?.notify?.();
+      }));
+    }
+    y += high + T.sp.lg;
+  }
+  close();
+  return els;
+}
+
 export function projectsView(ws, t, cx) {
   TR.t0 ||= Date.now();
   // Read again when the answer is old; the summaries are worked out in that task, never here.
@@ -687,7 +719,7 @@ export function projectsView(ws, t, cx) {
   return v_flex().id("mp-pj").gap(T.sp.xl)
     .child(countsStrip(t, cards.counts))
     .children(notes)
-    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cards.rows.map((r) => projectCard(t, r)))
+    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows))
       : card(t, "mp-pj-none").child(empty(t, "No projects registered on any Sector this machine knows. Commission one to see it here.")));
 }
 
