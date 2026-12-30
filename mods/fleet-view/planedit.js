@@ -447,6 +447,8 @@ export const FULL_MS = 60000;
 export const isShort = (items) => items.length > 0 && items.some((x) => x.desc === undefined);
 /** What is known of the whole plan: { items, err, loading, at }. */
 export const fullPlan = (key) => E.full.get(key) ?? null;
+/** Of the plans read whole only `key` is kept (task P30.SS2.SH2.T9). */
+export const onlyFull = (key) => { for (const [k, f] of [...E.full]) if (k !== key && !f.loading) E.full.delete(k); };
 /** Reads it when it is due (`force`: now). `read()` resolves to { items } or { err }. */
 export async function readFull(key, read, { force = false, now = Date.now } = {}) {
   const f = E.full.get(key) ?? { items: null, err: null, loading: 0, at: 0 };

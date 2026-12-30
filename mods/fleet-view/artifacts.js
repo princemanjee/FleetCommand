@@ -14,10 +14,11 @@ import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopi
 import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
-import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { planCtx, fullPlan, heldPlan, GONE, onlyFull } from "./planedit.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, heldDetails, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
-import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped, liveValues, fleetctlNow } from "./lib.js";
+import { token as liveToken } from "./livestore-read.js";
 import { readState, stateLine } from "./readstate.js";
 
 const PART = "Reading the whole plan…";
@@ -76,23 +77,33 @@ async function listHome(h) {
 // planmodel.onePlanCopies). The entry is the project's, named once; it says which machine holds the plan, which other
 // machines hold copies and how its Tasks are spread across machines.
 // `holds` (lib.js planHolds): how much of the plan `items` are. A part is not counted (task P30.SS1.SH1.T60).
+// Its body is made when it is first asked for, and `letBody` gives it back (task P30.SS2.SH2.T9): of
+// some thirty plans one is on screen, and a large one laid out is tens of megabytes.
 export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
-  const part = holds !== "all";
-  const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
-    .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
-  const counts = (names) => LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
-    .map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
-  const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
-  const { done } = taskTally(all);
-  const tasks = all.length - twice;
+  const part = holds !== "all", at = Date.now();
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
+  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
+  let from = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level)), body = null;
+  return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: from.length > 0, hasTasks: false,
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
+    size: from.length, has: (id) => Boolean(from?.some((x) => String(x.id) === id)),
+    get built() { return body != null; },
+    get body() { return from ? (body ??= planBody(sd, from, one, part, name, at)) : { text: "", tree: [], labels: null, project: name, loading: true, at: 0 }; },
+    total: Math.max(from.length, ...[Object.values(sd.counts ?? {}).reduce((n, x) => n + (Number(x) || 0), 0)]), letBody() { body = null; } };
+}
+function planBody(sd, items, one, part, name, at) {
+  const tree = rollUpStatuses(items.map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
+  // Counted once: the text is kept beside other rows (`whole`), and must not hold these.
+  const levels = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0);
+  const counts = (names) => levels.map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
+  const taskItems = tree.filter(isTaskItem), twice = taskItems.filter(isClosedDuplicate).length;
+  const { done } = taskTally(taskItems);
+  const tasks = taskItems.length - twice;
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
   // In the plan's own names for its levels once they are read (labelsFor).
   const textOf = (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts(names) || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
-  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
-  return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => spacedockPlanEntry(sd, all, one).body.textOf } : {}), ctx: planCtx(sd), body: { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at: Date.now() } };
+  return { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at };
 }
 async function spacedockPlans() {
   const out = [];
@@ -116,7 +127,7 @@ async function spacedockPlans() {
         break;
       }
     const kept = heldPlan(planCtx(used.sd)?.key, arr(plan));
-    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used, planHolds(used.sd, plan)), gone: kept.gone, err: Array.isArray(plan) ? null : err });
+    out.push(Object.assign(spacedockPlanEntry(used.sd, kept.items, used, planHolds(used.sd, plan)), { gone: kept.gone, err: Array.isArray(plan) ? null : err }));
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -146,8 +157,8 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
     const plans = await spacedockPlans();
-    // Laid out and counted here, a plan at a time, not in the first draw of one (task P30.SS1.SH1.T101).
-    for (const a of plans) if (arr(a.body?.tree).length) { await pause(1); mapFacts(treeOf(a.ctx?.key ?? null, a.body.tree, planSort())); }
+    // Laid out and counted here, not in the first draw of it (task P30.SS1.SH1.T101): the one on screen (`choose` has the others).
+    await laidOut(plans.find((x) => x.key === A.sel) ?? (A.sel ? null : plans[0]));
     A.list = [...plans, ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
     A.err = null;
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
@@ -155,8 +166,62 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
   // An early empty read (before spacedocks loaded) retries in 5 s instead of staying empty for a minute.
   A.at = A.list.length ? Date.now() : Date.now() - EVERY + 5000; A.busy = 0;
 }
+async function laidOut(a) {
+  if (!a?.spacedock || !a.size) return;
+  await pause(1);
+  const { tree } = a.body;
+  await pause(1);
+  mapFacts(treeOf(a.ctx?.key ?? null, tree, planSort()));
+}
+/** A plan of more items than this is laid out before it is put on screen, in steps of its own. */
+const LARGE = 300;
+/** Puts entry `x` on screen; `then` says what else that changes. */
+export function choose(x, cx, then = () => {}) {
+  A.chosen = x.key;
+  const show = () => { if (A.chosen === x.key) { A.sel = x.key; then(); } }; // unless another was picked meanwhile
+  if (!(x.size > LARGE) || x.built) return show();
+  cx.spawn(async (cx) => { await laidOut(x); show(); cx.notify(); });
+}
+/**
+ * Task P30.SS2.SH2.T9, a stopgap: a plan of more items than this, whose values the window does not hold, is not read whole while the
+ * values of another such plan are held. It is a list then, one level at a time: `plan ls --parent` gives only what is under one item.
+ */
+export const BIG = 1000;
+export const secondBig = (a) => !demo() && Boolean(a.part) && Boolean(a.ctx) && a.total > BIG && othersHeld(a.ctx.name) > BIG;
+/** How many plan items of other projects the window holds, looked at once a second at most. */
+function othersHeld(name) {
+  const c = A.others;
+  if (c?.name === name && Date.now() - c.at < 1000) return c.n;
+  const own = liveToken(name), n = liveValues().keys("tasks").filter((k) => k.split(".")[1] !== own).length;
+  A.others = { name, at: Date.now(), n };
+  return n;
+}
+/** Reads what is under `id` (null: the top level) of entry `a`; what was read of another part goes. */
+export async function openPart(a, id, path = []) {
+  const p = (A.parts = { key: a.key, id, path, items: null, err: null, at: Date.now() });
+  const r = await fleetctlNow(a.ctx.fleet, ["plan", "ls"], { json: true, root: a.ctx.root, ...(id == null ? { level: "epic" } : { parent: id }) }).catch((e) => ({ err: String(e?.message ?? e) }));
+  if (r.ok && Array.isArray(r.json)) p.items = r.json; else p.err = r.err || "it could not be read";
+}
+export function partsList(a, t, cx) {
+  const go = (id, path) => (cx) => cx.spawn(async (cx) => { const read = openPart(a, id, path); cx.notify(); await read; cx.notify(); });
+  if (A.parts?.key !== a.key) { A.parts = { key: a.key, id: null, path: [], items: null }; go(null, [])(cx); }
+  const p = A.parts, at = p.path.at(-1);
+  const line = (id, el, press) => el.id(id).px(T.sp.md).py(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl).when(Boolean(press), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => press(cx)));
+  return card(t, "mp-art-parts").p(T.pad.cardRoomy).child(v_flex().gap(T.sp.sm)
+    .child(div().text_size(T.text.sm).whitespace_normal().child(`This plan has about ${a.total} items and another large plan is open. Open one part at a time.`))
+    .when(p.path.length > 0, (el) => el.child(h_flex().gap(T.sp.md).items_center()
+      .child(button(t, "mp-art-parts-up", "Back", (_e, cx) => go(p.path.at(-2)?.id ?? null, p.path.slice(0, -1))(cx), { small: true }))
+      .child(div().flex_1().min_w(0).text_size(T.text.sm).font_medium().whitespace_normal().child(p.path.map((x) => x.title).join(" › ")))))
+    .when(Boolean(at?.desc), (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(at.desc)))
+    .when(Boolean(p.err), (el) => el.child(empty(t, `This part could not be read: ${p.err}`)).child(h_flex().child(button(t, "mp-art-parts-again", "Try again", (_e, cx) => go(p.id, p.path)(cx), { small: true }))))
+    .when(!p.items && !p.err, (el) => el.child(empty(t, "Reading this part…")))
+    .when(p.items?.length === 0, (el) => el.child(empty(t, "Nothing is under this one.")))
+    .children(arr(p.items).map((x) => line(`mp-art-part-${safe(x.id)}`, h_flex(), go(String(x.id), [...p.path, { id: String(x.id), title: x.title, desc: x.desc }]))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(x.id)))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(String(x.title)))
+      .child(div().flex_none().text_size(T.text.xs).text_color(rowStatus(x)[1]).child(rowStatus(x)[0])))));
+}
 async function loadBody(a) {
-  if (a.spacedock) return a.body;
   const id = safe(a.id);
   const local = async (d) => {
     const x = `${d}/data/${id}`;
@@ -172,13 +237,20 @@ async function loadBody(a) {
   return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };
 }
 function ensureBody(a, cx) {
+  // One is on screen; the others are read or laid out again when they are opened (task P30.SS2.SH2.T9).
+  if (A.shown !== a.key) {
+    A.shown = a.key;
+    for (const k of Object.keys(A.body)) if (k !== a.key) delete A.body[k];
+    for (const x of A.list) if (x.key !== a.key) { x.letBody?.(); delete x.wholeOf; delete x.wholeText; }
+  }
   // A project's plan came with the list: its newest one is drawn at once, never the one of a minute ago.
   if (a.spacedock && a.body) return (A.body[a.key] = a.body);
   const b = A.body[a.key];
   if (b && (b.loading || Date.now() - b.at < EVERY)) return b;
   A.body[a.key] = { ...(b ?? { text: "", tree: [] }), loading: true };
   cx.spawn(async (cx) => {
-    try { A.body[a.key] = await loadBody(a); } catch (e) { A.body[a.key] = { text: "", tree: [], err: String(e?.message ?? e), at: Date.now() }; }
+    const got = await loadBody(a).catch((e) => ({ text: "", tree: [], err: String(e?.message ?? e), at: Date.now() }));
+    if (A.shown === a.key) A.body[a.key] = got;
     cx.notify();
   });
   return A.body[a.key];
@@ -213,11 +285,12 @@ export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function planGo(id, pick) {
   if (!A.at) await loadArtifacts();
   const want = String(id ?? "").trim();
-  const holder = () => A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  const holder = () => A.list.find((x) => (x.has ? x.has(want) : arr(x.body?.tree).some((y) => y.id === want)));
   // "Not in any plan" only once the plans are read whole: while one is here in part it is waited for (task P30.SS2.SH2.T1).
   for (const end = Date.now() + PICK_WAIT_MS; !holder() && !plansWhole() && Date.now() < end; ) { await pause(300); await loadArtifacts(true, 1000); }
   const a = holder();
   if (!a) return false;
+  if (a.size > LARGE && !a.built) await laidOut(a);
   const items = arr(a.body.tree);
   const byId = new Map(items.map((x) => [x.id, x]));
   const ns = `a:${a.key}`;
@@ -282,7 +355,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
   o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
-  if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
+  if (edit.held) A.words = heldDetails(o, A.words, edit.run);
+  else if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
   const many = (l) => plural(name(l), 2);
   const counted = (n, l) => countedLabel(n, name(l), many(l));
@@ -448,6 +522,7 @@ export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
+  if (edit.held) A.words = heldDetails(o, A.words, edit.run);
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
   // What is drawn and listed under an item; its numbers are those of them that count (isCounted).
@@ -742,7 +817,8 @@ export function artifactsView(ws, t, cx) {
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);
-    if (next) A.sel = next;
+    const to = next && next !== A.sel ? list.find((x) => x.key === next) : null;
+    if (to) choose(to, cx);
   }
   const a = list.find((x) => x.key === A.sel) ?? list[0];
   const body = ensureBody(a, cx);
@@ -751,7 +827,7 @@ export function artifactsView(ws, t, cx) {
   if (picked) ws.takeSide?.();
   readDrafts(cx);
   const wide = ws.contentW() >= 900;
-  const pick = (x) => (_e, cx) => { A.sel = x.key; A.tab = "plan"; cx.notify(); };
+  const pick = (x) => (_e, cx) => { choose(x, cx, () => { A.tab = "plan"; }); cx.notify(); };
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
     .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
@@ -763,18 +839,20 @@ export function artifactsView(ws, t, cx) {
   const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
   const own = !a.spacedock && a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
   // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
-  const short = Boolean(a.ctx) && (Boolean(a.part) || isShort(arr(body.tree)));
-  if (short) wantFull(a.ctx, cx);
+  // One whose rows are all held is drawn from those: its file would be a second copy of it (task P30.SS2.SH2.T9).
+  const second = secondBig(a), short = Boolean(a.ctx) && Boolean(a.part) && !second;
+  if (!second && A.parts) A.parts = null;
+  if (short) { onlyFull(a.ctx.key); wantFull(a.ctx, cx); }
   const file = short ? fullPlan(a.ctx.key) : null;
-  const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
+  const tree = own ? own.tree : followAuthorized(a.gone || second ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx, !short);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
-  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
+  const part = second ? "This plan is not read whole while another large one is open: Breakdown opens one part at a time." : a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
   // Its text only for the Plan tab, the one that shows it.
   if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
   // In a narrow page (the LCARS look's always is) the list of plans stands over the plan, not beside it: the rows and the Map
   // begin below it, as high as it was last drawn (before that: about a line and a half of text for each).
   const above = wide || picked ? 0 : A.sideH ?? list.length * 46;
-  const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+  const edit = { host: ws, part, above, held: Boolean(a.ctx) && !a.part, run: cx, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const n = tree.length, st = breakdownState(a, body, n, part);
@@ -813,11 +891,12 @@ export function artifactsView(ws, t, cx) {
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
     .when(!a.spacedock && st.is === "empty", (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
-    .when(!body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(!body.err && second && A.tab !== "plan", (el) => el.child(partsList(a, t, cx)))
+    .when(!body.err && !second && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
     .when(!body.err && A.tab === "map" && n > 0 && !part, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
     .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
-    .when(A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(!second && A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
+    .when(!second && A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))
     .when(A.tab === "tree" && st.is === "empty", (el) => el.child(empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")))
     .when(A.tab === "map" && Boolean(a.spacedock) && st.is === "empty" && !extra.held.length, (el) => el.child(empty(t, "This plan has no items yet, so there is no map.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item))

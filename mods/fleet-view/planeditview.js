@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, fleetctlNow, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
 import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
@@ -184,6 +184,37 @@ async function readPlan(ctx) {
   const r = await fleetctlFor(ctx.fleet, ["plan", "ls"], { json: true, root: ctx.root });
   return r.ok && Array.isArray(r.json) ? { items: known(r.json) } : { err: r.err || file?.err };
 }
+/** One item's details, read alone where the page holds every row of its plan (task P30.SS2.SH2.T9): { desc } or { err }. */
+async function readDetails(ctx, x) {
+  if (!isLocalFleet(ctx.fleet) && liveDown()) return { err: `the live store is away, and ${placeOf(ctx)} is not asked until it is back` };
+  const r = await fleetctlNow(ctx.fleet, ["plan", "ls"], { json: true, root: ctx.root, ...(x.parent == null ? { level: x.level } : { parent: x.parent }) })
+    .catch((e) => ({ err: String(e?.message ?? e) }));
+  if (!r?.ok || !Array.isArray(r.json)) return { err: r?.err || "the plan gave no answer" };
+  const one = r.json.find((y) => String(y.id) === x.id);
+  return one ? { desc: one.desc ?? "" } : { err: "the plan does not list this item now" };
+}
+/** A read whose answer never came (its view went) is made again after this. */
+const DETAILS_MS = 30000;
+/**
+ * The open item's details in such a page: `kept` is what was read for it before, and what comes back is to be kept in its place.
+ * Read once for each change of the item; one that failed is read again on Try again (details), not by itself.
+ */
+export function heldDetails(o, kept, cx) {
+  const x = o.sel ? o.view.byId.get(o.sel) : null;
+  if (!x || !o.ctx || demo() || x.desc !== undefined) return null;
+  const same = kept?.key === o.ctx.key && kept.id === x.id, w = same ? kept : { key: o.ctx.key, id: x.id, turn: 0 };
+  o.words = w;
+  o.reread = (cx) => cx.spawn(async (cx) => {
+    const turn = ++w.turn;
+    Object.assign(w, { updated: x.updated, from: Date.now(), err: null });
+    const r = await readDetails(o.ctx, x);
+    if (w.turn !== turn) return;
+    Object.assign(w, { from: 0, desc: r.desc, err: r.err ?? null });
+    cx.notify();
+  });
+  if (!same || w.updated !== x.updated || (w.from && Date.now() - w.from > DETAILS_MS)) o.reread(cx);
+  return w;
+}
 /** Reads the plan's own file (else `plan ls`) when it is due; the page is drawn again once it is in. */
 export function wantFull(ctx, cx, force = false) {
   if (!ctx || demo()) return;
@@ -205,11 +236,12 @@ export function wantFull(ctx, cx, force = false) {
  */
 export const FOLLOW_MS = 10000;
 const following = new Set(); // the plans a next look is already asked for
-export function followAuthorized(ctx, items, readAt, cx) {
+export function followAuthorized(ctx, items, readAt, cx, held = false) {
   if (!ctx || demo()) return items;
-  const f = fullPlan(ctx.key), now = f?.items && f.at > (readAt ?? 0) ? f.items : items;
+  // `held`: every row is here and the store says what the Director did, so its file is not read; it is only drawn again in time.
+  const f = held ? null : fullPlan(ctx.key), now = f?.items && f.at > (readAt ?? 0) ? f.items : items;
   if (!now.some((x) => x.authorized?.at && !x.authorized.off && ["backlog", "todo", "blocked"].includes(x.status))) return now;
-  if (!f || (!f.loading && Date.now() - f.at >= FOLLOW_MS)) wantFull(ctx, cx, true);
+  if (!held && (!f || (!f.loading && Date.now() - f.at >= FOLLOW_MS))) wantFull(ctx, cx, true);
   if (!following.has(ctx.key)) {
     following.add(ctx.key);
     cx.timer.after(FOLLOW_MS, (cx) => { following.delete(ctx.key); cx.notify(); });
@@ -227,6 +259,7 @@ async function itemNow(o, id) {
 function withDetails(o, item) {
   if (item.desc !== undefined || !o.ctx) return item;
   if (demo()) return { ...item, desc: "" };
+  if (o.words) return o.words.id === item.id && o.words.desc !== undefined ? { ...item, desc: o.words.desc } : item;
   const full = fullPlan(o.ctx.key)?.items?.find((x) => String(x.id) === item.id);
   return full ? { ...item, desc: full.desc ?? "" } : item;
 }
@@ -755,7 +788,7 @@ function editForm(o, t, item, f) {
 function details(o, t, item, cxRead) {
   const x = withDetails(o, item);
   if (x.desc === undefined) {
-    const f = o.ctx ? fullPlan(o.ctx.key) : null;
+    const f = o.words ?? (o.ctx ? fullPlan(o.ctx.key) : null);
     if (!o.ctx) return div().text_size(T.text.sm).text_color(t.dim).child("No details recorded.");
     if (!f?.err || f.loading) return div().text_size(T.text.sm).text_color(t.dim).child("Reading the details…");
     return v_flex().gap(T.sp.md).items_start()
@@ -832,7 +865,7 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .child(div().text_size(T.text.xs).text_color(t.muted).child("Your changes were dropped."))
       .child(button(t, `mp-pe-${o.ns}-undrop`, "Put them back", (_e, cx) => { const g = openForm(o, item, dropped); keepDraft(k, g); cx.notify(); }, { small: true, ghost: true }))))
     .when(Boolean(f), (el) => el.child(editForm(o, t, item, f)))
-    .when(!f, (el) => el.child(v_flex().gap(T.sp.xs).child(label(t, "Details")).child(details(o, t, item, (cx) => wantFull(o.ctx, cx, true)))))
+    .when(!f, (el) => el.child(v_flex().gap(T.sp.xs).child(label(t, "Details")).child(details(o, t, item, o.reread ?? ((cx) => wantFull(o.ctx, cx, true))))))
     .when(Boolean(extra), (el) => el.child(div().h(1).bg(t.border)).child(extra));
 }
 
