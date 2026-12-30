@@ -15,6 +15,7 @@ import {
   textsInPicture,
   wholeButLetters,
 } from "../src/window-check-proof.ts";
+import { READINGS } from "../src/window-check.ts";
 
 describe("window check proofs: the three readings of a picture joined into one", () => {
   const raw = (
@@ -233,6 +234,30 @@ describe("window check proofs: every number has an expected value", () => {
       "Agents working: the window says 4, and the made-up fleet has 3",
       "agents: the window says 6, and the made-up fleet has 5",
     ]);
+  });
+  test("the line under a week's tile: the estimate and what was routed both have their true values", () => {
+    const got = proveNumbers(
+      {
+        part: "view spend",
+        words: [
+          "~$13.44 from session logs, last 7 days, outside StarFleet Command · $2.00 in 6 requests through StarFleet Command",
+          "~$13.44 from session logs, this month, outside StarFleet Command · $2.00 in 6 requests through StarFleet Command",
+        ],
+      },
+      {
+        ...o,
+        readings: READINGS,
+        truth: {
+          spendWeek: "13.44",
+          spendMonth: "13.44",
+          routerWeek: "2.00",
+          routerMonth: "2.00",
+          routerWeekRequests: 6,
+          routerMonthRequests: 6,
+        },
+      },
+    );
+    expect(got).toEqual({ wrong: [], open: [], right: 6 });
   });
   test("a row of the page is held against the made-up fleet: each value in its place, by the words around it", () => {
     const rows = {
