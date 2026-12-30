@@ -374,6 +374,22 @@ function countCalls(file: string): void {
   }
   writeFileSync(file, js);
 }
+// --no-events-exec: the window's copy asks fleetctl for this machine's ledger records once, and then keeps what it read
+// (lib.js loadEvents), for the trial without that call.
+const NO_EVENTS_EXEC = process.argv.includes("--no-events-exec");
+function noEventsExec(file: string): void {
+  const a =
+    "    if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));\n";
+  const js = readFileSync(file, "utf8");
+  if (js.split(a).length !== 2) throw new Error(`lib.js has not one: ${a}`);
+  writeFileSync(
+    file,
+    js.replace(
+      a,
+      () => `${a}    if (LAST_EVENTS.has(slug)) return failed();\n`,
+    ),
+  );
+}
 type Calls = Record<string, { calls: number; chars: number }>;
 const callsNow = (): Calls => {
   try {
@@ -526,6 +542,7 @@ try {
   const other = flag("mod");
   if (other) cpSync(resolve(other), mod, { recursive: true, force: true });
   if (COUNT) countCalls(join(mod, "lib.js"));
+  if (NO_EVENTS_EXEC) noEventsExec(join(mod, "lib.js"));
   const standIn = join(tree, "fleetctl.ts");
   writeFileSync(
     standIn,
