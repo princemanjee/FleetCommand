@@ -51,7 +51,7 @@ export function serviceRows(json, thisHost = null) {
     } : null,
     locked: typeof s.locked === "string" && s.locked ? s.locked : null,
     state: ["up", "down", "planned", "unknown"].includes(s.state) ? s.state : "unknown",
-    saw: me ? String(s.saw ?? "").replace(/\bno check from macos yet\b/gi, `no check from ${me} yet`) : String(s.saw ?? ""),
+    saw: String(s.saw ?? ""),
     keeper: typeof s.keeper === "string" ? s.keeper : null,
   }));
 }
