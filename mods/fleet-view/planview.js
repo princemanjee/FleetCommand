@@ -22,7 +22,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -192,6 +192,7 @@ function treeView(o, t, p, s, reading) {
   // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a window. The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? every.findIndex((r) => r.item.id === sel) : -1;
   const most = Math.max(o.host.shortDraw ? TREE_LIGHT : s.rowsMost ?? ROWS, at + 5), rows = every.slice(0, most);
+  const countW = countWide(rows.filter((r) => r.hasKids && r.counts).map((r) => small ? `${r.counts.done}/${r.counts.total}` : progressText(r.counts)), small ? 32 : 72);
   const tree = planRows(o, t, rows.map(({ item, depth, counts, hasKids, open }) => {
     if (depth === 0) whole = countWhole(p, s, item, reading);
     const toggle = hasKids ? (cx) => {
@@ -215,11 +216,11 @@ function treeView(o, t, p, s, reading) {
         mark,
         priorityChip(o, t, item),
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
-        group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
+        group ? div().flex_none().w(countW).whitespace_nowrap().text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
       ].filter(Boolean));
   }, T.h.rowTall, ROWS_TOP,
   // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
-  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level], (s.sel ?? s.scope) === item.id]);
+  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level], (s.sel ?? s.scope) === item.id, countW]);
   s.treeH = rows.length * T.h.rowTall; // where the board under it begins (boardNear)
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }

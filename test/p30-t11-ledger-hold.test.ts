@@ -303,6 +303,37 @@ describe("lost", () => {
     expect(said(shown).length).toBe(400); // the chat still has what is here
     expect(lib.eventsRead(far)).toBeNull();
   });
+  test("a copy of another machine is whole though the lines of all machines are over one read's limit", async () => {
+    const far = "rog:Shop";
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+      { slug: far, name: "Shop", path: "/r/Shop", fleet: "rog" },
+    ]);
+    live.pages = {
+      ready: () => true,
+      baseReady: () => true,
+      opening: () => false,
+      chatReady: () => true,
+      chatRead: () => true,
+    };
+    sharedStore.set("mp.project", "local:Other"); // not in view
+    const put = (machine: string) => {
+      const r = rec();
+      lib.liveValues().set("log", `${machine}.Shop.${r.id}`, {
+        id: r.id,
+        ts: r.ts,
+        kind: r.kind,
+        from: "ty",
+        to: "first-mate",
+        text: r.data.text,
+      });
+      return r.data.text;
+    };
+    const theirs = Array.from({ length: 150 }, () => put("rog"));
+    for (let i = 0; i < 390; i++) put("mac");
+    await lib.loadEvents(far);
+    expect(said(lib.eventsRead(far) ?? [])).toEqual(theirs);
+  });
   test("a read that fails after the project was in view shows the whole chat, and says so", async () => {
     for (let i = 0; i < 901; i++)
       write(i % 3 ? "usage.tokens" : "message.say", i >= 600);

@@ -15,7 +15,7 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
 import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { readState, stateLine } from "./readstate.js";
@@ -303,6 +303,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
+  const countW = countWide(roots.map((x) => { const r = roll.get(x.id); return r ? `${r.d}/${r.n}` : ""; }), 52);
   const row = ({ item: x, lead, toggle }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
@@ -330,7 +331,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
     // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
     if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
-    if (counts) el = el.child(div().flex_none().w(52).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
+    if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
     // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
     let st = h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().gap(T.sp.sm).items_center().text_color(stColor).tooltip(`Status: ${stLabel}`)
       .child(div().size(T.dot).rounded_full().bg(stColor));
@@ -356,7 +357,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
           toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? x.level === "epic"); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
           // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
-          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part]))
+          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part, countW]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
