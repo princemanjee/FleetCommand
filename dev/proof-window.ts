@@ -91,9 +91,7 @@ export function macOpenArgs(
   const keep = Object.entries(env).filter(
     ([k, v]) =>
       typeof v === "string" &&
-      /^(HERDR_|HC_|FLEET_|XDG_STATE_HOME$|MallocStackLogging$|PATH$|HOME$)/.test(
-        k,
-      ),
+      /^(HERDR_|HC_|FLEET_|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
   ) as [string, string][];
   return [
     "-n",
