@@ -6497,9 +6497,8 @@ export function runningAgents(projects, live = liveAgent) {
  * said "26 working" over "0 waiting for orders" and a list of none.
  */
 export function agentsKnown(projects) {
-  const c = crewNow(projects), now = Date.now(), out = { running: c.running.length, working: c.working.length, at: null, kept: [] };
-  const back = LIVE.backAt != null && now >= LIVE.backAt && now - LIVE.backAt < 2 * SIGN_MS;
-  if (demo() || !liveJoined() || (!liveDown() && !back)) {
+  const c = crewNow(projects), out = { running: c.running.length, working: c.working.length, at: null, kept: [] };
+  if (!storeAway()) {
     noteHeard(c);
     return out;
   }
@@ -6511,6 +6510,37 @@ export function agentsKnown(projects) {
     if (r.word === "working") out.working++;
   }
   return out;
+}
+/** Whether the store does not answer, or is back so lately that the machines may have said nothing new yet. */
+function storeAway(now = Date.now()) {
+  if (demo() || !liveJoined()) return false;
+  return liveDown() || (LIVE.backAt != null && now >= LIVE.backAt && now - LIVE.backAt < 2 * SIGN_MS);
+}
+/**
+ * What was last known of a machine while the store does not answer (task P30.SS2.SH1.T11), for a page that shows the last values
+ * and says of when they are; null when what the pages have is current. A machine that is off while the store answers gives null
+ * too: it is gone, not unheard. { agents, agentsAt, spend, spendAt }:
+ *  - agents: [{ slug, project, name, task, word }], those that ran or slept when the crew was counted last (`agentsAt`, ms) and
+ *    were not heard of since; `word` is crew.js agentWord's. [] when it had none; null, with agentsAt null, when this window
+ *    never saw them: that is "not known", never "none".
+ *  - spend: { panel, usage, history }, each report's JSON as the store held it last, or null for one that is not there or that
+ *    failed; `spendAt`: up to when the store told everything (ms), or null. null for this machine, whose own are current.
+ */
+export function lastKnown(fleet) {
+  if (!storeAway()) return null;
+  const here = fleet == null || isLocalFleet(fleet), silent = !here && silentSince(fleet) !== undefined;
+  const mine = machKey(here ? null : fleet, hereKeysNow());
+  // A sleeping agent of a machine not heard from is still in the crew's own list, so it is not among the kept ones.
+  const asleep = silent ? crewNow().asleep.map((r) => ({ ...r, name: r.a?.name, word: "asleep" })) : [];
+  const kept = [...agentsKnown().kept, ...asleep].filter((r) => machKey(r.machine, hereKeysNow()) === mine);
+  if (!kept.length && !silent) return null;
+  const read = (kind) => { const r = liveSpendRead(fleet, kind); return r.ok ? r.json : null; };
+  return {
+    agents: HEARD.at ? kept.map((r) => ({ slug: r.p?.slug ?? null, project: r.p?.name ?? null, name: String(r.name), task: String(r.task || r.a?.task || "").replace(/@.*$/, "") || null, word: r.word })) : null,
+    agentsAt: HEARD.at || null,
+    spend: silent ? { panel: read("panel"), usage: read("usage"), history: read("history") } : null,
+    spendAt: silent ? storeHeardAt() : null,
+  };
 }
 const heardKey = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name ?? r.a?.name, r.a);
 /** Keeps the crew `c` as the last one counted, while the store answers: one crew, the newest. */
