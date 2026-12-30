@@ -781,17 +781,16 @@ const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === 
 // the first) and series() runs in a task of its own, apart from the draw; the draw after it shows the new one.
 export function seriesNow(cx) {
   if (seriesFresh()) return SER;
-  if (!SER_RUN.on) {
-    SER_RUN.on = true;
-    afterDraw(cx, async (cx) => {
-      await null;
-      try { await countEvents(S.projects.map((p) => p.events), () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve())); series(); } catch {} finally { SER_RUN.on = false; }
-      cx.notify();
-    });
-  }
+  // As a refresh is run (task P30.SS2.SH1.T11): a plain mark that a run was on stayed set after one that was cut off, or whose
+  // view was dropped, and the charts were never worked out again.
+  if (!busy(SER_RUN)) runRefresh(SER_RUN, cx, async (cx, beat) => {
+    await countEvents(S.projects.map((p) => p.events), () => { beat(); return typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve(); });
+    series();
+    cx.notify();
+  }, { silentMs: 10000 });
   return SER.days ? SER : null;
 }
-const SER_RUN = { on: false, n: 0 };
+const SER_RUN = { loading: 0, n: 0 };
 // How many times series() worked the charts out (test/dashboard-draws.test.ts: never inside a draw).
 export const seriesCount = () => SER_RUN.n;
 function series() {
@@ -1334,13 +1333,29 @@ function lookAgain(host, cx) {
     }];
   });
 }
+/** How often the page is drawn again while it waits. */
+const WAIT_AGAIN_MS = 1000;
+/**
+ * The page still waits: it is drawn again in a second, whatever became of the step that should have said so (task
+ * P30.SS2.SH1.T11). One lost step, or a read that ended with the view before this one, left the charts on "Reading" until
+ * some value changed. Kept on the window's own view (`ws`): the timers of one that was dropped never come.
+ */
+function waitAgain(ws, cx) {
+  const w = (ws.dashWait ??= { at: 0, on: false });
+  w.on = true;
+  if (w.at && Date.now() - w.at < 2 * WAIT_AGAIN_MS) return;
+  w.at = Date.now();
+  try { cx.timer.after(WAIT_AGAIN_MS, (cx2) => { w.at = 0; if (w.on) try { cx2.notify(); } catch {} }); } catch {}
+}
 export function dashboardView(ws, t, cx) {
+  if (ws.dashWait) ws.dashWait.on = false;
   // The window still puts its copy together: the last figures stand, and no read starts (task P30.SS2.SH2.T4).
   if (livePageUnread()) {
     if (!S.askedAt || Date.now() - S.askedAt > 1000) {
       S.askedAt = Date.now();
       try { cx.timer.after(200, (cx2) => { S.askedAt = 0; try { cx2.notify(); } catch {} }); } catch {}
     }
+    waitAgain(ws, cx);
     return waitPage(t, ws.contentW?.() ?? 1200, cx);
   }
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
@@ -1361,7 +1376,7 @@ export function dashboardView(ws, t, cx) {
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
-  const unread = () => { if (!here) said(dashboardRows()); return waitPage(t, cw, cx, host); };
+  const unread = () => { if (!here) said(dashboardRows()); waitAgain(ws, cx); return waitPage(t, cw, cx, host); };
   if (!S.at || dashUnread(S.projects)) return unread();
   const X = seriesNow(cx);
   if (!X || dashUnread(S.projects, X.of)) return unread();
@@ -1373,13 +1388,14 @@ export function dashboardView(ws, t, cx) {
   }
   host.look(cx);
   if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
-  return pageAt(host, "page", cx, () => waitPage(t, cw, cx, host));
+  return pageAt(host, "page", cx, () => { waitAgain(ws, cx); return waitPage(t, cw, cx, host); });
 }
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {
   SIDES.clear();
   Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
   SER = { at: -1 };
+  Object.assign(SER_RUN, { loading: 0, retryAt: 0 });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

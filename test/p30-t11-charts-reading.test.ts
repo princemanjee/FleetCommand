@@ -1,0 +1,230 @@
+// Task P30.SS2.SH1.T11: the Dashboard's charts (Activity, Tokens, Throughput) now and then stayed on "Reading…" for good. A small
+// window with its own clock: a view is drawn only when it is told to, and its work and timers end with it, as Herdr's do.
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { forgetLive } from "./fake-live-store.ts";
+import {
+  keepModState,
+  resetSharedStore,
+  setExecHandler,
+  setRecordElements,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const load = (f: string): Promise<Any> =>
+  import(new URL(`../mods/fleet-view/${f}`, import.meta.url).href);
+const lib = await load("lib.js");
+const dash = await load("dashboard.js");
+const pace = await load("drawpace.js");
+
+const START = Date.parse("2026-12-29T12:00:00Z");
+let now = START;
+const turn = () => new Promise((r) => setImmediate(r));
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await turn();
+};
+
+/** `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes. */
+function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
+  const held = new Map<unknown, Any>();
+  let timers: { at: number; no: number; f: () => void }[] = [];
+  let steps = 0;
+  let alive = true;
+  let draws = 0;
+  const later = (ms: number, kind: string, f: () => void) => {
+    const no = ++steps;
+    if (alive && !lose(no, kind)) timers.push({ at: now + ms, no, f });
+  };
+  const add = (render: (cx: Any) => unknown) => {
+    const o: Any = { dirty: true, tree: null, render };
+    o.cx = {
+      notify: (e?: unknown) => {
+        if (alive) (e ? held.get(e) : o).dirty = true;
+      },
+      sleep: (ms: number) =>
+        new Promise<void>((r) => later(ms, "sleep", () => r())),
+      spawn: (fn: Any) => {
+        if (alive && !lose(++steps, "spawn"))
+          void Promise.resolve(fn(o.cx)).catch(() => {});
+      },
+      timer: {
+        after: (ms: number, fn: Any) => later(ms, "timer", () => fn(o.cx)),
+        every: () => ({ cancel: () => {} }),
+      },
+      new: (Class: Any, props: unknown) => {
+        const view = new Class();
+        const c = add((cx) => view.render(cx));
+        view.init?.(props, c.cx);
+        const entity = { entity: true };
+        held.set(entity, c);
+        return entity;
+      },
+    };
+    return o;
+  };
+  const ws = { contentW: () => 1400 };
+  const page = add((cx) => dash.dashboardView(ws, { accent: "#36c" }, cx));
+  const walk = (x: unknown, text: string[] | null): void => {
+    if (typeof x === "string" || typeof x === "number") text?.push(String(x));
+    else if (Array.isArray(x)) for (const y of x) walk(y, text);
+    else if (x && held.has(x)) {
+      const o = held.get(x);
+      if (!text && o.dirty) {
+        o.dirty = false;
+        o.tree = o.render(o.cx);
+      }
+      walk(o.tree, text);
+    } else {
+      const ops = ((x as Any)?.__ops ?? []) as [string, unknown[]][];
+      if (text && ops.some(([n, a]) => n === "h" && a[0] === 0)) return;
+      for (const [n, a] of ops)
+        if (n === "child" || n === "children") walk(a[0], text);
+    }
+  };
+  const frame = () => {
+    if (page.dirty) {
+      page.dirty = false;
+      draws++;
+      page.tree = page.render(page.cx);
+    }
+    walk(page.tree, null);
+  };
+  return {
+    steps: () => steps,
+    draws: () => draws,
+    said: () => {
+      const text: string[] = [];
+      walk(page.tree, text);
+      return text;
+    },
+    /** Its view is dropped: nothing it began comes back. */
+    drop: () => {
+      alive = false;
+      timers = [];
+    },
+    /** `ms` of the clock, or until `until` holds. */
+    async run(ms: number, until: () => boolean = () => false) {
+      const end = now + ms;
+      for (;;) {
+        frame();
+        await settle();
+        if (until()) return;
+        timers.sort((a, b) => a.at - b.at || a.no - b.no);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = Math.max(now, t.at);
+        setSystemTime(new Date(now));
+        t.f();
+        await settle();
+      }
+      now = end;
+      setSystemTime(new Date(now));
+    },
+  };
+}
+const reading = (w: Any) =>
+  w.said().filter((x: string) => /^Reading/.test(x)) as string[];
+
+let restore = () => {};
+function fresh() {
+  now = START;
+  setSystemTime(new Date(now));
+  resetSharedStore();
+  forgetLive(lib, sharedStore);
+  lib.resetReads();
+  dash.forgetDash();
+  sharedStore.set("mp.view", { kind: "dashboard" });
+  lib.setLiveWho({ here: "mac", home: "mac" });
+  lib.setLiveState({ phase: "live", error: null });
+  const v = lib.liveValues();
+  v.set("spacedocks", "mac.Orchard.listing", {
+    name: "Orchard",
+    path: "/work/orchard",
+  });
+  for (const [id, status] of [
+    ["T1", "doing"],
+    ["T2", "todo"],
+  ])
+    v.set("tasks", `mac.Orchard.${id}`, {
+      id,
+      level: "task",
+      title: `Job ${id}`,
+      status,
+    });
+}
+beforeEach(() => {
+  restore = keepModState();
+  setRecordElements(true);
+  setExecHandler(async () => ({ code: 1, stdout: "", stderr: "no" }));
+});
+afterEach(() => {
+  dash.forgetDash();
+  pace.flushNotes();
+  setRecordElements(false);
+  lib.setLivePending(false);
+  forgetLive(lib, sharedStore);
+  lib.resetReads();
+  resetSharedStore();
+  setSystemTime();
+  restore();
+});
+
+/** What the charts and the projects say while they are not read. */
+const waits = (w: Any) =>
+  reading(w).filter((x) => /charts|projects|^Reading…/.test(x));
+/** More steps than the page takes to open; past them nothing is lost. */
+const STEPS = 100;
+
+test("whichever one step of its start is lost, the charts come, with no value changed", async () => {
+  // Twice: the first time a window reads, its steps come in another order.
+  for (let round = 0; round < 2; round++)
+    for (let k = 0; k <= STEPS; k++) {
+      fresh();
+      const w = newWindow((n) => n === k);
+      await w.run(40_000);
+      expect([k, waits(w)]).toEqual([k, []]);
+      expect(w.said()).toContain("Tasks throughput");
+    }
+});
+
+test("the page is made anew at any step of its read (a layout switch): the charts come in the new one", async () => {
+  for (let k = 1; k <= STEPS; k++) {
+    fresh();
+    const old = newWindow();
+    await old.run(40_000, () => old.steps() >= k);
+    old.drop();
+    const w = newWindow();
+    await w.run(40_000);
+    expect([k, waits(w)]).toEqual([k, []]);
+  }
+});
+
+test("working the charts out is begun again after a run that was cut off", async () => {
+  fresh();
+  const was = dash.seriesCount();
+  const lost = { notify: () => {}, spawn: () => {}, timer: { after() {} } };
+  expect(dash.seriesNow(lost)).toBeNull();
+  now += 30_000;
+  setSystemTime(new Date(now));
+  const good: Any = {
+    notify: () => {},
+    sleep: () => Promise.resolve(),
+    spawn: (fn: Any) => void fn(good),
+    timer: { after: (ms: number, fn: Any) => ms < 100 && fn(good) },
+  };
+  dash.seriesNow(good);
+  await settle();
+  expect(dash.seriesCount()).toBe(was + 1);
+});
+
+test("once the page is whole it is not drawn again and again", async () => {
+  fresh();
+  const w = newWindow();
+  await w.run(40_000);
+  expect(waits(w)).toEqual([]);
+  const had = w.draws();
+  await w.run(20_000);
+  expect(w.draws() - had).toBeLessThan(3);
+});
