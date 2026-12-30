@@ -50,7 +50,9 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
 import { modelCapKey } from "../src/director.ts";
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { appendEvent } from "../src/ledger.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
+import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
@@ -1204,6 +1206,37 @@ local_allowed = false
       "sample-staging-ssh",
     ])
       must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
+    // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
+    must(
+      [
+        "task",
+        "note",
+        "P2.SS1.SH1.T1",
+        "Keep the date under the total.",
+        "--by",
+        "admiral",
+        "--no-send",
+      ],
+      shop,
+    );
+    const card = json<{ notes?: { ts: string }[] }>(
+      ["task", "show", "P2.SS1.SH1.T1", "--json"],
+      {},
+      shop,
+      env1,
+    );
+    await appendEvent(
+      shop,
+      {
+        kind: COMMENT_NOT_SENT,
+        data: {
+          task: "P2.SS1.SH1.T1",
+          note: card.notes?.at(-1)?.ts,
+          why: "the message could not be written (EACCES: permission denied)",
+        },
+      },
+      { mirrorDir: null },
+    );
     // Chat and mail: a line to the team, and two that wait on the owner.
     const said = [
       // The team chat lists the owner's lines and the First Mate's; an agent's lines are in its own box.
