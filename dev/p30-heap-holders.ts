@@ -4,7 +4,7 @@
 // folders. Nothing of the owner's is read, sent to or shown.
 //
 //   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
-//       [--every 4000] [--records] [--remote] [--mod <another copy's mods/fleet-view>]
+//       [--every 4000] [--records] [--remote] [--count] [--mod <another copy's mods/fleet-view>]
 // --records  the 26 other projects get agents, reports, talk and tokens too, not only their plans
 //
 // Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
@@ -14,7 +14,14 @@
 // The trials run --rounds times in the same order: a cause counts only when the memory comes with it and not without it.
 // Results go to <out>/heap.txt as they come.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -294,6 +301,79 @@ function writeMadeUpPlanOnly(): void {
   );
 }
 
+// --count: the window's copy of lib.js (never this repo's) counts each call to the app's exec, hc and readTextFile, by
+// program and first words, with the characters it gave back, and says the sums in shared "mp.t8Calls" every 5 s.
+// herdr-app issue 1953: in 0.1.21 the output of exec() is never let go.
+const COUNT = process.argv.includes("--count");
+const T8_KEY = `const t8Key = (kind, a) => { let v = kind === "hc" && a[0]?.[0] === "exec" ? a[0].slice(a[0].indexOf("--") + 1) : kind === "hc" ? a[0] : [a[0], ...(a[1] ?? [])];
+  return kind + " " + (v ?? []).slice(0, 4).map((x) => String(x).split(/[\\\\/]/).pop().slice(0, 30)).join(" "); };
+const T8 = (globalThis.__t8 ??= { by: {}, at: 0 });
+function t8(kind, a, p) {
+  return Promise.resolve(p).then((r) => {
+    const n = typeof r === "string" ? r.length : (r?.stdout?.length ?? 0) + (r?.stderr?.length ?? 0);
+    const e = (T8.by[t8Key(kind, a)] ??= { calls: 0, chars: 0 });
+    e.calls++; e.chars += n;
+    if (Date.now() - T8.at > 5000) { T8.at = Date.now(); try { setShared("mp.t8Calls", T8.by); } catch {} }
+    return r;
+  });
+}
+`;
+function countCalls(file: string): void {
+  let js = readFileSync(file, "utf8");
+  for (const [a, b] of [
+    [
+      "export function exec(...a) { return held(() => execNow(...a)); }",
+      `${T8_KEY}export function exec(...a) { return held(() => t8("exec", a, execNow(...a))); }`,
+    ],
+    [
+      "export function readTextFile(...a) { return held(() => readTextNow(...a)); }",
+      'export function readTextFile(...a) { return held(() => t8("read", a, readTextNow(...a))); }',
+    ],
+    [
+      "function hc(...a) { return held(() => hcNow(...a)); }",
+      'function hc(...a) { return held(() => t8("hc", a, hcNow(...a))); }',
+    ],
+  ] as [string, string][]) {
+    if (js.split(a).length !== 2) throw new Error(`lib.js has not one: ${a}`);
+    js = js.replace(a, () => b);
+  }
+  writeFileSync(file, js);
+}
+type Calls = Record<string, { calls: number; chars: number }>;
+const callsNow = (): Calls => {
+  try {
+    return (
+      JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
+        "mp.t8Calls"
+      ] ?? {}
+    );
+  } catch {
+    return {};
+  }
+};
+let callsBefore: Calls = {};
+/** What the calls gave back since the last time this was asked, the biggest first. */
+function sayCalls(seconds: number): void {
+  const now = callsNow();
+  const rows = Object.entries(now)
+    .map(([k, v]) => ({
+      k,
+      calls: v.calls - (callsBefore[k]?.calls ?? 0),
+      chars: v.chars - (callsBefore[k]?.chars ?? 0),
+    }))
+    .filter((r) => r.calls > 0)
+    .sort((a, b) => b.chars - a.chars);
+  callsBefore = now;
+  const all = rows.reduce((n, r) => n + r.chars, 0);
+  note(
+    `   calls gave back ${mib(all)} in ${seconds} s (${mib((all * 60) / seconds)} a minute):`,
+  );
+  for (const r of rows.slice(0, 8))
+    note(
+      `     ${mib(r.chars).padStart(10)} ${String(r.calls).padStart(5)} calls  ${r.k}`,
+    );
+}
+
 let core: ReturnType<typeof startCore> | undefined;
 let beating: ReturnType<typeof setInterval> | undefined;
 let win: ProofWindow | undefined;
@@ -362,6 +442,7 @@ async function trial(name: string, seconds: number) {
   note(
     `${name.padEnd(18)} least ${told ? mib(least) : "unknown"}, most ${told ? mib(most) : "unknown"}, at the end ${Number.isNaN(last) ? `unknown (${heap?.why()})` : mib(last)}${alive() ? "" : "; THE WINDOW ENDED"}`,
   );
+  if (COUNT) sayCalls(seconds);
   if (!alive()) throw new Error(`the window ended in ${name}`);
 }
 
@@ -408,6 +489,7 @@ try {
   const mod = join(appHome, "mods", "fleet-view");
   const other = flag("mod");
   if (other) cpSync(resolve(other), mod, { recursive: true, force: true });
+  if (COUNT) countCalls(join(mod, "lib.js"));
   const standIn = join(tree, "fleetctl.ts");
   writeFileSync(
     standIn,
