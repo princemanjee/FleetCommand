@@ -33,7 +33,7 @@ describe("the model tag of an agent with no model on record", () => {
   });
 
   it("is never drawn from the record alone on the Dashboard or the Map", () => {
-    for (const f of ["mapview.js", "projectactivity.js"])
+    for (const f of ["dashboard.js", "mapview.js", "projectactivity.js"])
       expect(readFileSync(mod(f), "utf8")).not.toMatch(
         /(tagChips\(t, |tags: [^,}]*\? )agentTags\(|agentTags\([^)]*\)\?\.model/,
       );
