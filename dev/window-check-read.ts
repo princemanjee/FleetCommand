@@ -33,10 +33,10 @@ export async function takeParts(o: {
   ) => Promise<{ picture: string; parts: { part: string; words: string[] }[] }>;
   sleep: (ms: number) => Promise<unknown>;
   /**
-   * Show a part that scrolls sideways to its right end ("end"), and let it go again ("off"). False: there is nothing more
-   * to see. Left out: the page has no such part (src/window-check-whole.ts SIDE_PAGES).
+   * Fold the chat, so that the page has its room too, or open it again. False: it could not be done. Left out: no part of
+   * the page is wider than its place (src/window-check-whole.ts WIDE_PAGES).
    */
-  side?: (to: "end" | "off") => Promise<boolean>;
+  chat?: (to: "fold" | "open") => Promise<boolean>;
 }): Promise<PagePart[]> {
   const out: PagePart[] = [];
   // No first picture, or one that was withheld for what it showed: no further one either.
@@ -47,13 +47,13 @@ export async function takeParts(o: {
     await o.sleep(1000);
   };
   let n = 1;
-  const keep = async (side?: true) => {
+  const keep = async (wide?: true) => {
     const shot = await o.take(o.picture.replace(/\.png$/, `-part${++n}.png`));
     if (shot.picture !== "")
       out.push({
         picture: shot.picture,
         words: shot.parts.find((p) => p.part.startsWith("view"))?.words ?? [],
-        ...(side ? { side } : {}),
+        ...(wide ? { wide } : {}),
       });
   };
   for (const command of SCROLLS) {
@@ -61,9 +61,9 @@ export async function takeParts(o: {
     await keep();
   }
   // At the page's bottom, where the Plan's board stands.
-  if (o.side) {
-    if (await o.side("end")) await keep(true);
-    await o.side("off");
+  if (o.chat && (await o.chat("fold"))) {
+    await keep(true);
+    await o.chat("open");
   }
   await go("fleet-view.page:top");
   return out;

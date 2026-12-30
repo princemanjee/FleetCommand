@@ -53,14 +53,6 @@ for (const name of [
   "on_item_click",
   "on_key_down",
   "on_action",
-  "overflow_x_scrollbar",
-  "track_scroll",
-  "relative",
-  "absolute",
-  "left",
-  "top",
-  "w",
-  "h",
 ])
   Object.defineProperty(El.prototype, name, {
     configurable: true,
@@ -502,58 +494,6 @@ const nothing = (more: Partial<ButtonsRow>): ButtonsRow => ({
   unwritten: [],
   notSeen: [],
   ...more,
-});
-
-describe("a part that scrolls sideways", () => {
-  /** A board of `wide` pixels in a page of 900, with what the page did to it. */
-  const board = async (wide: number) => {
-    sharedStore.set("mp.windowCheck", true);
-    const did: string[] = [];
-    const ScrollHandle = {
-      new: () => ({
-        content_size: () => ({ width: wide, height: 100 }),
-        viewport_size: () => ({ width: 900, height: 100 }),
-        scroll_to_item: (n: number) => did.push(`show ${n}`),
-        release: () => did.push("release"),
-      }),
-    };
-    await words.loadPress({ ...makers(), ScrollHandle, h_flex: div });
-    const at = part("view project/plan", () => {
-      const el = div().id("mp-plan-board");
-      el.track_scroll = () => {
-        did.push("track");
-        return el;
-      };
-      return div().child(el.overflow_x_scrollbar().child("Done"));
-    });
-    at.draw();
-    const side = (to: string) =>
-      press(at, { part: "view", name: "mp-plan-board", side: to });
-    return { at, did, side };
-  };
-
-  it("is shown to its end and let go again, and no page knows of it", async () => {
-    const { at, did, side } = await board(1200);
-    expect(did).toEqual([]);
-    expect(await side("hold")).toMatchObject({ ok: true });
-    at.draw();
-    expect(await side("end")).toMatchObject({ ok: true });
-    at.draw();
-    expect(did).toEqual(["track", "show 0", "track"]);
-    expect(await side("off")).toMatchObject({ ok: true });
-    at.draw();
-    expect(did).toEqual(["track", "show 0", "track", "release"]);
-  });
-  it("says so where all of it is on the screen, and where it is not there", async () => {
-    const { at, side } = await board(900);
-    await side("hold");
-    at.draw();
-    expect((await side("end")).error).toBe(
-      '"mp-plan-board" is on the screen in its whole width',
-    );
-    await side("off");
-    expect((await side("end")).error).toContain("was not held");
-  });
 });
 
 describe("a control with no written expectation is a fault", () => {

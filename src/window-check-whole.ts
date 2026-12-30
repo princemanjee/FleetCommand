@@ -20,8 +20,8 @@ export interface PagePart {
   read?: Read;
   /** The same picture read at other sizes (needsSecondLook). */
   again?: Read[];
-  /** Taken with a part of the page scrolled sideways: the page itself stands as in the picture before it. */
-  side?: true;
+  /** Taken with the chat folded, so that the page has its room too. */
+  wide?: true;
 }
 
 /** One part as it is judged: the picture's lines, and those of them the page can stand in. */
@@ -30,7 +30,7 @@ export interface View {
   place: Read;
   words: string[];
   again?: Read[];
-  side?: true;
+  wide?: true;
 }
 
 /**
@@ -51,13 +51,13 @@ export const LONG_PAGES = new Set([
 export const isLongPage = (id: string): boolean =>
   LONG_PAGES.has(id.split("@")[0] as string);
 /**
- * The pages with a part that is wider than its place and scrolls sideways, by the name the page gives that part. The Plan's
- * board has six columns: beside the chat the last one, Done, is off its right side.
+ * The long pages with a part that is wider than its place beside the chat: the Plan's board has six columns, and the last
+ * one, Done, is off its right side. The board scrolls sideways and the window has no command for that, so the chat is
+ * folded for one more picture: all six then have room.
  */
-export const SIDE_PAGES = new Map([["project-plan", "mp-plan-board"]]);
-/** The part of this page that is shown to its right end for one more picture. */
-export const sideOf = (id: string): string | undefined =>
-  SIDE_PAGES.get(id.split("@")[0] as string);
+export const WIDE_PAGES = new Set(["project-plan"]);
+export const isWidePage = (id: string): boolean =>
+  WIDE_PAGES.has(id.split("@")[0] as string);
 
 const same = (s: string) =>
   s
@@ -166,7 +166,8 @@ export function proveWhole(
     details[text] = every((p) =>
       p.details[text] === undefined ? [] : [p.details[text]],
     ).join("; ");
-  const down = views.filter((v) => !v.side);
+  // The wider page wraps its texts elsewhere: how far it moved is read from the others.
+  const down = views.filter((v) => !v.wide);
   const moves = down
     .slice(1)
     .map((v, i) => movedBy((down[i] as View).place, v.place));

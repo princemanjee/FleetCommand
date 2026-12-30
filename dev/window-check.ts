@@ -54,6 +54,7 @@ import { appendEvent } from "../src/ledger.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
+import { type AgentValue, liveKey } from "../src/livestore-keys.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
@@ -132,7 +133,7 @@ import {
   planFacts,
   uncovered,
 } from "../src/window-check-pages.ts";
-import { isLongPage, sideOf } from "../src/window-check-whole.ts";
+import { isLongPage, isWidePage } from "../src/window-check-whole.ts";
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -168,6 +169,8 @@ export const HERE = "sample-mac";
 export const AWAY = "sample-pc";
 export const SHOP = "sample-shop";
 export const DOCS = "sample-docs";
+/** The agent of DOCS that ended with its Task open. */
+const ENDED = "cmd-docs-2";
 export const SITE = "sample-site";
 /** The Task whose agent sleeps. */
 const SLEEPING = "P1.SS2.SH1.T3";
@@ -656,6 +659,30 @@ async function storeProgram(): Promise<number> {
       }
       if (u.pathname === "/named") {
         isNamed();
+        return new Response("ok");
+      }
+      // The agent of DOCS whose terminal is gone while the store still shows its last live status, as an earlier watcher
+      // leaves one (src/livestore-feed.ts seedLiveAgents). This store's feed never saw it live, so it stays: said once the
+      // pages were read, for the side lists' "Ended".
+      if (u.pathname === "/ended") {
+        const task = u.searchParams.get("task") ?? "";
+        const at = new Date(Date.now() - 60 * 60_000).toISOString();
+        const value: AgentValue = {
+          task,
+          name: ENDED,
+          ship: task.replace(/\.T\d+$/, ""),
+          rank: "build",
+          class: "claude-code",
+          model: "sonnet",
+          dispatchedAt: at,
+          live: { status: "idle", at },
+          at,
+        };
+        store.put(
+          "agents",
+          liveKey({ machine: HERE, spacedock: DOCS }, task),
+          value,
+        );
         return new Response("ok");
       }
       // What the store holds, by kind, for the report.
@@ -1411,7 +1438,7 @@ local_allowed = false
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
     // An agent that has lost its terminal (it ends at once), with its Task open. Nothing says that it was sent out until
-    // the side lists are pressed (endedAgent below): no page counts it before.
+    // the side lists are pressed (/ended in storeProgram): no page counts it before.
     const second = json<{ id: string }[]>(
       ["task", "list", "--json"],
       [],
@@ -1420,15 +1447,7 @@ local_allowed = false
     )[1]?.id;
     if (!second)
       throw new Error(`${DOCS} has no second Task for the agent that ended`);
-    agent(
-      env1,
-      DOCS,
-      docs,
-      "cmd-docs-2",
-      second,
-      "claude-code",
-      "process.exit(0);\n",
-    );
+    agent(env1, DOCS, docs, ENDED, second, "claude-code", "process.exit(0);\n");
     const theirs = Object.fromEntries(
       [
         "HOME",
@@ -1928,22 +1947,18 @@ local_allowed = false
       const whole = captures.at(-1);
       if (whole !== undefined && !spec.full && isLongPage(spec.id)) {
         const draw = () => sh(app, ["shot", join(tree, "first-draw.png")]);
-        const board = sideOf(spec.id);
-        /** Show the page's part that scrolls sideways to its right end; false where there is nothing more to see. */
-        const side = async (name: string, to: "end" | "off") => {
-          const steps = to === "end" ? ["hold", "end"] : ["off"];
-          for (const step of steps) {
-            const a = await press({ part: "view", name, side: step });
-            // The area's sizes are known, and its new place is drawn, only after a picture was asked for.
-            draw();
-            await sleep(500);
-            draw();
-            if (a.error === undefined) continue;
-            if (!a.error.includes("in its whole width"))
-              note(`${spec.id}: ${a.error}`);
-            return false;
-          }
-          return true;
+        /** Fold the chat or open it again, with the chat's own buttons. */
+        const chat = async (to: "fold" | "open") => {
+          const a = await press({
+            part: "chat",
+            name: to === "fold" ? "mp-chat-collapse" : "mp-chat-expand",
+          });
+          // The page has its new width in the draw after the one that moves the chat.
+          draw();
+          await sleep(1000);
+          draw();
+          if (a.error !== undefined) note(`${spec.id}, the chat: ${a.error}`);
+          return a.error === undefined;
         };
         whole.rest = await takeParts({
           picture: whole.picture,
@@ -1951,9 +1966,7 @@ local_allowed = false
           draw,
           take: (file) => take(whole.second, file, from),
           sleep,
-          ...(board === undefined
-            ? {}
-            : { side: (to: "end" | "off") => side(board, to) }),
+          ...(isWidePage(spec.id) ? { chat } : {}),
         });
       }
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
@@ -1967,7 +1980,7 @@ local_allowed = false
       out?: { url?: string; clipboard?: string }[];
     };
     /** Press one control of the window. The window answers once the page's own code has run. */
-    const press = async (step: Step & { side?: string }): Promise<Answer> => {
+    const press = async (step: Step): Promise<Answer> => {
       const tag = `p${++tagN}`;
       sh(app, [
         "do",
@@ -3121,25 +3134,10 @@ local_allowed = false
       const project = allPages.find((p) => p.id === "project-overview");
       const [from, to] = share?.frame ?? [0, 1];
       if (pressing !== "page" && project !== undefined && to > from) {
-        // The agent that ended with its Task open: sent out by the project's records, with no terminal any more. Every page
-        // was read and pressed before this, so their counts are without it.
-        await appendEvent(
-          docs,
-          {
-            kind: "ship.dispatch",
-            data: {
-              task: second,
-              ship: second.replace(/\.T\d+$/, ""),
-              spacedock: DOCS,
-              class: "claude-code",
-              kind: "build",
-              name: "cmd-docs-2",
-              model: "sonnet",
-              machine: HERE,
-            },
-          },
-          { mirrorDir: null },
-        );
+        // The agent that ended with its Task open. Every page was read and pressed before this, so their counts are
+        // without it; it stays while the side lists are pressed.
+        const put = await fetch(`${storeUrl}/ended?task=${second}`);
+        if (!put.ok) throw new Error("the ended agent was not put");
         await sleep(6000); // two passes of the feeds, as above
         // In a window just opened: what the pages' own presses left (a filter, a folded list) is not in its way.
         if (pressing !== "frame") {

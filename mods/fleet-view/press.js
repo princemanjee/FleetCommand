@@ -63,37 +63,6 @@ const paint = (el, what, x) => { (rec(el).paint ??= {})[what] = typeof x === "st
 /** A handler that only keeps the press from the page around it is no control. */
 const onlyStops = (f) => /^[^{]*(=>\s*[\w$]+\.stop_propagation\(\)\s*|\{\s*[\w$]+\.stop_propagation\(\);?\s*\})$/.test(String(f).trim());
 
-/**
- * A part of a page that scrolls sideways (the Plan's board) is shown to its end for one picture, and let go again. The page
- * gives it no handle and knows nothing of this: the area gets one here, while a check asks for it. `left` is where a mark
- * of one pixel lies in it, which is then brought on the screen.
- */
-const SIDE = { Handle: null, box: null, id: null, handle: null, left: null };
-function trackSide(el) {
-  if (SIDE.id === null || el.__press?.id !== SIDE.id) return;
-  try {
-    el.track_scroll(SIDE.handle);
-    if (SIDE.left !== null) el.relative().child(SIDE.box().absolute().top(0).left(SIDE.left).w(1).h(1));
-  } catch {} // a handle of a view that is gone
-}
-/** "hold" gives the area its handle, whose sizes are known after the next draw; "end" shows its right end; "off" lets it go. */
-function sideways({ name, side }) {
-  if (side === "hold" || side === "off") {
-    try { SIDE.handle?.release(); } catch {}
-    Object.assign(SIDE, { id: null, handle: null, left: null });
-    if (side === "hold") Object.assign(SIDE, { id: name, handle: SIDE.Handle.new() });
-    return;
-  }
-  if (SIDE.id !== name) throw new Error(`"${name}" was not held before it is scrolled`);
-  const all = SIDE.handle.content_size().width, seen = SIDE.handle.viewport_size().width;
-  if (!(seen > 0)) throw new Error(`"${name}" was not drawn, so it cannot be scrolled`);
-  if (all <= seen + 1) throw new Error(`"${name}" ${WHOLE_WIDTH}`);
-  SIDE.left = Math.floor(all) - 1;
-  SIDE.handle.scroll_to_item(0); // the mark is the area's first child: it is put in before the page's own
-}
-/** Said of a part that needs no sideways scroll (dev/window-check.ts asks for these words). */
-export const WHOLE_WIDTH = "is on the screen in its whole width";
-
 const HOOKS = {
   child: (el, x) => link(el, x),
   children: (el, xs) => { for (const x of [xs].flat(2)) link(el, x); },
@@ -103,7 +72,6 @@ const HOOKS = {
   tooltip: (el, x) => { if (typeof x === "string") rec(el).tip = x; },
   open: (el, x) => { rec(el).open = Boolean(x); },
   cursor_not_allowed: (el) => { mark(el).off = true; },
-  overflow_x_scrollbar: (el) => trackSide(el),
   track_focus: (el, x) => { rec(el).focus = x; },
   bg: (el, x) => paint(el, "bg", x),
   border_color: (el, x) => paint(el, "border", x),
@@ -134,8 +102,7 @@ export function hookElements(proto, undo) {
  * The makers a page calls by name: a Popover's id, and a field with its text state. A state's handlers are given to it
  * once, when it is made, so they are kept from then on (Enter in a field runs the ones for "submit").
  */
-export function hookMakers({ Popover, Input, Textarea, InputState, TextareaState, ScrollHandle, h_flex }, undo) {
-  Object.assign(SIDE, { Handle: ScrollHandle ?? null, box: h_flex ?? null, id: null, handle: null, left: null });
+export function hookMakers({ Popover, Input, Textarea, InputState, TextareaState }, undo) {
   const wrap = (O, f) => {
     if (typeof O?.new !== "function") return;
     const was = O.new;
@@ -272,7 +239,6 @@ const inTrigger = (el) => { for (let x = el; x; x = x.__press?.up) if (x.__press
 
 /** Press it, type in it, or give it a key: what the runtime does for a person's hand, with the page's own handlers. */
 function act(e, job, cx, waits) {
-  if (job.side !== undefined) { sideways(job); return; }
   const all = controlsOf(e);
   const c = all.find((x) => x.name === job.name);
   if (!c) throw new Error(`no control "${job.name}" on the ${e.part}`);

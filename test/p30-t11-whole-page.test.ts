@@ -14,13 +14,13 @@ import { pagesFor } from "../src/window-check-pages.ts";
 import type { Read } from "../src/window-check-proof.ts";
 import {
   isLongPage,
+  isWidePage,
   LONG_PAGES,
   movedBy,
   type PagePart,
   proveWhole,
-  SIDE_PAGES,
-  sideOf,
   type View,
+  WIDE_PAGES,
 } from "../src/window-check-whole.ts";
 import board from "./fixtures/window-check-whole-board.json" with {
   type: "json",
@@ -199,7 +199,7 @@ describe("the parts are taken and read", () => {
       { picture: "dashboard-10s-part3.png", words: ["A"] },
     ]);
   });
-  test("a page with a part that scrolls sideways has one more picture, taken before it is at its top again", async () => {
+  test("a page with a part wider than its place has one more picture, with the chat folded", async () => {
     const did: string[] = [];
     const o = {
       picture: "project-plan-10s.png",
@@ -211,25 +211,25 @@ describe("the parts are taken and read", () => {
       }),
       sleep: async () => {},
     };
-    const side = (there: boolean) => async (to: "end" | "off") => {
-      did.push(`side ${to}`);
+    const chat = (there: boolean) => async (to: "fold" | "open") => {
+      did.push(`chat ${to}`);
       return there;
     };
-    const parts = await takeParts({ ...o, side: side(true) });
+    const parts = await takeParts({ ...o, chat: chat(true) });
     expect(did.slice(-3)).toEqual([
-      "side end",
-      "side off",
+      "chat fold",
+      "chat open",
       "fleet-view.page:top",
     ]);
     expect(parts.at(-1)).toEqual({
       picture: "project-plan-10s-part4.png",
       words: ["Done"],
-      side: true,
+      wide: true,
     });
-    // All of it was on the screen, or it could not be scrolled: no picture that says the same again.
+    // The chat could not be folded: no picture that says the same again.
     did.length = 0;
-    expect(await takeParts({ ...o, side: side(false) })).toHaveLength(2);
-    expect(did).toContain("side off");
+    expect(await takeParts({ ...o, chat: chat(false) })).toHaveLength(2);
+    expect(did).not.toContain("chat open");
   });
   test("a page with no first picture is not scrolled, and a withheld part is left out", async () => {
     const did: string[] = [];
@@ -336,17 +336,17 @@ describe("which pages", () => {
   test("every long page is a page of the check, in each look", () => {
     for (const id of LONG_PAGES)
       expect(pages.some((p) => p.id === id)).toBe(true);
-    for (const id of SIDE_PAGES.keys()) expect(LONG_PAGES.has(id)).toBe(true);
+    for (const id of WIDE_PAGES) expect(LONG_PAGES.has(id)).toBe(true);
     expect(isLongPage("dashboard@dark")).toBe(true);
     expect(isLongPage("project-tasks")).toBe(false);
-    expect(sideOf("project-plan@dark")).toBe("mp-plan-board");
-    expect(sideOf("project-board")).toBeUndefined();
+    expect(isWidePage("project-plan@dark")).toBe(true);
+    expect(isWidePage("project-board")).toBe(false);
   });
   test("the Activity page's closed list of agents is not looked for either", () => {
     const p = pages.find((x) => x.id === "project-activity");
     expect(p?.hidden).toEqual(["All agents"]);
   });
-  test("the picture taken sideways says nothing of how far the page moved down", () => {
+  test("the picture of the wider page says nothing of how far the page moved down", () => {
     const gone = {
       "Draft the steps": "",
       "Nightly package report": "",
@@ -357,7 +357,7 @@ describe("which pages", () => {
       return p.details[p.open.find((s) => notShown.test(s)) as string];
     };
     expect(how(view("first", gone))).toContain("do not meet");
-    expect(how({ ...view("first", gone), side: true })).toContain(
+    expect(how({ ...view("first", gone), wide: true })).toContain(
       "from its top to its bottom",
     );
   });

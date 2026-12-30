@@ -1521,20 +1521,21 @@ export function provePage(
           read: c.read,
           again: c.again,
           words: page?.words ?? [],
-          side: undefined,
+          wide: undefined,
         },
         ...(c.rest ?? []),
-      ].flatMap(({ read, again, words, side }) =>
+      ].flatMap(({ read, again, words, wide }) =>
         read === undefined
           ? []
           : [
               {
                 read,
                 words,
-                ...(side ? { side } : {}),
-                place: bandOf(read, "view", c, spec.full),
+                ...(wide ? { wide } : {}),
+                // With the chat folded the page reaches to where the chat was.
+                place: bandOf(read, "view", c, wide ?? spec.full),
                 again: (again ?? []).map((r) =>
-                  bandOf(r, "view", c, spec.full),
+                  bandOf(r, "view", c, wide ?? spec.full),
                 ),
               },
             ],
