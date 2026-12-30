@@ -638,6 +638,9 @@ describe("the written lines themselves", () => {
       "mp-tr-p:local:sample-docs",
       "mp-tr-chev-p:local:sample-docs/agents",
     ]);
+    expect(of("lcars-ended-label")).toEqual(["mp-tr-p:local:sample-docs"]);
+    // That project's agent at work is named by its Task alone.
+    expect(of("mp-cs-P*")).toEqual(["mp-tr-p:local:sample-docs"]);
   });
 
   it("a choice of the new template's form is pressed after another one was chosen", () => {

@@ -1830,6 +1830,28 @@ const FRAME: ButtonRule[] = [
     { at: "chat", same: "chat", shows: [ENDED_AGENT] },
     { first: [endedBox] },
   ),
+  // An agent that no record of its project names has its Task for a name ("P1.SS1.SH1.T1"): the one of sample-docs.
+  frame(
+    "chat",
+    "mp-cr-P*",
+    "An agent named by its Task alone, on the strip",
+    "The chat opens with its lines.",
+    { changes: "chat" },
+    {
+      first: [
+        at("sidebar", "mp-tr-p:local:sample-docs"),
+        at("chat", "mp-chat-collapse"),
+      ],
+    },
+  ),
+  frame(
+    "chat",
+    "mp-cs-P*",
+    "The conversation of an agent named by its Task alone",
+    "Its lines, or that there are none.",
+    { changes: "chat" },
+    { first: [at("sidebar", "mp-tr-p:local:sample-docs")] },
+  ),
   frame(
     "chat",
     "mp-cr-cmd-*",
@@ -2677,7 +2699,9 @@ const FRAME: ButtonRule[] = [
     "lcars-ended-label",
     '"+ Ended" at the left',
     "The agents that ended are listed.",
-    { changes: "lcars-side" },
+    { changes: "lcars-side", at: "lcars-side", shows: ["− ENDED"] },
+    // The window reads a project's agents when the project is opened: the one that ended is of sample-docs.
+    { first: [at("sidebar", "mp-tr-p:local:sample-docs")] },
   ),
   frame(
     "sidebar",
