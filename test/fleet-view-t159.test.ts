@@ -254,7 +254,8 @@ describe("every running agent in FleetView (plan task 159)", () => {
       status: "done",
     });
     // The status bar shows the fleet-wide count, not only the open project's.
-    expect(src("status.js")).toContain("runningAgents(listNow)");
+    // agentsKnown is the same count, keeping the last one while the store is away (task P30.SS2.SH1.T11).
+    expect(src("status.js")).toContain("agentsKnown(listNow)");
   });
 
   it("an agent at its prompt waits for orders, a Commander too (P30.SS1.SH1.T63)", async () => {

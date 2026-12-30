@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, fleetsComing, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
 import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
@@ -490,7 +490,7 @@ export class Status {
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
     // While the other machines' lists are still coming, this machine alone is no count of the fleet: "0 agents, 1/1 online"
     // stood there before the read (the ROG, task P30.SS2.SH3.T5).
-    const coming = fleetsComing();
+    const coming = !everyPageRead();
     const known = live > 0 || !coming && liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
     const old = known ? oldText() : ""; // counts of the last values say how old they are (task P30.SS1.SH1.T32)
     const oldLive = heardAt ? asOfText(heardAt) : crew.running.some((r) => r.terminal) ? "" : old; // the terminals are read live, store or no store

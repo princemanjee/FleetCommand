@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, fleetsComing } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
@@ -466,8 +466,6 @@ export function projectsHeader() {
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
   if (c.unread) parts.push(`${c.unread} still being read`);
-  // Other machines' lists on their way: the ones here are not all there are.
-  if (fleetsComing() && !demo()) return c.total ? `${projectsWord(c.total)} so far, the rest still being read` : "Reading the projects";
   return c.total ? `${projectsWord(c.total)}: ${parts.join(" · ")}` : notAllRead() ? "Which projects there are is not known" : "No projects";
 }
 
@@ -632,7 +630,7 @@ function projectCard(t, r) {
 function countsStrip(t, c) {
   const cell = (key, n, label, color) => h_flex().id(`mp-pj-n-${key}`).flex_1().min_w(0).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.md).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(key === "admiral" && n ? WARN : t.border)
-    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread || (fleetsComing() && !demo()) ? (n ? `${n}+` : "…") : n || !notAllRead() ? String(n) : "–"))
+    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread ? (n ? `${n}+` : "…") : n || !notAllRead() ? String(n) : "–"))
     .child(wrapText(t, label, { color: t.muted }));
   return h_flex().id("mp-pj-counts").gap(T.sp.lg).items_stretch()
     .child(cell("admiral", c.admiral, `waiting on you${c.asks ? ` (${c.asks} item${c.asks === 1 ? "" : "s"})` : ""}`, WARN))
@@ -724,7 +722,7 @@ export function projectsView(ws, t, cx) {
     .child(countsStrip(t, cards.counts))
     .children(notes)
     .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows))
-      : card(t, "mp-pj-none").child(empty(t, fleetsComing() && !demo() ? "Reading the projects…" : notAllRead() ?"Whether any project is registered is not known: not every read worked." : "No projects registered on any Sector this machine knows. Commission one to see it here.")));
+      : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : "No projects registered on any Sector this machine knows. Commission one to see it here.")));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

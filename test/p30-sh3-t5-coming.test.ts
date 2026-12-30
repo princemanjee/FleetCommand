@@ -94,40 +94,6 @@ describe("Spend", () => {
   });
 });
 
-describe("Projects while machines are still coming", () => {
-  it("says the count is not all of them", async () => {
-    const v = await mod("projectsview.js");
-    const P = (globalThis as Any).__fvProjectsPage;
-    const counts = {
-      total: 1,
-      idle: 1,
-      admiral: 0,
-      working: 0,
-      waiting: 0,
-      unread: 0,
-    };
-    await coming(() =>
-      having(P, { rows: null, counts, errors: [], listNote: null }, () =>
-        expect(v.projectsHeader()).toBe(
-          "1 project so far, the rest still being read",
-        ),
-      ),
-    );
-    await coming(() =>
-      having(
-        P,
-        {
-          rows: null,
-          counts: { ...counts, total: 0, idle: 0 },
-          errors: [],
-          listNote: null,
-        },
-        () => expect(v.projectsHeader()).toBe("Reading the projects"),
-      ),
-    );
-  });
-});
-
 describe("Status bar before the other machines' lists are in", () => {
   it("counts no agent and no machine", async () => {
     const v = await mod("status.js");
@@ -146,30 +112,5 @@ describe("Status bar before the other machines' lists are in", () => {
     expect(said).not.toContain("0 agents");
     expect(said).toContain("agents: reading…");
     expect(said).not.toContain("1/1 online");
-  });
-});
-
-describe("The other machines' lists", () => {
-  it("are coming until the store's first read has ended", async () => {
-    const lib = await mod("lib.js");
-    const live = {
-      pending: false,
-      here: "rog",
-      pages: { baseReady: () => true, ready: () => true },
-      state: { phase: "live" },
-      values: { complete: false, size: () => 1 },
-      stepper: null,
-      own: null,
-    };
-    await having((globalThis as Any).__fvLive, live, () =>
-      expect(lib.fleetsComing()).toBe(true),
-    );
-    await having(
-      (globalThis as Any).__fvLive,
-      { ...live, values: { complete: true, size: () => 1 } },
-      () => expect(lib.fleetsComing()).toBe(false),
-    );
-    await coming(() => expect(lib.fleetsComing()).toBe(true));
-    expect(lib.fleetsComing()).toBe(false);
   });
 });
