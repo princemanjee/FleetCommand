@@ -768,6 +768,7 @@ export function planTab(host, t, p, cx) {
   // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
   s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
   const cards = reading ? null : board(o, host, t, p, s);
+  if (!cards && o.blocks) blocksOff(o.blocks, "cards", []);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()

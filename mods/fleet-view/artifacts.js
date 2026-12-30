@@ -354,7 +354,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? x.level === "epic"); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
           // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
           ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))

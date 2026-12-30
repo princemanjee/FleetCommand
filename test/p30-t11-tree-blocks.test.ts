@@ -22,6 +22,11 @@ interface Said {
   swapped: boolean;
   shaded: string[][];
   odd: string[];
+  ownPriority: string[];
+  jumped: [number, number];
+  beside: number[];
+  narrow: string[];
+  passed: { on: string[]; page: string[] };
   moved: number;
   heights: number[];
   empty: number;
@@ -77,6 +82,26 @@ for (const [name, said] of [
     test("no row keeps an old state: after rounds of changes each is what the page draws afresh", () => {
       expect(said.moved).toBeGreaterThan(3); // the changes came through
       expect(said.odd).toEqual([]);
+    });
+
+    test("a row's own priority changes under a higher one of its parent: no old row", () => {
+      expect(said.ownPriority).toEqual([]);
+    });
+
+    test("an item is chosen on a narrow page and on a wide one: no old row", () => {
+      expect(said.beside.length).toBeGreaterThan(1);
+      expect(said.narrow).toEqual([]);
+    });
+
+    test("a block passed by before it was drawn does not hold back the one the reader stops at", () => {
+      expect(said.passed.page.length).toBeGreaterThan(0);
+      expect(
+        said.passed.page.filter((x) => !said.passed.on.includes(x)),
+      ).toEqual([]);
+    });
+
+    test("the arrow works after a jump to an item has made the list of open branches anew", () => {
+      expect(said.jumped[1]).toBeLessThan(said.jumped[0]);
     });
 
     test("the arrow closes and opens a branch, and a row opens its panel", () => {

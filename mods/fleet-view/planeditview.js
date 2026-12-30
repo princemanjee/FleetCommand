@@ -555,15 +555,15 @@ export const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
 /** All that a row shows besides its own fields, as text: its block is drawn again when that changes. */
 export function rowSign(o, item) {
   const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);
-  return [item.id, item.title, item.level, item.status, item.machine, p.value, p.from?.id, p.from?.title, o.sel === item.id, o.host?.navSelKey?.() === `${o.ns}:${item.id}`,
+  return [item.id, item.title, item.level, item.status, item.machine, item.priority, p.value, p.from?.id, p.from?.title, o.sel === item.id, o.host?.navSelKey?.() === `${o.ns}:${item.id}`,
     Boolean(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id), n && [n.state, n.why, n.state === "saved" && Date.now() - n.at < SAVED_MS && savedWords(o, n)], o.ctx ? unsaved(o, item.id) : false,
-    a && [a.at, a.state, a.words, a.started], menu && [item.priority, choices(o, item)]];
+    a && [a.at, a.state, a.words, a.started], menu && choices(o, item)];
 }
 /** How many cards of a column one block has: about 360 calls. */
 export const CARD_BLOCK = 4;
 /** One block of a column's cards: `sign(x)` is all that a card shows, as text; `room` how high they are together. */
 export function cardBlock(o, t, name, list, card, sign, room, stay) {
-  partIs(o.blocks, name, JSON.stringify([t, o.ns, Boolean(o.ctx), list.map((x) => [sign(x), o.host.navSelKey() === `${o.ns}:card:${x.id}`])]),
+  partIs(o.blocks, name, JSON.stringify([t, o.ns, o.ctx?.key, list.map((x) => [sign(x), o.host.navSelKey() === `${o.ns}:card:${x.id}`])]),
     () => v_flex().gap(T.sp.sm).children(list.map(card)), { room, stay });
   (o.cardNames ??= new Set()).add(name);
   return partAt(o.blocks, name, room);
@@ -586,7 +586,7 @@ function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
 export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   const part = drawnPart(o.host), els = [];
   let gap = 0;
-  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), Boolean(o.ctx)] : null;
+  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
   if (inBlocks) o.blockNames = new Set();
   const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
   const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]);
