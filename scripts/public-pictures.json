@@ -1196,6 +1196,42 @@
       "words": "tesseract"
     },
     {
+      "file": "mods/fleet-view/icons/.bar/assimilations.png",
+      "sha256": "56ac7ebe64fd808560bbd91f4e90d73f0dd7f367386b6848bee71440bc813143",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/.bar/bugs.png",
+      "sha256": "f1c83f998f5a6591985a77466a3064212870f12fc1e6b616325cf3dec2c3de05",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/.bar/first-mate-terminal.png",
+      "sha256": "59f30404c67acb9f4695981f49d8d89ad58d34e10414d31b75810acd8d5d181a",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/.bar/logo.svg",
+      "sha256": "a11ce20e3dc79d94eb0d93b1d8f58ad00bd26da5cd3a476f0f015af69fc9f044",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/.bar/map-emblem.png",
+      "sha256": "84ffbb6c0d9dacc22d81fec49d150554829e6bf4eb7e5712f7c032820ccccdd7",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/.bar/ships-log.png",
+      "sha256": "c91938f415b488a01a0a0d0f3ff25e5642a620ba216d9af5abc531c241bd2e81",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
       "file": "mods/fleet-view/icons/activity.svg",
       "sha256": "28f5dd949521e9b9a83fc008543a57ff5a2e50de4cdf511760c65e3c553e7718",
       "why": "the app's icons and ship art",

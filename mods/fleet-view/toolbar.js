@@ -7,7 +7,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout, settings } from "herdr";
 import {
   crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
-  pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
+  pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, barPicture, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
   terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow, sharedRead, liveNewest } from "./lib.js";
 import { openForm } from "./form.js";
@@ -293,7 +293,7 @@ export class Lights {
         .child(h_flex().id("mp-logo-rail").size(32).rounded(T.r.panel).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => userFoldLeft(false, cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
-          .child(image(icon("logo")).size(28)));
+          .child(image(barPicture("logo.svg")).size(28)));
     }
     let zoom = 1;
     try { zoom = Number(settings()?.zoom) || 1; } catch {}
@@ -303,7 +303,7 @@ export class Lights {
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
       .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
       .child(h_flex().flex_1().min_w(0).gap(T.sp.sm).items_center().overflow_hidden()
-        .child(image(icon("logo")).flex_none().size(24))
+        .child(image(barPicture("logo.svg")).flex_none().size(24))
         .child(div().flex_1().min_w(0).truncate().text_size(fit.size).font_semibold().text_color(t.foreground).child(BRAND)))
       .when(fit.tour, (el) => el.child(h_flex().id("mp-tutorial").flex_none().h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
         .text_size(T.text.xs).text_color(t.dim).hover((s) => s.text_color(t.foreground).border_color(t.accent))
@@ -706,7 +706,7 @@ export class Header {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => showFirstMate())
           // Its icon is the neon Vulcan salute (128px PNG, crisp at high DPI); every other button keeps its svg icon.
-          .child(image(`mods/${MOD}/icons/first-mate-terminal.png`).size(22)))
+          .child(image(barPicture("first-mate-terminal.png")).size(22)))
         // Every First Mate is one click away on every page: this machine's, and one button per other machine's.
         .children((() => { const l = firstMates(); return l.length ? l : [null]; })().map((fm, i) => h_flex().id(`mp-h-first-mate${i ? `-${i}` : ""}`).flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
