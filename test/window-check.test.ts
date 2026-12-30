@@ -16,6 +16,11 @@ import {
   standIn,
   VM_STAT,
 } from "../dev/window-check-preload.ts";
+import {
+  pythonsToTry,
+  readerOf,
+  readersFor,
+} from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
@@ -24,6 +29,7 @@ import {
   inLook,
   judgePage,
   judgeRun,
+  machineRunOn,
   NOT_JUDGED,
   namesTwice,
   needsSecondLook,
@@ -41,7 +47,40 @@ import {
   twoStates,
   waitingValues,
 } from "../src/window-check.ts";
-import { pagesFor } from "../src/window-check-pages.ts";
+import { pagesFor, planFacts } from "../src/window-check-pages.ts";
+import { proveNumbers } from "../src/window-check-proof.ts";
+
+describe("the two figures the report column and the PC tag brought (P30.SS2.SH3.T3)", () => {
+  const pages = pagesFor({ shop: "sample-shop", here: "sample-mac" });
+  const prove = (id: string, words: string[]) => {
+    const p = pages.find((x) => x.id === id) as PageSpec;
+    const plan = planFacts([
+      { id: "P1.SS1.SH1.T1", level: "task", machine: "sample-pc" },
+      { id: "P1.SS1.SH1.T2", level: "task" },
+      { id: "P1.SS1.SH1.T3", level: "task", machine: "sample-pc", hold: true },
+    ]);
+    return proveNumbers(
+      { part: "view", words },
+      {
+        truth: { "on:sample-pc@sample-docs": plan["on:sample-pc"] as number },
+        readings: [],
+        under: {},
+        fixed: p.fixed ?? [],
+        lines: (p.lines ?? []).filter((l) => l[0]?.includes("by machine")),
+      },
+    );
+  };
+  test("the Tasks on the PC are the plan's own count; a wrong one is caught", () => {
+    const said = (n: number) =>
+      prove("artifacts", [`Tasks and work items by machine: ${n} on PC.`]);
+    expect(said(1)).toEqual({ wrong: [], open: [], right: 1 });
+    expect(said(2).wrong.length).toBe(1);
+  });
+  test("the Agents table's keys are 1-9; another range has no expected value", () => {
+    expect(prove("project-agents", ["1-9"]).open).toEqual([]);
+    expect(prove("project-agents", ["1-8"]).open.length).toBe(1);
+  });
+});
 
 describe("a made-up page with a cut text (task P30.SS2.SH2.T1)", () => {
   const title = "The staging certificate ends on Friday, renew it";
@@ -1234,6 +1273,53 @@ describe("window check: the report", () => {
   });
 });
 
+describe("the machine a run was made on", () => {
+  const parts = {
+    system: "Windows 11 Pro",
+    arch: "x64",
+    cpu: "CPU ",
+    cores: 16,
+    bytes: 32 * 1024 ** 3,
+  };
+  test("names the fleet's own name for the computer when given one", () => {
+    expect(machineRunOn({ ...parts, fleetName: "rog" })).toBe(
+      "rog: Windows 11 Pro, x64, CPU, 16 cores, 32 GB",
+    );
+  });
+  test("is the kind and parts alone when no fleet name is given", () => {
+    expect(machineRunOn(parts)).toBe(
+      "Windows 11 Pro, x64, CPU, 16 cores, 32 GB",
+    );
+  });
+});
+
+describe("the Python the text reader tries", () => {
+  test("on Windows its own folder comes before python and py -3", () => {
+    expect(pythonsToTry("win32", "C:/Users/x/AppData/Local")).toEqual([
+      [join("C:/Users/x/AppData/Local", "FleetCommandReader", "python.exe")],
+      ["python"],
+      ["py", "-3"],
+    ]);
+  });
+  test("inside the check, where LOCALAPPDATA is the throwaway's, the real one beside APPDATA is tried too", () => {
+    const got = pythonsToTry("win32", "/tmp/state", "/u/AppData/Roaming");
+    expect(got).toHaveLength(4);
+    expect(got[0]).toEqual([
+      join("/tmp/state", "FleetCommandReader", "python.exe"),
+    ]);
+    expect(got[1]).toEqual([
+      join("/u/AppData", "Local", "FleetCommandReader", "python.exe"),
+    ]);
+  });
+  test("without the app-data folder, or off Windows, nothing new is tried", () => {
+    expect(pythonsToTry("win32", undefined)).toEqual([
+      ["python"],
+      ["py", "-3"],
+    ]);
+    expect(pythonsToTry("linux", "/x")).toEqual([["python3"]]);
+  });
+});
+
 describe("the sample session logs", () => {
   test("have an entry for today and each of the six days before, at any hour", () => {
     for (const [h, m] of [
@@ -1248,5 +1334,44 @@ describe("the sample session logs", () => {
       expect(at.map((d) => d.getDate())).toEqual([23, 24, 25, 26, 27, 28, 29]);
       expect(at.at(-1)?.getTime()).toBeLessThanOrEqual(now.getTime());
     }
+  });
+});
+
+describe("a picture that got no answer", () => {
+  test("is read once more, and an answered one is not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wc-read-"));
+    try {
+      // Notes each of its runs; says nothing the first time it is given "slow".
+      const stub = join(dir, "reader.js");
+      writeFileSync(
+        stub,
+        `const fs = require("node:fs");
+const file = process.argv.at(-1), mark = require("node:path").join(__dirname, file + ".runs");
+fs.appendFileSync(mark, "x");
+if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
+  console.log(JSON.stringify({ file, width: 1, height: 1, lines: [] }));
+`,
+      );
+      const read = await readerOf([process.execPath, stub], 2).read([
+        "quick",
+        "slow",
+      ]);
+      expect([...read.keys()].sort()).toEqual(["quick", "slow"]);
+      expect(readFileSync(join(dir, "slow.runs"), "utf8")).toBe("xx");
+      expect(readFileSync(join(dir, "quick.runs"), "utf8")).toBe("x");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("how many text readers run at once", () => {
+  test("follow the free memory, shared by the halves of a split run, never under 1", () => {
+    expect(readersFor(16, 30, 1)).toBe(4);
+    expect(readersFor(16, 30, 2)).toBe(3);
+    expect(readersFor(16, 16, 2)).toBe(1);
+    expect(readersFor(16, 8, 2)).toBe(1);
+    expect(readersFor(16, 2, 1)).toBe(1);
+    expect(readersFor(4, 100, 1)).toBe(1);
   });
 });

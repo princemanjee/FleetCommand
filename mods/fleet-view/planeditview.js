@@ -494,6 +494,12 @@ export function planRow(o, t, el, item, how = {}) {
   const nav = rowNav(o, item, how);
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", nav.down);
 }
+/**
+ * The title of a tree's row. It wraps onto a second line; the row's height is fixed (the rows are placed by it), so a title
+ * longer than that stops at the row's edge, covers nothing, and is read whole when pointed at (task P30.SS2.SH3.T3).
+ */
+export const rowTitle = (id, title) => div().id(id).flex_1().min_w(0).max_h(T.h.rowTall).overflow_hidden().whitespace_normal()
+  .text_size(T.text.sm).tooltip(title).child(title);
 const cardNav = (o, item, open) => ({ key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } });
 /** A Task's card on the board: the keyboard can land on it, Enter opens it and E edits it, as on its row. */
 export function planCard(o, el, item, open) {

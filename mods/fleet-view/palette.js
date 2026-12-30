@@ -160,6 +160,12 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "page:top" and "page:bottom" scroll the current page to the top or bottom
+  if (c === "page:top" || c === "page:bottom") {
+    setShared("mp.pageScroll", { dir: c, n: Date.now() });
+    showCenter("mp-view");
+    return;
+  }
   // "plan-select:<task id>" selects that task on the spacedock Plan tab in view, as its row click does (task P10.SS1.SH1.T230;
   // plan-open and plan-pick are the Artifacts' plans page, a different screen).
   // "plan-comments:<task id>" selects it on its Comments, "plan-comment-details:<task id>" also opens the raw text of an

@@ -103,6 +103,8 @@ describe("machine tags", () => {
     const tag = (m: string) => lib.machineShort(m, "macos", []);
     expect(tag("rog")).toBe("ROG");
     expect(tag("prince-desktop")).toBe("PC");
+    // Not "sample", the cut beginning of the name (task P30.SS2.SH3.T3).
+    expect(tag("sample-pc")).toBe("PC");
     expect(tag("macstudios-mac-studio")).toBe("Mac");
     expect(tag("fc-arch")).toBe("Arch");
     expect(tag("fc-debian")).toBe("Debian");

@@ -119,7 +119,8 @@ describe("the plan's rows", () => {
       );
       expect(made).toBeLessThan(75);
       const high = rooms.reduce((n, r) => n + arg(r, "h"), 0);
-      expect(high + made * 28).toBe(121 * 28);
+      // A tree row is two lines of text high (T.h.rowTall).
+      expect(high + made * 40).toBe(121 * 40);
     }
     const here = drawn(rowsBox(page(1500), "t3d"), "t3d");
     // Row 60 stands about 1,790 down: on screen. The first and the last are not.

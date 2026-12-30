@@ -421,6 +421,7 @@ export interface PlanRow {
   priority?: string;
   ref?: number;
   hold?: unknown;
+  machine?: string;
 }
 
 /**
@@ -468,6 +469,14 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
     (t) =>
       t.status !== "done" && (t.priority === "high" || t.priority === "urgent"),
   ).length;
+  // The Tasks and work items given to each machine, held ones left out (planmodel.js machineCounts): "on:sample-pc".
+  for (const r of rows)
+    if (
+      (r.level === "task" || r.level === "item") &&
+      r.hold === undefined &&
+      r.machine
+    )
+      add(`on:${r.machine}`);
   for (const r of rows) {
     if (r.id === undefined) continue;
     if (r.level === "task") {
@@ -556,7 +565,7 @@ const FIXED_ON: Record<string, RegExp[]> = {
   // the legend of the load colours
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
-  "project-agents": [/^1-8$/],
+  "project-agents": [/^1-9$/],
   // the note on how text-only chats are counted
   spend: [/characters ÷ 4 for tokens/],
   // the days under a chart of the last 30 days
@@ -709,7 +718,12 @@ const LINES: Record<string, string[][]> = {
     ["Planet", "Bugs", "{done:P2}/{tasks:P2}"],
     ["Space Station", "Bugs", "{done:P2.SS1}/{tasks:P2.SS1}"],
   ],
-  artifacts: [DOCS_PLAN, [DOCS_TOTALS], [`${DOCS_DONE} Tasks done.`]],
+  artifacts: [
+    DOCS_PLAN,
+    [DOCS_TOTALS],
+    [`${DOCS_DONE} Tasks done.`],
+    ["Tasks and work items by machine: {on:sample-pc@sample-docs} on PC."],
+  ],
   "plan-tree": [
     DOCS_PLAN,
     [`${DOCS_TOTALS} · ${DOCS_DONE} tasks done`],
@@ -757,7 +771,7 @@ const LINES: Record<string, string[][]> = {
     ["Neutral Zone", "{working}"],
     ["Federation Space", "{notWorking}"],
     ["sample-docs · Mac", "{agentsDocs}"],
-    ["sample-site · sample", "{agentsSite}"],
+    ["sample-site · PC", "{agentsSite}"],
   ],
   mailbox: [
     ["Snoozed", "{mailSnoozed}"],

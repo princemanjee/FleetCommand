@@ -22,7 +22,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -211,7 +211,7 @@ function treeView(o, t, p, s, reading) {
       .children([
         !s.sel && !small ? div().flex_none().font_medium().text_color(t.muted).child(s.model.names[item.level]) : null,
         div().flex_none().text_color(t.dim).child(item.id),
-        div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title),
+        rowTitle(`mp-plan-title-${item.id}`, item.title).text_color(item.status === "done" ? t.muted : t.foreground),
         mark,
         priorityChip(o, t, item),
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
@@ -630,7 +630,7 @@ export function planLastView(t, slug) {
         .child(statusDot(r.status))
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.level))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(r.status === "done" ? t.muted : t.foreground).child(r.title))
+        .child(rowTitle(`mp-plan-last-title-${r.id}`, r.title).text_color(r.status === "done" ? t.muted : t.foreground))
         .when(r.kids && r.total != null, (el) => el
           .child(div().flex_none().w(90).child(meter(t, r.percent, OK, 3)))
           .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(`${r.done}/${r.total} done`))))))

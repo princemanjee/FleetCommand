@@ -116,7 +116,7 @@ describe("Mailbox", () => {
 describe("Spend with a machine that has not reported", () => {
   it("names the machine; it does not say it is being read for good", () => {
     const st = { usageMissing: true, unreported: ["pc"], panel: null };
-    expect(spend.spendTile(st).sub).toBe("no spend reported yet by pc");
+    expect(spend.spendTile(st).sub).toBe("no spend reported yet by PC");
     expect(spend.spendTile({ ...st, unreported: [] }).sub).toBe(
       "reading spend",
     );

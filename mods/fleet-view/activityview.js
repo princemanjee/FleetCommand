@@ -4,13 +4,39 @@ import { cardHead as cardHeader } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { moving, iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips, agentTags, modelName } from "./lib.js";
+import { moving, iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips, agentTags, modelName, firstMateTerminal } from "./lib.js";
+import { shared, setShared } from "herdr";
 import { actItems, actTokens, actSession, dayOf, activityError } from "./activity.js";
 
 /** The First Mate, under either name it is written by. */
 export const isFirstMate = (a) => Boolean(a?.firstMate) || /^first[ -]mate$/i.test(String(a?.name ?? ""));
 /** The names an agent's steps, runs and messages carry: its own, and both of the First Mate's. */
 export const namesOfAgent = (a) => (isFirstMate(a) ? [...new Set([a.name, "first-mate", "First Mate"])] : [a.name]);
+/**
+ * Task P30.SS2.SH3.T3: the page of a terminal that is the First Mate's own under another name (a tab named "2" after a
+ * restart of the core). Found by the agent: `address` is the one its terminal has now, `mate` the First Mate's terminal.
+ * Gives the First Mate as a spacedock lists it (its logs are filed there), else this row read as the First Mate; null for
+ * every other agent.
+ */
+export function firstMatePage(projects, p, a, address, mate) {
+  const here = (x) => !x.fleet || x.fleet === "local";
+  if (!mate?.address || !a || isFirstMate(a) || address !== mate.address || !here(p)) return null;
+  for (const q of [...projects].sort((x, y) => Number(Boolean(x.loose)) - Number(Boolean(y.loose)))) {
+    const listed = here(q) && (q.agents ?? []).find(isFirstMate);
+    if (listed) return { p: q, a: listed };
+  }
+  return { p, a: { ...a, firstMate: true } };
+}
+/**
+ * Task P30.SS2.SH3.T3: the terminal the switch remembers for a space may be the First Mate's from before a restart. It is
+ * moved to the terminal the First Mate works in now, so the switch does not call it gone.
+ */
+export function followFirstMate(mate = firstMateTerminal()) {
+  const all = shared("mp.leadTerm") ?? {};
+  if (!mate?.address) return;
+  const moved = Object.entries(all).filter(([, x]) => isFirstMate({ name: x?.name }) && x.address !== mate.address);
+  if (moved.length) setShared("mp.leadTerm", { ...all, ...Object.fromEntries(moved.map(([space, x]) => [space, { ...x, address: mate.address }])) });
+}
 /** An agent's steps in this computer's session logs, newest first. */
 export const stepsOf = (slug, a) => {
   const lists = namesOfAgent(a).map((n) => actItems(slug, n)).filter((l) => l.length);
