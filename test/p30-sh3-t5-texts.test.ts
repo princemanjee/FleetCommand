@@ -653,6 +653,43 @@ describe("Activity, when it could not be read", () => {
 });
 
 // Message 0027: by the rule of mailbox.js, a nought or a "none" is said only of what was read.
+describe("the Board, when a newer one could not be read", () => {
+  it("keeps what was read, with no nought and no 'none yet', and says why", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/boardview.js");
+    const slug = "t5-board-old";
+    (globalThis as Any).__fvBoard.by[slug] = {
+      at: Date.now(),
+      busy: false,
+      err: "no answer",
+      board: {
+        counts: {
+          planets: 0,
+          readyPlanets: 0,
+          stations: 2,
+          readyStations: 1,
+          targets: 0,
+          doneTargets: 0,
+          lockedTargets: 0,
+          ships: 0,
+          readyShips: 0,
+        },
+        planets: [],
+      },
+    };
+    const said = draw(() =>
+      view.boardTab({ rcx: { notify() {} } }, t, { slug, fleet: "local" }),
+    ).map(([s]) => s);
+    expect(said).toContain("1/2"); // what was read stays
+    expect(said).not.toContain("0/0");
+    expect(said).not.toContain("0");
+    const all = said.join(" | ");
+    expect(all).not.toContain("0/0 ");
+    expect(all).not.toContain("in the plan yet");
+    expect(all).toContain("could not be read again: no answer");
+  });
+});
+
 describe("the status bar, when the projects could not be read", () => {
   it("says the agents and the project are not known, never none or 0", async () => {
     // @ts-expect-error plain JS module of the FleetView mod
