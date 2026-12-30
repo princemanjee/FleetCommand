@@ -22,6 +22,7 @@ import {
   readersFor,
 } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
+import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
   type Capture,
@@ -41,8 +42,11 @@ import {
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  spendTile,
   stoppedShort,
   tabsAgainstRows,
+  terminalOver,
+  type UsageDay,
   totalsAgainstRows,
   twoStates,
   waitingValues,
@@ -1362,6 +1366,77 @@ if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the rules of a platform", () => {
+  test("Settings' editor and sandbox choices are expected where the app draws them, not on Windows", () => {
+    const names = (p: NodeJS.Platform) =>
+      rulesOn(ALL_RULES, p).map((r) => r.name);
+    for (const n of [
+      "mp-set-ed-*-again",
+      "mp-set-ed-*-vim",
+      "mp-set-ed-*-auto",
+      "mp-set-sandbox-on",
+    ]) {
+      expect(ALL_RULES.some((r) => r.name === n)).toBe(true);
+      expect(names("win32")).not.toContain(n);
+      expect(names("darwin")).toContain(n);
+    }
+    expect(names("win32")).toContain("mp-set-ed-*");
+    // "Off" is drawn everywhere: it is pressed without "On" where that is not there.
+    expect(names("win32")).toContain("mp-set-sandbox-off");
+  });
+});
+
+describe("the week and month on the Spend tile", () => {
+  const days: UsageDay[] = [
+    { day: "2026-12-27", costUsd: 5, agents: { a: { costUsd: 5 } } },
+    { day: "2026-12-28", costUsd: 3, agents: { a: { costUsd: 1 }, b: { costUsd: 2 } } },
+    { day: "2026-12-29", costUsd: 4, agents: { a: { costUsd: 1 }, b: { costUsd: 3 } } },
+  ];
+  const base = { days, today: "2026-12-29", from: "2026-12-27" };
+  test("the routed cost plus the logs of the earlier days, and of today without the routed agents", () => {
+    // 2.00 routed (agent a) + 5 + 3 earlier + b's 3 of today
+    expect(
+      spendTile({ ...base, routedRequests: 1, routedCost: 2, routedAgents: ["a"] }),
+    ).toBe("13.00");
+  });
+  test("with no routed request it is the logs alone", () => {
+    expect(
+      spendTile({ ...base, routedRequests: 0, routedCost: 0, routedAgents: [] }),
+    ).toBe("12.00");
+  });
+  test("the evening edge: the day is the LOCAL one however far on the gateway's UTC day is, so a clock after 18:00 changes nothing", () => {
+    // 29 Dec 19:30 local is already the 30th in UTC: the logs are by the local day, and so is "today" here.
+    const local = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    for (const at of [new Date(2026, 11, 29, 9, 0), new Date(2026, 11, 29, 19, 30)]) {
+      expect(local(at)).toBe("2026-12-29");
+      // the logs alone (the line under the tile): the routed agent's 29th is out, the six earlier days stay: 6 x 2.24
+      const all: UsageDay[] = [
+        ...[23, 24, 25, 26, 27, 28].map((d) => ({ day: `2026-12-${d}`, costUsd: 2.24, agents: { claude: { costUsd: 2.24 } } })),
+        { day: "2026-12-29", costUsd: 2.24, agents: { claude: { costUsd: 2.24 } } },
+      ];
+      const args = { days: all, routedAgents: ["claude"], today: local(at), from: "2026-12-23" };
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 0 })).toBe("13.44");
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 2 })).toBe("15.44");
+    }
+  });
+  test("days before the start of the week or month are not counted", () => {
+    expect(
+      spendTile({ ...base, from: "2026-12-29", routedRequests: 1, routedCost: 2, routedAgents: ["a"] }),
+    ).toBe("5.00");
+  });
+});
+
+describe("a terminal over the page", () => {
+  test("is named when a part of the window is one, and is nothing when none is", () => {
+    expect(
+      terminalOver([{ part: "view" }, { part: "termpeek" }]),
+    ).toContain("terminal (termpeek) stands over the page");
+    expect(terminalOver([{ part: "termshell" }])).toContain("termshell");
+    expect(terminalOver([{ part: "view" }, { part: "chat" }])).toBeUndefined();
   });
 });
 

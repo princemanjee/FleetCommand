@@ -39,6 +39,7 @@ import {
   textsInPicture,
   withoutFigures,
 } from "./window-check-proof.ts";
+import { type PagePart, proveWhole } from "./window-check-whole.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
 export interface Part {
@@ -77,6 +78,8 @@ export interface Capture {
   read?: Read;
   /** The same picture read at other sizes, where `read` shows a cut or covered text (needsSecondLook). */
   again?: Read[];
+  /** The further pictures of a page longer than the window, scrolled down (src/window-check-whole.ts). */
+  rest?: PagePart[];
   /** What Herdr has open over the window: a dialog of the mod's, its own menus, notices. */
   overlays?: string[];
   /** The page was still all grey bars at this second, and was waited for: `at` says when this picture was taken. */
@@ -1446,14 +1449,33 @@ export function provePage(
       );
     // The picture itself.
     if (c.withheld === undefined && spec.head !== undefined) {
-      const pic = provePicture(c.read, {
+      const held = {
         head: spec.head,
-        words: page?.words ?? [],
         all,
         ...(spec.hidden ? { hidden: spec.hidden } : {}),
-        ...(c.read ? { place: bandOf(c.read, "view", c, spec.full) } : {}),
-        again: (c.again ?? []).map((r) => bandOf(r, "view", c, spec.full)),
-      });
+      };
+      // A page longer than the window: each part of it that was read, the first from its top.
+      const views = [
+        { read: c.read, again: c.again, words: page?.words ?? [] },
+        ...(c.rest ?? []),
+      ].flatMap(({ read, again, words }) =>
+        read === undefined
+          ? []
+          : [
+              {
+                read,
+                words,
+                place: bandOf(read, "view", c, spec.full),
+                again: (again ?? []).map((r) =>
+                  bandOf(r, "view", c, spec.full),
+                ),
+              },
+            ],
+      );
+      const pic =
+        c.read === undefined
+          ? provePicture(undefined, { ...held, words: page?.words ?? [] })
+          : proveWhole(views, held);
       once.push(...pic.once);
       for (const w of pic.wrong)
         add("picture", c, "view", w, w, pic.details[w]);
@@ -2103,6 +2125,52 @@ function selfSection(r: Report): string {
       ? `<ul class="findings wrong">${missed.map((x) => `<li>${esc(x.page)}, ${esc(x.b.what)}: ${esc(x.b.said)}</li>`).join("")}</ul>`
       : ""
   }</section>`;
+}
+
+/** One day of `fleetctl usage`: what the session logs say, by agent. */
+export interface UsageDay {
+  day?: string;
+  costUsd?: number;
+  agents?: Record<string, { costUsd?: number }>;
+}
+
+/**
+ * The week's or month's figure on the Spend tile, worked out from the made-up logs and the gateway's own numbers, not
+ * from the page (task P30.SS2.SH1.T14): where the gateway carried requests it is the routed cost PLUS the session logs of
+ * the days from `from` on, with the agents routed today taken out of today's only (what the gateway priced is not
+ * counted twice, and one request today does not hide the earlier days). With no routed request it is the logs alone.
+ */
+export function spendTile(o: {
+  routedRequests: number;
+  routedCost: number;
+  days: UsageDay[];
+  routedAgents: string[];
+  today: string;
+  from: string;
+}): string {
+  const routed = new Set(o.routedAgents);
+  let logs = 0;
+  for (const d of o.days) {
+    const day = d.day ?? "";
+    if (day < o.from || day > o.today) continue;
+    if (o.routedRequests > 0 && day === o.today && d.agents)
+      logs += Object.entries(d.agents)
+        .filter(([a]) => !routed.has(a))
+        .reduce((n, [, t]) => n + (t.costUsd ?? 0), 0);
+    else logs += d.costUsd ?? 0;
+  }
+  return (o.routedRequests > 0 ? o.routedCost + logs : logs).toFixed(2);
+}
+
+/**
+ * A terminal standing over the page (the header's, or a Task's): what a press that finds its card or button missing
+ * says instead of "not on the view", for the page is hidden under it. Undefined when none stands there.
+ */
+export function terminalOver(parts: { part: string }[]): string | undefined {
+  const t = parts.find((p) => p.part === "termpeek" || p.part === "termshell");
+  return t === undefined
+    ? undefined
+    : `a terminal (${t.part}) stands over the page and hides it`;
 }
 
 /**
