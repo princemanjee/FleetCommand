@@ -213,7 +213,7 @@ export function partsList(a, t, cx) {
       .child(button(t, "mp-art-parts-up", "Back", (_e, cx) => go(p.path.at(-2)?.id ?? null, p.path.slice(0, -1))(cx), { small: true }))
       .child(div().flex_1().min_w(0).text_size(T.text.sm).font_medium().whitespace_normal().child(p.path.map((x) => x.title).join(" › ")))))
     .when(Boolean(at?.desc), (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(at.desc)))
-    .when(Boolean(p.err), (el) => el.child(empty(t, `This part could not be read: ${p.err}`)).child(button(t, "mp-art-parts-again", "Try again", (_e, cx) => go(p.id, p.path)(cx), { small: true })))
+    .when(Boolean(p.err), (el) => el.child(empty(t, `This part could not be read: ${p.err}`)).child(h_flex().child(button(t, "mp-art-parts-again", "Try again", (_e, cx) => go(p.id, p.path)(cx), { small: true }))))
     .when(!p.items && !p.err, (el) => el.child(empty(t, "Reading this part…")))
     .when(p.items?.length === 0, (el) => el.child(empty(t, "Nothing is under this one.")))
     .children(arr(p.items).map((x) => line(`mp-art-part-${safe(x.id)}`, h_flex(), go(String(x.id), [...p.path, { id: String(x.id), title: x.title, desc: x.desc }]))
