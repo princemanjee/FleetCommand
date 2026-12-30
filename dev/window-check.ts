@@ -89,6 +89,7 @@ import {
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
   spendTile,
   stillReading,
   stoppedShort,
@@ -1804,6 +1805,16 @@ local_allowed = false
       if (spec.waits !== undefined) {
         const end = Date.now() + READ_LIMIT * 1000;
         while (stillReading(await words(), spec.waits) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
+      if (spec.drawn !== undefined) {
+        sh(app, ["do", spec.drawn.run]);
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (!showing(await words(), spec.drawn.shows) && Date.now() < end) {
           await sleep(1000);
           sh(app, ["shot", join(tree, "first-draw.png")]);
         }

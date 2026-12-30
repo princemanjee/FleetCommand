@@ -125,6 +125,11 @@ export interface PageSpec {
   first?: string[];
   /** A word the page draws for "not read yet": it is waited out, up to LIMITS.read seconds, before the page's clock starts. */
   waits?: string;
+  /**
+   * A command run after the window has drawn the page, for what only a drawn page takes (a tab of it): the page is then
+   * waited for until a text of its view begins with `shows`, up to READ_LIMIT seconds, and its clock starts there.
+   */
+  drawn?: { run: string; shows: string };
   /** Commands that put the window back as it was, run after the page was recorded. */
   after?: string[];
   /** The page is one whose layout shows the chat column (a project's pages, an agent's). */
@@ -220,6 +225,15 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/** Whether a text of the page's view begins with `start` (PageSpec.drawn). */
+export const showing = (
+  parts: { part: string; words: string[] }[],
+  start: string,
+): boolean =>
+  parts.some(
+    (p) =>
+      p.part.startsWith("view") && p.words.some((w) => w.startsWith(start)),
+  );
 /**
  * The app's home for a made-up home folder: where a real install has it. Anywhere else the app refused the mod its own
  * folder's files, so the session logs counted as not read (task P30.SS2.SH1.T14).

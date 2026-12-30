@@ -159,7 +159,12 @@ export function pagesFor(o: {
       id: "artifacts",
       title: "Artifacts",
       go: "fleet-view.artifacts",
-      first: ["fleet-view.artifacts-plan"],
+      // The page keeps the tab it was left on (Map, after the map's own page), so the Plan tab is asked for once the
+      // page is drawn: the command before that is overridden.
+      drawn: {
+        run: "fleet-view.artifacts-plan",
+        shows: "The plan of the spacedock",
+      },
     },
     {
       id: "plan-tree",
@@ -1305,7 +1310,8 @@ const IDENT: Record<string, [string, string, string?]> = {
   "project-prs": ["project/prs", "Pull requests", "project:prs"],
   "project-machines": ["project/machines", "Machines", "project:machines"],
   "project-settings": ["project/settings", "Settings"],
-  artifacts: ["artifacts", "Artifacts", "view:artifacts"],
+  // The window names the page with its tab once a tab was asked for (PageSpec.drawn below).
+  artifacts: ["artifacts/plan", "Artifacts", "view:artifacts"],
   "plan-tree": ["artifacts/tree", "Artifacts", "view:plan-tree"],
   "plan-map": ["artifacts/map", "Artifacts", "view:plan-map"],
   templates: ["templates", "Templates", "view:templates"],

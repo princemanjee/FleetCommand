@@ -43,6 +43,7 @@ import {
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
   spendTile,
   stillReading,
   stoppedShort,
@@ -1511,6 +1512,24 @@ describe("the window's reads", () => {
       ]),
     ).toEqual([`a read was refused in the window: ${refused}`]);
     expect(refusedReads([])).toEqual([]);
+  });
+});
+
+describe("the Artifacts page", () => {
+  test("is asked for its Plan tab once it is drawn, and waited for until the plan's words are there", () => {
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "artifacts",
+    );
+    expect(page?.go).toBe("fleet-view.artifacts");
+    expect(page?.first).toBeUndefined();
+    expect(page?.drawn?.run).toBe("fleet-view.artifacts-plan");
+    const view = (...words: string[]) => [{ part: "view artifacts", words }];
+    const start = page?.drawn?.shows ?? "";
+    expect(showing(view("Plan", "Ad hoc", "Not reached · 0/2"), start)).toBe(
+      false,
+    );
+    expect(showing(view(`${start} sample-docs, as given.`), start)).toBe(true);
+    expect(showing([{ part: "chat", words: [start] }], start)).toBe(false);
   });
 });
 

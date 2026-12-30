@@ -91,21 +91,6 @@ export function movedBy(a: Read, b: Read): number | undefined {
 }
 
 /**
- * The texts of the plan board's last column, which may lie off the side of it: the board scrolls sideways and says so
- * (mods/fleet-view/planview.js, mp-plan-board-sign), and no part of the page is scrolled that way. None without the sign.
- */
-function offTheSide(words: string[]): Set<string> {
-  const sign = words.findIndex((w) =>
-    /columns, scroll sideways for all:/.test(w),
-  );
-  const done = sign < 0 ? -1 : words.indexOf("Done", sign + 1);
-  if (done < 0) return new Set();
-  const rest = words.slice(done);
-  const end = rest.findIndex((w) => /\bPlanets · \d+ Space Stations\b/.test(w));
-  return new Set(end < 0 ? rest : rest.slice(0, end));
-}
-
-/**
  * provePicture over every part of a page, the first from its top. A text counts as shown when one part shows it whole.
  * A text cut or covered in one part and whole in no other is said, and so are texts over each other in any part. What no
  * part shows is said as before, and its detail says whether the parts meet: only then was the whole page read.
@@ -146,12 +131,6 @@ export function proveWhole(
   });
   const judged = (seen[0] as (typeof seen)[number]).judged;
   const isShown = (w: string) => seen.some((s) => s.shown.has(w));
-  const beside = offTheSide(words);
-  const aside = new Set(
-    judged.filter(
-      (w) => beside.has(w) && !isShown(w) && !seen.some((s) => s.bad.has(w)),
-    ),
-  );
   // Each text is judged in one part: where it is whole, else where it is cut or covered, else in the first.
   const proofs = views.map((v, i) => {
     const mine = seen[i] as (typeof seen)[number];
@@ -162,10 +141,7 @@ export function proveWhole(
     return provePicture(v.read, {
       ...o,
       words,
-      hidden: [
-        ...(o.hidden ?? []),
-        ...judged.filter((w) => !here(w) || aside.has(w)),
-      ],
+      hidden: [...(o.hidden ?? []), ...judged.filter((w) => !here(w))],
       place: v.place,
       ...(v.again ? { again: v.again } : {}),
     });
@@ -187,7 +163,7 @@ export function proveWhole(
     : moves.every((d) => d === 0)
       ? "the page did not move when it was scrolled"
       : "the page was read from its top to its bottom, and no part shows them: covered, crushed or off its side";
-  const gone = judged.filter((w) => !isShown(w) && !aside.has(w));
+  const gone = judged.filter((w) => !isShown(w));
   for (const text of top.open)
     if (gone.length > 0 && details[text] !== undefined)
       details[text] = `${details[text]}; ${how}`;
