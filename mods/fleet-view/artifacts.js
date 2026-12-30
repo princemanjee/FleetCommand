@@ -643,10 +643,11 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   return v_flex().gap(T.sp.lg)
     .when(Boolean(panel), (el) => el.child(card(t, `mp-pm-${ns}-detail`).p(T.pad.card).child(panel)))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
-      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || "Nothing blocked"))
+      // Of a breakdown not read, or not read again, no nought and no "nothing" is said (the rule of mailbox.js).
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(extra?.unread && !allTasks.length ? "Tasks done: not known" : `${done} of ${allTasks.length} tasks done`))
+      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || (extra?.unread ? "Blocked: not known" : "Nothing blocked")))
       .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
-      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
+      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : extra?.unread ? "Under attack: not known" : "Nothing under attack right now"))
       .child(div().flex_1())
       .child(legend))
     .child(div().id(`mp-pm-${ns}-probe`).w_full().h(1).on_size_change((size, cx) => {
@@ -745,7 +746,7 @@ export function artifactsView(ws, t, cx) {
     .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
     .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
+      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
@@ -766,9 +767,9 @@ export function artifactsView(ws, t, cx) {
   const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
-  const extra = { held: projs.length ? taskSets(projs).held : [],
-    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length, st = breakdownState(a, body, n, part);
+  const extra = { held: projs.length ? taskSets(projs).held : [], unread: Boolean(A.err) || (st.is !== "here" && st.is !== "empty"),
+    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const busy = A.converting === a.key;
   const doConvert = (_e, cx) => {
     if (busy) return;

@@ -491,6 +491,60 @@ describe("Artifacts, a plan's heading", () => {
   });
 });
 
+describe("the Map, of a breakdown that is not read", () => {
+  it("says blocked and attacked are not known, with no count of tasks", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const extra = { held: [], readAt: "", src: "", unread: true };
+    const said = draw(() =>
+      art.planMap(t, [], "t5-unread", null, 900, extra),
+    ).map(([s]) => s);
+    expect(said).not.toContain("Nothing blocked");
+    expect(said).not.toContain("Nothing under attack right now");
+    expect(said).not.toContain("0 of 0 tasks done");
+    expect(said).toContain("Blocked: not known");
+    expect(said).toContain("Under attack: not known");
+  });
+});
+
+describe("Artifacts, a report that could not be read", () => {
+  it("is not said to have no breakdown", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const A = (globalThis as Any).__fvArt;
+    const was = { ...A };
+    const report = {
+      key: "t5-report",
+      id: "r1",
+      title: "A report",
+      project: "",
+      h: { machine: null },
+      mtime: "2026-12-29",
+      spacedock: true,
+      body: { text: "", tree: [] },
+      err: "no answer",
+    };
+    Object.assign(A, {
+      at: Date.now(),
+      list: [report],
+      sel: report.key,
+      wantPlan: false,
+      err: null,
+    });
+    try {
+      const said = draw(() =>
+        art.artifactsView({ contentW: () => 1300 }, t, { spawn() {} }),
+      )
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).toContain("could not be read");
+      expect(said).not.toContain("no breakdown");
+    } finally {
+      Object.assign(A, was);
+    }
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
