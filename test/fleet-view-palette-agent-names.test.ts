@@ -74,6 +74,20 @@ describe("palette: an agent has the side list's name (P31.SS1.SH1.T4)", () => {
       expect(found(agents, q)).toEqual(["P1.2.1 T3"]);
   });
 
+  it("says that name in the agent's actions too", async () => {
+    const actions = await load("actions.js");
+    setTerminalsList([terminal("cmd-docs-1", "P1.SS1.SH1.T1", "t1")]);
+    const p = {
+      name: "docs",
+      slug: "local:docs",
+      fleet: "local",
+      agents: [agent("P1.SS1.SH1.T1", "P1.SS1.SH1.T1")],
+    };
+    expect(actions.sideName(p, "P1.SS1.SH1.T1", lib.crewNow([p]))).toBe(
+      "cmd-docs-1",
+    );
+  });
+
   it("has one line for an agent listed under both names", () => {
     setTerminalsList([terminal("cmd-docs-1", "P1.SS1.SH1.T1", "t1")]);
     const agents = [
