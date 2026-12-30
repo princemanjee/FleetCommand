@@ -134,6 +134,10 @@ export function openLimits() {
   showCenter("mp-view");
 }
 
+// A change goes on after its press is over, and the press's own `cx` is dead by then: what came after the first wait never ran, so
+// "Saved" was not drawn at once and an added override left its reason in the box (task P31.SS1.SH1.T25).
+const later = (cx, work) => { cx.spawn(async (cx) => { await work(cx); }); };
+
 // One change through fleetctl. `where` names the box that shows its refusal or its result.
 async function change(where, call, okLine, cx) {
   if (S.saving) return false;
@@ -201,7 +205,7 @@ export function machineLimitsCard(t, name, cx) {
   const dirty = Object.keys(changes).length > 0;
   const order = M.orderOf(S.show, name), total = S.show.machines.length;
   const names = S.show.machines.map((x) => x.name);
-  const move = (by) => (_e, cx) => { const i = names.indexOf(m.name), j = i + by; if (j < 0 || j >= names.length) return; const next = [...names]; [next[i], next[j]] = [next[j], next[i]]; change(`order:${name}`, M.orderCall(next), `Spawn order is now ${next.join(" → ")}`, cx); };
+  const move = (by) => (_e, cx) => { const i = names.indexOf(m.name), j = i + by; if (j < 0 || j >= names.length) return; const next = [...names]; [next[i], next[j]] = [next[j], next[i]]; later(cx, (cx) => change(`order:${name}`, M.orderCall(next), `Spawn order is now ${next.join(" → ")}`, cx)); };
   const row = (id, text, ...kids) => h_flex().id(id).gap(T.sp.lg).items_center().flex_wrap().child(label(t, text)).children(kids);
   const running = (n, of) => div().text_size(T.text.sm).text_color(t.muted).child(`${n} running now${of === undefined ? "" : ` of ${of}`}`);
   const sub = `${m.name} · ${order === 1 ? "first" : `${order}${order === 2 ? "nd" : order === 3 ? "rd" : "th"}`} in the spawn order of ${total}`;
@@ -235,7 +239,7 @@ export function machineLimitsCard(t, name, cx) {
       .when(Boolean(S.result[where]), (e) => e.child(savedLine("mp-vm-lim-saved", S.result[where])))
       .when(Boolean(S.result[`order:${name}`]), (e) => e.child(savedLine("mp-vm-lim-order-saved", S.result[`order:${name}`])))
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(button(t, "mp-vm-lim-save", S.saving === where ? "Saving…" : "Save", (_e, cx) => { saveMachine(name, m, cx); }, { primary: dirty && bad.length === 0 && !S.saving }))
+        .child(button(t, "mp-vm-lim-save", S.saving === where ? "Saving…" : "Save", (_e, cx) => { later(cx, (cx) => saveMachine(name, m, cx)); }, { primary: dirty && bad.length === 0 && !S.saving }))
         .child(button(t, "mp-vm-lim-revert", "Revert", (_e, cx) => { dr.d = M.draftOfMachine(m); for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) setVal(`m:${name}:${f}`, dr.d[f]); S.refusal[where] = null; S.result[where] = null; cx.notify(); }, { ghost: true }))
         .child(div().text_size(T.text.xs).text_color(t.dim).child(dirty ? `Changed: ${Object.keys(changes).join(", ")}` : "No changes yet"))));
 }
@@ -282,7 +286,7 @@ export function limitsView(ws, t, cx) {
         .child(div().w(120).flex_none().text_size(T.text.sm).text_color(full ? WARN : t.muted).child(`${known ? `${c.running} running of` : "reading… of"} ${c.cap ?? "no cap"}`))
         .child(div().flex_1().min_w(0).child(runBar(t, `${w}-bar`, c.running ?? 0, c.cap)))
         .child(box(t, w, 64))
-        .child(button(t, `mp-lim-set-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.saving === w ? "Saving…" : "Set", (_e, cx) => { setCap(c.key, cx); }, { small: true })))
+        .child(button(t, `mp-lim-set-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.saving === w ? "Saving…" : "Set", (_e, cx) => { later(cx, (cx) => setCap(c.key, cx)); }, { small: true })))
       .when(Boolean(S.refusal[w]), (e) => e.child(refusalBox(t, `mp-lim-ref-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.refusal[w])))
       .when(Boolean(S.result[w]), (e) => e.child(savedLine(`mp-lim-ok-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.result[w])));
   };
@@ -303,7 +307,7 @@ export function limitsView(ws, t, cx) {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(div().text_size(T.text.sm).font_semibold().child(`${M.targetWord(o.target, CLASS_NAMES)} → ${M.valueWord(o.value)}`))
           .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`Ends ${M.clockOf(o.until)} (${M.leftWord(o.until, now)}) · ${o.why}`)))
-        .child(button(t, `mp-lim-ov-end-${o.n}`, "End now", (_e, cx) => { change("override", M.endCall(o.n, show.root), `Ended: ${o.target} is back to its normal value`, cx); }, { small: true, ghost: true })))))
+        .child(button(t, `mp-lim-ov-end-${o.n}`, "End now", (_e, cx) => { later(cx, (cx) => change("override", M.endCall(o.n, show.root), `Ended: ${o.target} is back to its normal value`, cx)); }, { small: true, ghost: true })))))
     .child(v_flex().id("mp-lim-add").px(T.pad.card).pb(T.pad.card).gap(T.sp.md).border_t_1().border_color(t.border).pt(T.sp.lg)
       .child(div().text_size(T.text.sm).font_semibold().child("Add an override"))
       .child(h_flex().gap(T.sp.lg).items_start().child(label(t, "What", 70))
@@ -321,7 +325,7 @@ export function limitsView(ws, t, cx) {
       .when(Boolean(S.refusal.override), (e) => e.child(refusalBox(t, "mp-lim-ov-refusal", S.refusal.override)))
       .when(Boolean(S.result.override), (e) => e.child(savedLine("mp-lim-ov-saved", S.result.override)))
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(button(t, "mp-lim-ov-add", S.saving === "override" ? "Adding…" : "Add override", (_e, cx) => { addOverride(cx); }, { primary: Boolean(target) && Boolean(valueText) && Boolean(val("ov:why").trim()) && !S.saving, iconName: "plus" }))
+        .child(button(t, "mp-lim-ov-add", S.saving === "override" ? "Adding…" : "Add override", (_e, cx) => { later(cx, addOverride); }, { primary: Boolean(target) && Boolean(valueText) && Boolean(val("ov:why").trim()) && !S.saving, iconName: "plus" }))
         .child(div().text_size(T.text.xs).text_color(t.dim).child(target ? `${target} → ${ov.none ? "no limit" : valueText || "?"} for ${M.DURATIONS.find((x) => x[1] === ov.dur)?.[0] ?? ""}` : "Pick what to change"))));
 
   // -- the main computer
@@ -329,7 +333,7 @@ export function limitsView(ws, t, cx) {
   const mainCard = card(t, "mp-lim-primary").child(cardHeader(t, "Your main computer", null, "The machine you use yourself gets nothing new; its agents go to the ROG (to the PC when the ROG is the main computer)"))
     .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.md)
       .child(h_flex().id("mp-lim-primary-chips").gap(T.sp.sm).flex_wrap().items_center()
-        .children(names.map((n) => chip(t, `mp-lim-primary-${n}`, n, show.primary.toLowerCase() === n.toLowerCase(), (cx) => { change("primary", M.primaryCall(n), `Main computer is now ${n}`, cx); })))
+        .children(names.map((n) => chip(t, `mp-lim-primary-${n}`, n, show.primary.toLowerCase() === n.toLowerCase(), (cx) => { later(cx, (cx) => change("primary", M.primaryCall(n), `Main computer is now ${n}`, cx)); })))
         .child(div().text_size(T.text.sm).text_color(t.muted).child(show.primary ? `Now: ${show.primary}` : S.err ? "Not known" : "None set")))
       .when(Boolean(S.refusal.primary), (e) => e.child(refusalBox(t, "mp-lim-primary-refusal", S.refusal.primary)))
       .when(Boolean(S.result.primary), (e) => e.child(savedLine("mp-lim-primary-saved", S.result.primary))));

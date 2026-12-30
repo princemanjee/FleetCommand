@@ -3,7 +3,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { resetSharedStore, setRecordElements } from "./herdr-mod-mock.ts";
+import {
+  resetSharedStore,
+  setRecordElements,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Mod = any;
@@ -206,6 +210,30 @@ describe("a text box Herdr released", () => {
       expect(box.value()).not.toBe("30");
     });
 
+  it("a press on Set is finished after the press's own context is dead, as Herdr's is after a wait", async () => {
+    sharedStore.set("mp.demo", true); // a change is taken without fleetctl; the sample charter says 15
+    const draw = () => limits.limitsView({}, theme, cx);
+    draw();
+    await settle();
+    const press = find(draw(), "mp-lim-set-claude-code", "on_click");
+    S.inputs["cap:claude-code"].type("015");
+    let live = true;
+    const pressed = {
+      ...cx,
+      notify: () => {
+        if (!live) throw new Error("stale context");
+      },
+    };
+    press({}, pressed);
+    live = false;
+    await settle();
+    expect(S.inputs["cap:claude-code"].value()).toBe("15");
+    const said = () => JSON.stringify(textsOf(draw()));
+    expect(said()).toContain("Saved: claude-code is 15.");
+    S.show = M.showOf({ ...SHOW, caps: { "claude-code": 30 } });
+    expect(said()).not.toContain("Saved: claude-code");
+  });
+
   it('"Saved" goes when the value is changed another way', async () => {
     const said = () =>
       JSON.stringify(textsOf(limits.limitsView({}, theme, cx)));
@@ -235,6 +263,22 @@ function wayTo(from: unknown, to: unknown): unknown[] {
     if (way.length > 0) return [from, ...way];
   }
   return [];
+}
+/** The handler `op` of the element with this id. */
+function find(
+  el: unknown,
+  id: string,
+  op: string,
+): (e: unknown, c: unknown) => void {
+  const seek = (x: unknown): unknown =>
+    opsOf(x).some(([o, a]) => o === "id" && a[0] === id)
+      ? x
+      : kidsOf(x).map(seek).find(Boolean);
+  const f = opsOf(seek(el))
+    .find(([o]) => o === op)?.[1]
+    .at(-1);
+  if (typeof f !== "function") throw new Error(`no ${op} on ${id}`);
+  return f as (e: unknown, c: unknown) => void;
 }
 const textsOf = (el: unknown): string[] =>
   typeof el === "string" ? [el] : kidsOf(el).flatMap(textsOf);
