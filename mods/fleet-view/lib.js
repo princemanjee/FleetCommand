@@ -4306,14 +4306,17 @@ const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
  * notifier and the chat each read every local project's conversation, every few seconds; the PC's ledger, over the app's
  * 1 MiB read, was then asked of fleetctl (about 3 MiB of answer, which herdr-app 0.1.21 does not let go of, issue 1953) 14 to
  * 21 times a minute in a hidden window of his size, and each answer raised the heap by about 25 MiB.
- * So one read of a local ledger (or chat file) runs at a time for every caller. While the live store is joined, its lines
- * come into the live values as they are written, so none runs again until a line of that project comes in (another line
- * than a chat line: at most one read every `gapMs`) or `againMs` passed. A chat line (CHAT_LINE_KINDS) or a line written
- * from this window (`say`, `recordChatLine`) reads it at once, also while a read is running: then once more after it. A read
- * that failed is not kept: the next load reads again. With no store joined every load reads, as before. And a ledger that
- * fleetctl reads is asked only for its last LEDGER_NEW records, joined onto the last read where they overlap (ledgerTail).
+ * So one read of a local ledger (or chat file) runs at a time for every caller. While the live store is joined, none runs
+ * again until a line of that project comes into the live values (another line than a chat line: at most one read every
+ * `gapMs`) or `againMs` passed: the lines of a project not in view come only with the store's poll (every 5 minutes), so
+ * `againMs` is what keeps the Mailbox and the notifier within seconds of the ledger. A chat line (CHAT_LINE_KINDS) or a line
+ * written from this window (`say`, `recordChatLine`) reads it at once, also while a read is running: then once more after
+ * it. A read that failed is not kept: the next load reads again. With no store joined every load reads, as before. And a
+ * ledger that fleetctl reads is asked only for its last LEDGER_NEW records (about 0.1 MiB), joined onto the last read where
+ * they overlap (ledgerTail). Measured over 10 minutes with a 3 MiB ledger and a line every 3 s: 36-58 MiB a minute of
+ * fleetctl answers before, 0.4 after, the peaks 76-88 MiB before and 59-79 after (dev/p30-heap-holders.ts).
  */
-export const LEDGER_HOLD = (globalThis.__fvLedgerHold ??= { gapMs: 20000, againMs: 120000, reads: new Map(), values: null, off: null, written: 0 });
+export const LEDGER_HOLD = (globalThis.__fvLedgerHold ??= { gapMs: 20000, againMs: 20000, reads: new Map(), values: null, off: null, written: 0 });
 /** The kinds of a log line the chat shows (livepages.js CHAT_KINDS): one ends the hold of its project's ledger at once. */
 const CHAT_LINE_KINDS = new Set(["message.say", "approval.ask", "approval.decide", "ship.report"]);
 // The last read of each local spacedock's chat-only file (null: it has none), for loadChatEvents.
