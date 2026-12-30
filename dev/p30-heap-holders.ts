@@ -308,10 +308,12 @@ const COUNT = process.argv.includes("--count");
 const T8_KEY = `const t8Key = (kind, a) => { let v = kind === "hc" && a[0]?.[0] === "exec" ? a[0].slice(a[0].indexOf("--") + 1) : kind === "hc" ? a[0] : [a[0], ...(a[1] ?? [])];
   return kind + " " + (v ?? []).slice(0, 4).map((x) => String(x).split(/[\\\\/]/).pop().slice(0, 30)).join(" "); };
 const T8 = (globalThis.__t8 ??= { by: {}, at: 0 });
-function t8(kind, a, p) {
+// Who asked: the functions below the call, with their files and lines.
+const t8Who = () => " <- " + String(new Error().stack ?? "").split("\\n").slice(2, 7).map((l) => l.trim().replace(/^at /, "").split(/[\\\\/]/).pop()).join(" <- ");
+function t8(kind, a, p, who = "") {
   return Promise.resolve(p).then((r) => {
     const n = typeof r === "string" ? r.length : (r?.stdout?.length ?? 0) + (r?.stderr?.length ?? 0);
-    const e = (T8.by[t8Key(kind, a)] ??= { calls: 0, chars: 0 });
+    const e = (T8.by[t8Key(kind, a) + who] ??= { calls: 0, chars: 0 });
     e.calls++; e.chars += n;
     if (Date.now() - T8.at > 5000) { T8.at = Date.now(); try { setShared("mp.t8Calls", T8.by); } catch {} }
     return r;
@@ -327,7 +329,7 @@ function countCalls(file: string): void {
     ],
     [
       "export function readTextFile(...a) { return held(() => readTextNow(...a)); }",
-      'export function readTextFile(...a) { return held(() => t8("read", a, readTextNow(...a))); }',
+      'export function readTextFile(...a) { const who = /events[.]jsonl$/.test(String(a[0])) ? t8Who() : ""; return held(() => t8("read", a, readTextNow(...a), who)); }',
     ],
     [
       "function hc(...a) { return held(() => hcNow(...a)); }",
