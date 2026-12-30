@@ -7,6 +7,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import { type SectorStats, statsSampler } from "../src/stats.ts";
 import { forgetLive } from "./fake-live-store.ts";
 import {
+  resetReadTextFileHandler,
   setExecHandler,
   setReadTextFileHandler,
   sharedStore,
@@ -43,6 +44,8 @@ beforeAll(async () => {
 afterAll(() => {
   lib.setLivePages(null);
   forgetLive(lib, sharedStore);
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
 });
 
 function live() {

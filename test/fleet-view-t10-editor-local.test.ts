@@ -3,10 +3,11 @@
 // context before it learned the machine is this computer, so on the first open after the mod loaded it asked
 // fleetctl over SSH (`screen editor open windows --ssh windows`), where an app editor with no remote mode is dropped.
 // A new file: the module's reach map starts empty, as after a reload.
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
+  resetReadTextFileHandler,
   resetSharedStore,
   setExecHandler,
   setHcHandler,
@@ -90,4 +91,9 @@ describe("the chosen editor on this computer is opened here, not over SSH (T10)"
       plain: "Notepad++",
     });
   });
+});
+
+afterAll(() => {
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
 });
