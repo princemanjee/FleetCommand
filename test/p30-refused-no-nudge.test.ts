@@ -12,12 +12,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { commission } from "../src/commission.ts";
-import { LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
+import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import { readSpacedockRegistry, thisSector } from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { ADMIRAL, SAY_KIND } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { addItem, readPlan, setItem } from "../src/plan-store.ts";
 import {
+  BLANK_WAKE_MS,
   createSupervisorRuntime,
   flushOwnerNudges,
   IDLE_READY_MS,
@@ -25,6 +28,7 @@ import {
   READY_EVERY_MS,
   runSupervisorPass,
 } from "../src/supervisor.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 const base = realpathSync(mkdtempSync(joinPath(PLAT, tmpdir(), "fc-ref-")));
@@ -163,7 +167,19 @@ async function setUp(shown: string | Error) {
   };
   const asked = () =>
     (readPlan(repo)?.items ?? []).filter((i) => i.hold !== undefined);
-  return { home, repo, dock, client, rt, sent, core, looks, pass, asked };
+  return {
+    home,
+    repo,
+    dock,
+    client,
+    rt,
+    sent,
+    core,
+    looks,
+    pass,
+    asked,
+    terminal,
+  };
 }
 
 describe("an idle agent", () => {
@@ -215,6 +231,33 @@ describe("an agent that must not be typed to", () => {
       expect(s.sent).toEqual([]);
       expect(s.asked()).toHaveLength(0);
     });
+});
+
+describe("a lead and an unreadable screen", () => {
+  const says = (repo: string) =>
+    readLedger(ledgerPath(repo)).records.filter(
+      (r) => r.kind === SAY_KIND && r.data?.to === ADMIRAL,
+    );
+
+  test("a First Mate at a prompt with no Task: one chat line to the owner", async () => {
+    const s = await setUp(ASKING);
+    s.terminal.labels = { [LABEL_ROLE]: "first-mate" };
+    await s.looks();
+    expect(s.sent).toEqual([]);
+    expect(says(s.repo)).toHaveLength(1);
+    expect(says(s.repo)[0]?.data?.text).toContain("permission prompt");
+  });
+
+  test("blank for over 10 minutes: one wake to the First Mate", async () => {
+    const s = await setUp("");
+    const wakes = () => listPending(wakeQueuePaths(s.home));
+    await s.pass(1_000);
+    await s.pass(1_000 + BLANK_WAKE_MS);
+    expect(wakes()).toHaveLength(0);
+    await s.pass(2_000 + BLANK_WAKE_MS);
+    await s.pass(3_000 + 2 * BLANK_WAKE_MS);
+    expect(wakes()).toHaveLength(1);
+  });
 });
 
 const UPDATE = {

@@ -135,10 +135,10 @@ const textOf = (content: string | Part[] | undefined): string =>
     .trim();
 
 /** The end of the newest session file Claude Code keeps for work in `cwd`. */
-function sessionTail(cwd: string): string | undefined {
+function sessionTail(cwd: string, home?: string): string | undefined {
   try {
     const dir = join(
-      process.env.HOME ?? homedir(),
+      home ?? process.env.HOME ?? homedir(),
       ".claude",
       "projects",
       cwd.replace(/[^A-Za-z0-9]/g, "-"),
@@ -169,8 +169,9 @@ function sessionTail(cwd: string): string | undefined {
  */
 export function sessionRefusal(
   cwd: string,
+  home?: string,
 ): { refused: string | undefined } | undefined {
-  const tail = sessionTail(cwd);
+  const tail = sessionTail(cwd, home);
   if (tail === undefined) return undefined;
   let refused: string | undefined;
   let step: string | undefined;
