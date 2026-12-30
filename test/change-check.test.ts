@@ -414,6 +414,9 @@ describe("only the watcher beside the First Mate sweeps (P30.SS1.SH1.T35)", () =
     const client = {
       call: (async (method: string, params: { text: string }) => {
         if (method === "terminal.list") return { terminals };
+        // What a real idle agent shows: its empty prompt.
+        if (method === "terminal.read")
+          return { text: "──────────────────────\n❯ \n──────────────────────" };
         if (method === "terminal.send") sent.push(params.text);
         return { turn: 1 };
       }) as never,

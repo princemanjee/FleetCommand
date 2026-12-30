@@ -43,6 +43,9 @@ async function fleet(terminals: Terminal[], fails = false) {
   const client = {
     call: (async (method: string, params: { terminal: string }) => {
       if (method === "terminal.list") return { terminals, machines: [] };
+      // What a real idle agent shows: its empty prompt.
+      if (method === "terminal.read")
+        return { text: "──────────────────────\n❯ \n──────────────────────" };
       if (method === "terminal.send") {
         if (fails) throw new Error("send refused");
         sent.push(params.terminal);

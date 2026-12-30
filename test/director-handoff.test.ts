@@ -47,6 +47,8 @@ import {
 import { pollLedgers, runWatcher, watcherPaths } from "../src/watcher.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 
+// What a real idle agent shows: its empty prompt.
+const IDLE_SCREEN = "──────────────────────\n❯ \n──────────────────────";
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-25T10:00:00Z");
 
@@ -445,7 +447,7 @@ describe("a new question wakes the First Mate", () => {
     const client = {
       call: (async (_method: string, p: { text?: string }) => {
         if (p.text !== undefined) sent.push(p.text);
-        return { terminals: [firstMate("mac")], turn: 1 };
+        return { terminals: [firstMate("mac")], turn: 1, text: IDLE_SCREEN };
       }) as never,
     };
     let clock = 0;
