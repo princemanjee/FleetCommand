@@ -121,6 +121,22 @@ export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 // What is said of a machine under its name on a project's Machines page: whole, wrapped (task P30.SS2.SH3.T3).
 export const machineSub = (t, sub, fault) => div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).whitespace_normal().child(sub);
 
+const TURNS = new Map();
+/** Runs `work` once the one before it of the same name is over, however that ended. */
+export function afterLast(name, work) {
+  const run = (TURNS.get(name) ?? Promise.resolve()).then(work);
+  TURNS.set(name, run.catch(() => {}));
+  return run;
+}
+const autoRestartOn = (p, a) => (p.loose ? a.autorestart === true : a.autorestart !== false);
+/** The switch turns what is set now, not what was drawn: a fast double press counted as one (task P30.SS2.SH1.T11). */
+export const autoRestartSwitch = (t, p, a, save) => switchEl(t, "mp-ag-auto-sw", autoRestartOn(p, a), (cx) => {
+  if (!isEngineProject(p)) { toast("Auto-restart: not available here", engineRefusal(p, p.name), "info"); return; }
+  a.autorestart = !autoRestartOn(p, a);
+  save(cx, a.autorestart);
+  cx.notify();
+});
+
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
@@ -390,11 +406,12 @@ export class Workspace {
 
   key(v) { return v.kind === "project" ? `p:${v.slug}` : v.kind === "vm" ? `v:${v.name}` : v.kind; }
 
-  act(cx, positional, options, ok) {
+  // `turn`: calls of one name go one after another, so the last press is the one that stands.
+  act(cx, positional, options, ok, turn = null) {
     // Demo mode changes only the demo data on screen; the real fleet is never written to (bug B12).
     if (demo()) { toast(ok ?? "Changed on screen", "Demo mode: nothing was sent.", "success"); cx.notify(); return; }
     cx.spawn(async (cx) => {
-      const r = await hp(positional, options);
+      const r = await (turn ? afterLast(turn, () => hp(positional, options)) : hp(positional, options));
       if (!r.ok) toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
       else if (ok) toast(ok, "", "success");
       this.reload(cx);
@@ -1011,7 +1028,7 @@ export class Workspace {
     // "none" only after a read that worked: a round that failed leaves them unknown.
     const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];
-    const autoOn = p.loose ? a.autorestart === true : a.autorestart !== false;
+    const autoOn = autoRestartOn(p, a);
     const cell = (id, label, content, tip, grow = true) => {
       let el = v_flex().id(id).min_w(0).h(60).px(T.pad.card).justify_center().gap(T.sp.xs)
         .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(label))
@@ -1028,12 +1045,7 @@ export class Workspace {
         cx.notify();
       }), null, false),
       cell("mp-ag-p-auto", "Auto-restart", h_flex().h(T.h.btnSm).gap(T.sp.md).items_center()
-        .child(switchEl(t, "mp-ag-auto-sw", autoOn, (cx) => {
-          if (!isEngineProject(p)) { toast("Auto-restart: not available here", engineRefusal(p, p.name), "info"); return; }
-          a.autorestart = !autoOn;
-          this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: a.autorestart ? "on" : "off" });
-          cx.notify();
-        }))
+        .child(autoRestartSwitch(t, p, a, (cx, on) => this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: on ? "on" : "off" }, undefined, `auto:${p.slug}:${name}`)))
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
       cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
