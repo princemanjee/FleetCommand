@@ -55,6 +55,9 @@ describe("T8: a local ledger is not read again and again", () => {
   const texts = (events: Any[]) =>
     events.filter((e) => e.type === "message").map((e) => e.text);
   const hold = { gapMs: 0, againMs: 0 };
+  // fleetctl's `screen events` fails while `failEvents`, and answers once `gate` is open.
+  let failEvents = false;
+  let gate: Promise<void> = Promise.resolve();
 
   beforeAll(async () => {
     tmp = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-t8-")));
@@ -92,6 +95,8 @@ describe("T8: a local ledger is not read again and again", () => {
     lib.setLiveWho({ here: null });
     lib.LEDGER_HOLD.gapMs = hold.gapMs;
     lib.LEDGER_HOLD.againMs = hold.againMs;
+    failEvents = false;
+    gate = Promise.resolve();
     setExecHandler(async (_c, args = []) => {
       calls.push([...args]);
       const ok = (o: unknown) => ({
@@ -115,6 +120,8 @@ describe("T8: a local ledger is not read again and again", () => {
       if (x.fleet === undefined && x.rest[0] === "spacedock")
         return ok([{ name: "FleetCommand", path: repo }]);
       if (x.rest[0] === "screen" && x.rest[1] === "events") {
+        if (failEvents) return { code: 1, stdout: "", stderr: "it failed" };
+        await gate;
         const out: string[] = [];
         const code = await runScreenCommand(
           x.rest.slice(1),
@@ -171,11 +178,13 @@ describe("T8: a local ledger is not read again and again", () => {
     expect(reads()).toBe(2);
   });
 
-  it("lines that come quickly read it at most once in the gap", async () => {
+  it("other lines than chat lines that come quickly read it at most once in the gap", async () => {
     lib.setLiveWho({ here: "pc64" });
     lib.LEDGER_HOLD.gapMs = 60_000;
     await later();
-    lib.liveValues().set("log", "pc64.FleetCommand.3", { kind: "message.say" });
+    lib
+      .liveValues()
+      .set("log", "pc64.FleetCommand.3", { kind: "usage.tokens" });
     await later();
     expect(reads()).toBe(1);
   });
@@ -196,6 +205,76 @@ describe("T8: a local ledger is not read again and again", () => {
     await lib.say(slug, "first-mate", "hello");
     await later();
     expect(reads()).toBe(2);
+  });
+
+  it("a chat line of that project ends the hold at once, gap or not", async () => {
+    lib.setLiveWho({ here: "pc64" });
+    lib.LEDGER_HOLD.gapMs = 60_000;
+    await later();
+    await say(repo, "ty", "first-mate", "the owner's line");
+    lib.liveValues().set("log", "pc64.FleetCommand.4", { kind: "message.say" });
+    expect(texts(await later()).at(-1)).toBe("the owner's line");
+    expect(reads()).toBe(2);
+  });
+
+  it("a read that failed is not held: the next load reads again, and the chat says so until one works", async () => {
+    lib.setLiveWho({ here: "pc64" });
+    lib.LEDGER_HOLD.gapMs = 60_000;
+    await later();
+    failEvents = true;
+    lib.liveValues().set("log", "pc64.FleetCommand.5", { kind: "message.say" });
+    await later();
+    expect(lib.chatUnread(slug)).toContain("could not be read");
+    failEvents = false;
+    await later();
+    expect(reads()).toBe(3);
+    expect(lib.chatUnread(slug)).toBeNull();
+  });
+
+  it("a line written from here while a read runs: read once more after it, not the old answer", async () => {
+    lib.setLiveWho({ here: "pc64" });
+    lib.LEDGER_HOLD.gapMs = 60_000;
+    await later();
+    let open = () => {};
+    gate = new Promise<void>((r) => {
+      open = r;
+    });
+    lib.liveValues().set("log", "pc64.FleetCommand.6", { kind: "message.say" });
+    const running = later();
+    await say(repo, "ty", "first-mate", "sent while it read");
+    await lib.say(slug, "first-mate", "sent while it read");
+    const after = lib.loadEvents(slug);
+    open();
+    await running;
+    expect(texts(await after).at(-1)).toBe("sent while it read");
+    expect(reads()).toBe(3);
+  });
+
+  it("after its first read fleetctl is asked only for the last records", async () => {
+    lib.setLiveWho({ here: "pc64" });
+    await later();
+    await lib.say(slug, "first-mate", "x");
+    await later();
+    // The first read of this window was whole (the tests before); every one after asks for the last records.
+    const asks = calls.filter((a) => a.includes("events"));
+    expect(asks).toHaveLength(2);
+    expect(asks[1]).not.toContain("--older-days");
+    expect(asks[1]?.[asks[1].indexOf("--limit") + 1]).toBe(
+      String(lib.LEDGER_NEW),
+    );
+  });
+
+  it("the last records join onto the last read where they overlap; else none", () => {
+    const e = (id: string) => ({ id });
+    const had = ["a", "b", "c", "d"].map(e);
+    expect(lib.ledgerTail(had, ["c", "d", "e"].map(e), 3)).toEqual(
+      ["a", "b", "c", "d", "e"].map(e),
+    );
+    expect(lib.ledgerTail(had, ["x", "y", "z"].map(e), 3)).toBeNull();
+    // Fewer records than asked for: they are all there is.
+    expect(lib.ledgerTail(had, ["x", "y"].map(e), 3)).toEqual(
+      ["x", "y"].map(e),
+    );
   });
 
   it("the chat-only file is held the same way", async () => {
