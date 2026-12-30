@@ -256,7 +256,10 @@ test("a machine offline for hours, and a tile that is never answered: a few draw
   lib
     .liveValues()
     .set("fleet", "rog._.machine", { os: "linux", reachable: false });
-  (globalThis as Any).__fvDashUsage.days = null; // no machine tells its token use
+  (globalThis as Any).__fvDashUsage.days = null;
+  lib
+    .liveValues()
+    .set("spend", "mac._.usage", { rev: "a", parts: 2, chars: 9 }); // its parts never come
   const w = newWindow();
   await w.run(600_000);
   expect(w.said()).toContain("reading the token use…");
@@ -280,7 +283,10 @@ test("a tile that is never answered does not use up the draws of one that waits 
   fresh();
   const usage = (globalThis as Any).__fvDashUsage;
   const days = usage.days;
-  usage.days = null; // no machine tells its token use
+  usage.days = null;
+  lib
+    .liveValues()
+    .set("spend", "mac._.usage", { rev: "a", parts: 2, chars: 9 }); // its parts never come
   const w = newWindow();
   await w.run(600_000);
   expect(w.said()).toContain("reading the token use…");
@@ -311,4 +317,145 @@ test("the store away for hours: the page stops asking, and is whole when the sto
   w.wake();
   await w.run(60_000);
   expect(waits(w)).toEqual([]);
+});
+
+// ---- found by P30.SS2.SH2.T8 in a window on the ROG
+/** Two machines with an agent that works on each, heard from `at`. */
+function crews(at = now) {
+  const v = lib.liveValues();
+  const when = new Date(at).toISOString();
+  v.set("spacedocks", "rog.Orchard.listing", {
+    name: "Orchard",
+    path: "/work/orchard",
+  });
+  for (const [m, id] of [
+    ["mac", "T1"],
+    ["rog", "T2"],
+  ]) {
+    v.set("fleet", `${m}._.machine`, {
+      os: "linux",
+      reachable: true,
+      watcher: { lastPassAt: when },
+    });
+    v.set("agents", `${m}.Orchard.${id}`, {
+      task: id,
+      name: `cmd-${id}`,
+      kind: "commander",
+      state: "working",
+      at: when,
+      live: { status: "working", at: when },
+    });
+  }
+}
+const running = (w: Any) =>
+  w.said().find((x: string) => /of \d+ running/.test(x)) ?? "";
+
+test("the store away: the agents counted last stay, with their time, and are counted anew when it is back", async () => {
+  fresh();
+  crews();
+  const w = newWindow();
+  await w.run(20_000);
+  expect(running(w)).toContain("of 2 running");
+  lib.setLiveState({ phase: "down", error: "no answer" });
+  for (let i = 0; i < 12; i++) {
+    w.wake();
+    await w.run(10_000);
+    expect([i, running(w)]).toEqual([
+      i,
+      expect.stringContaining("of 2 running"),
+    ]);
+  }
+  expect(running(w)).toContain("as of ");
+  // Back, and the machines have not said anything new yet; then one of the two agents has ended.
+  lib.setLiveState({ phase: "live", error: null });
+  w.wake();
+  await w.run(5_000);
+  expect(running(w)).toContain("of 2 running");
+  crews();
+  const v = lib.liveValues();
+  v.set("agents", "rog.Orchard.T2", {
+    task: "T2",
+    name: "cmd-T2",
+    kind: "commander",
+    state: "done",
+    at: new Date(now).toISOString(),
+  });
+  w.wake();
+  await w.run(5_000);
+  expect(running(w)).toContain("of 1 running");
+  expect(running(w)).not.toContain("as of ");
+});
+
+test("a side read slower than its time is not begun over and over, and only the newest writes", async () => {
+  fresh();
+  const w = newWindow();
+  await w.run(30_000);
+  const wrote: number[] = [];
+  const TAKES = 25_000;
+  let runs = 0;
+  dash.sideRead("test-slow", w.cx, async (cx: Any, newest: () => boolean) => {
+    const n = ++runs;
+    // The first is the slowest: it ends after the one begun in its place.
+    await cx.sleep(n === 1 ? 4 * TAKES : TAKES);
+    if (newest()) wrote.push(n);
+  });
+  for (let i = 0; i < 40; i++) {
+    w.wake();
+    await w.run(5_000);
+  }
+  expect(runs).toBeLessThanOrEqual(3); // given up after 10 s and 20 s; the third has 40 s
+  expect(wrote).toEqual([runs]);
+});
+
+const usageReport = () => ({
+  ok: true,
+  json: {
+    days: [
+      {
+        day: new Date(now).toLocaleDateString("sv-SE"),
+        agents: { claude: { input: 1200, output: 34 } },
+      },
+    ],
+  },
+});
+const stuck = (w: Any) =>
+  w.said().filter((x: string) => /reading the (token use|failure log)/.test(x));
+
+test("token use and failure log that no machine has reported are not said to be read for good", async () => {
+  fresh();
+  (globalThis as Any).__fvDashUsage.days = null;
+  const w = newWindow();
+  await w.run(600_000);
+  expect(stuck(w)).toEqual([]);
+  // The store goes away and comes back.
+  lib.setLiveState({ phase: "down", error: "no answer" });
+  w.wake();
+  await w.run(40_000);
+  lib.setLiveState({ phase: "live", error: null });
+  w.wake();
+  await w.run(120_000);
+  expect(stuck(w)).toEqual([]);
+});
+
+test("a token report that comes in is on the tile at the draw its coming asks for", async () => {
+  fresh();
+  const U = (globalThis as Any).__fvDashUsage;
+  Object.assign(U, { days: null, at: 0, busy: 0, sel: null });
+  const w = newWindow();
+  await w.run(600_000);
+  w.wake(); // a draw just before it: the slow tiles have asked a moment ago
+  await w.run(1_000);
+  lib.liveValues().set("spend", "mac._.usage", usageReport());
+  w.wake();
+  await w.run(5_000);
+  expect(U.days).not.toBeNull();
+  U.days = null;
+});
+
+test("machines whose names differ only in their number are told apart", () => {
+  const names = ["box-1", "box-2", "box-9.local"].map((m) =>
+    lib.machineShort(m, "linux", []),
+  );
+  expect(names).toEqual(["box-1", "box-2", "box-9"]);
+  expect(lib.machineShort("anna-laptop.local", "linux", [])).toBe("anna");
 });
