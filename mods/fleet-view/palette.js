@@ -160,8 +160,8 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
-  // "page:top" and "page:bottom" scroll the current page to the top or bottom
-  if (c === "page:top" || c === "page:bottom") {
+  // "page:top", "page:middle" and "page:bottom" scroll the current page to its top, middle or bottom
+  if (c === "page:top" || c === "page:middle" || c === "page:bottom") {
     setShared("mp.pageScroll", { dir: c, n: Date.now() });
     showCenter("mp-view");
     return;

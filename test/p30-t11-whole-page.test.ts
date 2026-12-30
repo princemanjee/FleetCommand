@@ -1,7 +1,9 @@
 // Task P30.SS2.SH1.T11: a page longer than the window is read in parts. The readings are the Mac text reader's own, of
 // a saved picture of the Board (whole run of 29 Dec 2026, plain look) cut into two views as a shorter window shows them:
 // "first" from the page's top, "second" scrolled 360 pixels, "far" scrolled so far that a piece between is in neither.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   LOOK_AGAIN,
   type Reader,
@@ -21,6 +23,7 @@ import {
 import board from "./fixtures/window-check-whole-board.json" with {
   type: "json",
 };
+import { resetSharedStore, setRecordElements } from "./herdr-mod-mock.ts";
 
 type Name = "first" | "second" | "far";
 /** One view; `change` gives a line other words, or takes it away with "". */
@@ -122,6 +125,28 @@ describe("a page read in parts", () => {
     const said = p.open.find((s) => notShown.test(s)) as string;
     expect(p.details[said]).toContain("do not meet");
   });
+  test("the middle picture closes the gap between the first and the last", () => {
+    const ends = prove(view("first"), view("far"));
+    expect(ends.proven.join()).toContain("2 parts show 54 of its 56 texts");
+    const all = prove(view("first"), view("second"), view("far"));
+    expect([all.wrong, all.open]).toEqual([[], []]);
+    expect(all.proven).toContain(
+      "the pictures of the page's 3 parts show 56 of its 56 texts",
+    );
+    // A text that is in none of the three is now one of a page read whole.
+    const gone = {
+      "Draft the steps": "",
+      "Nightly package report": "",
+      "Build script for staging": "",
+    };
+    const p = prove(
+      view("first", gone),
+      view("second", gone),
+      view("far", gone),
+    );
+    const said = p.open.find((s) => notShown.test(s)) as string;
+    expect(p.details[said]).toContain("from its top to its bottom");
+  });
   test("a page that did not move says so", () => {
     const p = prove(view("first"), view("first"));
     const said = p.open.find((s) => notShown.test(s)) as string;
@@ -158,14 +183,18 @@ describe("the parts are taken and read", () => {
       sleep: async () => {},
     });
     expect(did).toEqual([
-      "fleet-view.page:bottom",
+      "fleet-view.page:middle",
       "draw",
       "dashboard-10s-part2.png",
+      "fleet-view.page:bottom",
+      "draw",
+      "dashboard-10s-part3.png",
       "fleet-view.page:top",
       "draw",
     ]);
     expect(parts).toEqual([
       { picture: "dashboard-10s-part2.png", words: ["A"] },
+      { picture: "dashboard-10s-part3.png", words: ["A"] },
     ]);
   });
   test("a page with no first picture is not scrolled, and a withheld part is left out", async () => {
@@ -209,6 +238,62 @@ describe("the parts are taken and read", () => {
       undefined,
       LOOK_AGAIN.length,
     ]);
+  });
+});
+
+describe("page:middle", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+  type Any = any;
+  const load = (file: string): Promise<Any> =>
+    import(
+      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", file))
+        .href
+    );
+  afterEach(() => {
+    setRecordElements(false);
+    resetSharedStore();
+  });
+  /** The page drawn `times` times, `all` pixels long in a window that shows 800: what was scrolled to, and its children. */
+  const drawn = async (all: number, times = 1) => {
+    const { Workspace } = await load("workspace.js");
+    const { runCommand } = await load("palette.js");
+    const asked: number[] = [];
+    const ws = {
+      pageScroll: {
+        scroll_to_item: (i: number) => asked.push(i),
+        content_size: () => ({ height: all }),
+        viewport_size: () => ({ height: 800 }),
+      },
+      pageBand: () => null,
+    };
+    runCommand("page:middle");
+    setRecordElements(true);
+    const kids = (el: Any): Any[] =>
+      (el?.__ops ?? [])
+        .filter(([name]: [string]) => name === "child")
+        .map(([, args]: [string, unknown[]]) => args[0]);
+    const area = (el: Any): Any =>
+      kids(el).includes("body") ? el : kids(el).map(area).find(Boolean);
+    const draws = Array.from({ length: times }, () =>
+      kids(area(Workspace.prototype.pageArea.call(ws, "body"))),
+    );
+    return { asked, draws };
+  };
+  const op = (el: Any, name: string) =>
+    el.__ops.find(([n]: [string]) => n === name)?.[1][0];
+
+  test("scrolls to a mark as high as the window, in the middle of the page, once", async () => {
+    const { asked, draws } = await drawn(2000, 2);
+    expect(asked).toEqual([3]);
+    const mark = draws[0]?.[3];
+    expect([op(mark, "top"), op(mark, "h")]).toEqual([600, 800]);
+    // The next draw has the page's own three children again.
+    expect(draws[1]).toHaveLength(3);
+  });
+  test("leaves a page that fits the window where it is", async () => {
+    const { asked, draws } = await drawn(700);
+    expect(asked).toEqual([]);
+    expect(draws[0]).toHaveLength(3);
   });
 });
 

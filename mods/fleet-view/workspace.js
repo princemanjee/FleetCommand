@@ -189,7 +189,7 @@ export class Workspace {
     const bottomSentinel = div().h(24).flex_none().mt(-16).id("mp-page-scroll-bottom");
 
     // Build the area with sentinels: top sentinel, page body, bottom sentinel
-    const area = v_flex().px(24).gap(16)
+    let area = v_flex().relative().px(24).gap(16)
       .child(topSentinel)
       .child(body)
       .child(bottomSentinel);
@@ -207,6 +207,15 @@ export class Workspace {
           // Scroll to bottom: scroll_to_item(2) - index 0 is top sentinel, index 1 is body, index 2 is bottom sentinel
           this.pageScroll.scroll_to_item(2);
           this.pageScrollDone = scrollCmd.n;
+        } else if (scrollCmd.dir === "page:middle") {
+          // Scroll to the middle: a mark as high as the part on screen lies there for this one draw, as item 3. The body
+          // itself is higher than the window, and scroll_to_item shows the top of such an item.
+          const all = this.pageScroll.content_size().height, seen = this.pageScroll.viewport_size().height;
+          this.pageScrollDone = scrollCmd.n;
+          if (seen > 0 && all > seen) {
+            area = area.child(div().id("mp-page-scroll-middle").absolute().left(0).w(1).top(Math.round((all - seen) / 2)).h(seen));
+            this.pageScroll.scroll_to_item(3);
+          }
         }
       } catch (e) {
         // Scroll handle might be invalid or released, or scroll_to_item might fail - silently ignore

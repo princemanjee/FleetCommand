@@ -11,8 +11,11 @@ import { mergeRead, type Read } from "../src/window-check-proof.ts";
 import type { PagePart } from "../src/window-check-whole.ts";
 import { thisShare } from "./window-check-split.ts";
 
-/** How a long page is scrolled after its first picture, a picture after each (mods/fleet-view/palette.js). */
-export const SCROLLS = ["fleet-view.page:bottom"];
+/**
+ * How a long page is scrolled after its first picture, a picture after each (mods/fleet-view/palette.js). From its top
+ * down, for each picture is held against the one before it (movedBy). Three pictures hold a page of nearly three windows.
+ */
+export const SCROLLS = ["fleet-view.page:middle", "fleet-view.page:bottom"];
 
 /**
  * The further pictures of a page that is longer than the window. A hidden window draws only when a picture is asked for:
