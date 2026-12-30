@@ -29,4 +29,22 @@ describe("what this computer hosts", () => {
     expect(sv.thisComputer({ this_host: "windows" }, machines)).toBe("windows");
     expect(sv.thisComputer({}, machines)).toBe(null);
   });
+
+  // P31.SS1.SH1.T12: a fleetctl whose list knows no name for this computer says the system's word, "windows" here,
+  // and the page named the primary "windows" until the slower `services choices` said "sample-mac".
+  test("the fleet's name for this computer wins over the system's word, on the first draw", () => {
+    const fleet = [{ name: "windows", label: "sample-mac", local: true }];
+    const listed = {
+      this_host: "windows",
+      services: [{ name: "gateway", host: "macos" }],
+    };
+    const me = sv.thisComputer(listed, fleet);
+    expect(me).toBe("sample-mac");
+    expect(sv.serviceRows(listed, me)[0].host).toBe("sample-mac");
+  });
+
+  test("a machine the fleet never named keeps the system's word", () => {
+    const fleet = [{ name: "windows", label: "windows", local: true }];
+    expect(sv.thisComputer({ this_host: "windows" }, fleet)).toBe("windows");
+  });
 });
