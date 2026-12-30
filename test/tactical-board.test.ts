@@ -7,18 +7,20 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { runBoardCommand } from "../src/board-cli.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { acceptItem, addItem, moveItem } from "../src/plan-store.ts";
+import { acceptItem, addItem, moveItem, planPath } from "../src/plan-store.ts";
 import { type Board, buildBoard, renderBoard } from "../src/tactical-board.ts";
 import type { computeHealth } from "../src/vice-admiral.ts";
 
@@ -185,6 +187,95 @@ describe("tactical board", () => {
     const text = renderBoard(board).join("\n");
     expect(text).toContain("Space Station SS1 Station one: ready");
     expect(text).toContain("Target TG2 Target TG2: locked (held by t-TG2)");
+  });
+
+  test("a decision is no Task: a Ship's Tasks, done, open and per day, are counted as the plan counts them", async () => {
+    const dir = await sample();
+    const counts = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "counts.js"),
+      ).href
+    );
+    const plan = JSON.parse(readFileSync(planPath(dir), "utf8"));
+    const hold = (state: string) => ({
+      state,
+      prompt: "Which one?",
+      reasons: "",
+      origin: "P9.SS1.SH1.T1",
+      options: ["This one"],
+      ...(state === "answered"
+        ? {
+            answer: {
+              option: "This one",
+              words: "This one",
+              at: "2026-12-29T10:00:00Z",
+            },
+          }
+        : {}),
+    });
+    let ref = 0;
+    const task = (id: string, status: string, more = {}) => ({
+      id: `P9.SS1.SH1.${id}`,
+      level: "task",
+      ref: ++ref,
+      desc: "",
+      after: [],
+      title: id,
+      parent: "P9.SS1.SH1",
+      status,
+      ...more,
+    });
+    plan.items = [
+      {
+        id: "P9",
+        level: "epic",
+        title: "P",
+        desc: "",
+        parent: null,
+        status: "doing",
+      },
+      {
+        id: "P9.SS1",
+        level: "feature",
+        title: "S",
+        desc: "",
+        parent: "P9",
+        status: "doing",
+      },
+      {
+        id: "P9.SS1.SH1",
+        level: "sprint",
+        title: "H",
+        desc: "",
+        parent: "P9.SS1",
+        status: "doing",
+      },
+      task("T1", "done"),
+      task("T2", "todo"),
+      // A Task that carries an answered question is still a Task.
+      task("T3", "done", { hold: hold("answered") }),
+      task("T1.D1", "done", { hold: hold("answered") }),
+      task("T2.D1", "blocked", { hold: hold("open") }),
+    ];
+    const other = join(base, "decisions");
+    mkdirSync(join(other, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(planPath(other), JSON.stringify(plan));
+    // A done report of each, the decision's own too: only the Tasks' count for the speed.
+    for (const id of ["T1", "T3", "T1.D1"])
+      await appendEvent(other, {
+        kind: "ship.report",
+        actor: `cmd-P9.SS1.SH1.${id}`,
+        data: { state: "done", line: "done" },
+      });
+    const v = buildBoard(other).planets[0]?.stations[0]?.ships[0]?.velocity;
+    const tally = counts.taskTally(
+      plan.items.filter((i: { level: string }) => i.level === "task"),
+    );
+    expect(v).toMatchObject({ done: 2, total: 3, recent: 2, perDay: 0.29 });
+    expect([v?.done, (v?.total ?? 0) - (v?.done ?? 0)]).toEqual([
+      tally.done,
+      tally.open,
+    ]);
   });
 
   test("with no core the board still draws and nothing is locked", async () => {

@@ -141,13 +141,14 @@ async function refresh(cx) {
   if (liveJoined()) {
     if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
     S.fleets = [...topologyWithFleet(liveTopologyNow())].sort((a, b) => fleetOrder(a?.name, b?.name));
-    S.error = null; S.at = Date.now(); S.loading = 0;
+    S.error = null; S.down = false; S.at = Date.now(); S.loading = 0;
     keepTopology(S.fleets);
     cx.notify();
     return;
   }
   // Not yet known whether a store is joined, or the store is down (D4): `topology` reaches every machine, so it does not run.
-  if (liveDown()) { S.at = Date.now(); cx.notify(); return; }
+  S.down = liveDown();
+  if (S.down) { S.at = Date.now(); cx.notify(); return; }
   S.loading = Date.now();
   // Run directly (not through hp()): the topology is a fleetctl command with no engine verb behind it.
   let r;
@@ -181,7 +182,9 @@ export function topologyView(ws, t, cx) {
   // The agents in it are the crew's at this draw (task P30.SS1.SH1.T63); the tree itself is read every 8 s.
   const last = S.at || S.error ? null : topoLast();
   const rows = last ? last.rows : topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
-  const working = S.at && terminalsKnown() ? crewNow().working.length : null;
+  // Of fleets that were not read no nought and no "none" is said (the rule of mailbox.js).
+  const unread = Boolean(S.error || S.down);
+  const working = S.at && terminalsKnown() ? crewNow().working.length || (unread ? null : 0) : null;
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     h_flex().gap(T.sp.md).items_baseline()
       .child(div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"))
@@ -189,7 +192,7 @@ export function topologyView(ws, t, cx) {
   ).child(fleetBar(t, cx, "mp-topo-fleet"));
   if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
   if (last) root.child(div().id("mp-topology-last").text_size(T.text.sm).text_color(t.dim).child(`The last tree, ${asOfText(last.at)}. Reading the fleets…`));
-  if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Reading the fleets…"));
+  if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(S.down ? "The live store cannot be reached, so whether there are any fleets is not known." : S.at ? "No fleets" : "Reading the fleets…"));
   for (const r of rows) {
     const row = h_flex().id(`mp-topo-${r.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).pl(r.depth * 16).min_w(0);
     if (r.kind === "agent") {

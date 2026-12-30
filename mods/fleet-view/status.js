@@ -201,7 +201,40 @@ export const GIVE_MIN = 56;
  */
 export const leftGive = (id) => (id === "work" ? 1000 : id === "fleet" ? 1 : 30);
 
+// Task P30.SS2.SH3.T5: in a narrow window the bar ran out of it, and Herdr's "Updated" note stood over its right end. The
+// bar now says less until it fits. A cell's width is worked out from its text (11 px, monospace): nothing measures it.
+const CHAR_W = 6.7;
+const cellWidth = (x) => 14 + (x.icon ? 16 : 0) + (x.dot ? 10 : 0) + (x.bars ? 24 : 0) + Math.ceil(String(x.text ?? "").length * CHAR_W);
+/** How wide the bar is with these cells. */
+export const barNeeds = (items) => items.reduce((n, x) => n + cellWidth(x) + 2, 12);
+const shorter = (x) => (x.id === "live" ? x.text.replace(/ · \d+ values/, "") : x.text);
+// Cells that go, first to last, once graphs and words are gone. Each is also on a page, or in the tip of a cell that stays.
+const DROPPED = [/^keys$/, /^disk$/, /^ram$/, /^cpu$/, /^work$/, /^lim-/]; // the limits last: the owner looks at them most
+/**
+ * The cells that fit a window `width` wide with `room` of it left free: graphs go first, then words, then cells. A width
+ * not measured yet (0) changes nothing.
+ */
+export function fitBar(items, width, room = 0) {
+  if (!width) return items;
+  const most = width - room;
+  const fits = (list) => barNeeds(list) <= most;
+  let out = items;
+  if (fits(out)) return out;
+  out = out.map(({ bars, ...x }) => x);
+  if (fits(out)) return out;
+  out = out.map((x) => ({ ...x, text: shorter(x) }));
+  for (const id of DROPPED) {
+    if (fits(out)) break;
+    // "waiting for orders" is cut short only when nothing but the limits is left to give.
+    if (id.source === "^lim-") out = out.map((x) => (x.id === "wait" ? { ...x, text: x.text.replace(" waiting for orders", " waiting") } : x));
+    if (fits(out)) break;
+    out = out.filter((x) => !id.test(x.id));
+  }
+  return out;
+}
+
 const shipKey = (s) => `${s.p.slug}|${s.a.name}`;
+/**
 /**
  * The next agent that "N waiting for orders" counts, after the one shown last (task P30.SS1.SH1.T93: the press asked for
  * agents stopped at a prompt only, so an idle one was never shown). null when the figure counts none.
@@ -254,7 +287,7 @@ export class Status {
       this.machines = await loadMachines();
       this.machinesRead = !early;
       const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
-      this.projects = await listAllProjects().catch(() => []);
+      await this.readProjects();
       this.projectsFromCopy = fromCopy && liveUsable();
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
@@ -266,6 +299,13 @@ export class Status {
       globalThis.__fvVmRound = Date.now();
       this.probeVms(cx);
     }, alive);
+  }
+
+  // A read that failed is no empty list: the list of the last good one stays, and the bar says what is not known.
+  async readProjects(read = listAllProjects) {
+    const all = await read().catch(() => null);
+    this.projectsFailed = !all;
+    if (all) this.projects = all;
   }
 
   // Task P30.SS2.SH2.T7: a link whose own timers are lost is begun anew (livestart.js linkOverdue). Asked for from a timer and from
@@ -437,7 +477,7 @@ export class Status {
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
     const offline = count.offline.map((m) => m.name);
     const out = [];
-    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
+    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : slug && this.projectsFailed ? "project: not known" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
@@ -453,7 +493,7 @@ export class Status {
     // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
     // alone, with no "0 working" of the project and no second "reading" beside it.
     if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
-    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
+    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : this.projectsFailed ? "agents: not known" : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.
@@ -467,7 +507,7 @@ export class Status {
     if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
     // One state (task P30.SS2.SH4.T5, review message 1): while the counts are read "agents: reading…" says so alone; no
     // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
-    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: show the next one",
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting || (this.projectsFailed && !copyNow ? "–" : 0)} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: show the next one",
       go: () => showWaiting(listNow) });
     // Until this bar's own read is in, the figures this machine's watcher put in the store stand in (the Machines page's).
     const w = s ? null : statsOfMachine((this.machines ?? []).find((m) => m.local));
@@ -529,8 +569,10 @@ export class Status {
     if (KS(this).fh) (globalThis.__fvFH ??= {}).status = KS(this).fh;
     const kbOn = Boolean(KS(this).fh?.is_focused?.());
     this.freshen(cx); // only a bar that is drawn gets here: the one on screen
-    const items = this.items(t);
-    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
+    // In the LCARS look the note sits below this bar, over the frame's bottom strip, which leaves the room (lcars.js).
+    const room = shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0;
+    const items = fitBar(this.items(t), Number(shared("mp.winW")) || 0, room);
+    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: room });
     KS(this).items = items;
     if (!items.some((x) => x.id === this.sel)) this.sel = items[0]?.id;
     // `gives`: how readily a left cell gives way when the bar is too long for the window (0: never, a right cell). Its

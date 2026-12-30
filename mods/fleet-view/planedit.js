@@ -102,8 +102,11 @@ function fieldNow(o, name, row, now) {
   if (f.saved) {
     // A short row (a project's summary) says nothing of its details.
     const silent = name === "desc" && cur === undefined;
-    if (!silent && str(cur) === str(f.value)) { delete o[name]; return undefined; }
-    if ((!silent && str(cur) !== str(f.was)) || now - f.saved > HOLD_MS) { delete o[name]; return undefined; }
+    // A copy with an earlier change of ours is only behind: taken for a change from elsewhere, it undid the last one on the page
+    // until the next reading (task P30.SS2.SH1.T11). Changed back, the value is also the one before it all, so it is held still.
+    const past = f.past ?? [], back = past.length > 0 && str(f.value) === str(f.was);
+    if (!silent && !back && str(cur) === str(f.value)) { delete o[name]; return undefined; }
+    if ((!silent && str(cur) !== str(f.was) && !past.includes(str(cur))) || now - f.saved > HOLD_MS) { delete o[name]; return undefined; }
   }
   return f.value;
 }
@@ -134,7 +137,9 @@ function ordered(key, parent, list, now) {
   const ids = mine.map((x) => x.id), known = new Set(ids);
   const want = o.ids.filter((id) => known.has(id)), was = o.was.filter((id) => known.has(id));
   const old = ids.filter((id) => want.includes(id));
-  if (o.saved && (!same(old, was) || now - o.saved > HOLD_MS)) { E.orders.delete(at(key, parent ?? "")); return mine; }
+  // The order an earlier move of ours made is a copy that is behind, as in fieldNow: "Move up" pressed twice sprang back by one.
+  const behind = same(old, was) || o.past.some((l) => same(old, l.filter((id) => known.has(id))));
+  if (o.saved && (!behind || now - o.saved > HOLD_MS)) { E.orders.delete(at(key, parent ?? "")); return mine; }
   const place = new Map(want.map((id, i) => [id, i]));
   return mine.map((x, i) => [x, place.get(x.id) ?? want.length + i]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
 }
@@ -376,7 +381,7 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
   const o = E.fields.get(k) ?? {};
   E.fields.set(k, o);
   // What the plan's copy says now: a second change before the first is in the copy still replaces the copy's value.
-  for (const n of names) o[n] = mine[n] = { value: changes[n], was: o[n] ? o[n].was : item[n], before: o[n] ?? null, saved: 0 };
+  for (const n of names) o[n] = mine[n] = { value: changes[n], was: o[n] ? o[n].was : item[n], past: o[n] ? [...(o[n].past ?? []), str(o[n].value)] : [], before: o[n] ?? null, saved: 0 };
   note(ctx.key, item.id, { state: "saving", what: names });
   redraw();
   const r = await inTurn(ctx.key, () => send(setCall(ctx, item.id, changes))).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
@@ -421,7 +426,7 @@ export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", r
 export async function saveOrder(ctx, item, move, was, send, { where = "", redraw = () => {} } = {}) {
   const k = at(ctx.key, item.parent ?? "");
   const before = E.orders.get(k) ?? null;
-  const mine = { ids: move.ids, was: before ? before.was : was, saved: 0, moved: new Set([...(before?.moved ?? []), item.id]) };
+  const mine = { ids: move.ids, was: before ? before.was : was, past: before ? [...before.past, before.ids] : [], saved: 0, moved: new Set([...(before?.moved ?? []), item.id]) };
   E.orders.set(k, mine);
   note(ctx.key, item.id, { state: "saving", what: ["order"] });
   redraw();

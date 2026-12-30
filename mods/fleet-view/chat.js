@@ -276,8 +276,10 @@ export function stripLive(project, events, name) {
 }
 /** The label for the closed chat's strip, which is narrower: `P21` over `2.2` over `T1`, where `P21.2.2` was cut to "P21…" on every icon. */
 export const railLabel = ([top, ...rest]) => { const m = /^(P\d+)\.(\d+\.\d+)$/.exec(top ?? ""); return m ? [m[1], m[2], ...rest] : [top, ...rest]; };
-const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
-  .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
+// The lines are short already (shortLabel), and are never cut again by their box: in the dark plain look "P1.2.1" was
+// (task P30.SS2.SH3.T5).
+export const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
+  .children(lines.map((l, i) => div().id(`${id}-${i}`).flex_none().whitespace_nowrap().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
 // The hover text of an agent's icon: its name, and its Task when it has one.
 export function agentTip(project, events, name) {
   const task = boxTask(project, events, name);
@@ -856,7 +858,9 @@ export class Chat {
     const copyOn = (m) => (m ? all.find((s) => parseSpacedockSlug(s)?.fleet === m) : null);
     const from = new Set(list.map((e) => e.src ?? copyOn(e.machine)).filter(Boolean));
     const said = chatNote(theirs.length ? theirs : list.length ? all.filter((s) => from.has(s)) : all, list.length > 0);
-    const inbox = f && this.boxInbox?.[f]?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : null;
+    // While an agent's box is read for the first time, its empty list is not "nobody has written" (the rule of mailbox.js).
+    const box = f ? this.boxInbox?.[f] : null;
+    const inbox = box?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : box?.busy && !box.own && !list.length ? `Reading what was sent to ${f}…` : null;
     return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
   }
 

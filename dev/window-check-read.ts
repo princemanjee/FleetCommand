@@ -8,14 +8,105 @@ import { existsSync } from "node:fs";
 import { availableParallelism, freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
+import type { PagePart } from "../src/window-check-whole.ts";
 import { thisShare } from "./window-check-split.ts";
+
+/**
+ * How a long page is scrolled after its first picture, a picture after each (mods/fleet-view/palette.js). From its top
+ * down, for each picture is held against the one before it (movedBy). Three pictures hold a page of nearly three windows.
+ */
+export const SCROLLS = ["fleet-view.page:middle", "fleet-view.page:bottom"];
+
+/**
+ * The further pictures of a page that is longer than the window. A hidden window draws only when a picture is asked for:
+ * the first one after a scroll makes it draw, and is thrown away. The page is left at its top again.
+ */
+export async function takeParts(o: {
+  /** The page's first picture ("dashboard-10s.png"): the further ones are "dashboard-10s-part2.png" and so on. */
+  picture: string;
+  run: (command: string) => void;
+  /** Ask for a picture that is thrown away. */
+  draw: () => void;
+  /** Take a picture under this name; its file is "" where there is none or it was withheld. */
+  take: (
+    file: string,
+  ) => Promise<{ picture: string; parts: { part: string; words: string[] }[] }>;
+  sleep: (ms: number) => Promise<unknown>;
+}): Promise<PagePart[]> {
+  const out: PagePart[] = [];
+  // No first picture, or one that was withheld for what it showed: no further one either.
+  if (o.picture === "") return out;
+  const go = async (command: string) => {
+    o.run(command);
+    o.draw();
+    await o.sleep(1000);
+  };
+  for (const [i, command] of SCROLLS.entries()) {
+    await go(command);
+    const shot = await o.take(o.picture.replace(/\.png$/, `-part${i + 2}.png`));
+    if (shot.picture !== "")
+      out.push({
+        picture: shot.picture,
+        words: shot.parts.find((p) => p.part.startsWith("view"))?.words ?? [],
+      });
+  }
+  await go("fleet-view.page:top");
+  return out;
+}
+
+/**
+ * Read those pictures. One that `doubtful` says shows a cut or covered text is read at the other sizes too. Gives the
+ * names of the pictures that could not be read.
+ */
+export async function readParts(
+  reader: Reader,
+  /** The file of a picture, by its name. */
+  file: (picture: string) => string,
+  parts: { part: PagePart; doubtful: (read: Read) => boolean }[],
+  /** A line for each part as its reading ends, so that a slow reading can be told from a hung one. */
+  say?: (line: string) => void,
+): Promise<string[]> {
+  let n = 0;
+  const read = await reader.read(
+    parts.map((p) => file(p.part.picture)),
+    1,
+    (f, ms, ok) =>
+      say?.(
+        `part ${++n} of ${parts.length}: ${f.split(/[\\/]/).pop()} ${ok ? "read" : "NOT read"} in ${Math.round(ms / 1000)} s`,
+      ),
+  );
+  for (const { part } of parts) {
+    const r = read.get(file(part.picture));
+    if (r) part.read = r;
+  }
+  const again = parts.filter((p) => p.part.read && p.doubtful(p.part.read));
+  for (const scale of again.length > 0 ? LOOK_AGAIN : []) {
+    const more = await reader.read(
+      again.map((p) => file(p.part.picture)),
+      scale,
+    );
+    for (const { part } of again) {
+      const r = more.get(file(part.picture));
+      if (r) part.again = [...(part.again ?? []), r];
+    }
+  }
+  // A size that could not be read leaves no second look, and every finding stands.
+  for (const { part } of again)
+    if (part.again?.length !== LOOK_AGAIN.length) delete part.again;
+  return parts.filter((p) => !p.part.read).map((p) => p.part.picture);
+}
 
 export interface Reader {
   /**
    * Read these pictures: the file's path → what was read. A picture that could not be read is left out. `scale` reads
    * them at that many times their size.
    */
-  read(files: string[], scale?: number): Promise<Map<string, Read>>;
+  read(
+    files: string[],
+    scale?: number,
+    /** Called as each picture's reading ends: its file, the milliseconds it took, whether it was read. */
+    each?: (file: string, ms: number, read: boolean) => void,
+  ): Promise<Map<string, Read>>;
 }
 
 /**
@@ -111,12 +202,19 @@ export function pictureReader(dir: string): Reader | { none: string } {
 }
 
 /**
+ * The window's slashed zero is read as the letter Q where it stands alone behind a sign ("+Q vs previous 7d"), and the
+ * text was then "not in the picture". No text of the window has a lone Q there.
+ */
+const zeros = (text: string): string =>
+  text.replace(/(?<![\p{L}\p{N}])([+~$−-])Q(?![\p{L}\p{N}])/gu, "$10");
+
+/**
  * Reads with the program `argv`, a picture to each run of it and `many` runs at a time. A picture with no answer is then
  * read once more, alone: with several readers at once a busy computer left some unanswered.
  */
 export function readerOf(argv: string[], many: number): Reader {
   return {
-    async read(files, scale = 1) {
+    async read(files, scale = 1, each) {
       const how = scale === 1 ? [] : ["--scale", String(scale)];
       const out = new Map<string, Read>();
       // One picture to a reader, some readers at a time: a picture is read more than once (whole and in pieces), which
@@ -149,7 +247,7 @@ export function readerOf(argv: string[], many: number): Reader {
                 mergeRead({
                   width: j.width,
                   height: j.height,
-                  lines: j.lines,
+                  lines: j.lines.map((l) => ({ ...l, text: zeros(l.text) })),
                 }),
               );
           } catch {
@@ -160,11 +258,19 @@ export function readerOf(argv: string[], many: number): Reader {
       const left = [...files];
       await Promise.all(
         Array.from({ length: many }, async () => {
-          for (let f = left.shift(); f !== undefined; f = left.shift())
+          for (let f = left.shift(); f !== undefined; f = left.shift()) {
+            const began = Date.now();
             take(await one(f));
+            each?.(f, Date.now() - began, out.has(f));
+          }
         }),
       );
-      for (const f of files) if (!out.has(f)) take(await one(f));
+      for (const f of files)
+        if (!out.has(f)) {
+          const began = Date.now();
+          take(await one(f));
+          each?.(f, Date.now() - began, out.has(f));
+        }
       return out;
     },
   };

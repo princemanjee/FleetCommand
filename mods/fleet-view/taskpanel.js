@@ -278,6 +278,27 @@ async function readMergeState(host, cx, p, x, u) {
   u.ahead = ahead; u.reading = false; cx.notify();
 }
 
+// Task P30.SS2.SH4.T18: how many commits of a done Task's branch the default branch does not have (the Changes tab's diff is
+// read only once that is opened); null while not known. Read once for each opening of the Task, and again only when its
+// branch or status changed, never by the clock: the window is likely never to free what a program printed. fleetctl has no
+// call for the count alone, so `berth diff` is narrowed to a path no file has: the counts, no file and no diff text.
+// A draw has no cx here, so `host.tpBranchRead` has the chat's look (taskNoteMoved) draw again once the read came back.
+const NO_FILE = ".fleet-no-file";
+function branchAhead(host, p, x, key) {
+  if (demo() || !engineHas("worktree", "diff")) return null;
+  const all = (host.tpBranch ??= new Map());
+  const of = [shared("mp.taskPanel")?.at, x.worktree?.branch, x.worktree?.head].join("|");
+  let k = all.get(key);
+  if (k?.of !== of) {
+    all.set(key, (k = { of, ahead: null }));
+    hp(["worktree", "diff", String(x.id)], { p: p.slug, as: "ty", json: true, file: NO_FILE }, 90000).then((r) => {
+      if (r.ok) { try { k.ahead = JSON.parse(r.out).ahead ?? null; } catch { /* stays unknown */ } }
+      if (all.get(key) === k) host.tpBranchRead = true;
+    });
+  }
+  return k.ahead;
+}
+
 // Merge (task branch → default branch, hp worktree merge → fleetctl berth merge) and Archive (prune the worktree, mark done).
 function headerActions(host, t, p, x, w, ws, key) {
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
@@ -301,6 +322,7 @@ function headerActions(host, t, p, x, w, ws, key) {
       if (args[1] === "merge") toast("Merged", r.out.replace(/^ok:\s*/, ""), "success");
     }
     host.tpBusy = null;
+    host.tpBranch?.delete(key); // the branch may have moved: read again
     if (done) toast(done, "", "success");
     host.reload(cx);
     if (w && wtState(p, x)) wtLoad(cx, p, x);
@@ -308,13 +330,15 @@ function headerActions(host, t, p, x, w, ws, key) {
   });
   const busy = host.tpBusy === key;
   const el = h_flex().flex_none().gap(4).items_center();
+  host.tpBranchRead = false; // this draw shows what was read
+  if (x.status !== "done") host.tpBranch?.delete(key); // done again later: read again
 
   // Merge: a local worktree whose branch is ready (task in Review/Done, accepted, committed, ahead of the default branch).
   // The human confirms with a second click; fleetctl enforces acceptance, merge.policy, clean trees and conflicts.
   let mergeEl = null;
   if (w?.merged) mergeEl = h_flex().id("mp-tp-merged").h(24).px(6).gap(6).items_center().text_size(T.text.sm).text_color(OK)
     .tooltip(`${w.branch} merged ${fmtDate(w.merged)}${w.merge_sha ? ` (${w.merge_sha})` : ""}`).child(div().size(T.dot).rounded_full().bg(OK)).child("Merged");
-  else if (liveWt && !w.machine && engineHas("worktree", "merge")) {
+  else if (liveWt && !w.machine && engineHas("worktree", "merge") && !(x.status === "done" && (ws?.ahead ?? branchAhead(host, p, x, key)) === 0)) {
     const unknown = host.tpUnknown?.key === key ? host.tpUnknown : null;
     const went = unknown && ["merged", "landing"].includes(mergeState(unknown, x));
     const why = went ? "The merge went through: there is nothing to merge again"
@@ -568,8 +592,11 @@ function taskNote(host, p, x, lines) {
   const from = (host.tpEvents ?? []).filter((e) => e.src && String(e.task) === String(x.id)).map((e) => e.src);
   return chatNote([...new Set([p.slug, ...from])], lines) ?? (lines ? null : chatUnread(p.slug));
 }
-/** Whether the open Chat tab's note is another than the one drawn: a link that is cut or back changes no line. */
-export const taskNoteMoved = (host) => Boolean(host.tpNote) && taskNote(host, host.tpNote.p, host.tpNote.x, host.tpNote.lines) !== host.tpNote.said;
+/**
+ * Whether the open panel would draw another thing than it did: the Chat tab's note (a link that is cut or back changes no
+ * line), or a done Task's branch read since (branchAhead).
+ */
+export const taskNoteMoved = (host) => Boolean(host.tpBranchRead) || Boolean(host.tpNote) &&taskNote(host, host.tpNote.p, host.tpNote.x, host.tpNote.lines) !== host.tpNote.said;
 
 function chatTab(host, t, p, x, items, menuOf = () => null) {
   const said = taskNote(host, p, x, items.length > 0);

@@ -29,7 +29,8 @@ import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
-import { decisionsView, loadDecisions, decisionsWaiting } from "./decisions.js";
+import { decisionsView, loadDecisions, decisionsWaiting, waitingRows } from "./decisions.js";
+import { machKey } from "./crew.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
@@ -56,7 +57,7 @@ import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./plan
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
-import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity, whyNotRead } from "./projectactivity.js";
 import { noteLater } from "./drawpace.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -99,7 +100,7 @@ const agentWord = (p, a, live) => (live || agentsRead() ? stateText(p, a, live) 
  */
 const logsRead = () => { const x = globalThis.__fvActivity; return Boolean(x?.polls || x?.err || (x?.startAt && !x.busy)); };
 /** Why the session logs are not known, or "" once a round worked. */
-const logsWhy = () => activityError() || (logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
+export const logsWhy = () => (activityError() ? whyNotRead(activityError()) : logsRead() && !globalThis.__fvActivity.polls ? "the last try failed, it is tried again" : "");
 /** For an agent at work with no Task found: its own record may name one the plan here does not hold yet. */
 const agentNoTask = (p, a) => readText(readState({ done: agentsRead() && planHolds(p) !== null, n: a?.task != null ? 1 : 0 }), { what: "its Task", none: "No task in progress." }) ?? `Task ${a.task}: not in the plan read here.`;
 const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; };
@@ -119,6 +120,22 @@ export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 
 // What is said of a machine under its name on a project's Machines page: whole, wrapped (task P30.SS2.SH3.T3).
 export const machineSub = (t, sub, fault) => div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(fault ? BAD : t.muted).whitespace_normal().child(sub);
+
+const TURNS = new Map();
+/** Runs `work` once the one before it of the same name is over, however that ended. */
+export function afterLast(name, work) {
+  const run = (TURNS.get(name) ?? Promise.resolve()).then(work);
+  TURNS.set(name, run.catch(() => {}));
+  return run;
+}
+const autoRestartOn = (p, a) => (p.loose ? a.autorestart === true : a.autorestart !== false);
+/** The switch turns what is set now, not what was drawn: a fast double press counted as one (task P30.SS2.SH1.T11). */
+export const autoRestartSwitch = (t, p, a, save) => switchEl(t, "mp-ag-auto-sw", autoRestartOn(p, a), (cx) => {
+  if (!isEngineProject(p)) { toast("Auto-restart: not available here", engineRefusal(p, p.name), "info"); return; }
+  a.autorestart = !autoRestartOn(p, a);
+  save(cx, a.autorestart);
+  cx.notify();
+});
 
 export class Workspace {
   init(cx) {
@@ -188,7 +205,7 @@ export class Workspace {
     const bottomSentinel = div().h(24).flex_none().mt(-16).id("mp-page-scroll-bottom");
 
     // Build the area with sentinels: top sentinel, page body, bottom sentinel
-    const area = v_flex().px(24).gap(16)
+    let area = v_flex().relative().px(24).gap(16)
       .child(topSentinel)
       .child(body)
       .child(bottomSentinel);
@@ -206,6 +223,15 @@ export class Workspace {
           // Scroll to bottom: scroll_to_item(2) - index 0 is top sentinel, index 1 is body, index 2 is bottom sentinel
           this.pageScroll.scroll_to_item(2);
           this.pageScrollDone = scrollCmd.n;
+        } else if (scrollCmd.dir === "page:middle") {
+          // Scroll to the middle: a mark as high as the part on screen lies there for this one draw, as item 3. The body
+          // itself is higher than the window, and scroll_to_item shows the top of such an item.
+          const all = this.pageScroll.content_size().height, seen = this.pageScroll.viewport_size().height;
+          this.pageScrollDone = scrollCmd.n;
+          if (seen > 0 && all > seen) {
+            area = area.child(div().id("mp-page-scroll-middle").absolute().left(0).w(1).top(Math.round((all - seen) / 2)).h(seen));
+            this.pageScroll.scroll_to_item(3);
+          }
         }
       } catch (e) {
         // Scroll handle might be invalid or released, or scroll_to_item might fail - silently ignore
@@ -380,11 +406,12 @@ export class Workspace {
 
   key(v) { return v.kind === "project" ? `p:${v.slug}` : v.kind === "vm" ? `v:${v.name}` : v.kind; }
 
-  act(cx, positional, options, ok) {
+  // `turn`: calls of one name go one after another, so the last press is the one that stands.
+  act(cx, positional, options, ok, turn = null) {
     // Demo mode changes only the demo data on screen; the real fleet is never written to (bug B12).
     if (demo()) { toast(ok ?? "Changed on screen", "Demo mode: nothing was sent.", "success"); cx.notify(); return; }
     cx.spawn(async (cx) => {
-      const r = await hp(positional, options);
+      const r = await (turn ? afterLast(turn, () => hp(positional, options)) : hp(positional, options));
       if (!r.ok) toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
       else if (ok) toast(ok, "", "success");
       this.reload(cx);
@@ -535,7 +562,11 @@ export class Workspace {
   // A row of a keyboard list: { key, open, ref?, col? } (col: board column). Marks the selected one.
   // `move(way, cx)`: Shift+Up, Shift+Down and Shift+Home put the row elsewhere; `down`: what else a press on it does (P30.SS1.SH1.T62).
   navMark(el, item, card = false) {
-    (K(this).nav ??= []).push(item);
+    this.navPush(item);
+    return this.navShow(el, item, card);
+  }
+  // The same for a row in a view of its own (planeditview.js rowBlocks): the page's own draw has told the keyboard of it.
+  navShow(el, item, card = false) {
     K(this).navSel ??= {};
     // The theme is asked of the host each time, ten times the cost of a builder's call: only for the one row that shows it
     // (task P30.SS1.SH1.T101).
@@ -680,6 +711,8 @@ export class Workspace {
         .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color)
           .when(wraps, (e) => e.flex_1().line_height(`${T.lh.xs}px`)).when(!wraps, (e) => e.truncate()).child(sub))));
   }
+  /** What needs you in this project: its open Mailbox items and its open decisions. The tile and "Today" both say this one number. */
+  needsYou(p) { return ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + (shared("mp.decisions")?.by?.[p.slug] ?? 0); }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
@@ -689,7 +722,7 @@ export class Workspace {
     [open, doing, blocked, review] = [open, doing, blocked, review].map((x) => planNumber(p, x));
     done = planDone(p, done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
-    const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
+    const needs = this.needsYou(p);
     const prompts = waits ? Math.min(waits, decisionsWaiting().groups.find((g) => g.ps.some((x) => x.slug === p.slug))?.prompts ?? 0) : 0;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
@@ -748,7 +781,7 @@ export class Workspace {
     const strays = this.straysCard(t, p);
     return v_flex().gap(16)
       // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
-      .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
+      .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx).items_stretch()))
       .when(Boolean(strays), (e) => e.child(strays))
       // Task P30.SS1.SH1.T40: a project with no approved spec or no breakdown says so on its own page.
       .when(Boolean(p.planGate?.line), (e) => e.child(card(t, "mp-ov-plan").px(T.pad.card).py(T.sp.lg)
@@ -766,9 +799,10 @@ export class Workspace {
     const MAX = this.shortDraw ? 4 : this.todayAll ? 50 : 6;
     const recent = (ts) => Boolean(ts) && Date.now() - new Date(ts) < DAY;
     const open = (x) => () => openTaskPanel(p.slug, x.id);
-    const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
+    // An agent that asks in its terminal and a machine that is off are no Mailbox item and no decision: each is counted by its own name.
+    const KIND = { asks: ["Asks a question", WARN], needs: ["Needs you", WARN], offline: ["Offline", BAD], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
     const items = [];
-    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
+    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "asks", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
     const answerer = leadOf(p) ?? "first-mate";
@@ -783,16 +817,18 @@ export class Workspace {
     }
     const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${oneLine(e.text)}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
-    for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
+    if (shared("mp.decisions")?.by?.[p.slug]) for (const r of waitingRows().filter((r) => r.p?.slug === p.slug || r.project === p.name))
+      items.push({ kind: "needs", text: r.title, time: r.ts ? fmtTime(r.ts) : "", go: () => { setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); showCenter("mp-view"); } });
+    for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "offline", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).
     const day = dayTasks(p.tasks), from = Date.now() - DAY;
     for (const x of day.blocked) items.push({ kind: "blocked", text: `${x.title}${x.blocked_reason ? " — " + x.blocked_reason : ""}`, time: "", go: open(x) });
     for (const { x, at } of day.begun) if (at > from) items.push({ kind: "started", text: x.title, time: fmtTime(x.started), go: open(x) });
     for (const { x, at } of day.done) if (at > from) items.push({ kind: "done", text: x.title, time: fmtTime(x.completed), go: open(x) });
-    const counts = Object.keys(KIND).map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
+    const counts = Object.keys(KIND).map((k) => [k, k === "needs" ? this.needsYou(p) : items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
     const legend = h_flex().gap(12).items_center().children(counts.map(([k, n]) => h_flex().gap(6).items_center()
       .child(div().size(T.dot).rounded_full().bg(KIND[k][1]))
-      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${planNumber(p, n)} ${KIND[k][0].toLowerCase()}`))));
+      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${["blocked", "started", "done"].includes(k) ? planNumber(p, n) : n} ${KIND[k][0].toLowerCase()}`))));
     return card(t, "mp-today")
       .child(cardHeader(t, "Today", counts.length ? legend : null))
       .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", planHolds(p) === null ? planPartText(p.planItems?.length ?? 0) : "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
@@ -821,7 +857,9 @@ export class Workspace {
     const compact = cw < 680;
     const nameW = W > 1100 ? 220 : compact ? 132 : 170;
     const showSpark = full && W > 1180, showWho = full && W > 1000;
-    const who = p.agents.filter((a) => !(a.machines ?? []).length || a.machines.includes(n)).map((a) => a.name);
+    // The project's agents that run on it, as its Agents tile and `fleetctl agent ls` count them: not every agent that may use it.
+    const on = m?.here ? "" : machKey(n);
+    const who = crewOfProject(p).running.filter((r) => machKey(r.machine) === on).map((r) => r.name);
     const stat = (lbl, v) => h_flex().flex_1().min_w(0).gap(compact ? 4 : 8).items_center()
       .child(div().flex_none().w(compact ? 28 : 30).text_size(T.text.xs).text_color(t.dim).child(lbl))
       .child(div().flex_1().min_w(compact ? 14 : 24).child(meter(t, v, null, 5)))
@@ -844,7 +882,7 @@ export class Workspace {
       .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
-        .tooltip(who.length ? who.join(", ") : "No agents have access")
+        .tooltip(who.length ? who.join(", ") : "No agent of this project runs here")
         .child(iconEl("users", t.dim, 13)).child(div().text_size(T.text.xs).text_color(t.muted).child(`${who.length} agent${who.length === 1 ? "" : "s"}`))))
       .when(full, (el) => el.child(h_flex().flex_none().gap(4)
         .child(iconButton(t, `mp-pm-ssh-${n}`, "terminal", () => openSsh(n, p), "Open editor", { filled: true }))
@@ -994,7 +1032,7 @@ export class Workspace {
     // "none" only after a read that worked: a round that failed leaves them unknown.
     const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];
-    const autoOn = p.loose ? a.autorestart === true : a.autorestart !== false;
+    const autoOn = autoRestartOn(p, a);
     const cell = (id, label, content, tip, grow = true) => {
       let el = v_flex().id(id).min_w(0).h(60).px(T.pad.card).justify_center().gap(T.sp.xs)
         .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(label))
@@ -1011,12 +1049,7 @@ export class Workspace {
         cx.notify();
       }), null, false),
       cell("mp-ag-p-auto", "Auto-restart", h_flex().h(T.h.btnSm).gap(T.sp.md).items_center()
-        .child(switchEl(t, "mp-ag-auto-sw", autoOn, (cx) => {
-          if (!isEngineProject(p)) { toast("Auto-restart: not available here", engineRefusal(p, p.name), "info"); return; }
-          a.autorestart = !autoOn;
-          this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: a.autorestart ? "on" : "off" });
-          cx.notify();
-        }))
+        .child(autoRestartSwitch(t, p, a, (cx, on) => this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: on ? "on" : "off" }, undefined, `auto:${p.slug}:${name}`)))
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
       cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),

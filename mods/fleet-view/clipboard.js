@@ -13,16 +13,37 @@ const file = () => `${fleetHome()}/clipboard.json`;
 export async function loadClips(real = false) {
   if (demo() && !real) return { text: null, items: DEMO_CLIPS };
   await primeFleetHome();
-  const text = await readTextFile(file()).catch(() => null);
-  try { return { text, items: text ? JSON.parse(text.replace(/^﻿/, "")).items ?? [] : [] }; } catch { return { text, items: [] }; }
+  // A file that is there and cannot be read holds the owner's snippets: `unread`, and `shut` when not even its text came.
+  let text;
+  try { text = await readTextFile(file()); } catch { return { text: null, items: Object.assign([], { unread: true, shut: true }) }; }
+  try {
+    if (!text) return { text, items: [] };
+    const { items } = JSON.parse(text.replace(/^﻿/, ""));
+    if (Array.isArray(items)) return { text, items };
+  } catch {}
+  return { text, items: Object.assign([], { unread: true }) };
 }
+
+// Where the last file that could not be read was put, said on the page.
+let setAside = null;
 
 // Read-modify-write with the snapshot check writeTextFile gives us.
 export async function changeClips(fn) {
   for (let i = 0; i < 3; i++) {
     const { text, items } = await loadClips(true); // always the real file, also in demo mode
+    if (items.shut) return false;
     const next = fn(items.slice());
-    try { await writeTextFile(file(), JSON.stringify({ items: next }, null, 2), text ?? null); return true; } catch {}
+    try {
+      // Never written over: its text is put under a dated name first (null: only where no file is).
+      let aside = null;
+      if (items.unread) {
+        aside = `${fleetHome()}/clipboard.unreadable-${new Date().toISOString().replace(/[:.Z]/g, "-").slice(0, -1)}.json`;
+        await writeTextFile(aside, text, null);
+      }
+      await writeTextFile(file(), JSON.stringify({ items: next }, null, 2), text ?? null);
+      if (aside) setAside = aside;
+      return true;
+    } catch {}
   }
   return false;
 }
@@ -75,7 +96,10 @@ export function clipboardView(ws, t, openForm) {
             : iconButton(t, rmId, "x", (_e, cx) => { ws.confirm = rmId; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rmId) { ws.confirm = null; cx.notify(); } }); }, "Delete"))));
   };
   return v_flex().gap(T.sp.xl)
-    .when(items.length === 0, (el) => el.child(emptyLine(t, "mp-clip-new", "Nothing saved yet.", ["New snippet", () => openForm("snippet", {})])))
+    // "Nothing saved" only of a file that was read (task P30.SS2.SH3.T5).
+    .when(!ws.clips || Boolean(items.unread), (el) => el.child(emptyLine(t, "mp-clip-unread", !ws.clips ? "Reading the clipboard…" : items.shut ? "The clipboard file could not be read. It is left as it is." : "The clipboard file could not be read. A new snippet keeps it under a dated name and starts a new one.", items.unread && !items.shut ? ["New snippet", () => openForm("snippet", {})] : undefined)))
+    .when(Boolean(setAside), (el) => el.child(div().id("mp-clip-aside").text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(`A clipboard file could not be read. It is kept as ${setAside}, and a new one was started.`)))
+    .when(Boolean(ws.clips) && !items.unread && items.length === 0, (el) => el.child(emptyLine(t, "mp-clip-new", "Nothing saved yet.", ["New snippet", () => openForm("snippet", {})])))
     .when(items.length > 0 && shown.length === 0, (el) => el.child(emptyLine(t, "mp-clip-none", "No matches.")))
     // Keyboard (workspace.js navMark): Enter copies, E edits, P pins.
     .when(shown.length > 0, (el) => el.child(grid("mp-clip-grid", shown.map((c) => ws.navMark(cardFor(c), {

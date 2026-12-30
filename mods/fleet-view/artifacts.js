@@ -15,7 +15,7 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
 import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { readState, stateLine } from "./readstate.js";
@@ -280,6 +280,7 @@ const doneText = (d, n) => `${d} of ${n} ${n === 1 ? "task" : "tasks"} done`;
 export function planTree(t, items, ns, labels = null, edit = {}) {
   const part = edit.part ?? null; // the words in place of every count while `items` are a part of the plan (task P30.SS1.SH1.T60)
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
+  o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
   if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
@@ -302,6 +303,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
+  const countW = countWide(roots.map((x) => { const r = roll.get(x.id); return r ? `${r.d}/${r.n}` : ""; }), 52);
   const row = ({ item: x, lead, toggle }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
@@ -309,26 +311,32 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
     const mark = rowMark(o, t, x);
-    return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
-      .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
-      .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
+    // Only the calls that say something, and the small size of the words once, on the row (task P30.SS2.SH1.T11): 33 rows of 120
+    // calls were most of what a draw has.
+    const picked = A.pick[ns] === x.id, small = tight(o), counts = has && x.level !== "task";
+    let el = h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).text_size(T.text.xs);
+    if (picked) el = el.bg(t.selected ?? t.hover);
+    el = planRow(o, t, el.hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) });
+    if (lead) el = el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead));
+    el = el.child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(o.blocks?.pageCx ?? cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
       .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
-        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
-      .child(rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title).when(x.level === "epic", (el) => el.text_size(T.text.base))
-        .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
-        .text_color(x.level === "item" ? t.muted : t.foreground))
-      .when(Boolean(mark), (el) => el.child(mark))
-      // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-      .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
-      // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !tight(o) && !part, (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`)))
-      .child(priorityChip(o, t, x))
-      // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
-      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!tight(o), (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!tight(o), (el) => el.child(stLabel)));
+        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).font_medium().text_color(color).child(label));
+    let title = rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title);
+    if (x.level === "epic") title = title.text_size(T.text.base);
+    if (x.level === "epic" || x.level === "feature") title = title.font_medium();
+    el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
+    if (mark) el = el.child(mark);
+    // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
+    // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
+    if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
+    if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
+    // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
+    let st = h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().gap(T.sp.sm).items_center().text_color(stColor).tooltip(`Status: ${stLabel}`)
+      .child(div().size(T.dot).rounded_full().bg(stColor));
+    if (!small) st = st.w(92).child(stLabel);
+    return el.child(priorityChip(o, t, x)).child(st);
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
@@ -347,7 +355,9 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0)))
+          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? x.level === "epic"); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
+          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part, countW]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
@@ -404,6 +414,37 @@ export function mapSum(x, ts) {
   const state = x.status === "done" ? "done" : a ? "attack" : b ? "blocked" : d ? "part" : "idle";
   return { n: ts.length, d, a, b, state };
 }
+/**
+ * How much of its size each ring {tx, ty, w, h} may keep (at most 1) so that no two boxes overlap: for two of them, their
+ * middles' distance over half their sizes added, along the way where they are farther apart. A pixel is left for rounding.
+ */
+function ringRooms(rings) {
+  const room = rings.map(() => 1);
+  for (let i = 0; i < rings.length; i++)
+    for (let j = i + 1; j < rings.length; j++) {
+      const a = rings[i], b = rings[j];
+      const k = Math.max((Math.abs(a.tx - b.tx) - 2) / ((a.w + b.w) / 2), (Math.abs(a.ty - b.ty) - 2) / ((a.h + b.h) / 2), 0);
+      if (k < room[i]) room[i] = k;
+      if (k < room[j]) room[j] = k;
+    }
+  return room;
+}
+/**
+ * Where across the sky a station's name stands (its middle): under its station, or, where it would lie over the planet
+ * (138 by 96, at cx0, cy0), just beside the planet. No ship moves. Its height is judged from its length.
+ */
+function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
+  const top = y - 18, tall = 18 * Math.ceil((String(title).length * 6.7) / (blocked ? 90 : 180));
+  if (top >= cy0 + 48 || top + tall <= cy0 - 48 || Math.abs(x - cx0) >= 69 + 115) return x;
+  const off = 69 + 115 + 4;
+  const right = x >= cx0 ? cx0 + off + 115 <= W : cx0 - off - 115 < 0;
+  return right ? cx0 + off : cx0 - off;
+}
+// A plan's title and what it is of. It keeps its room: the tabs beside it go onto the next line in a narrow window, where
+// the title read "samp…" (task P30.SS2.SH3.T5).
+export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
+  .child(div().text_size(T.text.lg).font_semibold().truncate().child(title))
+  .child(div().text_size(T.text.xs).text_color(t.dim).child(sub));
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
@@ -414,7 +455,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const hot = (s) => s === "doing" || s === "review";
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
-  const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
+  const show = (id) => (_e, cx) => { if (A.pick[ns] === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
   const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
   if (sel && o.host) o.host.navEsc = () => o.close({ notify() {} });
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
@@ -449,6 +490,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   // kept, and it is two elements. 1,158 of them built anew took 48 ms of each draw, and the Map was cut off (task P30.SS1.SH1.T101).
   const spots = spotsOf(o.view, `${ns}\0${W}\0${LEVELS.map(name).join("\0")}`);
   let later = false; // the row being drawn waits for the full draw: without its done Tasks' pictures
+  const blockedRings = [];
   // The sky begins about SKY_TOP down the page, below what the page has over it; an open item's panel over it makes that unknown,
   // and then all is drawn. A row far from the part on screen is not drawn at all: the sky keeps its height, and with 189 Tasks
   // blocked, each of three pictures, the Map took 52 ms and was cut off (task P30.SS2.SH2.T3).
@@ -470,13 +512,16 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       return;
     }
     const [tx, ty] = where();
-    if (off(ty)) return;
     const n = (kids.get(x.id) ?? []).length;
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
+    // A ring's place is kept now and it is made at the end, when its neighbours are known (one off screen is a neighbour too).
+    const ring = isBlk ? { tx, ty, w: w + 18, h: h + 16, slot: -1 } : null;
+    if (ring) blockedRings.push(ring);
+    if (off(ty)) return;
     const stl = isHot ? "Under attack" : isBlk ? "Blocked" : (STATE[x.status] ?? STATE.backlog)[0];
-    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
+    if (ring) ring.slot = els.push(null) - 1; // under the ship
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
       .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}`)
@@ -484,8 +529,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(((pic) => (isHot ? div().absolute().left(0).top(0).w(w).h(h).when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })).child(pic) : pic))(
         image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
-    if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
-      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
+    if (ring) ring.mark = els.push(null) - 1;
     // The task's open work items fly beside it as small raiders: up to three, then "+N".
     if (isDone) return;
     const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
@@ -543,8 +587,22 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
-        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 39, 230, 36));
+        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))),
+        besidePlanet(sx, sy + ring + 39, s.title, sr.b > 0, cx0, cy0, W), sy + ring + 39, 230, 36));
     });
+  });
+
+  // Rings of Tasks that stand close are drawn smaller, so no two lie over each other (task P30.SS2.SH3.T5).
+  const rooms = ringRooms(blockedRings);
+  blockedRings.forEach((r, i) => {
+    if (r.slot < 0) return;
+    const w = Math.floor(r.w * rooms[i]), h = Math.floor(r.h * rooms[i]);
+    els[r.slot] = at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })),
+      r.tx, r.ty, w, h);
+    // Its "!" sits on the ring's own edge, up and to the right, at the size the ring is drawn.
+    const end = Math.min(w, h) / 2, out = end * Math.SQRT1_2;
+    els[r.mark] = at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
+      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), r.tx + w / 2 - end + out, r.ty - h / 2 + end - out, 16, 16);
   });
 
   // Items firstmate holds for the owner's call that are not in this plan (its work queue): drawn as
@@ -595,10 +653,11 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   return v_flex().gap(T.sp.lg)
     .when(Boolean(panel), (el) => el.child(card(t, `mp-pm-${ns}-detail`).p(T.pad.card).child(panel)))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
-      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || "Nothing blocked"))
+      // Of a breakdown not read, or not read again, no nought and no "nothing" is said (the rule of mailbox.js).
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(extra?.unread && !allTasks.length ? "Tasks done: not known" : `${done} of ${allTasks.length} tasks done`))
+      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || (extra?.unread ? "Blocked: not known" : "Nothing blocked")))
       .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
-      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
+      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : extra?.unread ? "Under attack: not known" : "Nothing under attack right now"))
       .child(div().flex_1())
       .child(legend))
     .child(div().id(`mp-pm-${ns}-probe`).w_full().h(1).on_size_change((size, cx) => {
@@ -697,7 +756,7 @@ export function artifactsView(ws, t, cx) {
     .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
     .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
+      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
@@ -718,9 +777,9 @@ export function artifactsView(ws, t, cx) {
   const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
-  const extra = { held: projs.length ? taskSets(projs).held : [],
-    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length, st = breakdownState(a, body, n, part);
+  const extra = { held: projs.length ? taskSets(projs).held : [], unread: Boolean(A.err) || (st.is !== "here" && st.is !== "empty"),
+    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const busy = A.converting === a.key;
   const doConvert = (_e, cx) => {
     if (busy) return;
@@ -741,9 +800,7 @@ export function artifactsView(ws, t, cx) {
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · "))))
+      .child(planHeading(t, a.title, [project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · ")))
       .child(tab("plan", "Plan"))
       .child(tab("tree", n && !part ? `Breakdown · ${n}` : "Breakdown"))
       .child(tab("map", "Map"))

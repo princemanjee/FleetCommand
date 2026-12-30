@@ -22,7 +22,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -192,6 +192,7 @@ function treeView(o, t, p, s, reading) {
   // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a window. The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? every.findIndex((r) => r.item.id === sel) : -1;
   const most = Math.max(o.host.shortDraw ? TREE_LIGHT : s.rowsMost ?? ROWS, at + 5), rows = every.slice(0, most);
+  const countW = countWide(rows.filter((r) => r.hasKids && r.counts).map((r) => small ? `${r.counts.done}/${r.counts.total}` : progressText(r.counts)), small ? 32 : 72);
   const tree = planRows(o, t, rows.map(({ item, depth, counts, hasKids, open }) => {
     if (depth === 0) whole = countWhole(p, s, item, reading);
     const toggle = hasKids ? (cx) => {
@@ -205,7 +206,7 @@ function treeView(o, t, p, s, reading) {
     const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
       .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
-      .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
+      .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(pageCx(o, cx)); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
       .children([
@@ -215,9 +216,11 @@ function treeView(o, t, p, s, reading) {
         mark,
         priorityChip(o, t, item),
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
-        group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
+        group ? div().flex_none().w(countW).whitespace_nowrap().text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
       ].filter(Boolean));
-  }, T.h.rowTall);
+  }, T.h.rowTall, ROWS_TOP,
+  // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
+  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level], (s.sel ?? s.scope) === item.id, countW]);
   s.treeH = rows.length * T.h.rowTall; // where the board under it begins (boardNear)
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
@@ -229,7 +232,7 @@ const CALL_DOT = { running: WARN, done: OK, failed: BAD, pending: "#9aa3ad" };
 function workflowsCard(t, s) {
   const rows = workflowRows(s.workflows, s.wfOpen ??= new Set());
   if (rows.length === 0) return null;
-  return v_flex().id("mp-plan-workflows").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs)
+  return v_flex().id("mp-plan-workflows").on_size_change((size) => { s.flowsH = Math.round(size.height / (settings().zoom || 1)); }).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs)
     .child(div().px(T.sp.md).h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted).child("Workflow runs"))
     .children(rows.map((r) => {
       const pad = T.sp.md + (r.kind === "run" ? 0 : r.kind === "phase" ? 16 : 32);
@@ -261,35 +264,91 @@ function boardCols(s) {
  * an empty room as high as it was last drawn is in its place. What stands between the two is not reckoned, so it comes early.
  */
 const boardNear = (host, s) => { const part = drawnPart(host); return !part || ROWS_TOP + (s.treeH ?? 0) <= part.bottom; };
-const CARD_H = 130; // about how high a card is, for a board not drawn yet
+const CARD_H = 130; // about how high a card is, for one not drawn yet
+const BOARD_HEAD = 90; // what stands over the first card under the tree, about: the board's two lines and its columns' names
+const BOARD_LESS = 100; // of what is drawn above and below the screen (planeditview.js MORE_PX), left out here: six columns are many cards
+/**
+ * The cards of one column near the part on screen, an empty room as high as the others in their place (task P30.SS2.SH1.T11): the
+ * whole board was 4,886 calls, over twice what a draw has. A card is as high as its words, so each says its height once it is laid
+ * out; one not made yet counts as high as the others are on average. `far(x)` tells the keyboard of a card not made.
+ */
+function columnNear(o, t, host, s, name, list, card, far, sign) {
+  const part = drawnPart(host);
+  if (!part) return list.map(card);
+  const by = (s.cardHs ??= new Map()), els = [];
+  const guess = by.size ? Math.round([...by.values()].reduce((n, h) => n + h, 0) / by.size) : CARD_H;
+  let y = ROWS_TOP + (s.treeH ?? 0) + (s.flowsH ?? 0) + BOARD_HEAD, room = 0;
+  const close = () => { if (room) els.push(div().id(`mp-plan-room-${name}-${els.length}`).flex_none().h(room - T.sp.sm)); room = 0; };
+  const sized = (x, el) => el.flex_none().on_size_change((size, cx) => {
+    const h = Math.round(size.height / (settings().zoom || 1)), had = by.get(x.id) ?? guess;
+    by.set(x.id, h);
+    if (Math.abs(h - had) > 1) pageCx(o, cx)?.notify?.();
+  });
+  // In blocks of a few cards, each a view of its own, where the window can (task P30.SS2.SH1.T11).
+  if (o.blocks) {
+    for (let i = 0; i < list.length; i += CARD_BLOCK) {
+      const some = list.slice(i, i + CARD_BLOCK), high = some.reduce((n, x) => n + (by.get(x.id) ?? guess) + T.sp.sm, 0), stay = some.some((x) => s.delegate?.task === x.id);
+      for (const x of some) far(x);
+      if ((y + high < part.top + BOARD_LESS || y > part.bottom - BOARD_LESS) && !stay) room += high;
+      else { close(); els.push(cardBlock(o, t, `cards ${name} ${i}`, some, (x) => sized(x, card(x)), sign, high - T.sp.sm, stay)); }
+      y += high;
+    }
+    close();
+    return els;
+  }
+  for (const x of list) {
+    const high = by.get(x.id) ?? guess;
+    // The card an agent is being chosen on stays, wherever it is.
+    if ((y + high < part.top + BOARD_LESS || y > part.bottom - BOARD_LESS) && s.delegate?.task !== x.id) { room += high + T.sp.sm; far(x); }
+    else {
+      close();
+      els.push(sized(x, card(x)));
+    }
+    y += high + T.sp.sm;
+  }
+  close();
+  return els;
+}
 function board(o, host, t, p, s) {
   // A column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   const cols = boardCols(s), most = (st) => (host.shortDraw ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
+  // All that a card shows, as text (planeditview.js cardBlock): one left out here would stay as it was on the card.
+  const sign = (x) => [x.id, x.ref, x.title, x.status, priorityOf(s.view.byId, x).value, waitingOn(s.model, x), s.sel === x.id, agentChip(x, terminalOf(s.terminals, x.id, null)),
+    s.delegate?.task === x.id && s.delegate, commentCount(s, x)];
   if (!boardNear(host, s)) {
+    if (o.blocks) blocksOff(o.blocks, "cards", []);
     for (const c of cols) for (const x of c.tasks.slice(0, most(c.status))) farCard(o, x, () => selectTask(p, s, x.id));
     return div().id("mp-plan-board-room").h(s.boardH ?? Math.max(0, ...cols.map((c) => Math.min(c.tasks.length, most(c.status)))) * CARD_H);
   }
-  return h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
+  const drawn = h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
-    .children(c.tasks.slice(0, most(c.status)).map((x) => {
+    .children(columnNear(o, t, host, s, c.status, c.tasks.slice(0, most(c.status)), (x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[priorityOf(s.view.byId, x).value] ?? PRIO.normal;
       return planCard(o, v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
-        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { selectTask(p, s, x.id); cx.notify(); })
+        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { selectTask(p, s, x.id); pageCx(o, cx).notify(); })
         .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(x.title))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
           .child(div().text_color(pcolor).child(plabel)))
         // A line of its own, as wide as the card, that wraps: beside the id it ran over the card's edge into the next one
         // (task P30.SS2.SH4.T12).
-        .when(wait.length > 0, (el) => el.child(div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`)))
-        .child(delegateRow(host, t, p, s, x))
-        .child(commentsLink(t, p, s, x)), x, () => selectTask(p, s, x.id));
-    }))
-    .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
-      (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
+        .children([
+          wait.length ? div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`) : null,
+          delegateRow(host, t, p, s, x, (cx) => pageCx(o, cx)),
+          commentsLink(t, p, s, x, (cx) => pageCx(o, cx)),
+        ].filter(Boolean)), x, () => selectTask(p, s, x.id));
+    }, (x) => farCard(o, x, () => selectTask(p, s, x.id)), sign))
+    // While the draw is short the two cards are the limit whatever is pressed, so the rest is said, not offered: a
+    // "1 more" button stood under a column of three for those seconds and a press did nothing (task P30.SS2.SH1.T14).
+    .when(c.tasks.length > most(c.status), (el) => el.child(host.shortDraw
+      ? div().id(`mp-plan-rest-${c.status}`).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`${c.tasks.length - most(c.status)} more, drawn in a moment`)
+      : button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
+        (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
+  if (o.blocks) blocksOff(o.blocks, "cards", o.cardNames ?? []);
+  return drawn;
 }
 
 // ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)
@@ -311,12 +370,13 @@ function delegate(host, p, s, id, cx) {
   });
 }
 // The agent chip (agent · live state) and, until the card is running, the Delegate button with its picker.
-function delegateRow(host, t, p, s, x) {
+// `whose(cx)`: the `cx` of the view that answers a press, the page's also for a card in a block.
+function delegateRow(host, t, p, s, x, whose = (cx) => cx) {
   const chip = agentChip(x, terminalOf(s.terminals, x.id, null));
   const d = s.delegate?.task === x.id ? s.delegate : null;
   // Nearly every card of a big plan: no agent and nothing to hand over (task P30.SS1.SH1.T101).
   if (!chip && !d && x.status === "done") return v_flex().gap(T.sp.sm).id(`mp-plan-agent-${x.id}`);
-  const open = (_e, cx) => { s.delegate = { task: x.id, cls: null, model: null, busy: false, error: null }; cx.notify(); };
+  const open = (_e, cx) => { s.delegate = { task: x.id, cls: null, model: null, busy: false, error: null }; whose(cx).notify(); };
   const pick = (id, label, on, click) => h_flex().id(id).h(22).px(T.sp.md).rounded(T.r.chip).items_center().text_size(T.text.xs).font_medium().cursor_pointer()
     .bg(on ? t.accent : t.raised).text_color(on ? t.accent_foreground : t.foreground).on_mouse_down("left", stop).on_click(click).child(label);
   const cls = d ? DELEGATE_CLASSES.find((c) => c.id === d.cls) : null;
@@ -328,13 +388,13 @@ function delegateRow(host, t, p, s, x) {
     .when(!d && (!chip || chip.state === "assigned") && x.status !== "done", (el) => el.child(button(t, `mp-plan-delegate-${x.id}`, "Delegate", open, { small: true, iconName: "send" })))
     .when(Boolean(d), (el) => el.child(v_flex().gap(T.sp.sm)
       .child(div().text_size(T.text.xs).text_color(t.muted).child("Ship Class"))
-      .child(h_flex().gap(T.sp.xs).flex_wrap().children(DELEGATE_CLASSES.map((c) => pick(`mp-plan-dc-${x.id}-${c.id}`, c.label, d.cls === c.id, (_e, cx) => { d.cls = c.id; d.model = c.models[0] ?? null; cx.notify(); }))))
+      .child(h_flex().gap(T.sp.xs).flex_wrap().children(DELEGATE_CLASSES.map((c) => pick(`mp-plan-dc-${x.id}-${c.id}`, c.label, d.cls === c.id, (_e, cx) => { d.cls = c.id; d.model = c.models[0] ?? null; whose(cx).notify(); }))))
       .when(Boolean(cls?.models.length), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child("Model"))
-        .child(h_flex().gap(T.sp.xs).flex_wrap().children(cls.models.map((m) => pick(`mp-plan-dm-${x.id}-${m}`, m[0].toUpperCase() + m.slice(1), d.model === m, (_e, cx) => { d.model = m; cx.notify(); })))))
+        .child(h_flex().gap(T.sp.xs).flex_wrap().children(cls.models.map((m) => pick(`mp-plan-dm-${x.id}-${m}`, m[0].toUpperCase() + m.slice(1), d.model === m, (_e, cx) => { d.model = m; whose(cx).notify(); })))))
       .when(Boolean(d.error), (el) => el.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(d.error)))
       .child(h_flex().gap(T.sp.sm)
-        .child(button(t, `mp-plan-dgo-${x.id}`, d.busy ? "Delegating…" : "Delegate", (_e, cx) => delegate(host, p, s, x.id, cx), { small: true, primary: true }))
-        .child(button(t, `mp-plan-dno-${x.id}`, "Cancel", (_e, cx) => { s.delegate = null; cx.notify(); }, { small: true, ghost: true })))));
+        .child(button(t, `mp-plan-dgo-${x.id}`, d.busy ? "Delegating…" : "Delegate", (_e, cx) => delegate(host, p, s, x.id, whose(cx)), { small: true, primary: true }))
+        .child(button(t, `mp-plan-dno-${x.id}`, "Cancel", (_e, cx) => { s.delegate = null; whose(cx).notify(); }, { small: true, ghost: true })))));
 }
 
 // ---------------------------------------------------------------- comments (task P21.SS2.SH1.T2)
@@ -352,9 +412,9 @@ function commentCount(s, x) {
   return typeof x.comments === "number" ? x.comments : null;
 }
 // The card's way to its comments: a click opens the panel on them.
-function commentsLink(t, p, s, x) {
+function commentsLink(t, p, s, x, whose = (cx) => cx) {
   const n = commentCount(s, x);
-  return button(t, `mp-plan-comments-${x.id}`, n ? `Comments (${n})` : "Comments", (_e, cx) => { selectTask(p, s, x.id, "comments"); cx.notify(); }, { small: true, ghost: true, iconName: "messages" });
+  return button(t, `mp-plan-comments-${x.id}`, n ? `Comments (${n})` : "Comments", (_e, cx) => { selectTask(p, s, x.id, "comments"); whose(cx).notify(); }, { small: true, ghost: true, iconName: "messages" });
 }
 async function loadComments(p, s, x) {
   const c = ((s.comments ??= {})[x.id] ??= {});
@@ -693,6 +753,7 @@ export function planTab(host, t, p, cx) {
   }
   readDrafts(cx);
   const o = editable(host, p, s, cx);
+  o.blocks = rowBlocks(host, `plan ${p.slug}`, cx); // by project: one's rows never stand in another's blocks (task P30.SS2.SH1.T11)
   // Edit pressed on another page (openInPlan): the form opens once the item's details are in; its boxes are never made in a draw.
   if (s.wantEdit && s.wantEdit !== s.sel) s.wantEdit = null;
   if (s.wantEdit && canEdit(o, s.wantEdit)) { const id = s.wantEdit; s.wantEdit = null; cx?.timer?.after?.(1, (cx) => startEdit(o, id, cx)); }
@@ -705,7 +766,10 @@ export function planTab(host, t, p, cx) {
   const head = reading ? planPartText(count.read) : [summaryLine(s.model), planOld(p)].filter(Boolean).join(" · ");
   // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
   // wrapped text) are drawn again at every draw of the window.
+  // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
+  s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
   const cards = reading ? null : board(o, host, t, p, s);
+  if (!cards && o.blocks) blocksOff(o.blocks, "cards", []);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()

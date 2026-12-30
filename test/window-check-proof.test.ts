@@ -1,5 +1,6 @@
 // Task P30.SS2.SH1.T1, after the review: what must be proven before a page of the window check may be green.
 import { describe, expect, test } from "bun:test";
+import { READINGS } from "../src/window-check.ts";
 import {
   clockAge,
   isCutOff,
@@ -11,6 +12,7 @@ import {
   type Read,
   type ReadLine,
   rawError,
+  secondLook,
   staleBesideLive,
   textsInPicture,
   wholeButLetters,
@@ -233,6 +235,153 @@ describe("window check proofs: every number has an expected value", () => {
       "Agents working: the window says 4, and the made-up fleet has 3",
       "agents: the window says 6, and the made-up fleet has 5",
     ]);
+  });
+  test("a Task's number broken into lines on the chat's strip is no count; on a page such a figure still is", () => {
+    const got = (part: string) =>
+      proveNumbers(
+        { part, words: ["1.1", "2.1"] },
+        { ...o, readings: READINGS },
+      ).open.length;
+    expect(got("chat")).toBe(0);
+    expect(got("view dashboard")).toBe(2);
+  });
+  // Task P30.SS2.SH1.T14: the Berth sandbox's note on Settings in dark mode, as the reader gave it: no piece holds the
+  // whole line, so it was said to be cut off. The two half pieces say the same words where they lap over each other.
+  test("a line longer than a piece is joined from the two halves that lap", () => {
+    const raw = (
+      pass: string,
+      text: string,
+      x: number,
+      w: number,
+      tx: number,
+      tw: number,
+    ) => ({
+      pass,
+      text,
+      x,
+      y: 654,
+      w,
+      h: 12,
+      sure: 1,
+      tx,
+      ty: 560,
+      tw,
+      th: 200,
+    });
+    const read = mergeRead({
+      width: 1900,
+      height: 986,
+      lines: [
+        raw(
+          "band",
+          "On: a Commander started from now on can write onlv inside",
+          85,
+          377,
+          0,
+          1900,
+        ),
+        raw(
+          "half",
+          "On: a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folde",
+          86,
+          1012,
+          0,
+          1100,
+        ),
+        raw(
+          "half",
+          ", the temp folders and its harness's own folders. Off: Commanders start as before.",
+          800,
+          542,
+          800,
+          1100,
+        ),
+      ],
+    });
+    expect(read.lines.map((l) => l.text)).toEqual([
+      "On: a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders. Off: Commanders start as before.",
+    ]);
+    // Two halves that say different words are two texts.
+    expect(
+      mergeRead({
+        width: 1900,
+        height: 986,
+        lines: [
+          raw(
+            "half",
+            "The first of two texts that lie beside each othe",
+            620,
+            478,
+            0,
+            1100,
+          ),
+          raw(
+            "half",
+            "nother one altogether, of the other column",
+            800,
+            500,
+            800,
+            1100,
+          ),
+        ],
+      }).lines.length,
+    ).toBe(0);
+  });
+  // The dark Board's chat strip of 29 Dec: two agents "P1.2.1", both whole, and one reading that ends one in dots.
+  test("a short name read in dots is no cut when an enlarged reading has it whole as often as it is drawn", () => {
+    const at = (text: string, y: number) => ({
+      text,
+      x: 1837,
+      y,
+      w: 41,
+      h: 11,
+      sure: 1,
+    });
+    // Each enlarged reading has a line that ends in dots, as the real ones had, beside what it reads whole.
+    const big = (...whole: ReturnType<typeof at>[]) => {
+      const lines = [...whole, at("P1.2…", 320)];
+      return {
+        width: 1900,
+        height: 986,
+        lines,
+        texts: lines.map((l) => l.text),
+      };
+    };
+    const first = {
+      cut: [],
+      covered: [],
+      dotted: ['P1.2… (of "P1.2.1")'],
+    };
+    const words = ["P1.2.1", "T1", "P1.2.1", "T2"];
+    const both = big(at("P1.2.1", 183), at("P1.2.1", 261));
+    expect(secondLook(first, words, [both, both]).dotted).toEqual([]);
+    // One of the two is not read whole anywhere: it may be the cut one.
+    const one = big(at("P1.2.1", 261));
+    expect(secondLook(first, words, [one, one]).dotted).toEqual(first.dotted);
+  });
+  test("the line under a week's tile: the estimate and what was routed both have their true values", () => {
+    const got = proveNumbers(
+      {
+        part: "view spend",
+        words: [
+          "~$13.44 from session logs, last 7 days, outside StarFleet Command · $2.00 in 6 requests through StarFleet Command",
+          "~$13.44 from session logs, this month, outside StarFleet Command · $2.00 in 6 requests through StarFleet Command",
+        ],
+      },
+      {
+        ...o,
+        readings: READINGS,
+        truth: {
+          spendWeek: "13.44",
+          spendMonth: "13.44",
+          routerWeek: "2.00",
+          routerMonth: "2.00",
+          routerWeekRequests: 6,
+          routerMonthRequests: 6,
+        },
+      },
+    );
+    expect(got).toEqual({ wrong: [], open: [], right: 6 });
   });
   test("a row of the page is held against the made-up fleet: each value in its place, by the words around it", () => {
     const rows = {
@@ -523,6 +672,17 @@ describe("window check proofs: the picture is read", () => {
       lines: [wrong.lines[0] as ReadLine, line("Spent today", 300, 180)],
     };
     expect(provePicture(other, o).wrong[0]).toContain("of another page");
+  });
+  test("the two lines of one wrapped name, their boxes touching, are not texts over each other", () => {
+    const name = "Write the getting-started page";
+    const two = (a: string, b: string) =>
+      provePicture(
+        { ...good, whole: [line(a, 900, 300, 200), line(b, 960, 307, 40)] },
+        { ...o, all: [...words, name] },
+      ).wrong;
+    expect(two("Write the getting-started", "page")).toEqual([]);
+    // Another text over one of its lines is still found.
+    expect(two("Write the getting-started", "Blocked")).toHaveLength(1);
   });
   test("texts over each other are named by the text the window drew there: a listed place excuses no other", () => {
     const at = (a: string, b: string) =>

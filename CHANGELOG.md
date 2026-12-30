@@ -4,6 +4,18 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- **The window reads this machine's ledger far less often, which was filling its memory until it crashed (P30.SS2.SH2.T8).** One read serves every page, a new read happens only when something new can be there, and after the first one only the newest records are asked for.
+- Chat: a project that was in view keeps its older lines, a second quick line shows at once, and another machine's lines still on their way are said to be "reading", not "could not be read" (P30.SS2.SH2.T8, P30.SS2.SH1.T11).
+- Counts agree: an agent whose Task is done is no longer counted as asleep, a Ship's Tasks are counted without its decisions, a project's machines count the agents that run on them, and Today says as many need you as the tile (P30.SS2.SH1.T11, P30.SS2.SH2.T8).
+- Spend: this week and this month no longer drop the session logs of earlier days for an agent with routed requests today, the bottom line says the day in "Since", one note from two machines is said once, and at narrow widths amounts and headings are no longer cut (P30.SS2.SH1.T14).
+- A first click made before a page was drawn again is no longer lost: on the Dashboard, the side list, the Map, rows of choices, pull requests, form switches, Mailbox check marks, the Berth sandbox and the plan's moves and priorities (P30.SS2.SH1.T11, P30.SS2.SH1.T14, P30.SS2.SH3.T5).
+- The "1 more" button under a column of the plan's board is offered only when a click can show more (P30.SS2.SH1.T14).
+- Projects page: only the cards near the screen are built, so it draws much faster with many projects (P30.SS2.SH1.T11, P30.SS2.SH2.T5).
+- A done Task keeps Merge while its branch has commits to merge and offers none when it has not; a finished Task's question raises no red alert (P30.SS2.SH4.T18).
+- The Director no longer says this machine is missing from the machine list when the charter only names it differently (P30.SS2.SH4.T18).
+- Texts read whole in narrow windows: the status bar says less until it fits, the Board's figures and chips wrap, the agent strip and Artifacts cut no name or title, Dashboard cards show their whole title, and Activity says in plain words what could not be read (P30.SS2.SH3.T5, P30.SS2.SH1.T11).
+- Every model tag reads the same on the Dashboard, the Map and Activity as on the agent's chip (P30.SS2.SH1.T14).
+
 - Long texts are read whole: Dashboard tiles, rows, chips and machine rows, Spend, an agent's current task, plan and epic titles, the Board's Targets, the plan Map, the Machines tab, the Ship's Log reply line and the Map's ship lines wrap; a title too long for its tree row shows whole when pointed at. The tag of a machine named like "sample-pc" reads PC (P30.SS2.SH3.T3).
 - The First Mate's own terminal is found by the agent after a restart: its page shows the First Mate's model, tokens and activity whatever its tab is named, and the terminals switch no longer calls it gone (P30.SS2.SH3.T3).
 - After a layout switch no first read is lost, and a stopped live link starts again by itself (P30.SS2.SH2.T7).

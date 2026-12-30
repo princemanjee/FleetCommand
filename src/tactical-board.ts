@@ -129,6 +129,13 @@ function doneReportTimes(root: string, o: LedgerOptions): Map<string, number> {
   return out;
 }
 
+/**
+ * A decision is kept in the plan at the level of a Task, and is none. The plan pages' rule (mods/fleet-view/counts.js
+ * isDecision; a test holds the two together): a Task (id ending .T7) whose question was answered is still a Task.
+ */
+const isDecision = (i: PlanItem) =>
+  i.hold !== undefined && !(i.hold.state !== "open" && /\.T\d+$/.test(i.id));
+
 /** Build the board for one spacedock. Reads only. */
 export function buildBoard(root: string, o: BoardOptions = {}): Board {
   const plan = readPlan(root, o);
@@ -152,14 +159,16 @@ export function buildBoard(root: string, o: BoardOptions = {}): Board {
 
   const shipOf = (s: PlanItem): BoardShip => {
     const h = healthOf.get(s.id);
-    const tasks = kids(s.id, "task");
+    const under = kids(s.id, "task");
+    const tasks = under.filter((t) => !isDecision(t));
     const done = tasks.filter((t) => t.status === "done");
     const since = now - VELOCITY_WINDOW_DAYS * DAY_MS;
     const recent = done.filter((t) => {
       const at = doneAt.get(t.id.toLowerCase());
       return at !== undefined && at >= since && at <= now;
     }).length;
-    const targets: BoardTarget[] = tasks.flatMap((t) =>
+    // Every Target is drawn, whatever it hangs under: the plan's own count of them is the total.
+    const targets: BoardTarget[] = under.flatMap((t) =>
       kids(t.id, "item").map((g) => {
         const held = holders.get(g.id) ?? [];
         const state: TargetState =

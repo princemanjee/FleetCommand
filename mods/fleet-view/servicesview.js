@@ -429,11 +429,13 @@ export function machineServices(ws, t, m, cx) {
       .child(div().text_size(T.text.xs).text_color(t.dim).child(r.what)))
     .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.xs).text_color(t.dim).child("Keeper"))
       .child(div().text_size(T.text.xs).text_color(t.muted).child(r.keeper ?? "none")));
+  // A list not read yet, or kept from before, says no nought and no "no service" (the rule of mailbox.js).
+  const read = SV.at > 1 && (!SV.err || NO_LIST.test(SV.err));
   return v_flex().gap(16)
-    .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length})`, null, SV.at ? `from fleetctl services list${keptOn(SV.rows)}` : ""))
+    .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length || read ? mine.length : "–"})`,null, SV.at ? `from fleetctl services list${keptOn(SV.rows)}` : ""))
       .child(v_flex().px(T.sp.sm).pb(T.sp.md)
         .when(Boolean(note), (e) => e.child(note))
-        .when(!note && !mine.length, (e) => e.child(div().px(T.sp.md).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`${m.name} hosts no service.`)))
+        .when(!note && !mine.length, (e) => e.child(div().px(T.sp.md).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(read ? `${m.name} hosts no service.` : `Whether ${m.name} hosts a service is not known${SV.err ? `: ${SV.err}` : " until the list is read"}.`)))
         .children(mine.map(row))
         .child(h_flex().px(T.sp.md).pt(T.sp.md).child(button(t, "mp-sv-m-all", "All services", () => openServices(), { small: true, ghost: true, iconName: "layout" })))));
 }

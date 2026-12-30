@@ -92,7 +92,12 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
-import { hasTrySteps, onItsRoute, startsAsScout } from "./dispatch-template.ts";
+import {
+  hasTrySteps,
+  onItsRoute,
+  sameMachine,
+  startsAsScout,
+} from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -724,8 +729,16 @@ export function machineStates(
     const core = coreMachines.find(
       (c) => c.name.toLowerCase() === coreName(d).toLowerCase(),
     );
+    // This machine under another of the fleet's names for it (task P30.SS2.SH4.T18): only the words say so. It is
+    // still unavailable, so what starts where stays as it was.
     if (core === undefined)
-      return { ...base, unavailable: "is not in herdr-core's machine list" };
+      return {
+        ...base,
+        unavailable:
+          sameMachine(d.name, self) || sameMachine(coreName(d), self)
+            ? `is named "${d.name}" in the charter and "${self}" to the Director, so it gets nothing new`
+            : "is not in herdr-core's machine list",
+      };
     if (core.state !== "connected")
       return {
         ...base,

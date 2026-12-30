@@ -55,10 +55,11 @@ function shipBlock(t, s, level) {
   const gate = Object.entries(s.gate ?? {});
   const v = s.velocity;
   return v_flex().id(`mp-board-sh-${s.id}`).gap(T.sp.xs).pl(T.sp.lg)
-    .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
+    // The chips go onto a second line where the window is narrow (the LCARS look): the last was cut (task P30.SS2.SH3.T5).
+    .child(h_flex().id(`mp-board-shrow-${s.id}`).min_h(T.h.row).flex_wrap().gap(T.sp.md).items_center()
       .child(iconEl("rocket", t.muted, 13))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.id))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(s.title))
+      .child(div().flex_1().min_w(160).whitespace_normal().text_size(T.text.sm).font_medium().child(s.title))
       .children(gate.map(([k, val]) => chip(t, `${k} ${val}`, gateColor(val))))
       .when(s.drift?.conflicts, (e) => e.child(chip(t, "conflicts", BAD)))
       .when(s.drift && !s.drift.conflicts && s.drift.behind > 0, (e) => e.child(chip(t, `${s.drift.behind} behind`, WARN)))
@@ -78,6 +79,9 @@ export function boardTab(ws, t, p) {
   if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board")).child(bar)
     .child(emptyLine(t, "mp-board-empty", s.err ? `No board: ${s.err}` : "Loading the board…"));
   const c = b.counts;
+  // A nought, or "none", is said only of a board just read (the rule of mailbox.js): until then, and after a read that failed, a dash.
+  const read = s.at > 0 && !s.err;
+  const known = (n) => (read || !/^0(\/|$)/.test(n) ? n : "–");
   const summary = [
     [`${level.station}s ready`, `${c.readyStations}/${c.stations}`, "mp-board-n-ss"],
     [`${level.item}s done`, `${c.doneTargets}/${c.targets}`, "mp-board-n-done"],
@@ -87,12 +91,16 @@ export function boardTab(ws, t, p) {
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${c.readyPlanets}/${c.planets} ${level.planet}s ready`)))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${known(`${c.readyPlanets}/${c.planets}`)} ${level.planet}s ready`)))
     .child(bar)
-    .child(h_flex().gap(T.sp.md).children(summary.map(([label, n, id]) => card(t, id).flex_1().p(T.pad.card)
-      .child(div().text_size(T.text.xl).font_semibold().child(n))
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))
-    .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", `No ${level.planet} in the plan yet.`)))
+    .when(Boolean(s.err), (e) => e.child(div().id("mp-board-old").text_size(T.text.sm).text_color(WARN).whitespace_normal()
+      .child(`The board could not be read again: ${s.err}. This is the last one read.`)))
+    // In two pairs, so that a narrow window has two rows of two, not three and one.
+    .child(h_flex().id("mp-board-sums").flex_wrap().gap(T.sp.md).children([summary.slice(0, 2), summary.slice(2)].map((pair) => h_flex().flex_1().min_w(312).gap(T.sp.md)
+      .children(pair.map(([label, n, id]) => card(t, id).flex_1().min_w(150).p(T.pad.card)
+        .child(div().text_size(T.text.xl).font_semibold().child(known(n)))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))))
+    .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", read ? `No ${level.planet} in the plan yet.` : `Whether there is any ${level.planet} in the plan is not known${s.err ? "" : " until it is read"}.`)))
     .children(b.planets.map((pl) => card(t, `mp-board-pl-${pl.id}`).p(T.pad.card).gap(T.sp.sm)
       .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
         .child(iconEl("globe", t.muted, 14))

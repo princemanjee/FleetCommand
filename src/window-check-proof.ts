@@ -47,6 +47,46 @@ export interface RawLine extends ReadLine {
   th?: number;
 }
 
+/** A text this short is a name or a number ("P1.2.1"), which the reader now and then ends in dots. */
+const SHORT_NAME = 12;
+
+/** How many letters two half pieces must say alike, where they lap, to be read as one line. */
+const LAP_LETTERS = 16;
+
+/**
+ * A line longer than a half piece is in none of the readings whole: the half that begins it ends at its piece's cut edge
+ * and the next one begins at its own. Where the two say the same words where they lap, they are that one line.
+ */
+function joined(lines: RawLine[]): RawLine[] {
+  const halves = lines.filter(
+    (l) => l.pass === "half" && l.tx !== undefined && l.tw !== undefined,
+  );
+  const out: RawLine[] = [];
+  for (const a of halves)
+    for (const b of halves) {
+      const end = (a.tx as number) + (a.tw as number);
+      if (a.ty !== b.ty || (b.tx as number) <= (a.tx as number)) continue;
+      if (end - (a.x + a.w) >= 10 || b.x - (b.tx as number) >= 10) continue;
+      if (Math.min(a.y + a.h, b.y + b.h) <= Math.max(a.y, b.y)) continue;
+      // The cut edge may have taken or spoiled the first one's last letters.
+      for (let lost = 0; lost <= 3; lost++) {
+        const head = a.text.slice(0, a.text.length - lost);
+        let n = Math.min(head.length, b.text.length);
+        while (n >= LAP_LETTERS && !head.endsWith(b.text.slice(0, n))) n--;
+        if (n < LAP_LETTERS) continue;
+        out.push({
+          ...a,
+          text: head + b.text.slice(n),
+          y: Math.min(a.y, b.y),
+          h: Math.max(a.h, b.h),
+          w: b.x + b.w - a.x,
+        });
+        break;
+      }
+    }
+  return out;
+}
+
 /**
  * The reader reads a picture three times: whole, in bands twice enlarged, and in half-width bands (see
  * dev/window-check-read.swift). This joins the readings into one. A line that touches a cut edge of its piece is
@@ -75,7 +115,8 @@ export function mergeRead(raw: {
     .filter((l) => l.text.trim() !== "" && whole(l))
     .sort((a, b) => rank(a) - rank(b) || b.sure - a.sure || b.w - a.w);
   const lines: ReadLine[] = [];
-  for (const l of ok) {
+  // The joined ones first: a shorter reading of the same line, its beginning alone, is then one they already hold.
+  for (const l of [...joined(raw.lines), ...ok]) {
     const tile = `${l.pass ?? "whole"}@${l.tx ?? 0},${l.ty ?? 0}`;
     const twice = lines.findIndex((k) => {
       if (k.tile === tile) return false;
@@ -743,6 +784,18 @@ export function provePicture(
       const [pa, pb] = [plain(a.text), plain(b.text)];
       if (pa.length < 4 || pb.length < 4) continue;
       if (nearIn(pa, pb) || nearIn(pb, pa)) continue;
+      // The two lines of one wrapped text, whose boxes the reader draws into each other: the upper and then the lower
+      // are one text the window drew ("Write the getting-started" over "page", on the plan's map).
+      const [upper, lower] = a.y <= b.y ? [pa, pb] : [pb, pa];
+      // A row's age ("4m") stands between its two lines, and the reader boxes it with the upper one.
+      const aged = upper.replace(/ \d+[smhd]$/, "");
+      if (
+        Math.abs(a.y - b.y) > 0.4 * Math.min(a.h, b.h) &&
+        [...o.words, ...o.all].some((w) =>
+          [upper, aged].some((u) => plain(w).includes(plain(`${u} ${lower}`))),
+        )
+      )
+        continue;
       const at = drawnAt(a.text, b.text);
       // The rows of a list whose ids take two lines and touch the next row's: one fault of the list. In which rows the
       // reader's boxes meet is chance.
@@ -863,7 +916,16 @@ export function textsInPicture(
           const short = run.length < 8 && l.p !== run ? 1 : 0;
           if (few + short > 1) continue;
           if (from && (l === from || !follows(from, l))) continue;
-          if (exact ? !l.p.includes(run) : !inOne(l.p, run)) continue;
+          // The last line of a wrapped text, which every box misreads and another pass read letter for letter
+          // ("waits for vour do_" for "waits for your go.", task P30.SS2.SH1.T14): the box says where it stands.
+          const readRight = () =>
+            Boolean(from) &&
+            j === t.length &&
+            run.length >= 8 &&
+            each.includes(run) &&
+            nearIn(l.p, run, { per: 6 });
+          if (exact ? !l.p.includes(run) : !inOne(l.p, run) && !readRight())
+            continue;
           if (rest(j, l, few + short)) return true;
         }
       }

@@ -46,6 +46,18 @@ export async function chooseSandbox(on) {
 
 export const SANDBOX_NOTE = "On: a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders. Off: Commanders start as before.";
 
+// The setting reads as before until fleetctl has answered, so a press goes by what was last asked for, and the calls
+// are made one after another: On and then Off before that ends Off (task P30.SS2.SH1.T14).
+let asked = null;
+let calls = Promise.resolve();
+function pick(on) {
+  if (on === (asked ?? shared(SANDBOX_KEY)?.value === "on")) return;
+  asked = on;
+  calls = calls.then(() => chooseSandbox(on)).finally(() => { if (asked === on) asked = null; });
+}
+/** Resolves once every press so far has been carried out. */
+export const sandboxSettled = () => calls;
+
 export function sandboxCard(t) {
   const st = shared(SANDBOX_KEY);
   // Not from render itself: the load sets shared state.
@@ -61,9 +73,10 @@ export function sandboxCard(t) {
   return card(t, "mp-set-sandbox").child(cardHead(t, "Berth sandbox"))
     .child(v_flex().px(12).pb(12).gap(8)
       .child(h_flex().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-        .child(opt("mp-set-sandbox-off", "Off", !on, () => { if (on) chooseSandbox(false); }))
-        .child(opt("mp-set-sandbox-on", "On", on, () => { if (!on) chooseSandbox(true); }, canOn || on))))
-      .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(SANDBOX_NOTE))
+        .child(opt("mp-set-sandbox-off", "Off", !on, () => pick(false)))
+        .child(opt("mp-set-sandbox-on", "On", on, () => pick(true), canOn || on))))
+      // Muted, not dim: at this size in dark mode the end of the line was hard to read (the window check's reader lost it).
+      .child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(SANDBOX_NOTE))
       .when(Boolean(st?.reason), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(st.reason)))
       .when(Boolean(st?.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`Could not read the setting: ${st.error}`))));
 }
