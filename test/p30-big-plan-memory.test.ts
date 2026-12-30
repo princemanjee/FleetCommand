@@ -339,13 +339,19 @@ describe("the window's pages", () => {
     lib.setLiveState({ phase: "live" });
     lib.setLivePages(pages);
     lib.setLiveStepper({ sleep });
-    builder = setInterval(() => {
-      if (lib.projectsBuildWanted()) void lib.runProjectsBuild(sleep);
-    }, 5);
+    // One build at a time, as the window's own loop (livestart.js keepBuilding).
+    const building = { on: false, ms: 1 };
+    builder = setInterval(async () => {
+      if (building.on || !lib.projectsBuildWanted()) return;
+      building.on = true;
+      await lib.runProjectsBuild(() => sleep(building.ms));
+      building.on = false;
+    }, 1);
     const client = clientOf(s, values, cursors);
     return {
       pages,
       values,
+      building,
       async go(view: Any, center = "mp-view", read = true) {
         mock.sharedStore.set("mp.view", view);
         mock.sharedStore.set("mp.center", center);
@@ -397,6 +403,31 @@ describe("the window's pages", () => {
     expect(await w.leave()).toBe(true);
     expect(w.values.keys("tasks").length).toBe(0);
     expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+  });
+
+  test("a build that was on its way when the plan went is not taken for the one without it", async () => {
+    const w = open();
+    const host: Any = {};
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    planview.planTab(host, {}, alpha(), cx);
+    host.project = alpha();
+    await w.go({ kind: "dashboard" });
+    w.building.ms = 400;
+    // One item takes longer to read than a slice, so the build pauses in the middle as a large plan's does.
+    w.values.set("agents", "pc.Alpha.cmd-1", {
+      name: "cmd-1",
+      get proof() {
+        for (const end = Date.now() + 12; Date.now() < end; );
+        return null;
+      },
+    });
+    w.pages.known().dirty.clear();
+    lib.liveProjectsNow();
+    for (let i = 0; i < 500 && !w.building.on; i++) await sleep(1);
+    expect(w.building.on).toBe(true);
+    expect(await w.leave()).toBe(true);
+    expect(host.project.slug).toBe(SLUG);
+    expect(host.project.planItems.length).toBe(0);
   });
 
   test("the terminals over a plan page give it back, and it comes from this machine's copy as it was", async () => {

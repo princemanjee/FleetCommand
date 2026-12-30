@@ -168,9 +168,10 @@ export async function letGo(pages, sleep, redraw) {
   const gone = await pages.letGo();
   if (gone === null) return null;
   if (gone) {
-    const built = liveProjectsBuilt()?.at;
+    // The build that begins from here on: one on its way may have read some of what went.
+    const from = Date.now(), fresh = () => { const b = liveProjectsBuilt(); return b != null && b.at - b.ms >= from; };
     copyChanged(); liveProjectsNow();
-    for (let i = 0; i < 100 && liveProjectsBuilt()?.at === built; i++) await sleep(50);
+    for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
   }
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
   if (!artifacts) letArtifactsGo();
