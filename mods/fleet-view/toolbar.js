@@ -442,13 +442,16 @@ export class Header {
   // layout reset): the running layout is re-checked at most every 2 s, the resize runs outside render.
   fit(cx, px) {
     watchSlides(cx);
+    // Taken: the next change to this height (another look puts the file's back) has its own draw. Before the 2 s rule
+    // below, which the draw a second after the change falls under.
+    if (this.redrawPx === px && layoutPxOf("mp-header") === px) this.redrawPx = null;
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
     this.fitPx = px;
     this.fitChk = Date.now();
     // The layout may not report the block's height; then the last height asked for (the layout file's 40 at first)
     // stands for it, so going to two rows and back still resizes it.
     const cur = layoutPxOf("mp-header") ?? this.sentPx ?? HEADER_SINGLE;
-    if (Math.abs(cur - px) < 1) { this.redrawPx = null; return; }
+    if (Math.abs(cur - px) < 1) return;
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
     // The window took the new height after 0.8 s and drew the header no more, so two rows stood in the height of one
