@@ -83,7 +83,8 @@ function refuseLeft() {
   const left = waiting().filter((s) => !s.busy && (typeof s.input.act.here !== "boolean" || (!s.input.act.here && s.restored)));
   if (!left.length) return;
   for (const s of left) refuseMateLine(s, typeof s.input.act.here === "boolean" ? CUT : OLD);
-  toast(left.length === 1 ? "A line of yours was never delivered" : `${left.length} lines of yours were never delivered`, "They are marked in the First Mate's chat, at the time you wrote them. They are not sent again by themselves.", "error");
+  if (left.length === 1) toast("A line of yours was never delivered", "It is marked in the First Mate's chat, at the time you wrote it. It is not sent again by itself.", "error");
+  else toast(`${left.length} lines of yours were never delivered`, "They are marked in the First Mate's chat, at the time you wrote them. They are not sent again by themselves.", "error");
 }
 
 /** The kept lines no First Mate has yet, oldest first; with `machine`, those for that one. The chat asks every 3 s. */
