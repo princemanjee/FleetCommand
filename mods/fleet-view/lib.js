@@ -4205,16 +4205,16 @@ export async function loadEvents(slug, { brief = false } = {}) {
   }
   if (isLocalFleet(sd.fleet)) {
     // Task P30.SS2.SH2.T8: read once for every caller, and only again when it can hold something new (heldLedgerRead).
-    const got = await heldLedgerRead(`events|${slug}`, sd.name, LAST_EVENTS.has(slug), async () => {
+    const got = await heldLedgerRead(`events|${slug}`, sd.name, LEDGER_BASE.has(slug), async () => {
       const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
       if (whole !== null) return { all: mapLedgerEvents(jsonl(whole)) };
       // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
       // The first read of a spacedock since the window started (nothing to show yet) starts at once, never queued
       // behind the screens' reads (T164); later ones wait their turn, the last read standing meanwhile.
       // Task P30.SS2.SH2.T8: after the first read, only its last records, joined onto what was read (ledgerTail).
-      const had = LAST_EVENTS.get(slug);
+      const had = LEDGER_BASE.get(slug);
       if (had?.length) {
-        const t = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_NEW)], { json: true, root: sd.path }, 60000).catch(() => null);
+        const t = await runFleetctlNow(["screen", "events", "--limit", String(LEDGER_NEW)], { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
         if (!t?.ok || !Array.isArray(t.json)) return { all: null };
         const joined = ledgerTail(had, mapLedgerEvents(t.json), LEDGER_NEW, t.json.length);
         if (joined) return { all: joined };
@@ -4225,7 +4225,8 @@ export async function loadEvents(slug, { brief = false } = {}) {
         : await runFleetctlNow(positional, { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
       return r?.ok && Array.isArray(r.json) ? { all: mapLedgerEvents(r.json) } : { all: null };
     });
-    if (got === null) return kept(LAST_EVENTS.get(slug)); // held: the last read stands
+    if (got === null) return kept(LEDGER_BASE.get(slug)); // held: the last read stands
+    if (got.all) LEDGER_BASE.set(slug, got.all);
     return got.all ? kept(got.all) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
@@ -4305,6 +4306,7 @@ export function chatNote(slugs, lines = true, now = new Date()) {
   return out.length ? out.join(" ") : null;
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
+const LEDGER_BASE = (globalThis.__fvLedgerBase ??= new Map()); // the last whole read of a local ledger, never the live copy's part
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
 /**
  * Task P30.SS2.SH2.T8: the owner's window crashed when its script heap filled. The Mailbox, the Dashboard, the sidebar, the
@@ -4355,7 +4357,7 @@ export function heldLedgerRead(key, name, had, read, now = Date.now()) {
   if (!e) R.set(key, (e = { token: liveToken(name), at: Number.NEGATIVE_INFINITY, lines: 0, seen: 0, chat: 0, chatSeen: 0, written: LEDGER_HOLD.written, p: null }));
   // A line written from here or a chat line after the running read began: it may not hold them, so once more after it.
   if (e.p) return e.written === LEDGER_HOLD.written && e.chat === e.chatSeen ? e.p : e.p.catch(() => null).then(() => heldLedgerRead(key, name, true, read));
-  const age = now - e.at;
+  const age = now < e.at ? Number.POSITIVE_INFINITY : now - e.at;
   const urgent = e.written !== LEDGER_HOLD.written || e.chat !== e.chatSeen;
   const fresh = e.lines === e.seen;
   if (had && liveJoined() && !urgent && (age < LEDGER_HOLD.gapMs || (fresh && age < LEDGER_HOLD.againMs))) return Promise.resolve(null);

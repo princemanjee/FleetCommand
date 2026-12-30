@@ -288,8 +288,12 @@ function board(o, host, t, p, s) {
         .child(delegateRow(host, t, p, s, x))
         .child(commentsLink(t, p, s, x)), x, () => selectTask(p, s, x.id));
     }))
-    .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
-      (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
+    // While the draw is short the two cards are the limit whatever is pressed, so the rest is said, not offered: a
+    // "1 more" button stood under a column of three for those seconds and a press did nothing (task P30.SS2.SH1.T14).
+    .when(c.tasks.length > most(c.status), (el) => el.child(host.shortDraw
+      ? div().id(`mp-plan-rest-${c.status}`).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`${c.tasks.length - most(c.status)} more, drawn in a moment`)
+      : button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
+        (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
 }
 
 // ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)

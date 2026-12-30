@@ -3860,8 +3860,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     { page: "project/plan" },
     { first: [CARD, at("view", "mp-plan-tab-chat")], text: "How far is it?" },
   ),
+  on("project-plan")(
+    "view",
+    "mp-plan-more-*",
+    '"more" under a column',
+    "The rest of the column.",
+    {},
+    {
+      skip: "it is there only where a column of the board holds more than 20 cards, and none of the made-up fleet does; test/p30-t14-plan-more.test.ts holds it",
+      notDrawn: true,
+    },
+  ),
   ...many("project-plan", "view", [
-    ["mp-plan-more-*", '"more" under a column', "The rest of the column."],
     [
       "mp-plan-tab-comments",
       '"Comments" beside the plan',

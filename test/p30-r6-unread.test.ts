@@ -61,6 +61,7 @@ afterEach(() => {
   setRecordElements(false);
 });
 afterAll(() => {
+  mailbox.forgetMailbox();
   resetReadTextFileHandler();
   setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
 });
