@@ -798,6 +798,9 @@ describe("the lessons block in the wake", () => {
             hidden_finished: 0,
             machines: [],
           };
+        // What a real idle agent shows: its empty prompt.
+        if (method === "terminal.read")
+          return { text: "──────────────────────\n❯ \n──────────────────────" };
         if (method === "terminal.send") {
           sent.push(params.text as string);
           return { turn: 1 };

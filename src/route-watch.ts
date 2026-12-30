@@ -154,11 +154,10 @@ export async function resumeHeld(
           )
         ) {
           try {
-            await ops.send(
-              t.address,
-              ROUTE_RECOVERED_MESSAGE,
-              agentState(t) === "blocked" ? { force: true } : {},
-            );
+            await ops.send(t.address, ROUTE_RECOVERED_MESSAGE, {
+              guard: "program",
+              force: agentState(t) === "blocked",
+            });
             alreadyTold.add(t.address);
           } catch {
             // terminal busy or closed; the inbox message above still stands

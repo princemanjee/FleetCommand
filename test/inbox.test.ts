@@ -215,6 +215,11 @@ function standInCore(
                   state: "running",
                 })),
             };
+          // What a real idle agent shows: its empty prompt.
+          if (method === "terminal.read")
+            return {
+              text: "──────────────────────\n❯ \n──────────────────────",
+            };
           if (method === "terminal.send") return { started: true };
           throw new Error(`unexpected ${method}`);
         },

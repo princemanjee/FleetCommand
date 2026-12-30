@@ -3,7 +3,7 @@
     "page": "frame",
     "part": "reader",
     "text": "the text reader did not find one or two texts of a part in the picture, so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "frame",
@@ -14,211 +14,43 @@
   {
     "page": "frame",
     "part": "chat",
-    "text": "\"mp-chat-to-terminal\" (The \"To\" button of the agent whose terminal is open) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "sidebar",
-    "text": "\"mp-tr-chev-p:demo-*\" (The arrow before a made-up project of the tour) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "chat",
     "text": "\"mp-cr-*P1.SS1.SH1.T1\" (An agent that ended, on the strip) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "frame",
     "part": "chat",
     "text": "\"mp-cs-*P1.SS1.SH1.T1\" (The conversation of an agent that ended) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "lcars-bottom",
-    "text": "\"lcars-note-room\" (The room kept for Herdr's \"Updated\" note) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "frame",
     "part": "palette",
     "text": "\"hvpl-drill-*\" (\"Actions\" on the marked line of the command list) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "chat",
-    "text": "\"mp-c-qr-*\" (\"Reject\" under a question in the chat) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "frame",
-    "part": "chat",
-    "text": "\"mp-c-qw-*\" (\"Wait\" under a question in the chat) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T4"
   },
   {
     "page": "frame",
     "part": "lcars-side",
     "text": "\"lcars-ended-label\" (\"+ Ended\" at the left) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "frame",
     "part": "sidebar",
     "text": "\"mp-tr-p:*/agents/ended\" (\"Ended\" under a project) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "dashboard",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-overview",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "project-plan",
     "part": "view",
     "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   },
   {
     "page": "project-plan",
     "part": "view",
     "text": "\"mp-plan-comment-raw-*\" (\"Details\" of a comment) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-plan",
-    "part": "view",
-    "text": "\"mp-plan-none-act\" (\"Open FleetCommand's plan\", on the First Mate's own Plan page (mp-plan-none)) has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-board",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-tasks",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "plan-tree",
-    "part": "view",
-    "text": "\"mp-pt-a:*-to-item\" (\"Show Targets\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "templates",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "tokens",
-    "part": "view",
-    "text": "\"mp-sec-empty-act\" (\"Add a secret\") has a written expectation and was not on the page, so it was not pressed",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "settings",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "app-vm-editor",
-    "part": "view",
-    "text": "the app has the page vm:editor and the check has no row for it: nothing about it was looked at",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "dashboard@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-board@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-tasks@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "templates@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "settings@plain",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "dashboard@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "projects@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-board@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "project-tasks@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "templates@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
-  },
-  {
-    "page": "settings@dark",
-    "part": "view",
-    "text": "the picture does not show every text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked for those",
-    "task": "P30.SS2.SH1.T14"
+    "task": "P31.SS1.SH1.T3"
   }
 ]

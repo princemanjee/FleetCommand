@@ -61,6 +61,7 @@ import {
   writeLimitsFiles,
 } from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
+import { AUTOMATIC_PREFIX, sessionRefusal } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { inboxView } from "./inbox.ts";
 import { installInboxHook } from "./inbox-hook.ts";
@@ -671,11 +672,19 @@ export async function resumeTask(
   let message = "";
   let sentRules = false;
 
+  // A first message must not read as leave to do what the safety check refused (task P30.SS2.SH5.T19).
+  const standing =
+    sessionRefusal(berth, deps.home)?.refused === undefined
+      ? ""
+      : `${AUTOMATIC_PREFIX}Your last step before the stop was refused by the safety check. That refusal stands: do not try that step again by any route; report it with fleetctl report blocked and wait.\n\n`;
+
   if (preflight.status === "ready" && preflight.id !== null) {
     message =
       input.quiet === true
         ? ""
-        : (input.message ?? resumeMessage)(task, uncertain);
+        : standing === ""
+          ? (input.message ?? resumeMessage)(task, uncertain)
+          : `${standing}${uncertainNote(task, uncertain).trim()}`.trim();
     // A templated conversation from before its brief carried the rules gets them now.
     if (!hadCard && rules !== null && input.quiet !== true) {
       message = `${message}\n\n${rules.join("\n")}`;
@@ -724,7 +733,7 @@ export async function resumeTask(
     } catch (e) {
       warnings.push(`no handoff text: ${problem(e)}`);
     }
-    message = freshMessage(task, reason as string, uncertain, handoff);
+    message = `${standing}${freshMessage(task, reason as string, uncertain, handoff)}`;
     // A fresh conversation has lost the brief, and the rule card with it (task P29.SS5.SH1.T1): the card,
     // or the pack in its place, is sent with this message, and when there is neither now, the global
     // instructions stay on.
