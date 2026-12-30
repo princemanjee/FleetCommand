@@ -4015,7 +4015,9 @@ Check: `bun test test/p30-sh5-merge-press-time.test.ts`.
 
 ### A Merge press (task P30.SS2.SH5.T14)
 
-The press calls `fleetctl land queue`, which starts a detached landing run and returns, then reads `fleetctl land show` every 5 s until the Task has landed or stopped (`mods/fleet-view/landpress.js`). A press with no answer is shown as not known, never as refused. The press is remembered by the running window only: after a restart the landing goes on, and `fleetctl land status` shows it.
+The press calls `fleetctl land queue`, which starts a detached landing run and returns. It starts that run also when the charter's `[land] auto` is off. The window then reads `fleetctl land show` every 5 s while the Task lands (`mods/fleet-view/landpress.js`). A press with no answer is shown as not known, never as refused. A refusal keeps its reason. A call with no answer for 120 s is given up, and the state is read again.
+
+After a restart or a reload, the window takes a running landing up again by itself when the Task is on show. It does the same for a landing started somewhere else.
 
 Check: `bun test test/p30-sh5-merge-press-time.test.ts test/p30-sh5-land-queue-cli.test.ts`.
 
