@@ -23,9 +23,14 @@ interface Told {
   at?: string;
 }
 
+interface SlotsTold extends Told {
+  /** Keys (`<spacedock>#<id>`) of waiting Tasks included in the last slots alert. */
+  ids?: string[];
+}
+
 interface Book {
   tasks: Record<string, Told & { since: string }>;
-  slots: Told;
+  slots: SlotsTold;
 }
 
 const PLAT = { platform: process.platform as Platform };
@@ -102,14 +107,28 @@ export async function tellOfStanding(input: {
       Object.assign(tasks[l.key] as Told, { reason: l.why, at: iso });
   let slots = book.slots;
   if (input.free !== undefined && waiting.length > 0) {
-    const reason = [...new Set(waiting.map((t) => t.why))].sort().join("; ");
+    const ids = [
+      ...new Set(waiting.map((t) => `${t.spacedock}#${t.id}`)),
+    ].sort();
+    const prev = new Set(slots.ids ?? []);
+    const joined = ids.some((id) => !prev.has(id));
+    const slotsDue =
+      slots.at === undefined ||
+      now - Date.parse(slots.at) >= TELL_AFTER_MS ||
+      joined;
+    const parts = [...waiting]
+      .sort(
+        (a, b) =>
+          a.id.localeCompare(b.id) || a.spacedock.localeCompare(b.spacedock),
+      )
+      .map((t) => `${t.id}: ${t.why}`);
     if (
-      due(slots, reason, now) &&
+      slotsDue &&
       (await send(
-        `Fewer agents run than could: ${input.free}, while ${waiting.length} authorized Task${waiting.length === 1 ? " waits" : "s wait"}: ${some(reason.split("; "))}`,
+        `Fewer agents run than could: ${input.free}, while ${waiting.length} authorized Task${waiting.length === 1 ? " waits" : "s wait"}: ${some(parts)}`,
       ))
     )
-      slots = { reason, at: iso };
+      slots = { ids, at: iso };
   }
   const path = file(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
