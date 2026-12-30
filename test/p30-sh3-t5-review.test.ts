@@ -173,6 +173,24 @@ describe("Spend of a machine still silent once the store is back", () => {
   });
 });
 
+describe("The crew kept for the store being away", () => {
+  it("holds no project's plan", async () => {
+    const lib = await mod("lib.js");
+    lib.agentsKnown([
+      {
+        name: "Orchard",
+        slug: "local:Orchard",
+        fleet: "local",
+        planItems: [{ id: "WHOLE-PLAN" }],
+        agents: [{ name: "cmd-S1", asleep: true, sleptAt: "2026-12-29" }],
+      },
+    ]);
+    const kept = [...(globalThis as Any).__fvCrewHeard.by.values()];
+    expect(kept.map((r: Any) => r.name)).toContain("cmd-S1");
+    expect(JSON.stringify(kept)).not.toContain("WHOLE-PLAN");
+  });
+});
+
 describe("Words", () => {
   it("have their spaces", async () => {
     const read = (f: string) =>
