@@ -509,7 +509,7 @@ export const READINGS: Reading[] = [
   {
     what: "spend, in the bottom line",
     in: "lcars-bottom",
-    find: /^~?\$([\d.,]+) TODAY · ~?\$([\d.,]+) THIS WEEK · ~?\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE [A-Z]{3} \d{4}$/,
+    find: /^~?\$([\d.,]+) TODAY · ~?\$([\d.,]+) THIS WEEK · ~?\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE (?:\d{1,2} )?[A-Z]{3} \d{4}$/,
     truth: ["spendTileToday", "spendTileWeek", "spendTileMonth", "spendAll"],
   },
   // ---- the same facts on the pages: wherever one is shown it is held against the made-up fleet

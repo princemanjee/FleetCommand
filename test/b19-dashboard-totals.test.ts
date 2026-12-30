@@ -293,7 +293,7 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     const mac = await moneyOf("mac");
     // $68 on the PC and $2 on the Mac that day; $4,900 and $3,800 since the first record.
     expect(pc).toBe(
-      "~$70.00 TODAY · ~$70.00 THIS WEEK · ~$70.00 THIS MONTH · ~$8700 SINCE SEP 2023",
+      "~$70.00 TODAY · ~$70.00 THIS WEEK · ~$70.00 THIS MONTH · ~$8700 SINCE 18 SEP 2023",
     );
     expect(mac).toBe(pc);
   });

@@ -267,7 +267,10 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
-const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
+const EMPTY = () => ({ items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 });
+const S = EMPTY();
+/** The page as before its first read. For tests: on Windows the next test file gets this same page. */
+export function forgetMailbox() { for (const k of Object.keys(S)) delete S[k]; Object.assign(S, EMPTY()); }
 const itemKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
 // One set of all marks, made again only when a mark changed (task P30.SS2.SH2.T1): it was made for every item, several times a
 // draw, and with 771 marks Herdr cut the page off. Herdr hands out a new copy of a shared value at each read, so it is read
@@ -582,7 +585,7 @@ function row(t, it, key) {
       .border_1().border_color(done ? OK : t.border).bg(done ? `${OK}26` : clear).hover((s) => s.border_color(OK))
       .tooltip(done ? "Mark open (E)" : "Mark done (E)")
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => setDone(cx, it, !done))
+      .on_click((_e, cx) => setDone(cx, it, !isDone(it))) // as it is now, not as it was drawn (task P30.SS2.SH1.T14)
       .child(iconEl("check", done ? OK : t.dim, 12));
   const avatar = it.kind === "report"
     ? h_flex().flex_none().size(18).rounded_full().items_center().justify_center().bg(t.raised).child(iconEl("file-text", t.muted, 11))

@@ -175,6 +175,17 @@ describe("the status bar in a narrow window", () => {
     expect(ids(s.fitBar(bar(), 900, 0))).toContain("lim-claude");
   });
 
+  it("keeps the word online at every width, and waiting for orders until only the limits could go", async () => {
+    const s = await load();
+    for (let width = s.barNeeds(bar()); width > 300; width -= 10) {
+      const out = s.fitBar(bar(), width, 0);
+      const text = (id: string) => out.find((x: Any) => x.id === id)?.text;
+      expect(text("vms")).toBe("2/2 online");
+      if (out.some((x: Any) => ["keys", "disk", "ram", "cpu"].includes(x.id)))
+        expect(text("wait")).toBe("1 waiting for orders");
+    }
+  });
+
   it("is drawn with the cells that fit the window", async () => {
     const s = await load();
     const herdr = (await import("herdr" as string)) as Any;
@@ -282,6 +293,60 @@ describe("the Board in a window made narrow by the LCARS frame", () => {
       expect(has(byId(el, id), "flex_wrap")).toBe(true);
     const last = byId(el, "mp-board-n-sh");
     expect(has(last, "min_w")).toBe(true);
+    // The four go onto two rows as two and two, never three and one.
+    const pairs = byId(el, "mp-board-sums")
+      .__ops.filter(([n]: [string]) => n === "child" || n === "children")
+      .flatMap(([, args]: [string, Any[]]) => args.flat());
+    expect(pairs.length).toBe(2);
+    for (const pair of pairs)
+      expect(
+        pair.__ops
+          .filter(([n]: [string]) => n === "child" || n === "children")
+          .flatMap(([, args]: [string, Any[]]) => args.flat()).length,
+      ).toBe(2);
+  });
+});
+
+describe("a station's name on the Map", () => {
+  it("stands clear of the planet", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const item = (id: string, level: string, parent: string | null) => ({
+      id,
+      level,
+      parent,
+      title: "The order page and everything it shows",
+      status: level === "task" ? "blocked" : "doing",
+    });
+    const items = [
+      item("P1", "epic", null),
+      item("P1.SS1", "feature", "P1"),
+      item("P1.SS1.SH1", "sprint", "P1.SS1"),
+      item("P1.SS1.SH1.T1", "task", "P1.SS1.SH1"),
+    ];
+    let el: Any;
+    draw(() => {
+      el = art.planMap(t, items, "t5-label", null, 900);
+      return el;
+    });
+    const all: Any[] = [];
+    const walk = (e: Any) => {
+      if (!e?.__ops) return;
+      all.push(e);
+      for (const [n, args] of e.__ops)
+        if (n === "child" || n === "children")
+          for (const c of (args as Any[]).flat()) walk(c);
+    };
+    walk(el);
+    const of = (e: Any, op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    const planet = byId(el, "mp-pm-t5-label-p-P1");
+    const label = all.find((e) => of(e, "w") === 230);
+    expect(label).toBeDefined();
+    const beside =
+      of(label, "left") >= of(planet, "left") + of(planet, "w") ||
+      of(label, "left") + 230 <= of(planet, "left");
+    expect(beside).toBe(true);
   });
 });
 
@@ -302,8 +367,36 @@ function rings(el: Any) {
   return out;
 }
 
+/** The middles of the "!" marks drawn on a Map's sky. */
+function marks(el: Any) {
+  const out: { x: number; y: number }[] = [];
+  const walk = (e: Any) => {
+    if (!e?.__ops) return;
+    const of = (op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    if (of("child") === "!" && of("bg") === "#f062b0" && of("left") != null)
+      out.push({ x: of("left") + of("w") / 2, y: of("top") + of("h") / 2 });
+    for (const [n, args] of e.__ops)
+      if (n === "child" || n === "children")
+        for (const c of (args as Any[]).flat()) walk(c);
+  };
+  walk(el);
+  return out;
+}
+
+/** How far a point is from the edge of a fully rounded box. */
+function offEdge(
+  p: { x: number; y: number },
+  b: { x: number; y: number; w: number; h: number },
+) {
+  const r = Math.min(b.w, b.h) / 2;
+  const dx = Math.max(Math.abs(p.x - b.x - b.w / 2) - (b.w / 2 - r), 0);
+  const dy = Math.max(Math.abs(p.y - b.y - b.h / 2) - (b.h / 2 - r), 0);
+  return Math.abs(Math.hypot(dx, dy) - r);
+}
+
 describe("the Map of a plan with many blocked Tasks", () => {
-  for (const count of [3, 8, 14])
+  for (const count of [1, 3, 8, 14])
     it(`draws the rings of ${count} blocked Tasks apart`, async () => {
       // @ts-expect-error plain JS module of the FleetView mod
       const art = await import("../mods/fleet-view/artifacts.js");
@@ -338,7 +431,103 @@ describe("the Map of a plan with many blocked Tasks", () => {
             b.y + b.h <= a.y;
           expect(apart).toBe(true);
         }
+      // Each Task's mark sits on the edge of its own ring, whatever size the ring is drawn.
+      const signs = marks(byId(el, `mp-pm-t5-${count}-sky`));
+      expect(signs.length).toBe(count);
+      for (const [i, sign] of signs.entries())
+        expect(offEdge(sign, found[i] as Any)).toBeLessThanOrEqual(1.5);
     });
+});
+
+describe("the Map, pressed again before it is drawn again", () => {
+  it("opens the item pressed last, going by what is open now", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const item = (id: string, level: string, parent: string | null) => ({
+      id,
+      level,
+      parent,
+      title: id,
+      status: "todo",
+    });
+    const items = [
+      item("P1", "epic", null),
+      item("P1.SS1", "feature", "P1"),
+      item("T1", "task", "P1.SS1"),
+      item("T2", "task", "P1.SS1"),
+    ];
+    const picked = (globalThis as Any).__fvArt.pick;
+    picked["t5-press"] = "T1";
+    let el: Any;
+    draw(() => {
+      el = art.planMap(t, items, "t5-press", null, 900);
+      return el;
+    });
+    const press = (id: string) =>
+      byId(el, `mp-pm-t5-press-t-${id}`).__ops.find(
+        ([n]: [string]) => n === "on_click",
+      )[1][0](null, {
+        notify() {},
+      });
+    press("T2");
+    press("T1");
+    expect(picked["t5-press"]).toBe("T1");
+    press("T1");
+    expect(picked["t5-press"]).toBeUndefined();
+    delete picked["t5-press"];
+  });
+});
+
+describe("Artifacts, a plan's heading", () => {
+  it("keeps room for the title, so the tabs go onto the next line rather than cut it", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    let el: Any;
+    draw(() => {
+      el = art.planHeading(t, "sample-shop plan", "Project sample-shop");
+      return el;
+    });
+    expect(el.__ops.find(([n]: [string]) => n === "min_w")?.[1]).toEqual([220]);
+  });
+});
+
+describe("the check, reading a whole row in two boxes", () => {
+  const below = "commander · claude-code · opus · high";
+  const words = [below, "commander · claude-code · sonnet · medium"];
+  // As the reader boxed the saved picture of Templates, dark (templates-dark-10s.png).
+  const line = (text: string, x: number, y: number, w: number) => ({
+    text,
+    x,
+    y,
+    w,
+    h: 8,
+    sure: 1,
+  });
+  const start = line("commander • claude-code", 305, 616, 153);
+  const rest = line("* claude-code • sonnet • medium", 372, 617, 204);
+  const cut = async (lines: ReturnType<typeof line>[]) => {
+    const proof = await import("../src/window-check-proof.ts");
+    return proof.textsInPicture({ width: 1900, height: 1000, lines }, words)
+      .cut;
+  };
+
+  it("does not take its first box for the start of a text below the window", async () => {
+    // The other row of that kind stands whole further down.
+    const whole = line(
+      "commander • claude-code • sonnet • medium",
+      303,
+      729,
+      273,
+    );
+    expect(await cut([start, rest, whole])).toEqual([]);
+  });
+
+  it("still sees a text that is cut, alone or with another column beside it", async () => {
+    expect(await cut([start])).toContain(below);
+    expect(await cut([start, line("check fails", 466, 617, 76)])).toContain(
+      below,
+    );
+  });
 });
 
 describe("Activity, when it could not be read", () => {

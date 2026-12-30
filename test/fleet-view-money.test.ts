@@ -209,7 +209,7 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
       err: null,
     };
     expect(spend.moneyLine(st, { hist })).toBe(
-      "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH · ~$124 SINCE SEP 2023",
+      "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH · ~$124 SINCE 18 SEP 2023",
     );
     expect(
       spend.spendSince({ hist: null, err: "mac: unknown --period" }).value,

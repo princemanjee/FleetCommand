@@ -37,10 +37,10 @@ import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { brokenViews } from "./broken-view.ts";
-import { pictureReader } from "./window-check-read.ts";
 import { startCore } from "./dev-gate.ts";
 import { madeUpPlan, writeMadeUpProject } from "./made-up-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { pictureReader } from "./window-check-read.ts";
 
 const flag = (n: string): string | undefined => {
   const i = process.argv.indexOf(`--${n}`);
@@ -266,11 +266,7 @@ function measured(dir: string): void {
       'const cards = (globalThis.__tm ?? ((_, f) => f()))("projects: work out", () => cardsNow());',
     ],
   ]);
-  piece(
-    "projectsview.js",
-    "cards.rows.map((r) => projectCard(t, r))",
-    "projects: cards",
-  );
+  piece("projectsview.js", "cardsNear(ws, t, cards.rows)", "projects: cards");
 
   // What the Dashboard and its frame did, and when (--charts).
   const t5 = (what: string) =>

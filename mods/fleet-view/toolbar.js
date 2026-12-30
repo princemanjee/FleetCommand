@@ -263,6 +263,12 @@ export function userToggleLeft(cx) {
   togglePanel(LEFT, cx);
 }
 
+/** What "Expand sidebar" and "Collapse sidebar" do: the list goes where the button says, never back (task P30.SS2.SH1.T11). */
+function userFoldLeft(rail, cx) {
+  endSlide(LEFT.id);
+  if (isCollapsed(LEFT) !== rail) userToggleLeft(cx);
+}
+
 // Red / yellow / green. On macOS the system draws them, so we only keep the space.
 export function windowDots(t, hover, prefix) {
   const w = window();
@@ -286,7 +292,7 @@ export class Lights {
       return h_flex().id("mp-lights").size_full().items_center().justify_center().on_size_change(measure("lights"))
         .child(h_flex().id("mp-logo-rail").size(32).rounded(T.r.panel).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => userToggleLeft(cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
+          .on_click((_e, cx) => userFoldLeft(false, cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
           .child(image(icon("logo")).size(28)));
     }
     let zoom = 1;
@@ -304,7 +310,7 @@ export class Lights {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(() => modOf("tour", () => import("./tour.js")).then((m) => m.startTour())).tooltip("Take a short guided tour (demo data)")
         .child("Tour")))
-      .child(iconButton(t, "mp-collapse-left", "sidebar", (_e, cx) => userToggleLeft(cx), "Collapse sidebar  Ctrl+Shift+B"));
+      .child(iconButton(t, "mp-collapse-left", "sidebar", (_e, cx) => userFoldLeft(true, cx), "Collapse sidebar  Ctrl+Shift+B"));
   }
 }
 
@@ -515,7 +521,8 @@ export class Header {
         // Narrow window (plan task 159): every crumb may shrink to a few letters and truncate instead of keeping
         // its width and drawing over the next crumb, the subtitle and the actions. The first crumb (the section,
         // also shown by the activity bar) gives way first, so the name and the tab stay readable longest.
-        const el = h_flex().id(`mp-crumb-${i}`).flex_shrink(i === 0 && items.length > 1 ? 6 : 1).min_w(last ? 32 : 24).max_w(260).overflow_hidden().gap(T.sp.sm).items_center()
+        // The last one, where the owner is, gives up nothing while another can (task P30.SS2.SH1.T11).
+        const el = h_flex().id(`mp-crumb-${i}`).when(last && i > 0, (e) => e.flex_none()).when(!last || i === 0, (e) => e.flex_shrink(i === 0 && items.length > 1 ? 6 : 1)).min_w(last ? 32 : 24).max_w(260).overflow_hidden().gap(T.sp.sm).items_center()
           .when(i === 1 && Boolean(lead), (e) => e.child(lead))
           .child(div().truncate().text_color(last ? t.foreground : t.muted).when(last, (d) => d.font_medium()).child(label))
           .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => onClick()));

@@ -419,6 +419,22 @@ function ringRooms(rings) {
     }
   return room;
 }
+/**
+ * Where across the sky a station's name stands (its middle): under its station, or, where it would lie over the planet
+ * (138 by 96, at cx0, cy0), just beside the planet. No ship moves. Its height is judged from its length.
+ */
+function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
+  const top = y - 18, tall = 18 * Math.ceil((String(title).length * 6.7) / (blocked ? 90 : 180));
+  if (top >= cy0 + 48 || top + tall <= cy0 - 48 || Math.abs(x - cx0) >= 69 + 115) return x;
+  const off = 69 + 115 + 4;
+  const right = x >= cx0 ? cx0 + off + 115 <= W : cx0 - off - 115 < 0;
+  return right ? cx0 + off : cx0 - off;
+}
+// A plan's title and what it is of. It keeps its room: the tabs beside it go onto the next line in a narrow window, where
+// the title read "samp…" (task P30.SS2.SH3.T5).
+export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
+  .child(div().text_size(T.text.lg).font_semibold().truncate().child(title))
+  .child(div().text_size(T.text.xs).text_color(t.dim).child(sub));
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
@@ -429,7 +445,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const hot = (s) => s === "doing" || s === "review";
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
-  const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
+  const show = (id) => (_e, cx) => { if (A.pick[ns] === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
   const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
   if (sel && o.host) o.host.navEsc = () => o.close({ notify() {} });
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
@@ -503,8 +519,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(((pic) => (isHot ? div().absolute().left(0).top(0).w(w).h(h).when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })).child(pic) : pic))(
         image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
-    if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
-      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
+    if (ring) ring.mark = els.push(null) - 1;
     // The task's open work items fly beside it as small raiders: up to three, then "+N".
     if (isDone) return;
     const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
@@ -562,7 +577,8 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
-        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 39, 230, 36));
+        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))),
+        besidePlanet(sx, sy + ring + 39, s.title, sr.b > 0, cx0, cy0, W), sy + ring + 39, 230, 36));
     });
   });
 
@@ -570,8 +586,13 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const rooms = ringRooms(blockedRings);
   blockedRings.forEach((r, i) => {
     if (r.slot < 0) return;
+    const w = Math.floor(r.w * rooms[i]), h = Math.floor(r.h * rooms[i]);
     els[r.slot] = at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })),
-      r.tx, r.ty, Math.floor(r.w * rooms[i]), Math.floor(r.h * rooms[i]));
+      r.tx, r.ty, w, h);
+    // Its "!" sits on the ring's own edge, up and to the right, at the size the ring is drawn.
+    const end = Math.min(w, h) / 2, out = end * Math.SQRT1_2;
+    els[r.mark] = at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
+      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), r.tx + w / 2 - end + out, r.ty - h / 2 + end - out, 16, 16);
   });
 
   // Items firstmate holds for the owner's call that are not in this plan (its work queue): drawn as
@@ -768,9 +789,7 @@ export function artifactsView(ws, t, cx) {
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · "))))
+      .child(planHeading(t, a.title, [project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · ")))
       .child(tab("plan", "Plan"))
       .child(tab("tree", n && !part ? `Breakdown · ${n}` : "Breakdown"))
       .child(tab("map", "Map"))
