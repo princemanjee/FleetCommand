@@ -129,10 +129,11 @@ export function shareOut(
     const total = frameRules().length;
     const each =
       (all.reduce((sum, a) => sum + a.cost, 0) + total * PRESS) / count;
-    const deal = () => {
+    const deal = (none?: (typeof all)[number]) => {
       let from = 0;
       all.forEach((a, i) => {
-        const room = Math.max(0, Math.round((each - a.cost) / PRESS));
+        const room =
+          a === none ? 0 : Math.max(0, Math.round((each - a.cost) / PRESS));
         const to = i === count - 1 ? total : Math.min(total, from + room);
         a.share.n = i + 1;
         a.share.frame = [from, to];
@@ -155,6 +156,13 @@ export function shareOut(
         (typeof all)[number],
       ];
       deal();
+    }
+    // Where no order has such a stretch, the Mailbox's window takes none of the frame's buttons and stands anywhere but
+    // last, which takes what is left (task P30.SS2.SH1.T14: one rule fewer to press on Plan was enough to get here).
+    if (count > 2 && answeredTooSoon(all.map((a) => a.share))) {
+      const mail = all.find((a) => a.share.pages.includes(ANSWERS));
+      if (mail === all[count - 1]) all.reverse();
+      deal(mail);
     }
   }
   return all.map((a) => a.share);
