@@ -2349,7 +2349,7 @@ export async function say(slug, to, text, task, timeout, from, thread, input) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   forgetReads(); RC.changed++; storeChanged();
   const r = await runFleetctlNow([...prefix, ...positional], options, timeout ?? URGENT_TIMEOUT, undefined, true);
-  forgetReads(); storeChanged();
+  forgetReads(); storeChanged(); ledgerWritten();
   return r;
 }
 // The First Mate conversation kept in the ledger (task P10.SS1.SH1.T132). A line the owner typed into a First Mate's
@@ -2397,11 +2397,11 @@ export async function recordChatLine(slug, from, to, text, o = {}) {
     if (!r?.ok && whole && NOT_WHOLE.test(`${r?.err ?? ""} ${r?.out ?? ""}`)) return recordChatLine(slug, from, to, text, { ...o, cut: true });
     if (!r?.ok) return { ok: false, ids, thread: thread ?? null, already: false, err: r?.err || "fleetctl say failed" };
     const had = /already said ([0-9a-f,]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
-    if (had) { forgetReads(); storeChanged(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
+    if (had) { forgetReads(); storeChanged(); ledgerWritten(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
     const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
     if (m) { ids.push(m[1]); thread ??= m[2]; }
   }
-  forgetReads(); storeChanged();
+  forgetReads(); storeChanged(); ledgerWritten();
   return { ok: true, ids, thread: thread ?? null, already: false, err: null };
 }
 // Where the First Mate's Stop hook writes its answer to a chat line (task P10.SS1.SH1.T164): the screen line the
@@ -2673,7 +2673,7 @@ export function parseSpacedockSlug(slug) {
 }
 
 const SPACEDOCK_CACHE = (globalThis.__fvSpacedocks ??= new Map());
-export function clearSpacedockCache() { SPACEDOCK_CACHE.clear(); }
+export function clearSpacedockCache() { SPACEDOCK_CACHE.clear(); LEDGER_HOLD.reads.clear(); }
 export function cacheSpacedocks(list) {
   SPACEDOCK_CACHE.clear();
   for (const s of list ?? []) {
@@ -4204,16 +4204,21 @@ export async function loadEvents(slug, { brief = false } = {}) {
     return kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)));
   }
   if (isLocalFleet(sd.fleet)) {
-    const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
-    if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));
-    // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
-    // The first read of a spacedock since the window started (nothing to show yet) starts at once, never queued
-    // behind the screens' reads (T164); later ones wait their turn, the last read standing meanwhile.
-    const positional = ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)];
-    const r = LAST_EVENTS.has(slug)
-      ? await fleetctlFor(sd.fleet, positional, { json: true, root: sd.path }, 60000).catch(() => null)
-      : await runFleetctlNow(positional, { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
-    return r?.ok && Array.isArray(r.json) ? kept(mapLedgerEvents(r.json)) : failed();
+    // Task P30.SS2.SH2.T8: read once for every caller, and only again when it can hold something new (heldLedgerRead).
+    const got = await heldLedgerRead(`events|${slug}`, sd.name, LAST_EVENTS.has(slug), async () => {
+      const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
+      if (whole !== null) return { all: mapLedgerEvents(jsonl(whole)) };
+      // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
+      // The first read of a spacedock since the window started (nothing to show yet) starts at once, never queued
+      // behind the screens' reads (T164); later ones wait their turn, the last read standing meanwhile.
+      const positional = ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)];
+      const r = LAST_EVENTS.has(slug)
+        ? await fleetctlFor(sd.fleet, positional, { json: true, root: sd.path }, 60000).catch(() => null)
+        : await runFleetctlNow(positional, { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
+      return r?.ok && Array.isArray(r.json) ? { all: mapLedgerEvents(r.json) } : { all: null };
+    });
+    if (got === null) return kept(LAST_EVENTS.get(slug)); // held: the last read stands
+    return got.all ? kept(got.all) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd, { events: true });
@@ -4288,6 +4293,53 @@ export function chatNote(slugs, lines = true, now = new Date()) {
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
+/**
+ * Task P30.SS2.SH2.T8: the owner's window crashed when its script heap filled. The Mailbox, the Dashboard, the sidebar, the
+ * notifier and the chat each read every local project's conversation, every few seconds; the PC's ledger, over the app's
+ * 1 MiB read, was then asked of fleetctl (about 3 MiB of answer, which herdr-app 0.1.21 does not let go of, issue 1953) 14 to
+ * 21 times a minute in a hidden window of his size, and each answer raised the heap by about 25 MiB.
+ * So one read of a local ledger (or chat file) runs at a time for every caller. While the live store is joined, its lines
+ * come into the live values as they are written, so none runs again until a line of that project comes in (then at most
+ * one every `gapMs`) or `againMs` passed. A line written from this window (`say`, `recordChatLine`) reads it at once.
+ * With no store joined every load reads, as before.
+ */
+export const LEDGER_HOLD = (globalThis.__fvLedgerHold ??= { gapMs: 20000, againMs: 120000, reads: new Map(), values: null, off: null, written: 0 });
+// The last read of each local spacedock's chat-only file (null: it has none), for loadChatEvents.
+const LAST_CHAT = (globalThis.__fvLastChat ??= new Map());
+/** Counts the lines of each of this machine's spacedocks that come into the live values (by its token). */
+function heedLedgerLines() {
+  const v = LIVE.values;
+  if (!v?.onChange || LEDGER_HOLD.values === v) return;
+  LEDGER_HOLD.off?.();
+  LEDGER_HOLD.values = v;
+  LEDGER_HOLD.off = v.onChange((bucket, key) => {
+    if (bucket !== "log" || !LIVE.here) return;
+    const at = liveSplitKey(key);
+    if (!at || at.machine !== LIVE.here) return;
+    for (const e of LEDGER_HOLD.reads.values()) if (e.token === at.spacedock) e.lines++;
+  });
+}
+/** A line was written from here: every local ledger is read again at its next load. */
+function ledgerWritten() { LEDGER_HOLD.written++; }
+/**
+ * Runs `read()` for `key` (a read of the local spacedock `name`) and resolves with what it gives, or with null when the read
+ * `had` before still holds; a read still running is shared.
+ */
+export function heldLedgerRead(key, name, had, read, now = Date.now()) {
+  heedLedgerLines();
+  const R = LEDGER_HOLD.reads;
+  let e = R.get(key);
+  if (!e) R.set(key, (e = { token: liveToken(name), at: Number.NEGATIVE_INFINITY, lines: 0, seen: 0, written: LEDGER_HOLD.written, p: null }));
+  if (e.p) return e.p;
+  const age = now - e.at;
+  const fresh = e.lines === e.seen && e.written === LEDGER_HOLD.written;
+  if (had && liveJoined() && e.written === LEDGER_HOLD.written && (age < LEDGER_HOLD.gapMs || (fresh && age < LEDGER_HOLD.againMs))) return Promise.resolve(null);
+  e.at = now;
+  e.seen = e.lines;
+  e.written = LEDGER_HOLD.written;
+  const p = (e.p = Promise.resolve().then(read).finally(() => { if (e.p === p) e.p = null; }));
+  return p;
+}
 /** The messages of a project this window has read, as its own page lists them; null when it has read none yet. Asks no program. */
 const SHOWN_EVENTS = new WeakMap(); // the same list again for the same read, so what is made of it is kept
 export function eventsRead(slug) {
@@ -4343,7 +4395,13 @@ export async function loadChatEvents(slug) {
   if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
   const sd = cachedSpacedock(slug);
   if (!sd?.path || !isLocalFleet(sd.fleet)) return loadEvents(slug);
-  const own = await readChatFile(sd.path);
+  // Task P30.SS2.SH2.T8: read once for every caller, and only again when it can hold something new (heldLedgerRead).
+  const got = await heldLedgerRead(`chat|${slug}`, sd.name, LAST_CHAT.has(slug), async () => {
+    const all = await readChatFile(sd.path);
+    LAST_CHAT.set(slug, all);
+    return all;
+  });
+  const own = got === null ? LAST_CHAT.get(slug) : got;
   if (own) EVENTS_UNREAD.delete(slug); // read now: an earlier failure is over
   return own ?? loadEvents(slug);
 }
