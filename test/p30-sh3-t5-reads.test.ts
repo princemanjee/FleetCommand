@@ -303,3 +303,326 @@ describe("Spend", () => {
     expect(good).toContain("No token records today.");
   });
 });
+
+// Message 0030: the last pages that drew a nought or a "none" of what was not read.
+const cx: Any = {
+  spawn() {},
+  notify() {},
+  timer: { after() {} },
+  focus_handle: () => ({}),
+};
+/** With the live store still on its way: nothing shared is read. */
+const unread = <T>(run: () => T) => {
+  const g = globalThis as Any;
+  const was = g.__fvLive.pending;
+  g.__fvLive.pending = true;
+  try {
+    return run();
+  } finally {
+    g.__fvLive.pending = was;
+  }
+};
+const mod = (name: string): Promise<Any> =>
+  import(`../mods/fleet-view/${name}`);
+
+describe("Ship's Log", () => {
+  const page = async (state: Any) => {
+    const v = await mod("shipslog.js");
+    const fleet = (await mod("fleetsel.js")).selectedFleet();
+    const S = v.shipslogState();
+    return having(
+      S,
+      {
+        at: Date.now(),
+        loadedFleet: fleet,
+        loading: Date.now(),
+        errors: [],
+        failed: null,
+        projectsFailed: false,
+        readWhole: true,
+        ...state,
+      },
+      () => said(() => v.shipslogView({}, t, cx)),
+    );
+  };
+
+  it("before its read draws no count and no 'none'", async () => {
+    const text = await page({ at: 0 });
+    expect(text).not.toContain("0 lines");
+    expect(text).not.toContain("Nobody has spoken here yet.");
+  });
+
+  it("after a failed read says it is not known", async () => {
+    const text = await page({ sd: { name: "x" }, errors: ["local: no"] });
+    expect(text).not.toContain("0 lines");
+    expect(text).not.toContain("Nobody has spoken here yet.");
+    expect(text).toContain("What was said is not known");
+  });
+
+  it("after a failed read of the projects says not 'no spacedock'", async () => {
+    const text = await page({ sd: null, projectsFailed: true });
+    expect(text).not.toContain("No spacedock to read a log from.");
+    expect(text).toContain("Which spacedocks there are is not known");
+  });
+
+  it("after a good empty read says there is nothing", async () => {
+    const text = await page({ sd: { name: "x" } });
+    expect(text).toContain("Nobody has spoken here yet.");
+    expect(text).toContain("0 lines, newest first");
+  });
+});
+
+describe("Clipboard", () => {
+  const page = async (clips: Any) => {
+    const v = await mod("clipboard.js");
+    return said(() =>
+      v.clipboardView({ clips, contentW: () => 800 }, t, () => {}),
+    );
+  };
+
+  it("before its read says it is reading", async () => {
+    const text = await page(undefined);
+    expect(text).not.toContain("Nothing saved yet.");
+    expect(text).toContain("Reading the clipboard…");
+  });
+
+  it("after a failed read says it could not be read", async () => {
+    const v = await mod("clipboard.js");
+    mock.setReadTextFileHandler(async () => "{ broken");
+    const read = await v.loadClips(true);
+    mock.resetReadTextFileHandler();
+    const text = await page(read.items);
+    expect(text).not.toContain("Nothing saved yet.");
+    expect(text).toContain("The clipboard file could not be read.");
+  });
+
+  it("after a good empty read says nothing is saved", async () => {
+    expect(await page([])).toContain("Nothing saved yet.");
+  });
+});
+
+/** With no agent left in the window by another test file. */
+function nobody<T>(run: () => T) {
+  mock.setTerminalsList([]);
+  mock.setAgentsList([]);
+  return having((globalThis as Any).__fvLastAll, { list: [] }, run);
+}
+
+describe("LCARS rail", () => {
+  const side = async (failed: boolean) => {
+    const v = await mod("lcars.js");
+    const part = new v.LcarsSide();
+    part.crewFailed = failed;
+    // The rail's slabs are written in capitals.
+    return nobody(() => said(() => part.render())).toLowerCase();
+  };
+
+  it("before its read counts no crew", async () => {
+    const v = await mod("lcars.js");
+    const part = new v.LcarsSide();
+    const text = unread(() => nobody(() => said(() => part.render())));
+    expect(text.toLowerCase()).toContain("crew – working");
+  });
+
+  it("after a failed read counts no crew", async () => {
+    expect(await side(true)).toContain("crew – working");
+  });
+
+  it("after a good empty read counts none", async () => {
+    expect(await side(false)).toContain("crew 00 working");
+  });
+
+  it("bottom bar counts nobody after a failed read", async () => {
+    const v = await mod("lcars.js");
+    const part = new v.LcarsBottom();
+    part.fleetFailed = true;
+    const text = nobody(() => said(() => part.render()));
+    expect(text).toContain("– WORKING");
+    expect(text).toContain("– FINISHED");
+  });
+});
+
+describe("Map card", () => {
+  const card = async (notRead: boolean, stopped = false) => {
+    const v = await mod("mapview.js");
+    const S = (globalThis as Any).__fvMap;
+    return having(S, { pos: { k: { u: 0, v: 0 } } }, () =>
+      said(() =>
+        v.card(
+          t,
+          { ox: 0, oy: 0, iw: 100, ih: 100, g: 10, gh: 10, W: 900, H: 600 },
+          {
+            key: "k",
+            p: { slug: "p", name: "p", agents: [] },
+            a: { name: "a" },
+            mine: [],
+            cur: null,
+            state: "waiting",
+            why: "why",
+            mach: "local",
+          },
+          notRead,
+          stopped,
+        ),
+      ),
+    );
+  };
+
+  it("before the plan is read says no 'none'", async () => {
+    const text = await card(true);
+    expect(text).not.toContain("No open tasks");
+    expect(text).toContain("Its Tasks are not read yet");
+  });
+
+  it("after the store stopped says they could not be read", async () => {
+    expect(await card(true, true)).toContain("Its Tasks could not be read");
+  });
+
+  it("after a good empty read says there is no open task", async () => {
+    expect(await card(false)).toContain("No open tasks");
+  });
+});
+
+describe("Editor card", () => {
+  const card = async (ws: Any) => {
+    const v = await mod("editorpick.js");
+    return said(() => v.editorsCard(ws, t));
+  };
+
+  it("before its read says not 'no machines'", async () => {
+    const ws = { machines: [], loadedKey: null, key: () => "secrets" };
+    const text = await card(ws);
+    expect(text).not.toContain("No machines yet.");
+    expect(text).toContain("The machines are not read yet.");
+  });
+
+  it("after a failed read of the shared values says the same", async () => {
+    await mod("editorpick.js");
+    const v = await mod("editorpick.js");
+    const text = unread(() => said(() => v.editorsCard({ machines: [] }, t)));
+    expect(text).not.toContain("No machines yet.");
+  });
+
+  it("after a good empty read says there is none", async () => {
+    expect(await card({ machines: [] })).toContain("No machines yet.");
+  });
+});
+
+describe("New bug form's project", () => {
+  const first = async (data: Any) => {
+    const v = await mod("form.js");
+    const s = v.spec(
+      { kind: "bug-report" },
+      { machines: [], projects: [], ...data },
+    );
+    return s.fields[0].choices[0][1];
+  };
+
+  it("before its read, after a failed one and after a good empty one", async () => {
+    expect(await first({ projectsRead: false })).toBe("Reading the projects…");
+    expect(await first({ projectsFailed: true })).toBe(
+      "The projects could not be read",
+    );
+    expect(await first({ projectsRead: true })).toBe("No project yet");
+  });
+});
+
+describe("New secret's projects", () => {
+  it("before its read, after a failed one and after a good empty one", async () => {
+    const v = await mod("secretwizard.js");
+    const w = new v.SecretWizard({});
+    w.projectsRead = false;
+    expect(w.noProjects()).toBe("Reading the projects…");
+    w.projectsFailed = true;
+    expect(w.noProjects()).toBe("Which projects there are is not known");
+    w.projectsFailed = false;
+    w.projectsRead = true;
+    expect(w.noProjects()).toBe("No projects yet");
+  });
+});
+
+describe("Activity, full page", () => {
+  it("counts no runs before they are read", async () => {
+    const v = await mod("projectactivity.js");
+    expect(v.agentCount({ eventsOf: null }, { slug: "p" }, 0)).toBe("–");
+    expect(v.agentCount({ eventsOf: "p" }, { slug: "p" }, 0)).toBe("0");
+    expect(v.agentCount({ eventsOf: null }, { slug: "p" }, 3)).toBe("3");
+  });
+});
+
+describe("Header of the Machines page", () => {
+  it("counts no machines before they are read", async () => {
+    const v = await mod("toolbar.js");
+    expect(v.machinesTitle(0, false)).toBe("Machines not read yet");
+    expect(v.machinesTitle(0, true)).toBe("0 machines");
+    expect(v.machinesTitle(2, false)).toBe("2 machines");
+  });
+});
+
+describe("Machines page", () => {
+  const overview = async (state: Any, ws: Any = {}) => {
+    const v = await mod("vmview.js");
+    const MS = (globalThis as Any).__fvMachinesOv;
+    const many = `${false}:${false}`;
+    return having(
+      MS,
+      { at: Date.now(), many, list: [], failed: false, q: "", ...state },
+      () =>
+        said(() =>
+          v.machinesOverview(
+            { machines: [], projects: [], contentW: () => 900, ...ws },
+            t,
+            cx,
+          ),
+        ),
+    );
+  };
+
+  it("before its read counts nothing and says not 'none'", async () => {
+    const text = await overview({ at: 0 });
+    expect(text).not.toContain("No machines yet.");
+    expect(text).not.toContain("0 machines");
+  });
+
+  it("after a failed read says they could not be read", async () => {
+    const text = await overview({ failed: true });
+    expect(text).not.toContain("No machines yet.");
+    expect(text).not.toContain("0 machines");
+    expect(text).toContain("The machines could not be read.");
+  });
+
+  it("after a good empty read says there is none", async () => {
+    const text = await overview({});
+    expect(text).toContain("No machines yet.");
+    expect(text).toContain("0 machines");
+  });
+
+  const one = async (tab: string, loaded: boolean) => {
+    const v = await mod("vmview.js");
+    const ws = {
+      machines: [{ name: "m", label: "m", here: true, user: "u", host: "h" }],
+      projects: [],
+      loadedKey: loaded ? "vm" : null,
+      key: () => "vm",
+      contentW: () => 900,
+      metaRow: () => ({}),
+    };
+    return said(() => v.vmView(ws, t, { kind: "vm", name: "m", tab }, cx));
+  };
+
+  it("counts no projects of a machine before they are read", async () => {
+    const over = await one("overview", false);
+    expect(over).not.toContain("Not attached to a project.");
+    expect(over).not.toContain("Projects | 0");
+    const access = await one("access", false);
+    expect(access).not.toContain("No projects yet.");
+    expect(access).not.toContain("Agents with access | 0");
+  });
+
+  it("says there are none once they are read", async () => {
+    const over = await one("overview", true);
+    expect(over).toContain("Not attached to a project.");
+    expect(over).toContain("Projects | 0");
+    expect(await one("access", true)).toContain("No projects yet.");
+  });
+});
