@@ -1165,4 +1165,51 @@ describe("Ship's Log header: the shared count of what waits on the owner (task P
     draw();
     expect(sharedStore.get("mp.shipslogN")).toBeUndefined();
   });
+
+  it('a line is marked "waiting for you" only when the count counts it: the Mailbox\'s list', () => {
+    const line = (id: string, ts: string) => ({
+      id,
+      ts,
+      kind: "say",
+      from: "P1.SS1.SH1.T1",
+      to: "admiral",
+      text: "May I?",
+    });
+    const item = (ts: string, more: object = {}) => ({
+      id: ts,
+      slug: "x",
+      kind: "ask",
+      from: "P1.SS1.SH1.T1",
+      text: "May I?",
+      ts,
+      auto: false,
+      ...more,
+    });
+    const lines = {
+      entries: [
+        line("asked", "t1"),
+        line("said", "t2"),
+        line("answered", "t3"),
+        line("done", "t4"),
+        line("snoozed", "t5"),
+        line("older than the list", "t6"),
+      ],
+    };
+    sharedStore.set("mp.mailboxLast", {
+      at: "2026-12-30T00:00:00Z",
+      items: [
+        item("t1"),
+        item("t2", { kind: "msg", text: "The notes are ready." }),
+        item("t3", { auto: true }),
+        item("t4"),
+        item("t5"),
+      ],
+      done: ["t4"],
+      snooze: { t5: "2099-01-01T00:00:00Z" },
+    });
+    const marked = () => m.countedLines(lines).map((e: { id: string }) => e.id);
+    expect(marked()).toEqual([]); // the count is not read: nothing is said to be counted
+    sharedStore.set("mp.mailboxN", 1);
+    expect(marked()).toEqual(["asked"]);
+  });
 });

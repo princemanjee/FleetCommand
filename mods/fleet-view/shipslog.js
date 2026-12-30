@@ -20,6 +20,7 @@ import {
 import { returnLines } from "./fleetroster.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
+import { needsYouItems } from "./counts.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import { splitAttachments } from "./attachments.js";
@@ -231,6 +232,16 @@ export function replyDestination(log, selected, fallbackSd = null) {
 export function waitingOnOwner(log) {
   const entries = arr(log?.entries);
   return entries.filter((e, i) => e.kind !== "supervisor" && e.to === OWNER && e.from !== OWNER && !entries.slice(i + 1).some((x) => x.from === OWNER && x.to === e.from && sameSource(x, e)));
+}
+
+// The lines marked "waiting for you": those the header's number counts (P31.SS1.SH1.T9), taken from the Mailbox's saved
+// list (mailbox.js, shared "mp.mailboxLast") by counts.js needsYouItems. A decision is counted on its own page.
+export function countedLines(log) {
+  const saved = shared("mp.mailboxLast");
+  if (!Number.isFinite(shared("mp.mailboxN")) || !saved) return [];
+  const inactive = new Set([...arr(saved.done), ...Object.keys(saved.snooze ?? {})]);
+  const counted = new Set(needsYouItems(saved.items, inactive).map((it) => it.ts));
+  return arr(log?.entries).filter((e) => e.to === OWNER && e.from !== OWNER && counted.has(e.ts));
 }
 
 // The heading over the conversation column. Says "Everything in the fleet" ONLY when every fleet and every
@@ -722,7 +733,7 @@ function conversationColumn(t, cx, own) {
   const lines = conversation(S.log, S.selected).slice(-SHOW).reverse();
   const dest = replyDestination(S.log, S.selected, S.sd);
   const to = dest.to;
-  const waitingSet = new Set(waitingOnOwner(S.log).map(entryKey));
+  const waitingSet = new Set(countedLines(S.log).map(entryKey));
   const heading = conversationHeading({
     log: S.log,
     selected: S.selected,
