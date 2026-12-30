@@ -229,7 +229,7 @@ const CASES: [string, string[], [number, string][], string?][] = [
     "project-activity",
     // biome-ignore format: a row of the page on each line
     [
-      "Activity", "8 runs · 14 steps", "All agents", "8",
+      "Activity", "8 runs · 16 steps", "All agents", "8",
       "cmd-p1.ss1.sh1.t3 · Mac", "1", "cmd-P1.SS2.SH1.T2", "1", "first-mate", "1", "team", "1",
       "cmd-p1.ss1.sh1.t1 · Mac", "0",
       "Today", "8 runs",
@@ -237,8 +237,8 @@ const CASES: [string, string[], [number, string][], string?][] = [
       "#P1.SS1.SH1.T2 Fix: the payment page fails on an empty email", "53m 39s",
     ],
     [
-      [1, "7 runs · 14 steps"],
-      [1, "8 runs · 15 steps"],
+      [1, "7 runs · 16 steps"],
+      [1, "8 runs · 17 steps"],
       [3, "9"],
       [5, "2"],
       [7, "0"],
@@ -319,17 +319,17 @@ const CASES: [string, string[], [number, string][], string?][] = [
     // biome-ignore format: a row of the page on each line
     [
       T1, "#1", "High", "Comments (2)", T3, "#4", "Normal", "Delegate", "Comments (2)",
-      intake(B1), "#9", intake(B2), "#10", "P2.SS1", B1, "Normal", "0/1 done", "P2.SS2", B2, "Normal", "0/1 done",
+      intake(B1), "#9", "Normal", "Delegate", "Comments (1)", intake(B2), "#10", "P2.SS1", B1, "Normal", "0/1 done", "P2.SS2", B2, "Normal", "0/1 done",
       "6 columns, scroll sideways for all: Backlog 0 · To Do 3 · In Progress 3 · Review 0 · Blocked 0 · Done 2",
     ],
     [
       [3, "Comments (1)"],
       [8, "Comments (3)"],
-      [12, "#11"],
-      [16, "1/1 done"],
-      [20, "0/2 done"],
+      [15, "#11"],
+      [19, "1/1 done"],
+      [23, "0/2 done"],
       [
-        21,
+        24,
         "6 columns, scroll sideways for all: Backlog 0 · To Do 4 · In Progress 3 · Review 0 · Blocked 0 · Done 2",
       ],
     ],
