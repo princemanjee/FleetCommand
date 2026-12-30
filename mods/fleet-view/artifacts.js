@@ -85,11 +85,11 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   let from = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level)), body = null;
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: from.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => spacedockPlanEntry(sd, all, one).body.textOf } : {}), ctx: planCtx(sd),
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
     size: from.length, has: (id) => Boolean(from?.some((x) => String(x.id) === id)),
     get built() { return body != null; },
     get body() { return from ? (body ??= planBody(sd, from, one, part, name, at)) : { text: "", tree: [], labels: null, project: name, loading: true, at: 0 }; },
-    letBody(all = false) { body = null; if (all) from = null; } };
+    letBody(all = false) { body = null; if (all) from = sd = one = null; } }; // the project it was made from holds the plan too
 }
 function planBody(sd, items, one, part, name, at) {
   const tree = rollUpStatuses(items.map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));

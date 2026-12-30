@@ -147,6 +147,7 @@ export const VIEW_EVERY_MS = 100;
 
 /** A page left for longer than this gives its plan back: not one passed by, or left for a look at a terminal (ms). */
 export const LET_GO_MS = 5000;
+const LET_GO_AGAIN_MS = 500;
 /**
  * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page, and a project's plan under Artifacts is
  * a page of that project: it takes its plan from the same saved copy as the Plan page, and not from the file a second time.
@@ -429,6 +430,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         sleep,
         id: (FILL.ownId ??= `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`),
       });
+      FILL.own = own;
       setLiveOwn(own.state());
       let ownWanted = false;
       spawn(async () => {
@@ -562,8 +564,16 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       let v = null;
       try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(copyShown())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}|${centerShown()}`; } catch {}
       if (v !== seen) leftAt = Date.now();
-      // What the page before needed is let go once this one has stood a while; with the store away all of it stays.
-      else if (leftAt != null && Date.now() - leftAt >= LET_GO_MS && liveState()?.phase === "live") { leftAt = null; spawn(async () => { if ((await letGo(pages, sleep, () => redraw.request())) === null) leftAt ??= Date.now(); }); }
+      // What the page before needed is let go once this one has stood a while. Not while the store is away or this machine's own
+      // records are drawn (ownread.js gives a project whole once): what went then would not all come again.
+      else if (leftAt != null && Date.now() - leftAt >= LET_GO_MS && liveState()?.phase === "live" && !FILL.own?.on()) {
+        leftAt = null;
+        spawn(async () => {
+          const from = liveValues().size(), gone = await letGo(pages, sleep, () => redraw.request());
+          if (gone === null) leftAt ??= Date.now() - LET_GO_MS + LET_GO_AGAIN_MS;
+          else if (gone) trace(`let go of ${from - liveValues().size()} values no page needs`);
+        });
+      }
       if (seen !== null && v !== seen) {
         const before = liveValues().rev;
         await pages.open().catch(() => null);

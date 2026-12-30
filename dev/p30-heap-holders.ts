@@ -511,10 +511,21 @@ function sayPage(name: string): void {
     const live = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
       "mp.live"
     ];
-    note(`   ${live?.phase}, ${live?.keys} values; ${file}`);
+    note(
+      `   ${live?.phase}, ${live?.keys} values${live?.error ? ` (${live.error})` : ""}; ${file}`,
+    );
   } catch (e) {
     note(`   no frame: ${String((e as Error).message)}`);
   }
+}
+
+/** What the window's start and its store link said, newest last (lib.js "mp.copyTrace"). */
+function sayTrace(): void {
+  try {
+    const all = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+    for (const l of all["mp.copyTrace"] ?? []) note(`   trace ${l}`);
+    note(`   ${JSON.stringify(all["mp.live"])}`);
+  } catch {}
 }
 
 /** How many live values the window says it holds. */
@@ -663,10 +674,14 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
   await trial("idle", Number(flag("settle") ?? 60)).catch((e) => {
     throw e;
   });
+  // One terminal of its own, for the pages that are left for it.
+  if (TRIALS.some((t) => trialOf(t).page === "terminal"))
+    await run(["do", "terminal.open"]);
   note("(the first trial above is the opening)");
   for (let r = 1; r <= ROUNDS; r++) {
     note(`round ${r}`);
     for (const t of TRIALS) await trial(t, SECONDS);
+    if (SHOTS) sayTrace();
   }
 } catch (e) {
   failed++;
