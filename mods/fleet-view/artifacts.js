@@ -15,9 +15,9 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, fullPlan, heldPlan, GONE, onlyFull } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, heldDetails, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
-import { pause, planHolds, planOld, planPartText, planStopped, liveValues, fleetctlFor } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped, liveValues, fleetctlNow } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
 import { readState, stateLine } from "./readstate.js";
 
@@ -199,7 +199,7 @@ function othersHeld(name) {
 /** Reads what is under `id` (null: the top level) of entry `a`; what was read of another part goes. */
 export async function openPart(a, id, path = []) {
   const p = (A.parts = { key: a.key, id, path, items: null, err: null, at: Date.now() });
-  const r = await fleetctlFor(a.ctx.fleet, ["plan", "ls"], { json: true, root: a.ctx.root, ...(id == null ? { level: "epic" } : { parent: id }) }).catch((e) => ({ err: String(e?.message ?? e) }));
+  const r = await fleetctlNow(a.ctx.fleet, ["plan", "ls"], { json: true, root: a.ctx.root, ...(id == null ? { level: "epic" } : { parent: id }) }).catch((e) => ({ err: String(e?.message ?? e) }));
   if (r.ok && Array.isArray(r.json)) p.items = r.json; else p.err = r.err || "it could not be read";
 }
 export function partsList(a, t, cx) {
@@ -220,12 +220,6 @@ export function partsList(a, t, cx) {
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(x.id)))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(String(x.title)))
       .child(div().flex_none().text_size(T.text.xs).text_color(rowStatus(x)[1]).child(rowStatus(x)[0])))));
-}
-/** The picked item's words, of a plan whose rows are all held: read alone, not with the whole plan's file. */
-export async function readWords(ctx, x) {
-  const r = await fleetctlFor(ctx.fleet, ["plan", "ls"], { json: true, root: ctx.root, ...(x.parent == null ? { level: x.level } : { parent: x.parent }) }).catch(() => null);
-  const one = arr(r?.json).find((y) => String(y.id) === x.id);
-  if (one) x.desc = one.desc ?? "";
 }
 async function loadBody(a) {
   const id = safe(a.id);
@@ -361,9 +355,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
   o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
-  const bare = ctx && o.sel ? o.view.byId.get(o.sel) : null;
-  if (bare && edit.held && bare.desc === undefined && A.words !== bare) { A.words = bare; edit.run?.spawn(async (cx) => { await readWords(ctx, bare); cx.notify(); }); }
-  else if (!edit.held && ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
+  if (edit.held) A.words = heldDetails(o, A.words, edit.run);
+  else if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
   const many = (l) => plural(name(l), 2);
   const counted = (n, l) => countedLabel(n, name(l), many(l));
@@ -529,6 +522,7 @@ export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
 // Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
 export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
   const o = planObj(items, ns, labels, edit);
+  if (edit.held) A.words = heldDetails(o, A.words, edit.run);
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
   // What is drawn and listed under an item; its numbers are those of them that count (isCounted).
@@ -850,7 +844,7 @@ export function artifactsView(ws, t, cx) {
   if (!second && A.parts) A.parts = null;
   if (short) { onlyFull(a.ctx.key); wantFull(a.ctx, cx); }
   const file = short ? fullPlan(a.ctx.key) : null;
-  const tree = own ? own.tree : followAuthorized(a.gone || !short ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
+  const tree = own ? own.tree : followAuthorized(a.gone || second ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx, !short);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
   const part = second ? "This plan is not read whole while another large one is open: Breakdown opens one part at a time." : a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
   // Its text only for the Plan tab, the one that shows it.

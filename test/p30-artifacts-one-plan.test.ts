@@ -135,6 +135,153 @@ test("a second large plan is a list that opens one part at a time, and is never 
   );
 });
 
+// A plan whose rows are all held, an item of it picked, and presses through what is drawn.
+const opened = (tab: "tree" | "map", items: Any[], pick: string) => {
+  const a = art.spacedockPlanEntry(project("Alpha"), items);
+  Object.assign(A(), { list: [a], sel: a.key, tab, words: null });
+  const ns = `${tab === "map" ? "m" : "a"}:${a.key}`;
+  A().pick[ns] = pick;
+  mock.sharedStore.set("mp.view", { kind: "artifacts", tab });
+  const find = function find(x: Any, id: string): Any {
+    const at = x?.__ops ?? [];
+    if (at.some(([op, v]: Any) => op === "id" && v[0] === id)) return x;
+    for (const [op, v] of at) {
+      const kids = op === "child" ? [v[0]] : op === "children" ? v[0] : [];
+      for (const y of kids) {
+        const hit = y?.__ops ? find(y, id) : null;
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const draw = () => art.artifactsView(ws, t, cx);
+  return {
+    a,
+    draw,
+    said: () => words(draw()),
+    part: (id: string) => find(draw(), `mp-pe-${ns}-${id}`),
+    async press(id: string) {
+      const el = this.part(id);
+      el.__ops.find(([op]: Any) => op === "on_click")[1][0](null, cx);
+      await sleep(20);
+    },
+  };
+};
+
+for (const tab of ["tree", "map"] as const)
+  test(`details that could not be read are said, with Try again (${tab})`, async () => {
+    let ok = false;
+    mock.setExecHandler(async (_c: string, args: string[]) => {
+      asked.push((args ?? []).join(" "));
+      return ok
+        ? {
+            code: 0,
+            stdout: JSON.stringify([
+              { id: "P1.T3", level: "task", title: "Lamp 3", desc: "Oil it" },
+            ]),
+            stderr: "",
+          }
+        : { code: 1, stdout: "", stderr: "the disk is away" };
+    });
+    const p = opened(tab, rows(20), "P1.T3");
+    expect(p.said()).toContain("Reading the details…");
+    await sleep(20);
+    expect(p.said()).toContain("The details could not be read");
+    // Drawn again and again it asks no more by itself.
+    const n = planReads().length;
+    p.draw();
+    p.draw();
+    await sleep(20);
+    expect(planReads().length).toBe(n);
+    ok = true;
+    await p.press("reread");
+    expect(p.said()).toContain("Oil it");
+    expect(p.said()).not.toContain("could not be read");
+    expect(planReads().every((x) => x.includes("--parent P1"))).toBe(true);
+    expect(edit.fullPlan(p.a.ctx.key)).toBeNull();
+  });
+
+test("a part that could not be read is read anew on Try again, not given the kept failure", async () => {
+  const b = art.spacedockPlanEntry(project("Beta"), rows(5), null, "open");
+  let ok = false;
+  mock.setExecHandler(async () =>
+    ok
+      ? {
+          code: 0,
+          stdout: JSON.stringify([{ id: "P1", level: "epic", title: "Pier" }]),
+          stderr: "",
+        }
+      : { code: 1, stdout: "", stderr: "the disk is away" },
+  );
+  await art.openPart(b, null);
+  expect(A().parts.err).toContain("the disk is away");
+  ok = true;
+  await art.openPart(b, null);
+  expect(A().parts.items?.length).toBe(1);
+});
+
+test("an item the answer does not have is said too, not read for ever", async () => {
+  const p = opened("tree", rows(20), "P1.T3"); // the stand-in answers with other items
+  p.draw();
+  await sleep(20);
+  expect(p.said()).toContain("The details could not be read");
+});
+
+test("Start work and an edit show at once in a plan whose rows are all held, with no read of its file", async () => {
+  let done = () => {};
+  const held = new Promise<void>((r) => {
+    done = r;
+  });
+  mock.setExecHandler(async (_c: string, args: string[]) => {
+    asked.push((args ?? []).join(" "));
+    await held; // the program has not answered yet
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  const p = opened("tree", rows(20, "words"), "P1.T3");
+  expect(p.part("start")).not.toBeNull();
+  await p.press("start");
+  expect(asked.some((x) => x.includes("task authorize P1.T3"))).toBe(true);
+  expect(p.part("start")).toBeNull();
+  expect(words(p.part("auth"))).toContain("Starting");
+  const item = { id: "P1.T3", title: "Lamp 3", desc: "words" };
+  const saved = edit.saveFields(
+    p.a.ctx,
+    item,
+    { title: "Lantern" },
+    () => held,
+  );
+  expect(p.said()).toContain("Lantern");
+  done();
+  await saved.catch(() => {});
+  await sleep(20);
+  expect(words(p.part("auth"))).toContain("Starting");
+  expect(edit.fullPlan(p.a.ctx.key)).toBeNull();
+  // What the store sends next stands: the agent has it.
+  const next = rows(20, "words").map((x) =>
+    x.id === "P1.T3"
+      ? { ...x, status: "doing", authorized: { at: new Date().toISOString() } }
+      : x,
+  );
+  const b = art.spacedockPlanEntry(project("Alpha"), next);
+  Object.assign(A(), { list: [b], sel: b.key });
+  expect(words(p.part("auth"))).toContain("Working");
+});
+
+test("an authorized Task that waits is drawn again in time, so Starting does not stand for good", async () => {
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const items = rows(20, "words").map((x) =>
+    x.id === "P1.T3" ? { ...x, authorized: { at } } : x,
+  );
+  const p = opened("tree", items, "P1.T3");
+  const after: number[] = [];
+  const timed = { ...cx, timer: { after: (ms: number) => after.push(ms) } };
+  art.artifactsView(ws, t, timed);
+  await sleep(20);
+  expect(after).toContain(10000);
+  expect(planReads()).toEqual([]);
+  expect(edit.fullPlan(p.a.ctx.key)).toBeNull();
+});
+
 test("the same plan is read whole, as before, when no other large one is held", async () => {
   const b = art.spacedockPlanEntry(
     project("Beta", { "task:done": 2000 }),
