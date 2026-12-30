@@ -19,7 +19,7 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { parseToml } from "./toml.ts";
 
 export const DIRECTOR_SET_USAGE = [
-  "Usage: fleetctl director set cap <class|class.model> <n>",
+  "Usage: fleetctl director set cap <class|class.model> <n>      (<class.model> none takes a model's cap away)",
   "       fleetctl director set machine <name> [--min-cloud <n>] [--max-cloud <n>] [--min-local <n>] [--max-local <n>] [--min-free-gb <n>] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]",
   "       fleetctl director set order <name,name,...>",
   "       fleetctl director set primary <name>",
@@ -57,7 +57,7 @@ function parseEdit(args: string[]): DirectorEdit {
     return {
       kind: "cap",
       target: r[0] as string,
-      value: whole(r[1], "the cap"),
+      value: r[1] === "none" ? null : whole(r[1], "the cap"),
     };
   }
   if (what === "primary") {
@@ -143,7 +143,8 @@ function resolveFile(file: string | undefined, home: string): string {
 }
 
 function describeEdit(e: DirectorEdit): string {
-  if (e.kind === "cap") return `${e.target} cap is ${e.value}`;
+  if (e.kind === "cap")
+    return `${e.target} ${e.value === null ? "has no cap" : `cap is ${e.value}`}`;
   if (e.kind === "primary") return `primary machine is ${e.name}`;
   if (e.kind === "wait")
     return `a Task may wait ${e.minutes} minute${e.minutes === 1 ? "" : "s"} for a machine before the Orchestrator is asked`;
