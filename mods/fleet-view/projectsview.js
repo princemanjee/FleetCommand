@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
-import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, liveDown } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
@@ -504,12 +504,14 @@ const more = (t, n) => wrapText(t, `and ${n} more: open the project to see them`
 
 // The machines holding a copy: each real machine on its own line with its state (offline, its reports read or not);
 // the test containers on one line, an offline one named.
-function machineLines(t, id, r) {
+export function machineLines(t, id, r) {
   const rows = Array.isArray(r.machines) ? r.machines.filter((m) => m?.machine) : [];
   const real = rows.filter((m) => !m.hosted);
   const boxes = rows.filter((m) => m.hosted);
-  const word = (m) => (m.reach ? REACH_WORDS[m.reach] ?? m.reach : "");
-  const color = (m) => (m.reach === "offline" ? BAD : m.reach === "failed" ? WARN : m.reach === "in" ? OK : t.dim);
+  // With the store away a machine that is not heard from is not known, not offline (task P30.SS2.SH3.T5).
+  const away = (m) => m.reach === "offline" && liveDown();
+  const word = (m) => (away(m) ? "not known while the live store is away" : m.reach ? REACH_WORDS[m.reach] ?? m.reach : "");
+  const color = (m) => (away(m) ? t.dim : m.reach === "offline" ? BAD : m.reach === "failed" ? WARN : m.reach === "in" ? OK : t.dim);
   const lines = real.map((m, i) => h_flex().id(`${id}-m-${i}`).gap(T.sp.md).items_center()
     .child(div().flex_none().size(T.dot).rounded_full().bg(color(m)))
     .child(div().flex_none().text_size(T.text.xs).font_medium().child(m.machine))
