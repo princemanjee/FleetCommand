@@ -906,6 +906,7 @@ export function textsInPicture(
   const leads = lines.map((l) => {
     const lead = plain((l.text.split(/…|\.{2,}/)[0] as string).trim());
     return {
+      at: l,
       dots: /…|\.{2,}/.test(l.text) || cutId(l.text),
       lead,
       are: drawn.filter((q) => fewApart(lead, q)),
@@ -917,10 +918,29 @@ export function textsInPicture(
     gone
       .filter((q) => plain(q).endsWith(` ${plain(w)}`))
       .sort((a, b) => b.length - a.length)[0] ?? w;
+  // The reader boxed a whole row in two: a box that goes on from this one, on its row, ends another text that begins
+  // as this one does. The row is that text, read whole, and no cut start of one that is not in the picture.
+  const goesOn = (l: (typeof lines)[number], lead: string, p: string) => {
+    const begun = drawn.filter(
+      (q) => q !== p && like(q).startsWith(like(lead)),
+    );
+    return (
+      begun.length > 0 &&
+      boxed.some((m) => {
+        const end = l.x + l.w;
+        if (m.x <= l.x || m.x > end + 2 * l.h || m.x + m.w <= end) return false;
+        if (Math.min(l.y + l.h, m.y + m.h) - Math.max(l.y, m.y) <= 0)
+          return false;
+        const rest = like(m.p.replace(/^[^a-z0-9]+/i, ""));
+        return rest.length >= 5 && begun.some((q) => like(q).endsWith(rest));
+      })
+    );
+  };
   const cutAsRead = gone.filter((w) => {
     const p = plain(w);
-    return leads.some(({ dots, lead, are }) => {
+    return leads.some(({ at, dots, lead, are }) => {
       if (!dots && are.some((q) => q !== p)) return false;
+      if (!dots && goesOn(at, lead, p)) return false;
       for (let k = Math.min(lead.length, p.length - 1); k >= 5; k--) {
         if (!like(lead).endsWith(like(p.slice(0, k)))) continue;
         // The line is the beginning of another text, and only its last word is this one's first.
@@ -1075,6 +1095,8 @@ export function secondLook(
   read?: Read,
 ): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
   const once: string[] = [];
+  // A text this short is a name or a number ("P1.2.1"), which the reader now and then ends in dots.
+  const SHORT_NAME = 12;
   // The reader also stops half way along a row it could read at another size. A text that is really cut can never be
   // read whole at its own place, so the text itself, every letter of it, read there at any size beats a size that reads
   // it cut. A whole copy elsewhere, or another text that begins the same, shows nothing.
@@ -1129,12 +1151,28 @@ export function secondLook(
     once.push(`"${short(w)}" was read as cut off`);
     return false;
   };
+  // A short name ("P1.2.1" on the chat's strip, task P30.SS2.SH1.T14) that one reading of a size took for cut while
+  // an enlarged one reads it whole as often as the page draws it: none of those drawn is cut.
+  const readWholeEachTime = (w: string): boolean => {
+    const p = plain(w);
+    const drawn = Math.max(1, words.filter((x) => x === w).length);
+    return (
+      w.length <= SHORT_NAME &&
+      again.some(
+        (r) => r.lines.filter((l) => plain(l.text) === p).length >= drawn,
+      )
+    );
+  };
   return {
     cut: first.cut.filter(stillCut),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];
       const w = words.find((x) => short(x) === of);
+      if (w !== undefined && readWholeEachTime(w)) {
+        once.push(`"${short(w)}" was read as cut off`);
+        return false;
+      }
       return w === undefined || cutOnce(w);
     }),
     once,
