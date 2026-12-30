@@ -593,6 +593,32 @@ describe("a machine's Services, before the list is read", () => {
   });
 });
 
+describe("Topology, when the live store cannot be reached", () => {
+  it("does not say there are no fleets", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/topologyview.js");
+    const S = (globalThis as Any).__fvTopology;
+    const was = { ...S };
+    Object.assign(S, {
+      at: Date.now(),
+      loading: 0,
+      fleets: [],
+      error: null,
+      down: true,
+    });
+    try {
+      const said = draw(() => view.topologyView({}, t, { spawn() {} }))
+        .map(([s]) => s)
+        .join(" | ");
+      expect(said).not.toContain("No fleets");
+      expect(said).not.toContain("0 agents working");
+      expect(said).toContain("is not known");
+    } finally {
+      Object.assign(S, was);
+    }
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
