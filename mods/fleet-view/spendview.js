@@ -275,7 +275,8 @@ function bars(t, groups) {
 }
 
 function shieldCard(t, ships) {
-  return card(t, "mp-sp-shields").child(cardHeader(t, "Shields", null, "Hosted spend against each Ship's limit"))
+  return card(t, "mp-sp-shields").child(cardHeader(t, "Shields"))
+    .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child("Hosted spend against each Ship's limit"))
     .child(ships.length === 0 ? empty(t, "No Ship has launched yet.")
       : v_flex().gap(T.sp.md).px(T.pad.card).pb(T.pad.card).children(ships.map((s, i) => {
         const pct = shieldPct(s);
@@ -322,7 +323,9 @@ function tokensCard(t, panel) {
         .child(div().flex_none().w(72).text_right().text_size(T.text.xs).text_color(t.muted).child(r.omni_cost_usd == null ? "not routed" : usd(r.omni_cost_usd))))
       .when(Boolean(flag), (e) => e.child(div().id(`mp-sp-tk-flag-${r.task}`).pl(16).text_size(T.text.xs).text_color(WARN).child(`⚠ ${flag}`)));
   };
-  return card(t, "mp-sp-tokens").child(cardHeader(t, "Tokens by Task", null, `Each program's own usage, today, beside OmniRoute dollars · flag above ${panel?.token_drift_percent ?? 10}%`))
+  // The line under the heading wraps: cut to one line, the percent was lost (task P30.SS2.SH1.T14).
+  return card(t, "mp-sp-tokens").child(cardHeader(t, "Tokens by Task"))
+    .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`Each program's own usage, today, beside OmniRoute dollars · flag above ${panel?.token_drift_percent ?? 10}%`))
     .child(rows.length === 0 ? empty(t, "No token records today.")
       : v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(rows.map(row)));
 }
@@ -520,7 +523,8 @@ export function mergeHistories(got) {
     // Task P10.SS1.SH1.T93: each machine named as every machine names it ("this machine" read differently on each).
     sources: [...list].sort((a, b) => fleetOrder(a.fleet, b.fleet)).flatMap((g) => (g.json.sources ?? []).map((s) => (many ? { ...s, label: `${s.label} (${fleetLabel(g.fleet)})` } : s))),
     palace_read_at: list.map((g) => g.json.palace_read_at).filter(Boolean).sort()[0] ?? null,
-    notes: list.map((g) => g.json.palace_note).filter(Boolean),
+    // One note that several machines give is said once, with their names (task P30.SS2.SH1.T14: it stood twice in a row).
+    notes: [...new Set(list.map((g) => g.json.palace_note).filter(Boolean))].map((note) => (many ? `${note} (${list.filter((g) => g.json.palace_note === note).map((g) => fleetLabel(g.fleet)).join(", ")})` : note)),
   };
 }
 function refreshHistory(cx, H) {
@@ -581,8 +585,9 @@ export function spendSince(h = H, st = S) {
   if (h.err) return { label: "Since the first record", value: "—", sub: missing.length ? `no history reported yet by ${missing.map((f) => machineShort(f)).join(", ")}` : "history not read", tone: "dim" };
   return { label: "Since the first record", value: "…", sub: "reading history", tone: "wait" };
 }
-// "SEP 2023": the start of the long-range total in the status line.
-const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 3 ? `${s[1].toUpperCase()} ${s[2]}` : ""; };
+// "23 DEC 2026": the start of the long-range total in the status line, with the day as the "Since" tile says it
+// (task P30.SS2.SH1.T14).
+const sinceShort = (d) => fmtDay(d).toUpperCase();
 // One line for a narrow bar (the LCARS frame's status line, seen from every space, the First Mate's HQ included).
 // The whole fleet's money, whatever the selector says (bug B19).
 export function moneyLine(st = wholeSpend(), h = wholeHistory()) {
@@ -604,12 +609,14 @@ export function moneyStrip(t, id, cx, { whole = true, later = false } = {}) {
   }
   const st = whole ? wholeSpend() : S, h = whole ? wholeHistory() : H;
   const since = spendSince(h, st);
-  const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(0).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
+  // A tile is never narrower than an amount needs: in a narrow window the four go to two rows. Squeezed to a
+  // quarter of the width each, "$2.00" broke after "$2.0" (task P30.SS2.SH1.T14).
+  const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(200).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
     .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_semibold()
       .text_color(x.tone === "bad" ? BAD : x.tone === "ok" ? t.foreground : t.dim).child(x.value))
     .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(x.sub));
-  return h_flex().id(id).w_full().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
+  return h_flex().id(id).w_full().flex_wrap().items_stretch().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
     .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open the Spend page")
     .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); })
     .child(cell(`${id}-today`, "Spent today", spendTile(st)))
