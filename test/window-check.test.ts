@@ -24,6 +24,7 @@ import {
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
+  appHomeIn,
   type Capture,
   gatherLooks,
   inLook,
@@ -36,6 +37,7 @@ import {
   type PageResult,
   type PageSpec,
   type Part,
+  refusedReads,
   renderReport,
   rowVerdict,
   SIDE_LIST,
@@ -1488,6 +1490,27 @@ describe("a page that says it has not read yet", () => {
       (p) => p.id === "project-activity",
     );
     expect(page?.waits).toBe("–");
+  });
+});
+
+describe("the window's reads", () => {
+  test("the check's window has its app's home where a real install has it, under its home folder", () => {
+    expect(appHomeIn(join("t", "home"))).toBe(
+      join("t", "home", ".config", "herdr-app"),
+    );
+  });
+
+  test("a read the app refused is found in the window's error files and said once each", () => {
+    const refused =
+      "Error: /x/mods/fleet-view/.gen/activity-resp.txt is outside every granted read root";
+    expect(
+      refusedReads([
+        `2026-12-29T22:00:00Z\n${refused}\n    at poll (activity.js:514)`,
+        refused,
+        "2026-12-29T22:00:00Z\nTypeError: x is not a function",
+      ]),
+    ).toEqual([`a read was refused in the window: ${refused}`]);
+    expect(refusedReads([])).toEqual([]);
   });
 });
 

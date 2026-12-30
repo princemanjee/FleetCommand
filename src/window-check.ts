@@ -17,6 +17,7 @@
 // After the review the rule is turned round: a row is green only when everything on it was proven. What is wrong is red;
 // what could not be proven is NOT PROVEN (src/window-check-proof.ts holds those proofs).
 // Standard library only.
+import { join } from "node:path";
 import type { ButtonsRow, Control } from "./window-check-buttons.ts";
 import { pageLine, sentenceOf } from "./window-check-list.ts";
 import {
@@ -219,6 +220,23 @@ export const verdictOf = (findings: Finding[]): Verdict =>
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
+/**
+ * The app's home for a made-up home folder: where a real install has it. Anywhere else the app refused the mod its own
+ * folder's files, so the session logs counted as not read (task P30.SS2.SH1.T14).
+ */
+export const appHomeIn = (home: string): string =>
+  join(home, ".config", "herdr-app");
+/** A finding for each read the app refused, out of the texts of the window's error files. */
+export const refusedReads = (texts: string[]): string[] => [
+  ...new Set(
+    texts.flatMap((t) =>
+      t
+        .split("\n")
+        .filter((l) => /outside every granted read root/.test(l))
+        .map((l) => `a read was refused in the window: ${l.trim()}`),
+    ),
+  ),
+];
 /** How long a page's own read is waited for (PageSpec.waits) before the page is judged as it is, in seconds. */
 export const READ_LIMIT = 30;
 /** Whether a page still draws its word for "not read yet" (task P30.SS2.SH1.T14). */

@@ -63,6 +63,7 @@ import { statsSampler } from "../src/stats.ts";
 import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { getVersion } from "../src/version.ts";
 import {
+  appHomeIn,
   type Capture,
   countRows,
   gatherLooks,
@@ -81,6 +82,7 @@ import {
   partName,
   READ_LIMIT,
   type Read,
+  refusedReads,
   renderReport,
   rowVerdict,
   SECONDS,
@@ -503,7 +505,7 @@ export async function runWindowCheck(
     USERPROFILE: home,
     FLEET_HOME: fleetHome,
     HC_SESSION: `wc${process.pid.toString(36)}${Date.now().toString(36)}`,
-    HERDR_APP_HOME: join(tree, "herdr"),
+    HERDR_APP_HOME: appHomeIn(home),
     HERDR_APP_PATH: app,
     FLEETCTL_NO_ICON: "1",
     FLEETCTL_NO_ROSTER_SYNC: "1",
@@ -3085,6 +3087,17 @@ local_allowed = false
       }
     }
 
+    // A read the app refused is a fault of the run, not a dash on a page.
+    const gen = join(appHome, "mods", "fleet-view", ".gen");
+    runFaults.push(
+      ...refusedReads(
+        existsSync(gen)
+          ? readdirSync(gen)
+              .filter((f) => f.endsWith("-error.txt"))
+              .map((f) => readFileSync(join(gen, f), "utf8"))
+          : [],
+      ).map((said) => cleaned(said, tree, never)),
+    );
     await end();
     note("closed: the window, the store and both cores");
     // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
