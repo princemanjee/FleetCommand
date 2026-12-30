@@ -97,6 +97,11 @@ fc("commission", ".");
   writeFileSync(join(home, "fleet.name"), `${B}\n`);
 }
 fc("plan", "init");
+// Asked before the window opens: a new window's first read of the messages takes a while.
+const WHO = ["first-mate", "orchestrator"];
+const question = (who: string) =>
+  `Do you approve the made-up landing of the ${who}?`;
+for (const who of WHO) fc("say", "admiral", question(who), "--from", who);
 
 const core = startCore(hc, home);
 const away = startCore(hc, join(tree, "home-two"));
@@ -201,7 +206,7 @@ let pressed = 0;
 async function press(name: string) {
   const file = join(appHome, "mods/fleet-view/.gen/window-press.json");
   let said = "no answer";
-  for (const end = Date.now() + 15_000; Date.now() < end; ) {
+  for (const end = Date.now() + 40_000; Date.now() < end; ) {
     const tag = `t17-${++pressed}`;
     doIt(
       `fleet-view.words:press:${JSON.stringify({ part: "chat", name, tag })}`,
@@ -319,16 +324,11 @@ try {
   await frames(3000);
   shot("1-line-of-before");
 
-  // `row`: the question's place in the chat, which its Approve has in its name: the line of before is 0, the First Mate's
-  // question 1, the answer to it 2 and the Orchestrator's question 3.
-  for (const [who, row] of [
-    ["first-mate", 1],
-    ["orchestrator", 3],
-  ] as const) {
+  // A question's place in the chat is in the name of its Approve: the line of before is 0, the two questions 1 and 2.
+  for (const [i, who] of WHO.entries()) {
     note(`---- 1. Approve for the ${who}, who runs on machine A`);
-    const words = `Do you approve the made-up landing of the ${who}?`;
-    fc("say", "admiral", words, "--from", who);
-    await press(`mp-c-qa-${row}`);
+    const words = question(who);
+    await press(`mp-c-qa-${i + 1}`);
     await until(
       () => reads(who).includes("Approved"),
       `the line arrived at the ${who} on machine A`,
