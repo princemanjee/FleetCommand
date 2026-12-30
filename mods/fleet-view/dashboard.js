@@ -1030,24 +1030,25 @@ export function boardOrder(sets) {
   if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
   return by;
 }
+/** A Task on the board: its title is read whole, the card grows with its lines (task P30.SS2.SH1.T11). */
+export function boardCard(t, { x, p }) {
+  const live = x.agent ? liveAgent(p, x.agent) : null;
+  const [, pc] = PRIO[x.priority] ?? PRIO.normal;
+  return v_flex().id(`mp-dk-b-${p.slug}-${x.id}`).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).gap(T.sp.xs).rounded(T.r.ctrl).bg(t.background).border_1().border_color(t.border)
+    .cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { openTask(p.slug, x.id)(); cx.notify(); })
+    .tooltip(`#${x.id} ${x.title}${x.agent ? ` · ${x.agent}` : ""} · ${spacedockLabel(p)}`)
+    .child(txt(T.text.sm, t.foreground).whitespace_normal().child(x.title))
+    .child(h_flex().gap(T.sp.sm).items_center()
+      .child(tile(spacedockLabel(p), { kind: "project", size: 12, color: p.color }))
+      .child(txt(T.text.xs, t.dim).flex_none().child(`#${x.ref ?? x.id}`))
+      .when(x.priority === "urgent" || x.priority === "high", (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(pc)))
+      .when(x.status === "doing" && x.progress, (e) => e.child(txt(T.text.xs, t.muted).flex_none().child(`${x.progress}%`)))
+      .child(div().flex_1())
+      .child(agentAvatar(t, x.agent ?? "?", live, 14)));
+}
 function boardPanel(t, cw) {
   const least = plansPartNow() ? "+" : ""; // as the tiles
   const by = boardOrder(taskSets(S.projects));
-  const card = ({ x, p }) => {
-    const live = x.agent ? liveAgent(p, x.agent) : null;
-    const [, pc] = PRIO[x.priority] ?? PRIO.normal;
-    return v_flex().id(`mp-dk-b-${p.slug}-${x.id}`).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).gap(T.sp.xs).rounded(T.r.ctrl).bg(t.background).border_1().border_color(t.border)
-      .cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { openTask(p.slug, x.id)(); cx.notify(); })
-      .tooltip(`#${x.id} ${x.title}${x.agent ? ` · ${x.agent}` : ""} · ${spacedockLabel(p)}`)
-      .child(txt(T.text.sm, t.foreground).truncate().child(x.title))
-      .child(h_flex().gap(T.sp.sm).items_center()
-        .child(tile(spacedockLabel(p), { kind: "project", size: 12, color: p.color }))
-        .child(txt(T.text.xs, t.dim).flex_none().child(`#${x.ref ?? x.id}`))
-        .when(x.priority === "urgent" || x.priority === "high", (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(pc)))
-        .when(x.status === "doing" && x.progress, (e) => e.child(txt(T.text.xs, t.muted).flex_none().child(`${x.progress}%`)))
-        .child(div().flex_1())
-        .child(agentAvatar(t, x.agent ?? "?", live, 14)));
-  };
   const cols = BOARD.map(([s, lab]) => {
     const items = by[s];
     const rest = items.slice(4);
@@ -1058,7 +1059,7 @@ function boardPanel(t, cw) {
         .child(txt(T.text.xs, t.muted).font_medium().child(lab))
         .child(txt(T.text.xs, t.dim).child(`${items.length}${least}`)))
       .when(!items.length, (e) => e.child(txt(T.text.xs, t.dim).h(T.h.rowDense).child("none")))
-      .children(items.slice(0, 4).map(card))
+      .children(items.slice(0, 4).map((c) => boardCard(t, c)))
       .when(rest.length > 0, (e) => e.child(link(t, `mp-dk-bm-${s}`, `+${rest.length} more`, () => { selectProject(top[0], "tasks"); showCenter("mp-view"); })));
   });
   const total = BOARD.reduce((n, [s]) => n + by[s].length, 0);
