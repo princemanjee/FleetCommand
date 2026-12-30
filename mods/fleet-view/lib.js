@@ -4230,7 +4230,12 @@ export async function loadEvents(slug, { brief = false } = {}) {
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd, { events: true });
-  return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
+  if (Array.isArray(S?.events)) return kept(mapLedgerEvents(S.events));
+  // Task P30.SS2.SH2.T8 (supervisor, message 13): with the live store joined its snapshot is the live copy's, which carries no
+  // records, so this is no failed read: its lines come from the live copy, and one not in it yet is being read. The note
+  // "could not be read just now" stood over the First Mate's lines after a change of project, both machines online.
+  if (liveUsable()) return chatHere(sd.name) ? kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd))) : failed("reading");
+  return failed();
 }
 // Why a spacedock's messages could not be read last time, by slug: "reading" (not here yet), "down" (the store cannot be
 // reached and this machine never read them) or "failed".

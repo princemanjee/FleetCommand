@@ -347,3 +347,38 @@ describe("T8: a local ledger is not read again and again", () => {
     expect(reads()).toBe(0);
   });
 });
+
+// Supervisor, message 13: in the real window, 5 s after a change of project, the First Mate chat said over all its lines that
+// FleetCommand's messages on two other machines "could not be read just now", both online. With the live store joined such a
+// copy's lines come from the live copy; one that is not in it yet is being read, not failed.
+describe("T8: another machine's copy not in the live copy yet", () => {
+  it("is said to be reading, never 'could not be read', and the chat has no note over its lines", async () => {
+    const lib: Any = await import(
+      pathToFileURL(
+        joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "lib.js"),
+      ).href
+    );
+    const slug = "macstudio:FleetCommand";
+    lib.cacheSpacedocks([
+      {
+        slug,
+        name: "FleetCommand",
+        fleet: "macstudio",
+        path: "/Users/x/FleetCommand",
+      },
+    ]);
+    lib.setLiveWho({ here: "pc64" });
+    lib.setLiveState({ phase: "live" });
+    lib.liveValues().set("fleet", "pc64._.machine", { reachable: true });
+    try {
+      await lib.loadEvents(slug);
+      expect(String(lib.chatUnread(slug))).not.toContain("could not be read");
+      expect(lib.chatNote([slug], true)).toBeNull();
+    } finally {
+      lib.liveValues().set("fleet", "pc64._.machine", undefined);
+      lib.setLiveState({ phase: null });
+      lib.setLiveWho({ here: null });
+      lib.clearSpacedockCache();
+    }
+  });
+});
