@@ -46,6 +46,9 @@ function pathsTo(
   return [...here, ...kidsOf(el).flatMap((k) => pathsTo(k, pred, next))];
 }
 
+const textsOf = (el: unknown): string[] =>
+  typeof el === "string" ? [el] : kidsOf(el).flatMap(textsOf);
+
 function isBox(el: unknown, tag: "input" | "textarea"): boolean {
   return opsOf(el).some(([o]) => o === tag);
 }
@@ -75,6 +78,7 @@ function stopsLeftPress(chain: unknown[] | undefined): boolean {
 
 class FakeField {
   text: string;
+  listeners: Record<string, ((e: unknown, c: unknown) => void)[]> = {};
   constructor(o: { value?: string } = {}) {
     this.text = o?.value ?? "";
   }
@@ -87,7 +91,15 @@ class FakeField {
   set_soft_wrap() {}
   set_auto_grow() {}
   focus() {}
-  on() {}
+  on(event: string, fn: (e: unknown, c: unknown) => void) {
+    const list = this.listeners[event] ?? [];
+    list.push(fn);
+    this.listeners[event] = list;
+  }
+  type(v: string, c: unknown) {
+    this.text = v;
+    for (const fn of this.listeners.change ?? []) fn({}, c);
+  }
 }
 
 const theme = {
@@ -380,5 +392,32 @@ describe("every middle-pane text box keeps the keyboard on left press", () => {
     // Check via source if state key isn't global; we'll verify directly against worktreeDiff when populated.
     const tree = reviewMod.worktreeDiff({ width: 1200 }, theme, p, x);
     expect(tree).toBeDefined();
+  });
+
+  it("builderview.js Describe the job clears 'Type the job first.' as soon as text is typed", async () => {
+    const S = (globalThis as Mod).__fvBuilder;
+    S.kits = [];
+    S.kitBusy = false;
+    S.way = "describe";
+    S.drafting = false;
+    S.draftErr = "";
+    S.drafted = null;
+    S.inputs = {};
+    await bldMod.loadBuilder();
+    const draw = () =>
+      bldMod.builderView(theme, null, cx, {
+        onBack: () => {},
+        rows: [],
+        width: 1200,
+      });
+    expect(textsOf(draw())).toContain("Type the job first.");
+    let notified = 0;
+    S.inputs.job.type("review pull requests", {
+      notify: () => {
+        notified += 1;
+      },
+    });
+    expect(notified).toBe(1);
+    expect(textsOf(draw())).not.toContain("Type the job first.");
   });
 });
