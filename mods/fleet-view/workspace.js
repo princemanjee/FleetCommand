@@ -562,7 +562,11 @@ export class Workspace {
   // A row of a keyboard list: { key, open, ref?, col? } (col: board column). Marks the selected one.
   // `move(way, cx)`: Shift+Up, Shift+Down and Shift+Home put the row elsewhere; `down`: what else a press on it does (P30.SS1.SH1.T62).
   navMark(el, item, card = false) {
-    (K(this).nav ??= []).push(item);
+    this.navPush(item);
+    return this.navShow(el, item, card);
+  }
+  // The same for a row in a view of its own (planeditview.js rowBlocks): the page's own draw has told the keyboard of it.
+  navShow(el, item, card = false) {
     K(this).navSel ??= {};
     // The theme is asked of the host each time, ten times the cost of a builder's call: only for the one row that shows it
     // (task P30.SS1.SH1.T101).

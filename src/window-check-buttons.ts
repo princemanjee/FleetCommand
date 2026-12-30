@@ -1797,8 +1797,25 @@ const FRAME: ButtonRule[] = [
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-collapse")] },
   ),
-  // An agent that ended has no icon on the strip (mods/fleet-view/chat.js stripAgents, task P30.SS1.SH1.T63: agents that
-  // do not run have none, except the one whose box is on show): no rule looks for it.
+  // An agent that ended has an icon on the strip only while its box is on show (mods/fleet-view/chat.js stripAgents,
+  // task P30.SS1.SH1.T63). The strip names it after its Task in capitals; its lines stand before those of the agents at
+  // work, whose names begin the same way.
+  frame(
+    "chat",
+    // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
+    "mp-cr-*P1.SS1.SH1.T1",
+    "An agent that ended, on the strip",
+    "The chat opens with its lines.",
+    { changes: "chat" },
+    { first: [at("chat", "mp-chat-collapse")] },
+  ),
+  frame(
+    "chat",
+    "mp-cs-*P1.SS1.SH1.T1",
+    "The conversation of an agent that ended",
+    "Its lines.",
+    { at: "chat", changes: "chat" },
+  ),
   frame(
     "chat",
     "mp-cr-cmd-*",

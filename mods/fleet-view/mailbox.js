@@ -675,7 +675,7 @@ export function mailboxView(ws, t, cx) {
   const needsAll = orNone(needsN + decN), openAll = orNone(openN + decN);
   const withDecisions = (S.filter === "needs" || S.filter === "open") && decN > 0;
   const unread = S.failed ? `The mailbox could not be read, so what waits for you is not known. ${S.okAt ? `The last good read is ${asOfText(S.okAt)}.` : "No read has worked since this window opened."} The page tries again by itself.`
-    : S.filter === "needs" && needsAll === "–" ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
+    : (S.filter === "needs" && needsAll === "–") || (S.filter === "open" && openAll === "–") ? "Nothing in the Mailbox waits for you. The decisions are not read yet." : "";
   const match = (x) => at.get(x)[["needs", "open", "snoozed"].includes(S.filter) ? S.filter : "done"];
   // A page of rows at a time, in the order of the groups (task P30.SS2.SH2.T1): 1000 rows in one draw were cut off by Herdr, and
   // of the done ones only the first 150 could be reached. A group's number stays that of all its items.

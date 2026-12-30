@@ -277,7 +277,7 @@ function bars(t, groups) {
 function shieldCard(t, ships) {
   return card(t, "mp-sp-shields").child(cardHeader(t, "Shields"))
     .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child("Hosted spend against each Ship's limit"))
-    .child(ships.length === 0 ? empty(t, "No Ship has launched yet.")
+    .child(ships.length === 0 ? empty(t, S.err ? "Whether a Ship has launched is not known: not every spend read worked." : "No Ship has launched yet.")
       : v_flex().gap(T.sp.md).px(T.pad.card).pb(T.pad.card).children(ships.map((s, i) => {
         const pct = shieldPct(s);
         return h_flex().id(`mp-sp-s${i}`).gap(T.sp.md).items_center()
@@ -326,7 +326,7 @@ function tokensCard(t, panel) {
   // The line under the heading wraps: cut to one line, the percent was lost (task P30.SS2.SH1.T14).
   return card(t, "mp-sp-tokens").child(cardHeader(t, "Tokens by Task"))
     .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`Each program's own usage, today, beside OmniRoute dollars · flag above ${panel?.token_drift_percent ?? 10}%`))
-    .child(rows.length === 0 ? empty(t, "No token records today.")
+    .child(rows.length === 0 ? empty(t, S.err ? "Whether there are token records today is not known: not every spend read worked." : "No token records today.")
       : v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(rows.map(row)));
 }
 
@@ -445,11 +445,13 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
-export const spendTile = (st = S) => known(st, unfinished(st, tileOf(st)));
+/** A tile of spend that was not all read says no nought (the rule of mailbox.js). */
+const sure = (st, tile) => (st.err && tile.value === "$0" ? { ...tile, value: "—" } : tile);
+export const spendTile = (st = S) => sure(st, known(st, unfinished(st, tileOf(st))));
 // The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
 const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
-export const spendWeek = (st = S) => known(st, weekOf(st));
-export const spendMonth = (st = S) => known(st, monthOf(st));
+export const spendWeek = (st = S) => sure(st, known(st, weekOf(st)));
+export const spendMonth = (st = S) => sure(st, known(st, monthOf(st)));
 function tileOf(st) {
   const p = st.panel, L = st.logs;
   if (p) {
@@ -464,7 +466,7 @@ function tileOf(st) {
   }
   if (st.err && L) {
     const text = logSpendText(L);
-    return { value: text.startsWith("~") ? text : "—", sub: (text.startsWith("~") ? "estimate from session logs" : text) + unreadNote(st.unread), tone: "dim" };
+    return { value: text.startsWith("~") ? text : "—", sub: (text.startsWith("~") ? "estimate from session logs" : spendErrorTitle(st.err)) + unreadNote(st.unread), tone: "dim" };
   }
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
   return { value: "…", sub: "reading spend", tone: "wait" };
@@ -482,7 +484,7 @@ function weekOf(st) {
   }
   if (W && (st.err || p)) {
     const text = logSpendText(W);
-    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, last 7 days" : "No usage in the logs this week", tone: "dim" };
+    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, last 7 days" : st.err ? spendErrorTitle(st.err) : "No usage in the logs this week", tone: "dim" };
   }
   if (p) return { value: "—", sub: "this week not read: that fleet's fleetctl has no week total yet", tone: "dim" };
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
@@ -500,7 +502,7 @@ function monthOf(st) {
   }
   if (M && (st.err || p)) {
     const text = logSpendText(M);
-    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, this month" : "No usage in the logs this month", tone: "dim" };
+    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, this month" : st.err ? spendErrorTitle(st.err) : "No usage in the logs this month", tone: "dim" };
   }
   if (p) return { value: "—", sub: "this month not read: that fleet's fleetctl has no month total yet", tone: "dim" };
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
@@ -676,10 +678,11 @@ export function spendView(ws, t, cx) {
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))
-          : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(spendTotalText(p)))
-        .child(div().text_size(T.text.sm).text_color(t.dim).child(requestsLine(p.total)))))
+          : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(S.err ? "—" : spendTotalText(p)))
+        // No nought, and no "none", of spend that was not all read (the rule of mailbox.js).
+        .child(div().text_size(T.text.sm).text_color(t.dim).child(S.err && !p.total.requests ? "What was spent today is not known" : requestsLine(p.total)))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
-      .child(groups.length ? bars(t, groups) : empty(t, S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
+      .child(groups.length ? bars(t, groups) : empty(t, S.err ? "What was spent today is not known: not every spend read worked." : S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
       .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))

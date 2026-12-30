@@ -75,7 +75,8 @@ export function sandboxCard(t) {
       .child(h_flex().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
         .child(opt("mp-set-sandbox-off", "Off", !on, () => pick(false)))
         .child(opt("mp-set-sandbox-on", "On", on, () => pick(true), canOn || on))))
-      .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(SANDBOX_NOTE))
+      // Muted, not dim: at this size in dark mode the end of the line was hard to read (the window check's reader lost it).
+      .child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(SANDBOX_NOTE))
       .when(Boolean(st?.reason), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(st.reason)))
       .when(Boolean(st?.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`Could not read the setting: ${st.error}`))));
 }

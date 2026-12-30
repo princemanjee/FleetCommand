@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady, crewNow, hereFleetName } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady, crewNow, hereKeysNow } from "./lib.js";
 import { machKey } from "./crew.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
@@ -75,7 +75,9 @@ const runNow = () => {
 function runningOn(m, name) {
   if (demo()) return null;
   const crew = crewNow();
-  const here = [hereFleetName(), globalThis.__fvHere?.m?.name, globalThis.__fvHere?.m?.host].filter(Boolean);
+  // Every name this machine goes by, as the crew itself takes them: without the live store's name a window that had not
+  // read its own machine said "0 running now" (task P30.SS2.SH1.T14).
+  const here = hereKeysNow();
   const keys = new Set([name, m.name, m.core].filter(Boolean).map((n) => machKey(n, here)));
   if (crew.away.some((a) => keys.has(machKey(a.machine, here)))) return null;
   // Nothing found before the spacedocks are read is not "none runs".
@@ -266,7 +268,7 @@ export function limitsView(ws, t, cx) {
   };
   const caps = card(t, "mp-lim-caps").child(cardHeader(t, "Fleet caps", null, `Agents at once, all machines together${S.planErr ? ` · counts not read: ${S.planErr}` : ""}`))
     .child(v_flex().px(T.pad.card).pb(T.pad.card)
-      .when(rows.length === 0, (e) => e.child(empty(t, "The charter sets no caps.")))
+      .when(rows.length === 0, (e) => e.child(empty(t, S.err ? "Whether the charter sets caps is not known until it is read again." : "The charter sets no caps.")))
       .children(rows.flatMap((r) => [capRow({ key: r.cls, cap: r.cap, running: r.running, cls: r.cls, model: "" }, false), ...r.models.map((x) => capRow({ key: x.key, cap: x.cap, running: x.running, cls: r.cls, model: x.model }, true))])));
 
   // -- overrides
@@ -276,7 +278,7 @@ export function limitsView(ws, t, cx) {
   const valueText = ov.none ? "none" : val("ov:value").trim();
   const list = card(t, "mp-lim-overrides").child(cardHeader(t, "Overrides", null, "A cap or a machine limit changed for a time; it ends by itself and the normal value applies again"))
     .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.lg)
-      .when(active.length === 0, (e) => e.child(div().id("mp-lim-ov-none").text_size(T.text.sm).text_color(t.dim).child("No override is active.")))
+      .when(active.length === 0, (e) => e.child(div().id("mp-lim-ov-none").text_size(T.text.sm).text_color(t.dim).child(S.err ? "Whether an override is active is not known until it is read again." : "No override is active.")))
       .children(active.map((o) => h_flex().id(`mp-lim-ov-${o.n}`).gap(T.sp.lg).items_center().py(T.sp.sm).border_t_1().border_color(t.border)
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(div().text_size(T.text.sm).font_semibold().child(`${M.targetWord(o.target, CLASS_NAMES)} → ${M.valueWord(o.value)}`))
@@ -308,11 +310,14 @@ export function limitsView(ws, t, cx) {
     .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.md)
       .child(h_flex().id("mp-lim-primary-chips").gap(T.sp.sm).flex_wrap().items_center()
         .children(names.map((n) => chip(t, `mp-lim-primary-${n}`, n, show.primary.toLowerCase() === n.toLowerCase(), (cx) => { change("primary", M.primaryCall(n), `Main computer is now ${n}`, cx); })))
-        .child(div().text_size(T.text.sm).text_color(t.muted).child(show.primary ? `Now: ${show.primary}` : "None set")))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(show.primary ? `Now: ${show.primary}` : S.err ? "Not known" : "None set")))
       .when(Boolean(S.refusal.primary), (e) => e.child(refusalBox(t, "mp-lim-primary-refusal", S.refusal.primary)))
       .when(Boolean(S.result.primary), (e) => e.child(savedLine("mp-lim-primary-saved", S.result.primary))));
 
-  return v_flex().gap(T.sp.xl).child(caps).child(list).child(mainCard)
+  // Limits that could not be read again stay on screen, said to be the last ones read (the rule of mailbox.js).
+  return v_flex().gap(T.sp.xl)
+    .when(Boolean(S.err), (e) => e.child(div().id("mp-lim-old").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`The agent limits could not be read again: ${S.err}. These are the last ones read.`)))
+    .child(caps).child(list).child(mainCard)
     .child(div().text_size(T.text.xs).text_color(t.dim).child(`Charter: ${show.file}${S.home ? ` on ${fleetLabel(S.home)}; change the limits there` : ""}${S.dev ? ` · ${S.dev}` : ""}`));
 }
 

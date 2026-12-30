@@ -135,6 +135,8 @@ export function pagesFor(o: {
       id: "project-activity",
       title: "Spacedock: Activity",
       go: project("activity"),
+      // An agent's count is a dash until the project's events are read (mods/fleet-view/projectactivity.js).
+      waits: "–",
     },
     {
       id: "project-prs",
@@ -153,7 +155,17 @@ export function pagesFor(o: {
       title: "Spacedock: Settings",
       go: project("settings"),
     },
-    { id: "artifacts", title: "Artifacts", go: "fleet-view.artifacts" },
+    {
+      id: "artifacts",
+      title: "Artifacts",
+      go: "fleet-view.artifacts",
+      // The page keeps the tab it was left on (Map, after the map's own page), so the Plan tab is asked for once the
+      // page is drawn: the command before that is overridden.
+      drawn: {
+        run: "fleet-view.artifacts-plan",
+        shows: "The plan of the spacedock",
+      },
+    },
     {
       id: "plan-tree",
       title: "Artifacts: Plan breakdown",
@@ -335,12 +347,6 @@ export function pagesFor(o: {
       title: "A machine's page: Settings",
       go: `fleet-view.go:vm:${o.here}@settings`,
     },
-    // The editor is a made-up program of the made-up home (dev/window-check.ts), never the person's own.
-    {
-      id: "machine-editor",
-      title: "A machine's page: Editor",
-      go: `fleet-view.go:vm:${o.here}@editor`,
-    },
     {
       id: "services",
       title: "Services",
@@ -495,6 +501,9 @@ const LINES_SAID: Said[] = [
     "team",
     "first-mate",
     "cmd-p1.ss1.sh1.t3",
+    // The two more questions and the certificate's, in this order (dev/window-check.ts).
+    "cmd-p1.ss2.sh1.t1",
+    "cmd-p1.ss2.sh1.t1",
     "cmd-p1.ss2.sh1.t1",
     "cmd-p1.ss2.sh1.t2",
   ].map((name) => ({ name, at: SAID_AT })),
@@ -645,6 +654,8 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
       REPORTS.filter((r) => r.actor === `cmd-${id}`).length +
       COMMANDERS.filter((c) => c === name).length;
   }
+  // The owner's one comment on the first bug's card.
+  out["made:comments:P2.SS1.SH1.T1"] = 1;
   return out;
 }
 
@@ -956,7 +967,7 @@ const LINES: Record<string, string[][]> = {
       "{working}",
       "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
     ],
-    ["Needs you", "{needYou}", "{decisions} decisions · {blocked} asking"],
+    ["Needs you", "{needYou}", "{decisions} decisions · {asking} asking"],
     [
       "Tasks done · 7d",
       "{done7}",
@@ -1248,7 +1259,12 @@ const LINES: Record<string, string[][]> = {
     ["Review", "{status:review}"],
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
-    ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
+    // The first bug's card holds the owner's one comment (the unsent one, dev/window-check.ts).
+    ...BUG_TASKS.map(([id, title], i) => [
+      title,
+      `#{ref:${id}}`,
+      ...(i === 0 ? ["*", "Delegate", `Comments ({made:comments:${id}})`] : []),
+    ]),
   ],
   "project-tasks": [
     // A decision is not a Task on the board (task P30.SS2.SH3.T1); "High+" counts the open ones.
@@ -1294,7 +1310,8 @@ const IDENT: Record<string, [string, string, string?]> = {
   "project-prs": ["project/prs", "Pull requests", "project:prs"],
   "project-machines": ["project/machines", "Machines", "project:machines"],
   "project-settings": ["project/settings", "Settings"],
-  artifacts: ["artifacts", "Artifacts", "view:artifacts"],
+  // The window names the page with its tab once a tab was asked for (PageSpec.drawn below).
+  artifacts: ["artifacts/plan", "Artifacts", "view:artifacts"],
   "plan-tree": ["artifacts/tree", "Artifacts", "view:plan-tree"],
   "plan-map": ["artifacts/map", "Artifacts", "view:plan-map"],
   templates: ["templates", "Templates", "view:templates"],
@@ -1312,7 +1329,6 @@ const IDENT: Record<string, [string, string, string?]> = {
   "machine-services": ["vm/services", "Services", "vm:services"],
   "machine-access": ["vm/access", "Access", "vm:access"],
   "machine-settings": ["vm/settings", "Settings", "vm:settings"],
-  "machine-editor": ["vm/editor", "Editor", "vm:editor"],
   services: ["services", "Services"],
   spend: ["spend", "Spend", "view:spend"],
   tokens: ["secrets", "Tokens & Access", "view:tokens"],
@@ -1329,6 +1345,8 @@ export interface AppPages {
 
 /** Entries of the app's list that are no page of FleetView, each with the reason. They are said in the report. */
 export const NOT_PAGES: Record<string, string> = {
+  "vm:editor":
+    "starts an editor program in a pane, which then stays over the pages opened after it",
   "view:failures":
     "opens the list of failures as a dialog over the page that is open, not a page; ticket G2 reads dialogs",
   "view:report-bug":

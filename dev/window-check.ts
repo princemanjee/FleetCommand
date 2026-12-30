@@ -52,7 +52,6 @@ import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
-import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
@@ -61,8 +60,10 @@ import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
 import { localSectorName } from "../src/sector-names.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
+import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { getVersion } from "../src/version.ts";
 import {
+  appHomeIn,
   type Capture,
   countRows,
   gatherLooks,
@@ -79,17 +80,21 @@ import {
   type PageSpec,
   type Part,
   partName,
+  READ_LIMIT,
   type Read,
+  refusedReads,
   renderReport,
   rowVerdict,
   SECONDS,
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
   spendTile,
+  stillReading,
   stoppedShort,
-  terminalOver,
   type Truth,
+  terminalOver,
   type UsageDay,
   waitingValues,
   within,
@@ -501,7 +506,7 @@ export async function runWindowCheck(
     USERPROFILE: home,
     FLEET_HOME: fleetHome,
     HC_SESSION: `wc${process.pid.toString(36)}${Date.now().toString(36)}`,
-    HERDR_APP_HOME: join(tree, "herdr"),
+    HERDR_APP_HOME: appHomeIn(home),
     HERDR_APP_PATH: app,
     FLEETCTL_NO_ICON: "1",
     FLEETCTL_NO_ROSTER_SYNC: "1",
@@ -1209,28 +1214,6 @@ local_allowed = false
       "sample-staging-ssh",
     ])
       must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
-    // The machine's editor is a made-up program (it prints a line and waits), so the Editor page starts none of the
-    // person's own, with their files.
-    const editorFile = join(tree, "sample-editor.mjs");
-    writeFileSync(
-      editorFile,
-      'console.log("sample editor: nothing to edit");\nsetInterval(() => {}, 1 << 30);\n',
-    );
-    // The Editor page shows the command. A Bun lying in the person's folder (WinGet, ~/.bun) would put their name in the
-    // picture, which is then withheld: such a Bun is named without its folder and found on the path.
-    const program = neverShown().some((n) =>
-      process.execPath.toLowerCase().includes(n.toLowerCase()),
-    )
-      ? "bun"
-      : process.execPath;
-    must([
-      "screen",
-      "editor",
-      "set",
-      HERE,
-      "--command",
-      `"${program}" "${editorFile}"`,
-    ]);
     // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
     must(
       [
@@ -1812,11 +1795,31 @@ local_allowed = false
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
-      const from = Date.now();
+      let from = Date.now();
       // A hidden window draws nothing by itself: it draws when a picture is asked for. A window on a screen draws a
       // page the moment it is opened, and the page starts to read then, so one picture is asked for here and thrown
       // away. Each picture below is taken first and the words read after it: they are the words of that picture.
       sh(app, ["shot", join(tree, "first-draw.png")]);
+      // A page whose numbers say "not read yet" until a read of its own is in: the read is waited for, with a limit,
+      // and the page's clock starts then. Past the limit it is judged as it is, and the mark is found.
+      if (spec.waits !== undefined) {
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (stillReading(await words(), spec.waits) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
+      if (spec.drawn !== undefined) {
+        sh(app, ["do", spec.drawn.run]);
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (!showing(await words(), spec.drawn.shows) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
       const captures: Capture[] = [];
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
@@ -2268,8 +2271,10 @@ local_allowed = false
       ).size,
       logLines: (await stats()).LOG ?? 0,
       decisionsShop: holdsIn(shop, env1),
+      // With the two more questions said to the owner above, asked in this project.
       needYouShop:
         holdsIn(shop, env1) +
+        2 +
         agents.filter(
           (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
         ).length,
@@ -2336,6 +2341,8 @@ local_allowed = false
       online: 2,
       // The two more questions said to the owner above (ruling 1) need them too.
       needYou: holds.length + state("blocked") + 2,
+      // The Dashboard's "asking": the agent that waits at its terminal, and those two questions.
+      asking: state("blocked") + 2,
       // All that is open for the owner: what needs them, and the one message that wants no answer ("The install notes …").
       mailOpen: holds.length + state("blocked") + 2 + 1,
       // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
@@ -2521,6 +2528,9 @@ local_allowed = false
         const month = (p: Panel) => p.month?.total;
         const some = sum(day, "requests") > 0;
         return {
+          // What the line under a week's or a month's tile gives as routed, beside the estimate from the logs.
+          routerWeek: sum(week, "cost_usd").toFixed(2),
+          routerMonth: sum(month, "cost_usd").toFixed(2),
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),
@@ -3088,6 +3098,17 @@ local_allowed = false
       }
     }
 
+    // A read the app refused is a fault of the run, not a dash on a page.
+    const gen = join(appHome, "mods", "fleet-view", ".gen");
+    runFaults.push(
+      ...refusedReads(
+        existsSync(gen)
+          ? readdirSync(gen)
+              .filter((f) => f.endsWith("-error.txt"))
+              .map((f) => readFileSync(join(gen, f), "utf8"))
+          : [],
+      ).map((said) => cleaned(said, tree, never)),
+    );
     await end();
     note("closed: the window, the store and both cores");
     // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text

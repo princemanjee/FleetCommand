@@ -9,7 +9,7 @@ import {
   crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
-  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow } from "./lib.js";
+  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow, sharedRead } from "./lib.js";
 import { openForm } from "./form.js";
 import { followFirstMate } from "./activityview.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
@@ -354,6 +354,8 @@ const KHs = (o) => { let s = KH.get(o); if (!s) KH.set(o, (s = {})); return s; }
 // Header block height (layouts/fleet-view.json "mp-header"): the breadcrumb row alone.
 export const HEADER_SINGLE = 40;
 export const HEADER_DOUBLE = 76;
+// How long after a change of its height the header is drawn once more.
+const HEADER_REDRAW_MS = 1000;
 // Below this width (app units) the controls go on a second row of the header.
 export const HEADER_NARROW = 820;
 // Names that were cut while room stood beside them (task P30.SS2.SH4.T5, review point 6).
@@ -377,6 +379,8 @@ export function brandFit({ w, dots, zoom = 1 }) {
 // every crumb giving way a little. Under it the first crumb (the section, which the activity bar also marks) is left
 // out, so the name and the tab are whole. A terminal's trail is short and keeps its "Terminals".
 export const CRUMBS_NARROW = 1000;
+/** The Machines page's title: no "0 machines" before they are read (task P30.SS2.SH3.T5). */
+export const machinesTitle = (n, read) => (n || read ? `${n} machine${n === 1 ? "" : "s"}` : "Machines not read yet");
 export const crumbsShown = (items, w) => (items.length >= 3 && Number.isFinite(w) && w > 0 && w < CRUMBS_NARROW ? items.slice(1) : items);
 export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
 // Task P30.SS2.SH4.T8: the full chat leaves the page a few pixels, and its button slides it there and back. The header chose
@@ -414,6 +418,7 @@ export class Header {
       const v = view();
       this.project = v.kind === "project" ? await loadProject(v.slug) : this.project;
       this.machines = await loadMachines();
+      this.machinesRead = true;
       cx.notify();
     }), 4000, "header");
   }
@@ -440,6 +445,9 @@ export class Header {
   // layout reset): the running layout is re-checked at most every 2 s, the resize runs outside render.
   fit(cx, px) {
     watchSlides(cx);
+    // Taken: the next change to this height (another look puts the file's back) has its own draw. Before the 2 s rule
+    // below, which the draw a second after the change falls under.
+    if (this.redrawPx === px && layoutPxOf("mp-header") === px) this.redrawPx = null;
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
     this.fitPx = px;
     this.fitChk = Date.now();
@@ -449,6 +457,11 @@ export class Header {
     if (Math.abs(cur - px) < 1) return;
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
+    // The window took the new height after 0.8 s and drew the header no more, so two rows stood in the height of one
+    // (task P30.SS2.SH3.T5). One draw more, once for each change: a height that is never taken asks for no second.
+    if (this.redrawPx === px) return;
+    this.redrawPx = px;
+    cx.timer.after(HEADER_REDRAW_MS, (cx) => cx.notify());
   }
 
   // The window told the header's size: kept once it has settled (HEADER_SETTLE_MS).
@@ -642,7 +655,7 @@ export class Header {
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
-    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, ((n) => `${n} machine${n === 1 ? "" : "s"}`)(machinesNow(this.machines).length));
+    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, machinesTitle(machinesNow(this.machines).length, this.machinesRead && sharedRead()));
     if (v.kind === "services") return this.frame(t, crumbs([["Machines", reveal("vms")], "Services"]), null, seg, "Which machine hosts which service");
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "limits") return this.frame(t, crumbs([["Agents", reveal("agents")], "Limits"]), null, seg, "How many agents run at once, and for how long a limit is lifted");
@@ -673,7 +686,9 @@ export class Header {
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(collapsed && window().buttons, (el) => el.child(windowDots(t, this.hover, "mp-h")))
       .when(this.two, (el) => el.flex_wrap().content_center().gap_y(T.sp.xs))
-      .child(h_flex().when(this.two, (e) => e.w_full()).when(!this.two, (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
+      // Beside the window buttons the title takes what is left of their line: at full width it wrapped to a line of
+      // its own under them ("Dashboard" at 900 wide, task P30.SS2.SH3.T5).
+      .child(h_flex().when(this.two && !(collapsed && window().buttons), (e) => e.w_full()).when(!this.two || Boolean(collapsed && window().buttons), (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
         // The subtitle (fleet and folder) gives way long before the breadcrumb does (task 154: at full width with
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
         // Review point 6 of task P30.SS2.SH4.T5: it still took a few pixels from every crumb ("Spacedoc…" with room

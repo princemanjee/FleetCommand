@@ -22,9 +22,9 @@ import {
   readersFor,
 } from "../dev/window-check-read.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
-import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
+  appHomeIn,
   type Capture,
   gatherLooks,
   inLook,
@@ -37,22 +37,26 @@ import {
   type PageResult,
   type PageSpec,
   type Part,
+  refusedReads,
   renderReport,
   rowVerdict,
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
   spendTile,
+  stillReading,
   stoppedShort,
   tabsAgainstRows,
   terminalOver,
-  type UsageDay,
-  within,
   totalsAgainstRows,
   twoStates,
+  type UsageDay,
   waitingValues,
+  within,
 } from "../src/window-check.ts";
-import { pagesFor, planFacts } from "../src/window-check-pages.ts";
+import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
+import { NOT_PAGES, pagesFor, planFacts } from "../src/window-check-pages.ts";
 import { proveNumbers } from "../src/window-check-proof.ts";
 
 describe("the two figures the report column and the PC tag brought (P30.SS2.SH3.T3)", () => {
@@ -1475,14 +1479,68 @@ describe("the week and month on the Spend tile", () => {
   });
 });
 
+describe("a page that says it has not read yet", () => {
+  test("is waited for: its mark in the page, not in the frame around it", () => {
+    const part = (name: string, ...words: string[]) => [{ part: name, words }];
+    expect(
+      stillReading(part("view project/activity", "a · Mac", "–"), "–"),
+    ).toBe(true);
+    expect(stillReading(part("view project/activity", "0"), "–")).toBe(false);
+    expect(stillReading(part("status", "–"), "–")).toBe(false);
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "project-activity",
+    );
+    expect(page?.waits).toBe("–");
+  });
+});
+
+describe("the window's reads", () => {
+  test("the check's window has its app's home where a real install has it, under its home folder", () => {
+    expect(appHomeIn(join("t", "home"))).toBe(
+      join("t", "home", ".config", "herdr-app"),
+    );
+  });
+
+  test("a read the app refused is found in the window's error files and said once each", () => {
+    const refused =
+      "Error: /x/mods/fleet-view/.gen/activity-resp.txt is outside every granted read root";
+    expect(
+      refusedReads([
+        `2026-12-29T22:00:00Z\n${refused}\n    at poll (activity.js:514)`,
+        refused,
+        "2026-12-29T22:00:00Z\nTypeError: x is not a function",
+      ]),
+    ).toEqual([`a read was refused in the window: ${refused}`]);
+    expect(refusedReads([])).toEqual([]);
+  });
+});
+
+describe("the Artifacts page", () => {
+  test("is asked for its Plan tab once it is drawn, and waited for until the plan's words are there", () => {
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "artifacts",
+    );
+    expect(page?.go).toBe("fleet-view.artifacts");
+    expect(page?.first).toBeUndefined();
+    expect(page?.drawn?.run).toBe("fleet-view.artifacts-plan");
+    const view = (...words: string[]) => [{ part: "view artifacts", words }];
+    const start = page?.drawn?.shows ?? "";
+    expect(showing(view("Plan", "Ad hoc", "Not reached · 0/2"), start)).toBe(
+      false,
+    );
+    expect(showing(view(`${start} sample-docs, as given.`), start)).toBe(true);
+    expect(showing([{ part: "chat", words: [start] }], start)).toBe(false);
+  });
+});
+
 describe("the machine's Editor page", () => {
-  test("has a row of its own, opened by its own address, with its place in the app's list", () => {
+  // Its editor runs in a pane that stayed over the pages opened after it (Spend, Settings), so it has no row.
+  test("is said not to be a page the check opens, with why, and has no row", () => {
     const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
       (p) => p.id === "machine-editor",
     );
-    expect(page?.go).toBe("fleet-view.go:vm:sample-mac@editor");
-    expect(page?.app).toBe("vm:editor");
-    expect(page?.view).toBe("vm/editor");
+    expect(page).toBeUndefined();
+    expect(NOT_PAGES["vm:editor"]).toMatch(/pane/);
   });
 });
 

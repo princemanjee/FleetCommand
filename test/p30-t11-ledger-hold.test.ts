@@ -29,6 +29,7 @@ const T0 = Date.now() - 3600_000;
 let ledger: Any[] = [];
 let n = 0;
 let gate: Promise<void> | null = null;
+let broken = false;
 let asked: string[][] = [];
 const rec = (kind = "message.say", more: Any = {}) => {
   n++;
@@ -80,6 +81,7 @@ beforeEach(() => {
   ledger = [];
   asked = [];
   gate = null;
+  broken = false;
   setReadTextFileHandler(async (p) => {
     if (p.endsWith("events.jsonl")) throw new Error("exceeds 1 MiB");
     return null;
@@ -87,6 +89,7 @@ beforeEach(() => {
   setExecHandler(async (_c, args = []) => {
     const a = args as string[];
     if (!a.includes("events")) return { code: 0, stdout: "[]", stderr: "" };
+    if (broken) return { code: 1, stdout: "", stderr: "it failed" };
     asked.push(a);
     const num = (f: string) => Number(a[a.indexOf(f) + 1]);
     const out = JSON.stringify(
@@ -161,35 +164,31 @@ describe("late", () => {
     );
     expect(reads).toBe(2);
   });
-  // Not mended yet: clearSpacedockCache (lib.js) during a read; the line is there 20 s later at most.
-  test.failing(
-    "the list of projects read anew while a read runs: the older answer does not stand over the newer",
-    async () => {
-      write();
-      await lib.loadEvents(slug);
-      let open = () => {};
-      gate = new Promise((r) => {
-        open = r as () => void;
-      });
-      write();
-      const slow = lib.loadEvents(slug);
-      await Bun.sleep(5);
-      lib.clearSpacedockCache();
-      lib.cacheSpacedocks([
-        { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
-      ]);
-      lib.resetReads();
-      write();
-      const next = lib.loadEvents(slug);
-      await Bun.sleep(5);
-      open();
-      gate = null;
-      await slow;
-      await next;
-      setSystemTime(new Date(Date.now() + lib.READ_TTL + 100));
-      expect(said(await lib.loadEvents(slug))).toEqual(inLedger());
-    },
-  );
+  test("the list of projects read anew while a read runs: the older answer does not stand over the newer", async () => {
+    write();
+    await lib.loadEvents(slug);
+    let open = () => {};
+    gate = new Promise((r) => {
+      open = r as () => void;
+    });
+    write();
+    const slow = lib.loadEvents(slug);
+    await Bun.sleep(5);
+    lib.clearSpacedockCache();
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+    ]);
+    lib.resetReads();
+    write();
+    const next = lib.loadEvents(slug);
+    await Bun.sleep(5);
+    open();
+    gate = null;
+    await slow;
+    await next;
+    setSystemTime(new Date(Date.now() + lib.READ_TTL + 100));
+    expect(said(await lib.loadEvents(slug))).toEqual(inLedger());
+  });
 });
 
 describe("lost", () => {
@@ -248,6 +247,116 @@ describe("lost", () => {
     }
     expect(short.filter(Boolean)).toEqual([]);
   });
+  // The Map counts who ended from eventsRead, and says "at least" only where it gives null.
+  test("what the window has read is the last whole read and the newer live lines, not the live part", async () => {
+    for (let i = 0; i < 901; i++)
+      write(i % 3 ? "usage.tokens" : "message.say", i >= 600);
+    await lib.loadEvents(slug);
+    write();
+    write();
+    await inView();
+    expect(said(lib.eventsRead(slug))).toEqual(inLedger());
+    expect(lib.eventsRead(slug)).toBe(lib.eventsRead(slug)); // the same list, so what is made of it is kept
+  });
+  test("a live part that is cut at its limit, with no whole read before it, is not read; a short one is", async () => {
+    for (let i = 0; i < 30; i++) write();
+    await inView();
+    expect(said(lib.eventsRead(slug))).toEqual(inLedger());
+    for (let i = 0; i < 400; i++) write();
+    await inView();
+    expect(lib.eventsRead(slug)).toBeNull();
+  });
+  test("another machine's lines from the live copy are a part too: cut at its limit they are not taken for the whole", async () => {
+    const far = "rog:Shop";
+    const list = () =>
+      lib.cacheSpacedocks([
+        { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+        { slug: far, name: "Shop", path: "/r/Shop", fleet: "rog" },
+      ]);
+    list();
+    const put = () => {
+      const r = rec();
+      lib.liveValues().set("log", `rog.Shop.${r.id}`, {
+        id: r.id,
+        ts: r.ts,
+        kind: r.kind,
+        from: "ty",
+        to: "first-mate",
+        text: r.data.text,
+      });
+      return r.data.text;
+    };
+    live.pages = {
+      ready: () => true,
+      baseReady: () => true,
+      opening: () => false,
+      chatReady: () => true,
+      chatRead: () => true,
+    };
+    sharedStore.set("mp.project", "local:Other"); // not in view
+    const all = Array.from({ length: 30 }, put);
+    await lib.loadEvents(far);
+    expect(said(lib.eventsRead(far))).toEqual(all);
+    for (let i = 0; i < 370; i++) put(); // the copy keeps 400: older ones may be gone
+    list();
+    const shown = await lib.loadEvents(far);
+    expect(said(shown).length).toBe(400); // the chat still has what is here
+    expect(lib.eventsRead(far)).toBeNull();
+  });
+  test("a copy of another machine is whole though the lines of all machines are over one read's limit", async () => {
+    const far = "rog:Shop";
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+      { slug: far, name: "Shop", path: "/r/Shop", fleet: "rog" },
+    ]);
+    live.pages = {
+      ready: () => true,
+      baseReady: () => true,
+      opening: () => false,
+      chatReady: () => true,
+      chatRead: () => true,
+    };
+    sharedStore.set("mp.project", "local:Other"); // not in view
+    const put = (machine: string) => {
+      const r = rec();
+      lib.liveValues().set("log", `${machine}.Shop.${r.id}`, {
+        id: r.id,
+        ts: r.ts,
+        kind: r.kind,
+        from: "ty",
+        to: "first-mate",
+        text: r.data.text,
+      });
+      return r.data.text;
+    };
+    const theirs = Array.from({ length: 150 }, () => put("rog"));
+    for (let i = 0; i < 390; i++) put("mac");
+    await lib.loadEvents(far);
+    expect(said(lib.eventsRead(far) ?? [])).toEqual(theirs);
+  });
+  test("a read that fails after the project was in view shows the whole chat, and says so", async () => {
+    for (let i = 0; i < 901; i++)
+      write(i % 3 ? "usage.tokens" : "message.say", i >= 600);
+    await lib.loadEvents(slug);
+    write();
+    await inView();
+    write();
+    broken = true;
+    lib.resetReads();
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+    ]);
+    const got = said(await lib.loadEvents(slug));
+    expect(got).toEqual(inLedger().slice(0, -1)); // all but the line the failed read would have brought
+    expect(lib.chatUnread(slug)).toContain("could not be read");
+    broken = false;
+    lib.resetReads();
+    lib.cacheSpacedocks([
+      { slug, name: "Shop", path: "/w/Shop", fleet: "local" },
+    ]);
+    expect(said(await lib.loadEvents(slug))).toEqual(inLedger());
+    expect(lib.chatUnread(slug)).toBeNull();
+  });
   test("the store goes away after the project was in view: the whole chat comes back", async () => {
     for (let i = 0; i < 900; i++)
       write(i % 3 ? "usage.tokens" : "message.say", i >= 600);
@@ -281,20 +390,16 @@ describe("cut, rotated, doubled, out of order", () => {
     ledger = Array.from({ length: 700 }, () => rec());
     expect(said(await load())).toEqual(inLedger());
   });
-  // Not mended yet: ledgerTail (lib.js). No id stood twice in 39,630 records of a real ledger.
-  test.failing(
-    "a record that stands twice in the last 200 is not multiplied",
-    async () => {
-      for (let i = 0; i < 400; i++) write();
-      // The first of the last 200, once more near the end: written twice, as by a sync that ran again.
-      ledger.push(ledger[202] as Any);
-      ledger.push(rec());
-      expect(ledger.at(-200)).toBe(ledger[202]);
-      await load();
-      for (let i = 0; i < 3; i++)
-        expect(said(await load())).toHaveLength(ledger.length);
-    },
-  );
+  test("a record that stands twice in the last 200 is not multiplied", async () => {
+    for (let i = 0; i < 400; i++) write();
+    // The first of the last 200, once more near the end: written twice, as by a sync that ran again.
+    ledger.push(ledger[202] as Any);
+    ledger.push(rec());
+    expect(ledger.at(-200)).toBe(ledger[202]);
+    await load();
+    for (let i = 0; i < 3; i++)
+      expect(said(await load())).toHaveLength(ledger.length);
+  });
   test("a thousand random steps give what a whole read gives", () => {
     let seed = 7;
     const rnd = (k: number) => {

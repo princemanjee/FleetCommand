@@ -858,7 +858,9 @@ export class Chat {
     const copyOn = (m) => (m ? all.find((s) => parseSpacedockSlug(s)?.fleet === m) : null);
     const from = new Set(list.map((e) => e.src ?? copyOn(e.machine)).filter(Boolean));
     const said = chatNote(theirs.length ? theirs : list.length ? all.filter((s) => from.has(s)) : all, list.length > 0);
-    const inbox = f && this.boxInbox?.[f]?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : null;
+    // While an agent's box is read for the first time, its empty list is not "nobody has written" (the rule of mailbox.js).
+    const box = f ? this.boxInbox?.[f] : null;
+    const inbox = box?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : box?.busy && !box.own && !list.length ? `Reading what was sent to ${f}…` : null;
     return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
   }
 

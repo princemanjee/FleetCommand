@@ -15,7 +15,7 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
 import { pause, planHolds, planOld, planPartText, planStopped } from "./lib.js";
 import { readState, stateLine } from "./readstate.js";
@@ -280,6 +280,7 @@ const doneText = (d, n) => `${d} of ${n} ${n === 1 ? "task" : "tasks"} done`;
 export function planTree(t, items, ns, labels = null, edit = {}) {
   const part = edit.part ?? null; // the words in place of every count while `items` are a part of the plan (task P30.SS1.SH1.T60)
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
+  o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
   if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
@@ -302,6 +303,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
+  const countW = countWide(roots.map((x) => { const r = roll.get(x.id); return r ? `${r.d}/${r.n}` : ""; }), 52);
   const row = ({ item: x, lead, toggle }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
@@ -309,26 +311,32 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
     const mark = rowMark(o, t, x);
-    return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
-      .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
-      .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
+    // Only the calls that say something, and the small size of the words once, on the row (task P30.SS2.SH1.T11): 33 rows of 120
+    // calls were most of what a draw has.
+    const picked = A.pick[ns] === x.id, small = tight(o), counts = has && x.level !== "task";
+    let el = h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).text_size(T.text.xs);
+    if (picked) el = el.bg(t.selected ?? t.hover);
+    el = planRow(o, t, el.hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) });
+    if (lead) el = el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead));
+    el = el.child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(o.blocks?.pageCx ?? cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
       .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
-        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
-      .child(rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title).when(x.level === "epic", (el) => el.text_size(T.text.base))
-        .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
-        .text_color(x.level === "item" ? t.muted : t.foreground))
-      .when(Boolean(mark), (el) => el.child(mark))
-      // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-      .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
-      // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !tight(o) && !part, (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`)))
-      .child(priorityChip(o, t, x))
-      // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
-      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!tight(o), (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!tight(o), (el) => el.child(stLabel)));
+        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).font_medium().text_color(color).child(label));
+    let title = rowTitle(`mp-pt-${ns}-title-${x.id}`, x.title);
+    if (x.level === "epic") title = title.text_size(T.text.base);
+    if (x.level === "epic" || x.level === "feature") title = title.font_medium();
+    el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
+    if (mark) el = el.child(mark);
+    // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
+    // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
+    if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
+    if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
+    // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
+    let st = h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().gap(T.sp.sm).items_center().text_color(stColor).tooltip(`Status: ${stLabel}`)
+      .child(div().size(T.dot).rounded_full().bg(stColor));
+    if (!small) st = st.w(92).child(stLabel);
+    return el.child(priorityChip(o, t, x)).child(st);
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
@@ -347,7 +355,9 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0)))
+          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? x.level === "epic"); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
+          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part, countW]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
@@ -643,10 +653,11 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   return v_flex().gap(T.sp.lg)
     .when(Boolean(panel), (el) => el.child(card(t, `mp-pm-${ns}-detail`).p(T.pad.card).child(panel)))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
-      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || "Nothing blocked"))
+      // Of a breakdown not read, or not read again, no nought and no "nothing" is said (the rule of mailbox.js).
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(extra?.unread && !allTasks.length ? "Tasks done: not known" : `${done} of ${allTasks.length} tasks done`))
+      .child(div().text_size(T.text.sm).font_medium().text_color(stuck ? BLK : t.dim).child(stuck || (extra?.unread ? "Blocked: not known" : "Nothing blocked")))
       .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
-      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
+      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : extra?.unread ? "Under attack: not known" : "Nothing under attack right now"))
       .child(div().flex_1())
       .child(legend))
     .child(div().id(`mp-pm-${ns}-probe`).w_full().h(1).on_size_change((size, cx) => {
@@ -745,7 +756,7 @@ export function artifactsView(ws, t, cx) {
     .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
     .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
+      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
@@ -766,9 +777,9 @@ export function artifactsView(ws, t, cx) {
   const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
-  const extra = { held: projs.length ? taskSets(projs).held : [],
-    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length, st = breakdownState(a, body, n, part);
+  const extra = { held: projs.length ? taskSets(projs).held : [], unread: Boolean(A.err) || (st.is !== "here" && st.is !== "empty"),
+    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const busy = A.converting === a.key;
   const doConvert = (_e, cx) => {
     if (busy) return;

@@ -259,7 +259,9 @@ function forChoices(project, agents) {
   ];
 }
 
-function spec(p, data) {
+export function spec(p, data) {
+  // "No project yet" only of a list that was read (task P30.SS2.SH3.T5).
+  const noDock = data.projectsFailed ? "The projects could not be read" : data.projectsRead === false ? "Reading the projects…" : "No project yet";
   const machines = data.machines.map((m) => [m.name, m.name]);
   const projMachines = (data.project?.machines ?? []).map((n) => [n, n]);
   const agents = (data.project?.agents ?? p.agents ?? []).map((a) => [a.name, a.name]);
@@ -272,7 +274,7 @@ function spec(p, data) {
     case "bug-report": return {
       title: "Report a bug", submit: "Report bug", icon: "alert",
       fields: [
-        { key: "spacedock", label: "Project", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, defaultDock || "No project yet", defaultDock]] },
+        { key: "spacedock", label: "Project", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, defaultDock || noDock, defaultDock]] },
         { key: "title", label: "Title", ph: "Save button does nothing" },
         { key: "happens", label: "What happens", type: "textarea", rows: 3, ph: "Clicking Save leaves the file unsaved, no message" },
         { key: "should", label: "What should happen", type: "textarea", rows: 2, ph: "The file is saved and the title loses its dot" },
@@ -458,7 +460,7 @@ export class Form {
     this.p = props() ?? {};
     // Add/edit secret has its own multi-step wizard (secretwizard.js).
     if (this.p.kind === "secret-add") { this.wiz = new SecretWizard(this.p); this.wiz.init(cx); return; }
-    this.data = { machines: [], projects: [], fleets: [{ name: "local", label: "This fleet", local: true }], project: null, secrets: [] };
+    this.data = { machines: [], projects: [], projectsRead: false, fleets: [{ name: "local", label: "This fleet", local: true }], project: null, secrets: [] };
     this.values = {};
     this.inputs = {};
     this.error = "";
@@ -504,7 +506,8 @@ export class Form {
     take("fleets", listFleets, undefined);
     take("secrets", loadSecrets, []);
     cx.spawn(async (cx) => {
-      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; }
+      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; this.data.projectsFailed = true; }
+      this.data.projectsRead = true;
       refresh(); cx.notify();
       const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
       if (targetSlug) { try { this.data.project = await loadProject(targetSlug); } catch {} }

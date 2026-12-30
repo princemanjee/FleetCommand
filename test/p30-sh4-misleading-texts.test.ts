@@ -362,4 +362,24 @@ describe("the machine limits: the agents that run, with automatic starts off", (
       "1 cloud agent|",
     );
   });
+
+  // Task P30.SS2.SH1.T14: the window check's made-up fleet showed "0 running now" with four agents running. A window
+  // knows its machine by the live store's name before (or without) this machine's own reading.
+  it("counts them where only the live store has named this machine", async () => {
+    setRecordElements(true);
+    G.__fvHere.m = null;
+    lib.setLiveWho({ here: "mac" });
+    setTerminalsList([term("t2", "commander"), term("t3", "fighter")]);
+    const S = G.__fvLimits;
+    S.show = M.showOf({ machines: [{ name: "mac" }] });
+    S.run = M.runningOf({
+      machines: [{ def: { name: "mac" }, running: { cloud: 0, local: 0 } }],
+    });
+    S.at = Date.now();
+    await Bun.sleep(1);
+    expect(said(limits.machineLimitsCard(theme, "mac", cx))).toContain(
+      "2 running now",
+    );
+    lib.setLiveWho({ here: null });
+  });
 });
