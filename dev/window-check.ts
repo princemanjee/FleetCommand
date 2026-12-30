@@ -1222,7 +1222,9 @@ local_allowed = false
       "set",
       HERE,
       "--command",
-      `"${process.execPath}" "${editorFile}"`,
+      // By its bare name: this program's full path lies in the person's home folder, and the Settings page, which shows
+      // the command, then got no picture.
+      `bun "${editorFile}"`,
     ]);
     // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
     must(
@@ -2331,6 +2333,8 @@ local_allowed = false
       online: 2,
       // The two more questions said to the owner above (ruling 1) need them too.
       needYou: holds.length + state("blocked") + 2,
+      // The Dashboard's "asking": the agent that waits at its terminal, and those two questions.
+      asking: state("blocked") + 2,
       // All that is open for the owner: what needs them, and the one message that wants no answer ("The install notes …").
       mailOpen: holds.length + state("blocked") + 2 + 1,
       // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.

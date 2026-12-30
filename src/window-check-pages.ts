@@ -961,7 +961,7 @@ const LINES: Record<string, string[][]> = {
       "{working}",
       "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
     ],
-    ["Needs you", "{needYou}", "{decisions} decisions · {blocked} asking"],
+    ["Needs you", "{needYou}", "{decisions} decisions · {asking} asking"],
     [
       "Tasks done · 7d",
       "{done7}",
