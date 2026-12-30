@@ -1206,6 +1206,21 @@ local_allowed = false
       "sample-staging-ssh",
     ])
       must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
+    // The machine's editor is a made-up program (it prints a line and waits), so the Editor page starts none of the
+    // person's own, with their files.
+    const editorFile = join(tree, "sample-editor.mjs");
+    writeFileSync(
+      editorFile,
+      'console.log("sample editor: nothing to edit");\nsetInterval(() => {}, 1 << 30);\n',
+    );
+    must([
+      "screen",
+      "editor",
+      "set",
+      HERE,
+      "--command",
+      `"${process.execPath}" "${editorFile}"`,
+    ]);
     // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
     must(
       [

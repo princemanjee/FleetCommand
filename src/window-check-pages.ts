@@ -335,6 +335,12 @@ export function pagesFor(o: {
       title: "A machine's page: Settings",
       go: `fleet-view.go:vm:${o.here}@settings`,
     },
+    // The editor is a made-up program of the made-up home (dev/window-check.ts), never the person's own.
+    {
+      id: "machine-editor",
+      title: "A machine's page: Editor",
+      go: `fleet-view.go:vm:${o.here}@editor`,
+    },
     {
       id: "services",
       title: "Services",
@@ -1306,6 +1312,7 @@ const IDENT: Record<string, [string, string, string?]> = {
   "machine-services": ["vm/services", "Services", "vm:services"],
   "machine-access": ["vm/access", "Access", "vm:access"],
   "machine-settings": ["vm/settings", "Settings", "vm:settings"],
+  "machine-editor": ["vm/editor", "Editor", "vm:editor"],
   services: ["services", "Services"],
   spend: ["spend", "Spend", "view:spend"],
   tokens: ["secrets", "Tokens & Access", "view:tokens"],

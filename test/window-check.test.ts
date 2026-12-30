@@ -1474,6 +1474,17 @@ describe("the week and month on the Spend tile", () => {
   });
 });
 
+describe("the machine's Editor page", () => {
+  test("has a row of its own, opened by its own address, with its place in the app's list", () => {
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "machine-editor",
+    );
+    expect(page?.go).toBe("fleet-view.go:vm:sample-mac@editor");
+    expect(page?.app).toBe("vm:editor");
+    expect(page?.view).toBe("vm/editor");
+  });
+});
+
 describe("a terminal over the page", () => {
   test("is named when a part of the window is one, and is nothing when none is", () => {
     expect(terminalOver([{ part: "view" }, { part: "termpeek" }])).toContain(
