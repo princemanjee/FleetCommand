@@ -313,9 +313,11 @@ export function usageCard(t, p, a, fallback) {
   const color = ({ codex: "#6aa58f", gemini: "#8e75b2", antigravity: "#5f8fd0" })[a.app] ?? "#c98a6c";
   const days = Array.from({ length: 14 }, (_, i) => { const d = dayOf(Date.now() - (13 - i) * 86400000); return { d, n: tk.byDay[d] ? tot(tk.byDay[d]) : 0 }; });
   const max = Math.max(1, ...days.map((x) => x.n));
+  // Before the session logs were read, or after that failed, no nought and no "none" is said (the rule of mailbox.js).
+  const A = globalThis.__fvActivity, read = tk.has || (A?.polls > 0 && !A.err);
   const stat = (label, v, tip) => v_flex().id(`mp-ad-u-${label}`).flex_1().min_w(0).gap(1).when(Boolean(tip), (el) => el.tooltip(tip))
     .child(div().text_size(T.text.xs).text_color(t.dim).child(label))
-    .child(div().text_size(T.text.lg).font_semibold().child(fmtTok(v)));
+    .child(div().text_size(T.text.lg).font_semibold().child(v || read ? fmtTok(v) : "–"));
   const split = (v) => `Input ${fmtTok(v[0])} · Output ${fmtTok(v[1])} · Cache read ${fmtTok(v[2])} · Cache write ${fmtTok(v[3])}`;
   const models = Object.entries(tk.models).map(([m, v]) => [m, tot(v)]).filter(([, n]) => n).sort((x, y) => y[1] - x[1]).slice(0, 3);
   return card(t, "mp-ad-usage").child(cardHeader(t, "Usage", null, tk.errorsToday ? `${tk.errorsToday} error${tk.errorsToday === 1 ? "" : "s"} today` : null))
@@ -331,7 +333,7 @@ export function usageCard(t, p, a, fallback) {
     .child(v_flex().px(12).pt(8).pb(12).gap(4).children(models.map(([m, n]) =>
       h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(m))
         .child(div().flex_none().text_size(T.text.xs).child(fmtTok(n)))))
-      .when(!tk.has && !total, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("No sessions recorded yet."))));
+      .when(!tk.has && !total, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(read ? "No sessions recorded yet." : A?.err ? "The session logs could not be read, so the usage is not known." : "Reading the session logs…"))));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

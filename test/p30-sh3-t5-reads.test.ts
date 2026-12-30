@@ -217,6 +217,38 @@ describe("Decisions", () => {
   });
 });
 
+describe("an agent's Usage card", () => {
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const v = await import("../mods/fleet-view/activityview.js");
+    return having((globalThis as Any).__fvActivity, state, () =>
+      said(() =>
+        v.usageCard(t, { slug: "t5-unread" }, { name: "a", app: "codex" }),
+      ),
+    ).split(" | ");
+  };
+
+  it("before its read gives no 0 and no 'none'", async () => {
+    const text = await page({ polls: 0, err: null });
+    expect(text).not.toContain("0");
+    expect(text).not.toContain("No sessions recorded yet.");
+    expect(text).toContain("Reading the session logs…");
+  });
+
+  it("after a failed read says the usage is not known", async () => {
+    const text = await page({ polls: 3, err: "helper: exit 1" });
+    expect(text).not.toContain("0");
+    expect(text).not.toContain("No sessions recorded yet.");
+    expect(text.join(" ")).toContain("the usage is not known");
+  });
+
+  it("after a good empty read says there is none", async () => {
+    const text = await page({ polls: 3, err: null });
+    expect(text).toContain("0");
+    expect(text).toContain("No sessions recorded yet.");
+  });
+});
+
 describe("Spend", () => {
   const none = { total: { requests: 0, cost_usd: 0 } };
   const empty = { ...none, week: none, month: none };
