@@ -111,7 +111,17 @@ export function pagesFor(o: {
     },
     { id: "project-plan", title: "Spacedock: Plan", go: project("plan") },
     { id: "project-board", title: "Spacedock: Board", go: project("board") },
-    { id: "project-tasks", title: "Spacedock: Tasks", go: project("tasks") },
+    {
+      id: "project-tasks",
+      title: "Spacedock: Tasks",
+      go: project("tasks"),
+      // Choices of the closed list "Agent".
+      hidden: [
+        "All agents",
+        "builder",
+        ...new Set(COMMANDERS.map((name) => name.toLowerCase())),
+      ],
+    },
     { id: "project-agents", title: "Spacedock: Agents", go: project("agents") },
     { id: "project-epics", title: "Spacedock: Epics", go: project("epics") },
     {
