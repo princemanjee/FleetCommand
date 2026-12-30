@@ -39,6 +39,45 @@ function having<T>(state: Any, values: Any, run: () => T) {
   }
 }
 
+describe("Limits", () => {
+  const page = async (state: Any) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const v = await import("../mods/fleet-view/limitsview.js");
+    return having(
+      (globalThis as Any).__fvLimits,
+      { busy: true, at: Date.now(), err: "", planErr: "", ...state },
+      () => said(() => v.limitsView({}, t, { spawn() {}, timer: {} })),
+    );
+  };
+  const none = async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const M = await import("../mods/fleet-view/limitsmodel.js");
+    return M.showOf({});
+  };
+
+  it("before its read says neither 'no override' nor 'no caps'", async () => {
+    const text = await page({ show: null });
+    expect(text).not.toContain("No override is active.");
+    expect(text).not.toContain("The charter sets no caps.");
+  });
+
+  it("after a failed read says they are not known", async () => {
+    expect(await page({ show: null, err: "no answer" })).toContain(
+      "Could not read the agent limits: no answer",
+    );
+    const kept = await page({ show: await none(), err: "no answer" });
+    expect(kept).not.toContain("No override is active.");
+    expect(kept).not.toContain("The charter sets no caps.");
+    expect(kept).toContain("could not be read again: no answer");
+  });
+
+  it("after a good empty read says there is none", async () => {
+    const text = await page({ show: await none() });
+    expect(text).toContain("No override is active.");
+    expect(text).toContain("The charter sets no caps.");
+  });
+});
+
 describe("Spend", () => {
   const none = { total: { requests: 0, cost_usd: 0 } };
   const empty = { ...none, week: none, month: none };
