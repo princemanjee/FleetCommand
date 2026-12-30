@@ -1968,10 +1968,11 @@ function dirtyInView(d) {
   if ((d.quiet ?? "") !== quiet) { d.quiet = quiet; d.all = true; }
   const now = LIVE.pages ? viewKey() : null;
   if (d.inView === now) return;
-  // A plan left for a page of no project stays as it was built from its own values: they go in a few seconds, and then it is built from
-  // its summary. Built here too, a large one was in memory twice (task P30.SS2.SH2.T9).
-  const left = now === null && d.inView?.endsWith("~") === false ? null : d.inView;
-  for (const x of [left, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
+  // A whole plan whose summary says nothing else is the same from either, so it is not built again when its page is left or its read
+  // ended: a large one was in memory twice meanwhile (task P30.SS2.SH2.T9).
+  const bare = (x) => x?.replace("~", ""), from = bare(d.inView);
+  const same = from && (now === null ? from === d.inView : from === now) && LIVE.pages?.planAt?.(from) != null && !livePages.summaryNews(LIVE.values, from);
+  if (!same) for (const x of [d.inView, now]) if (x) d.set.add(bare(x).slice(x.indexOf(".") + 1));
   d.inView = now;
 }
 // Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before
@@ -1994,7 +1995,7 @@ function liveProjectsAll() {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
-  dirtyInView(d);
+  if (!LIVE.stepper) dirtyInView(d); // the build in steps asks it itself, off the draw
   const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,

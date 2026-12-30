@@ -10,7 +10,7 @@
 import { WebSocket } from "websocket";
 import { setShared, shared, appHome } from "herdr";
 import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote, centerShown } from "./lib.js";
-import { held } from "./lib.js";
+import { held, liveNewest } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
@@ -18,10 +18,10 @@ import { drawAnew, drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
-import { artifactPlan, letArtifactsGo } from "./artifacts.js";
+import { artifactKey, artifactPlan, artifactTrees, letArtifactsGo, letListGo } from "./artifacts.js";
 import { letPlansGo } from "./planview.js";
 import { letChatGo } from "./chat.js";
-import { forgetPlans } from "./planedit.js";
+import { forgetPlans, planCtx } from "./planedit.js";
 
 export const SECRET_WINDOW = "livestore-window";
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
@@ -174,10 +174,10 @@ export async function letGo(pages, sleep, redraw) {
     for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
   }
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
-  const again = !artifacts && !letArtifactsGo();
+  const again = !(artifacts ? letListGo(gone) : letArtifactsGo());
   const open = !artifacts && shown === "project" ? view().slug : null;
-  letPlansGo(open, artifacts || Boolean(open));
-  if (!artifacts && !open) forgetPlans();
+  letPlansGo(open, artifacts ? artifactTrees() : undefined);
+  forgetPlans(artifacts ? artifactKey() : open ? planCtx(liveNewest({ slug: open }))?.key : null);
   if (gone) { letChatGo(); drawAnew(); redraw(); }
   return again ? null : gone;
 }

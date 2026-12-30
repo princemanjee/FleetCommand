@@ -73,8 +73,8 @@ const wasteHeadBare = (values) => values.entries("spend").some(([k, v]) => /\._\
 
 /** What a plan is made of, and what is let go with it (letGo). The chat's lines are few, and stay. */
 const LET_GO = new Set(["tasks", "agents", "decisions"]);
-/** How often a page left is tried to be saved while another one is open, and the first wait between (doubled each time). */
-const LET_GO_TRIES = 4, LET_GO_WAIT_MS = 2500;
+/** Half the first wait before a page left that could not be saved is tried again (doubled each time). */
+const LET_GO_WAIT_MS = 2500;
 
 /** The shared cache is saved at most this often: every machine's heartbeat moves it on every read. */
 export const BASE_SAVE_EVERY_MS = 60000;
@@ -331,8 +331,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   const left = (reads) => [...readsKept].filter(([name, own]) => name !== current() && name !== reading
     && own.some((r) => LET_GO.has(r.bucket) && !covered(reads, `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`)));
 
-  // A page that could not be saved is tried again later each time, and after a few times only from another page: every try writes
-  // the whole plan, and its files stay until a save works.
+  // A page that could not be saved is tried again later each time (up to some 20 minutes), and at once from another page: every try
+  // writes the whole plan, and its files stay until a save works.
   let failed = 0, unable = { page: null, n: 0, until: 0 };
   let letting = null; // when the last letGo began, until it ended: one the runtime cut off is taken for lost
   /**
@@ -345,11 +345,11 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     const busy = () => reading != null || opening > 0 || (values.refill?.size ?? 0) > 0;
     if (busy() || (letting != null && now() - letting < SAVE_LOST_MS)) return null;
     if (unable.page !== current()) unable = { page: current(), n: 0, until: 0 };
-    if (unable.n >= LET_GO_TRIES || now() < unable.until) return null;
+    if (now() < unable.until) return null;
     const mine = (letting = now()), before = failed;
     try {
       for (const [name, own] of left(readsNow())) if (due(name) && failed === before) await saveOwn(name, own);
-      if (failed !== before) { unable.n++; unable.until = now() + LET_GO_WAIT_MS * 2 ** unable.n; return null; }
+      if (failed !== before) { unable.n++; unable.until = now() + LET_GO_WAIT_MS * 2 ** Math.min(unable.n, 9); return null; }
       if (busy()) return null;
       let reads = readsNow();
       const names = left(reads);

@@ -204,6 +204,25 @@ export function letArtifactsGo() {
   A.at = 0;
   return true;
 }
+/** The names of the row blocks this page may show now. */
+export const artifactTrees = () => (A.tab === "tree" ? [`tree a:${A.sel ?? A.list[0]?.key}`] : []);
+/**
+ * The page is on screen when values went (task P30.SS2.SH2.T9): every plan of its list but the one shown held its project as it was, for
+ * the minute until the list is read again. The next draw reads it. False: it is being read, ask again.
+ */
+export function letListGo(gone) {
+  if (gone) A.old = true;
+  if (A.demo || !A.old) return true;
+  if (A.busy && Date.now() - A.busy < 30000) return false;
+  const on = onScreen();
+  for (const x of A.list) if (x !== on) { x.letBody?.(true); delete x.wholeOf; delete x.wholeText; }
+  A.old = false;
+  A.at = 0;
+  return true;
+}
+const onScreen = () => A.list.find((x) => x.key === A.sel) ?? A.list[0];
+/** The key of the project whose plan is on screen here (planedit.js planCtx), or null. */
+export const artifactKey = () => onScreen()?.ctx?.key ?? null;
 /** How long an entry just put on screen waits for its saved copy to begin to load (livestart.js VIEW_EVERY_MS), before its file is read. */
 const COPY_WAIT_MS = 400;
 function planComing(a, cx) {

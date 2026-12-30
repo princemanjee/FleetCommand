@@ -134,6 +134,27 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
   };
 }
 
+const sameAs = (said, v) => said === v || (typeof said === "string" ? typeof v === "string" && said.length === 200 && v.startsWith(said) // cut there
+  : Boolean(said) && Boolean(v) && typeof said === "object" && typeof v === "object" && Object.keys(said).length === Object.keys(v).length
+    && Object.keys(said).every((k) => sameAs(said[k], v[k])));
+/**
+ * Whether the summary of the copy `at` ("<machine>.<spacedock>") says anything of a Task or an agent that its loaded values do not
+ * (task P30.SS2.SH2.T9). Where it does not, the project is the same built from either, once its whole plan is loaded.
+ */
+export function summaryNews(values, at) {
+  const sum = obj(values.get("spacedocks", `${at}.summary`)), kept = keepsSummaries(values, at.split(".")[0]);
+  const news = (bucket, id, row) => {
+    const v = values.get(bucket, `${at}.${id}`);
+    return !v || Object.entries(row).some(([k, said]) => !(k === "history" ? said?.at(-1)?.ts === arr(v.history).at(-1)?.ts
+      : k === "live" ? said?.status === v.live?.status && said?.at === v.live?.at : sameAs(said, v[k])));
+  };
+  for (const { progress: _, ...row } of arr(sum.tasks).map(obj)) if (str(row.id) && (kept || !values.has("tasks", `${at}.${row.id}`)) && news("tasks", row.id, row)) return true;
+  if (!kept) return false;
+  const agents = obj(sum.agents);
+  return Object.entries(agents).some(([id, a]) => news("agents", id, obj(a)))
+    || values.entries("agents").some(([k, v]) => v?.live && k.startsWith(`${at}.`) && !agents[k.slice(at.length + 1)]);
+}
+
 /** Machines that have put a state value (`<m>._.machine`); when none has, every machine the other buckets name. */
 export function knownMachines(values) {
   const known = new Set();

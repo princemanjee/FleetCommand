@@ -271,7 +271,7 @@ describe("a plan whose page was left", () => {
     expect(w.held().tasks).toBe(TASKS);
   });
 
-  test("a page that cannot be saved is tried a few times, later each time, and again from another page", async () => {
+  test("a page that cannot be saved is tried ever later, until it can be or another page is open", async () => {
     const w = windowOn();
     await w.go("project");
     await w.go("dashboard");
@@ -285,12 +285,22 @@ describe("a plan whose page was left", () => {
       w.at.later += 60_000;
       expect(await w.pages.letGo()).toBeNull();
     }
-    expect(tried()).toBe(4);
+    expect(tried()).toBeGreaterThan(4);
+    expect(tried()).toBeLessThan(10);
     expect(w.held()).toEqual(WHOLE);
+    w.disk.fails = false;
+    expect(await w.pages.letGo()).toBeNull();
+    w.at.later += 30 * 60_000;
+    expect(await w.pages.letGo()).toBe(true); // the disk works again, the page is the same
+    expect(w.held()).toEqual(GONE);
+    await w.go("project");
+    await w.go("dashboard");
+    w.pages.known().dirty.add("project--Alpha--pc");
+    w.disk.fails = true;
+    expect(await w.pages.letGo()).toBeNull();
     w.disk.fails = false;
     w.at.view = { kind: "agents" };
     expect(await w.pages.letGo()).toBe(true);
-    expect(w.held()).toEqual(GONE);
   });
 
   test("a page opened again while its plan is being saved keeps all of it", async () => {
@@ -359,6 +369,17 @@ describe("the window's pages", () => {
   const art = () => (globalThis as Any).__fvArt;
   const cx: Any = { notify() {}, timer: { after() {} }, spawn() {} };
 
+  /** What the machine's summary says of the plan of `open()`; `news` is laid over the Task named in it. */
+  const summary = (news: Any = {}) => ({
+    ...{ open: [], recent: [], counts: { "task:todo": TASKS } },
+    agents: {},
+    tasks: Array.from({ length: TASKS }, (_, i) => ({
+      ...{ id: `P1.T${i}`, level: "task", parent: "P1" },
+      ...{ status: "todo", title: `Lamp ${i}` },
+      ...(news.id === `P1.T${i}` ? news : {}),
+    })),
+  });
+
   /** The window's own wiring over a store, with a plan of 300 Tasks under one Planet. */
   function open() {
     const s = filled();
@@ -411,6 +432,7 @@ describe("the window's pages", () => {
     const client = clientOf(s, values, cursors);
     clients.push(client);
     return {
+      store: s,
       pages,
       values,
       building,
@@ -594,6 +616,110 @@ describe("the window's pages", () => {
     draws = 0;
     look();
     expect(draws).toBe(0);
+  });
+
+  for (const [what, blocks, list] of [
+    ["its row blocks", true, false],
+    ["its list", false, true],
+  ] as [string, boolean, boolean][])
+    test(`Artifacts on screen with another plan holds nothing of the one left for it: ${what}`, async () => {
+      const w = open();
+      const host: Any = {};
+      await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+      planview.planTab(host, {}, alpha(), cx);
+      if (blocks) {
+        host.treeParts = pace.newParts(`tree plan ${SLUG}`);
+        const p = alpha();
+        pace.partIs(host.treeParts, "rows0", "x", () => kit.div().id(p.name));
+      }
+      const refs = weak();
+      art().sel = "sd|local:Beta";
+      if (list) await artifacts.loadArtifacts(true);
+      await w.go({ kind: "artifacts" });
+      expect(await w.leave()).toBe(true);
+      expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+      // The list is read again at the next draw, and has the plan as it is now.
+      expect(art().at).toBe(0);
+      await artifacts.loadArtifacts();
+      expect(art().list.map((x: Any) => x.id)).toEqual(["Alpha", "Beta"]);
+      expect(art().list[0].left).toBe(false);
+      expect(host.planStates[SLUG].model).toBeNull();
+    });
+
+  test("Artifacts left with its list being read is asked again for that", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    art().sel = "sd|local:Beta";
+    await artifacts.loadArtifacts(true);
+    await w.go({ kind: "artifacts" });
+    art().busy = Date.now();
+    expect(await w.leave()).toBeNull();
+    art().busy = 0;
+    expect(await w.leave()).toBe(false); // the values went the first time
+    expect(art().list[0].left).toBe(true);
+  });
+
+  test("coming back builds the plan's rows for its saved copy and its texts, not once more for a read with no news", async () => {
+    const w = open();
+    w.store.put("spacedocks", "pc.Alpha.summary", summary());
+    const view = { kind: "project", slug: SLUG, tab: "plan" };
+    await w.go(view);
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave()).toBe(true);
+    mock.sharedStore.set("mp.view", view);
+    await w.pages.open();
+    lib.liveProjectsNow();
+    await sleep(60);
+    const rows = alpha().planItems;
+    expect(rows.length).toBe(TASKS + 1);
+    expect(w.pages.behind()).toBe(true);
+    await w.go(view);
+    expect(w.pages.behind()).toBe(false);
+    expect(alpha().planItems).toBe(rows);
+    expect(lib.planHolds(alpha())).toBe("all");
+  });
+
+  test("a plan left with a newer summary, or with a part of its rows, is built from the summary at once", async () => {
+    const w = open();
+    w.store.put("spacedocks", "pc.Alpha.summary", summary());
+    const view = { kind: "project", slug: SLUG, tab: "plan" };
+    await w.go(view);
+    const status = () =>
+      alpha().planItems.find((x: Any) => x.id === "P1.T5").status;
+    const show = async (v: Any) => {
+      mock.sharedStore.set("mp.view", v);
+      lib.liveProjectsNow();
+      await sleep(60);
+    };
+    w.values.set(
+      ...["spacedocks", "pc.Alpha.summary"],
+      summary({ id: "P1.T5", status: "doing" }),
+    );
+    await show(view);
+    expect(status()).toBe("todo"); // the page has the plan's own rows
+    await show({ kind: "dashboard" });
+    expect(status()).toBe("doing");
+    // An agent that ended since, which the summary names no more.
+    w.values.set("spacedocks", "pc.Alpha.summary", summary());
+    w.values.set("agents", "pc.Alpha.cmd-1", {
+      name: "cmd-1",
+      live: { status: "working" },
+    });
+    const works = () =>
+      alpha().agents.some((a: Any) => a.liveStatus === "working");
+    await show(view);
+    expect(works()).toBe(true);
+    await show({ kind: "dashboard" });
+    expect(works()).toBe(false);
+    // Rows that are not the whole plan: the summary names the rest.
+    await show(view);
+    w.pages.planDropped("pc.Alpha");
+    for (let i = 100; i < TASKS; i++)
+      w.values.set("tasks", `pc.Alpha.P1.T${i}`, undefined);
+    await show(view);
+    expect(alpha().planItems.length).toBe(101);
+    await show({ kind: "dashboard" });
+    expect(alpha().planItems.length).toBe(TASKS + 1);
   });
 
   test("a plan that was left is not built whole again before it is let go", async () => {

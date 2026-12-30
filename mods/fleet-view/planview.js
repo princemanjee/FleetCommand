@@ -31,17 +31,17 @@ const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
 const HOSTS = (globalThis.__fvPlanHosts ??= []); // the pages that hold such states: one for each of the two looks at most
 /**
  * Task P30.SS2.SH2.T9: what was built of the plans that no page shows goes (`shown`: the slug of the project whose page is open,
- * or null; `tree`: a page shows one as a tree), and with it the project as it was before its values went. What was opened, picked and
+ * or null; `trees`: the names of the row blocks a page may show now), and with it the project as it was before its values went. What was opened, picked and
  * typed stays.
  */
-export function letPlansGo(shown = null, tree = Boolean(shown)) {
+export function letPlansGo(shown = null, trees = [`tree plan ${shown}`, `tree p:${shown}`]) {
   if (demo()) return;
   for (const host of HOSTS) {
     for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) {
       Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null, p: liveNewest(s.p) });
       for (const k of Object.keys(s.o ?? {})) delete s.o[k]; // what its rows and cards work on: the next draw fills it
     }
-    if (!tree && host.treeParts) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
+    if (host.treeParts && !trees.includes(host.treeParts.name)) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
     host.project = liveNewest(host.project);
     if (Array.isArray(host.projects)) host.projects = host.projects.map(liveNewest);
   }

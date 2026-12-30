@@ -66,8 +66,8 @@ export function heldPlan(key, items) {
 }
 /** Refresh was pressed: what the plan says now is taken, also when that is nothing. */
 export const forgetPlan = (key) => { E.last.delete(key); };
-/** No page shows a plan now: the lists kept of them go (task P30.SS2.SH2.T9). Changes on their way and words typed stay. */
-export const forgetPlans = () => { E.last.clear(); E.full.clear(); };
+/** The lists kept of the plans that no page shows go (`shown`: the key of the one on screen; task P30.SS2.SH2.T9). Changes on their way and words typed stay. */
+export const forgetPlans = (shown = null) => { for (const m of [E.last, E.full]) for (const k of [...m.keys()]) if (k !== shown) m.delete(k); };
 export const GONE = "The plan reads as empty now: its file may be away. This is how it last was; an edit you are typing is kept.";
 
 /** An id as a text that sorts by its numbers ("P2" before "P10"); this engine's localeCompare does not. */
