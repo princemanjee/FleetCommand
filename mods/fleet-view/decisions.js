@@ -663,7 +663,9 @@ export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const s = String(sel || ALL_FLEETS);
   const groups = builtFor(projects, s);
   const n = groups.reduce((t, g) => t + g.waiting, 0);
-  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups, aged: groups.reduce((t, g) => t + (g.aged ?? 0), 0) };
+  // `idle`: nothing works and nothing that waits holds work up, so neither "stopped" nor "continues" is true.
+  const idle = n > 0 && groups.every((g) => !g.waiting || (!g.working && !g.stops));
+  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups, ...(idle ? { idle } : {}), aged:groups.reduce((t, g) => t + (g.aged ?? 0), 0) };
 }
 /** The same number for a draw that shows only the count: the published one, so the draw never builds the groups for it. */
 export function waitingCount() {
@@ -757,7 +759,7 @@ export function mailboxHeader(open) {
 // The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
   G.untold = nextUntold();
-  const { n, level, groups } = decisionsWaiting(projects);
+  const { n, level, groups, idle } = decisionsWaiting(projects);
   if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
   const old = oldText(); // the badge shows no number from old values
@@ -767,8 +769,8 @@ function publishShared(projects) {
   for (const g of groups) if (g.waiting) for (const p of g.ps) by[p.slug] = g.waiting;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || (was?.old ?? "") !== old || Boolean(was?.failed) !== failed || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
-      setShared("mp.decisions", { n, level, ...(old ? { old } : {}), ...(failed ? { failed } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
+    if (was?.n !== n || (was?.old ?? "") !== old || Boolean(was?.failed) !== failed || was?.level !== level || Boolean(was?.idle) !== Boolean(idle) ||(was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
+      setShared("mp.decisions", { n, level, ...(idle ? { idle } : {}),...(old ? { old } : {}), ...(failed ? { failed } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
   } catch {}
 }
 

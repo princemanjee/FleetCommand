@@ -7,10 +7,12 @@ import { pathToFileURL } from "node:url";
 import { allText } from "../src/screen-check-host.ts";
 import {
   type RecordedElement,
+  resetSharedStore,
   setExecHandler,
   setHomes,
   setRecordElements,
   setTerminalsList,
+  sharedStore,
 } from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
@@ -24,6 +26,7 @@ const dec = await load("decisions.js");
 const taskpanel = await load("taskpanel.js");
 const limits = await load("limitsview.js");
 const M = await load("limitsmodel.js");
+const side = await load("sidebar.js");
 
 const G = globalThis as Mod;
 const theme = new Proxy({}, { get: () => "#777777" });
@@ -107,11 +110,18 @@ describe("Decisions: no red alert for a question on a finished Task", () => {
   });
 });
 
-describe("the Task panel: no Merge button on a done Task", () => {
-  const draw = (status: string) => {
-    setExecHandler(async () => ({ code: 0, stdout: "{}", stderr: "" }), {
-      raw: true,
-    });
+describe("the Task panel: Merge on a done Task only while something is left to merge", () => {
+  // `ahead`: the commits `berth diff` says the default branch does not have; null: the read fails.
+  const panel = (status: string, ahead: number | null) => {
+    setExecHandler(
+      async (_c, args = []) =>
+        !args.includes("diff")
+          ? { code: 0, stdout: "{}", stderr: "" }
+          : ahead === null
+            ? { code: 1, stdout: "", stderr: "no" }
+            : { code: 0, stdout: JSON.stringify({ ahead }), stderr: "" },
+      { raw: true },
+    );
     setHomes({ home: "/Users/someone" });
     setRecordElements(true);
     lib.cacheSpacedocks([
@@ -130,16 +140,97 @@ describe("the Task panel: no Merge button on a done Task", () => {
       path: "/w/dock",
       tasks: [task],
     };
-    const host = { tpProject: project, reload: () => {} };
-    return taskpanel.taskPanel(host, theme, { slug: "dock", id: "t1" });
+    const host: Mod = { tpProject: project, reload: () => {} };
+    const draw = () =>
+      taskpanel.taskPanel(host, theme, { slug: "dock", id: "t1" });
+    const merge = async () => {
+      draw();
+      await Bun.sleep(20); // the branch is read
+      return byId(draw(), "mp-tp-merge");
+    };
+    return { host, draw, merge };
   };
 
-  it("done: no Merge button", () => {
-    expect(byId(draw("done"), "mp-tp-merge")).toBeUndefined();
+  it("done, the default branch lacks nothing of it: no button", async () => {
+    const p = panel("done", 0);
+    p.draw();
+    await Bun.sleep(20);
+    // The chat's look every 3 s draws again once the read came back.
+    expect(taskpanel.taskNoteMoved(p.host)).toBe(true);
+    expect(await p.merge()).toBeUndefined();
+    expect(taskpanel.taskNoteMoved(p.host)).toBe(false);
   });
 
-  it("in review: the button is there", () => {
-    expect(byId(draw("review"), "mp-tp-merge")).toBeDefined();
+  it("done with commits not merged: the button is there", async () => {
+    expect(await panel("done", 2).merge()).toBeDefined();
+  });
+
+  it("done, the branch cannot be read: the button stays", async () => {
+    expect(await panel("done", null).merge()).toBeDefined();
+  });
+
+  it("in review: the button is there", async () => {
+    expect(await panel("review", 2).merge()).toBeDefined();
+  });
+});
+
+describe("the activity bar's tooltip", () => {
+  // What the page publishes for one open question on a Task of this status, and the tooltip it gives.
+  const tip = (status: string) => {
+    setRecordElements(true);
+    resetSharedStore();
+    G.__fvDec3.raw = dec.bearingsToRaw({
+      decisions: [
+        {
+          spacedock: "Dock",
+          path: "/w/dock",
+          holds: [
+            {
+              id: "t1.D1",
+              origin: "t1",
+              prompt: "Which way?",
+              options: ["Left", "Right"],
+              state: "open",
+            },
+          ],
+        },
+      ],
+    });
+    G.__fvDec3.ver++;
+    const got = dec.decisionsWaiting(
+      [
+        {
+          slug: "dock",
+          name: "Dock",
+          path: "/w/dock",
+          tasks: [{ id: "t1", status }],
+          agents: [],
+        },
+      ],
+      "all",
+    );
+    sharedStore.set("mp.decisions", {
+      n: got.n,
+      level: got.level,
+      ...(got.idle ? { idle: true } : {}),
+    });
+    const bar = side.Sidebar.prototype.activityBar.call(
+      Object.create(side.Sidebar.prototype),
+      theme,
+      { kind: "decisions" },
+    );
+    const cell = byId(bar, "mp-act-decisions");
+    return String(opsOf(cell).find(([n]) => n === "tooltip")?.[1][0]);
+  };
+
+  it("a finished Task's question: no work is stopped, and none is said to continue", () => {
+    const text = tip("done");
+    expect(text).toContain("1 waiting on you, no work is stopped");
+    expect(text).not.toContain("work continues");
+  });
+
+  it("an unfinished Task's: work is stopped", () => {
+    expect(tip("doing")).toContain("work is stopped");
   });
 });
 

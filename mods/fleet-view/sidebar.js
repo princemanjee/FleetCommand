@@ -761,7 +761,7 @@ export class Sidebar {
       const key = keyOf(a.cmd);
       const alert = a.id === "decisions" ? decColor : null;
       const lost = a.id === "decisions" && dec.unsynced ? `\nWarning: ${dec.unsynced} answer${dec.unsynced === 1 ? "" : "s"} not on origin` : "";
-      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}${lost}`;
+      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : dec.idle ? ", no work is stopped" : ", work continues"}` : ""}${lost}`;
       return h_flex().id(`mp-act-${a.id}`).relative().flex_none().w(RAIL).h(CELL).items_center().justify_center().cursor_pointer().tooltip(tip)
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
         .on_click((_e, cx) => this.activate(a, cx))
