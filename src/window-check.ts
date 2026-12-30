@@ -528,6 +528,17 @@ export const READINGS: Reading[] = [
     find: /^~\$([\d.,]+) from session logs, this month\b/,
     truth: ["spendMonth"],
   },
+  // The same line goes on with what was routed: "· $2.00 in 6 requests through StarFleet Command".
+  {
+    what: "spend this week, routed, under its tile",
+    find: /^~\$[\d.,]+ from session logs, last 7 days, outside StarFleet Command · \$([\d.,]+) in (\d+) requests? through StarFleet Command\b/,
+    truth: ["routerWeek", "routerWeekRequests"],
+  },
+  {
+    what: "spend this month, routed, under its tile",
+    find: /^~\$[\d.,]+ from session logs, this month, outside StarFleet Command · \$([\d.,]+) in (\d+) requests? through StarFleet Command\b/,
+    truth: ["routerMonth", "routerMonthRequests"],
+  },
   {
     what: "spend since the first day, under its heading",
     find: /^~\$([\d.,]+) · estimate at API list price/,

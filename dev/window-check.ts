@@ -2261,8 +2261,10 @@ local_allowed = false
       ).size,
       logLines: (await stats()).LOG ?? 0,
       decisionsShop: holdsIn(shop, env1),
+      // With the two more questions said to the owner above, asked in this project.
       needYouShop:
         holdsIn(shop, env1) +
+        2 +
         agents.filter(
           (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
         ).length,
@@ -2514,6 +2516,9 @@ local_allowed = false
         const month = (p: Panel) => p.month?.total;
         const some = sum(day, "requests") > 0;
         return {
+          // What the line under a week's or a month's tile gives as routed, beside the estimate from the logs.
+          routerWeek: sum(week, "cost_usd").toFixed(2),
+          routerMonth: sum(month, "cost_usd").toFixed(2),
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),

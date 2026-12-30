@@ -495,6 +495,9 @@ const LINES_SAID: Said[] = [
     "team",
     "first-mate",
     "cmd-p1.ss1.sh1.t3",
+    // The two more questions and the certificate's, in this order (dev/window-check.ts).
+    "cmd-p1.ss2.sh1.t1",
+    "cmd-p1.ss2.sh1.t1",
     "cmd-p1.ss2.sh1.t1",
     "cmd-p1.ss2.sh1.t2",
   ].map((name) => ({ name, at: SAID_AT })),
