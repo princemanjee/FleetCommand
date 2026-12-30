@@ -1968,7 +1968,10 @@ function dirtyInView(d) {
   if ((d.quiet ?? "") !== quiet) { d.quiet = quiet; d.all = true; }
   const now = LIVE.pages ? viewKey() : null;
   if (d.inView === now) return;
-  for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
+  // A plan left for a page of no project stays as it was built from its own values: they go in a few seconds, and then it is built from
+  // its summary. Built here too, a large one was in memory twice (task P30.SS2.SH2.T9).
+  const left = now === null && d.inView?.endsWith("~") === false ? null : d.inView;
+  for (const x of [left, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
   d.inView = now;
 }
 // Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before

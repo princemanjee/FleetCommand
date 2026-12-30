@@ -596,6 +596,28 @@ describe("the window's pages", () => {
     expect(draws).toBe(0);
   });
 
+  test("a plan that was left is not built whole again before it is let go", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    const rows = alpha().planItems;
+    expect(rows.length).toBe(TASKS + 1);
+    await w.go({ kind: "dashboard" });
+    expect(alpha().planItems).toBe(rows);
+    // What its machine says of it since is drawn.
+    w.values.set("spacedocks", "pc.Alpha.summary", {
+      open: [],
+      recent: [],
+      tasks: [{ id: "P1.T5", level: "task", title: "Lamp 5", status: "done" }],
+    });
+    alpha();
+    await sleep(60);
+    expect(alpha().planItems.find((x: Any) => x.id === "P1.T5").status).toBe(
+      "done",
+    );
+    expect(await w.leave()).toBe(true);
+    expect(alpha().planItems.length).toBeLessThan(TASKS);
+  });
+
   test("row blocks that are gone hold no plan, though the app still holds their views", async () => {
     const app: Any[] = []; // as the app does while anything has a view's handle: here, for good
     const timers: ((cx: Any) => void)[] = [];
