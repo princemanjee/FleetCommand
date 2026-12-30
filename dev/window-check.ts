@@ -1216,13 +1216,20 @@ local_allowed = false
       editorFile,
       'console.log("sample editor: nothing to edit");\nsetInterval(() => {}, 1 << 30);\n',
     );
+    // The Editor page shows the command. A Bun lying in the person's folder (WinGet, ~/.bun) would put their name in the
+    // picture, which is then withheld: such a Bun is named without its folder and found on the path.
+    const program = neverShown().some((n) =>
+      process.execPath.toLowerCase().includes(n.toLowerCase()),
+    )
+      ? "bun"
+      : process.execPath;
     must([
       "screen",
       "editor",
       "set",
       HERE,
       "--command",
-      `"${process.execPath}" "${editorFile}"`,
+      `"${program}" "${editorFile}"`,
     ]);
     // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
     must(
