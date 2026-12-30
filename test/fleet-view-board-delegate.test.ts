@@ -79,5 +79,5 @@ test("the board card draws the chip and the Delegate button, and the tactical bo
   );
   expect(pv).toContain("mp-plan-delegate-");
   expect(pv).toContain("mp-plan-chip-");
-  expect(pv).toContain("delegateRow(host, t, p, s, x, (cx) => pageCx(o, cx))");
+  expect(pv).toContain("delegateRow(host, t, s, x, (cx) => pageCx(o, cx))");
 });
