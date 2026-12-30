@@ -10,6 +10,10 @@
 // page costs. The machine's load is logged beside them. Both plan trees have all their branches open, the most rows they make.
 //   --mod   measures another build with this same script (main's, for the times before)
 //   --end   each page is also drawn scrolled to its middle and to its end, and pictured there
+//   --at 10 with --charts: the seconds pictured (1,3,10, the check's, when not given)
+//   --charts <n>  (task P30.SS2.SH2.T5) no pages: <n> times the look is switched away and back, the window is left quiet for
+//           10 s and pictured once, as the window check does it. A picture that still says "Reading" fails, and what the
+//           Dashboard and its frame did is written to trace-<n>.json.
 //   --load  that many busy programs run meanwhile (at most as many as there are processors)
 // Exit 1 when a draw was cut off or a page was never drawn.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -36,6 +40,7 @@ import { brokenViews } from "./broken-view.ts";
 import { startCore } from "./dev-gate.ts";
 import { madeUpPlan, writeMadeUpProject } from "./made-up-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { pictureReader } from "./window-check-read.ts";
 
 const flag = (n: string): string | undefined => {
   const i = process.argv.indexOf(`--${n}`);
@@ -49,6 +54,7 @@ const root = resolve(import.meta.dir, "..");
 const look = flag("look") ?? "standard";
 const WINDOWS = Number(flag("windows") ?? 3);
 const DWELL = Number(flag("dwell") ?? 2500);
+const CHARTS = Number(flag("charts") ?? 0);
 const LOAD = Math.min(availableParallelism(), Number(flag("load") ?? 0));
 const ENDS = process.argv.includes("--end");
 const from = resolve(flag("mod") ?? join(root, "mods", "fleet-view"));
@@ -203,7 +209,7 @@ function measured(dir: string): void {
     ],
     [
       "slowestMs: { ...DRAWS.slow }",
-      "slowestMs: { ...DRAWS.slow }, every: globalThis.__t3 ?? {}",
+      "slowestMs: { ...DRAWS.slow }, every: globalThis.__t3 ?? {}, trace: (globalThis.__t5 ?? []).slice(-200)",
     ],
     ["  if (text === DRAWS.said) return;\n", ""],
     [
@@ -211,6 +217,86 @@ function measured(dir: string): void {
       "cx.timer.every(1000, () => { sayDraws();",
     ],
   ]);
+  // Which piece of a draw takes the time (task P30.SS2.SH2.T5): listed with the views, as "<view>: <piece>". A
+  // stopped draw says nothing, so the pieces are those of the draws that ended.
+  const from = "const t5 = Date.now();";
+  const took = (piece: string) =>
+    `((globalThis.__t3 ??= {})[${piece}] ??= []).push(Date.now() - t5);`;
+  change("sidebar.js", [
+    [
+      "const group = this.build(t, v, sec);",
+      `${from} const group = this.build(t, v, sec); ${took('"sidebar: build " + sec')}`,
+    ],
+    [
+      "const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))",
+      `const t6 = Date.now(); const made = rows.map((n) => this.row(t, n)); ${took('"sidebar: rows " + sec').replace("t5)", "t6)")}
+    const body = v_flex().pb(T.sp.md).children(made)`,
+    ],
+  ]);
+  change("workspace.js", [
+    ["    let body;\n", `    let body;\n    ${from}\n`],
+    [
+      "else body = this.projectView(t, v, cx);\n",
+      `else body = this.projectView(t, v, cx);\n    ${took('"view: body " + v.kind + (v.tab ? "/" + v.tab : "")')}\n`,
+    ],
+  ]);
+
+  // The Overview's sections and the Projects page's cards, each by itself.
+  change("views.js", [
+    [
+      "  drawTook(ms);",
+      "  drawTook(ms);\n  globalThis.__tm = (k, f) => { const a = Date.now(), r = f(); ((globalThis.__t3 ??= {})[k] ??= []).push(Date.now() - a); return r; };",
+    ],
+  ]);
+  const piece = (file: string, code: string, name: string) =>
+    change(file, [
+      [code, `(globalThis.__tm ?? ((_, f) => f()))("${name}", () => ${code})`],
+    ]);
+  for (const [code, name] of [
+    ['moneyStrip(t, "mp-ov-money", this.rcx)', "overview: money"],
+    ["this.kpis(t, p)", "overview: kpis"],
+    ["this.todayCard(t, p)", "overview: today"],
+    ["agentsSummary(this, t, p)", "overview: agents"],
+    ["activitySection(this, t, p)", "overview: activity"],
+  ] as const)
+    piece("workspace.js", code, name);
+  change("projectsview.js", [
+    [
+      "const cards = cardsNow();",
+      'const cards = (globalThis.__tm ?? ((_, f) => f()))("projects: work out", () => cardsNow());',
+    ],
+  ]);
+  piece("projectsview.js", "cardsNear(ws, t, cards.rows)", "projects: cards");
+
+  // What the Dashboard and its frame did, and when (--charts).
+  const t5 = (what: string) =>
+    `(globalThis.__t5 ??= []).push([Date.now() % 1000000, ${what}]);`;
+  if (CHARTS) {
+    change("dashboard.js", [
+      [
+        "  const unread = () => { if",
+        `  const unread = () => { ${t5('"unread", S.at, dashUnread(S.projects), SER.days ? SER.of : "no series", SER_RUN.on, host?.places.get("page")?.front ?? "no frame"')} if`,
+      ],
+      [
+        "  host.look(cx);\n  if (host.places",
+        `  host.look(cx);\n  ${t5('"draw", host.places.get("page")?.front ?? "no frame"')}\n  if (host.places`,
+      ],
+    ]);
+    change("drawpace.js", [
+      [
+        "  p.asked = now;\n",
+        `  p.asked = now;\n  if (p.frame) ${t5('"frame asked", Boolean(p.copies[i])')}\n`,
+      ],
+      [
+        "  p.asked = 0;\n  if (c.open) {",
+        `  p.asked = 0;\n  if (p.frame) ${t5('"frame drawn", c.open ? "cut" : c.ms')}\n  if (c.open) {`,
+      ],
+      [
+        "      const now = host.places.get(name);\n",
+        `      const now = host.places.get(name);\n      ${t5('"look", now?.front ?? "no frame"')}\n`,
+      ],
+    ]);
+  }
   change("artifacts.js", [
     [
       'open[x.id] ?? (x.level === "epic")',
@@ -226,10 +312,11 @@ function measured(dir: string): void {
   // The runtime scrolls to a child of the scroll area: one of no size stands at the place asked for.
   change("workspace.js", [
     [
-      "const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body);",
-      `const go3 = shared("mp.t3Scroll");
-    const area = v_flex().px(24).pt(16).pb(24).gap(16).child(body).child((go3?.y >= 1e5 ? div() : div().absolute().left(0).top(go3?.y ?? 0)).w(1).h(1));
-    if (go3 && go3.at !== this.at3) { this.at3 = go3.at; this.rcx.timer.after(60, (cx) => { try { this.pageScroll.scroll_to_item(1); } catch {} cx.notify(); }); }`,
+      "      .child(bottomSentinel);",
+      `      .child(bottomSentinel);
+    const go3 = shared("mp.t3Scroll");
+    area.child((go3?.y >= 1e5 ? div() : div().absolute().left(0).top(go3?.y ?? 0)).w(1).h(1));
+    if (go3 && go3.at !== this.at3) { this.at3 = go3.at; this.rcx.timer.after(60, (cx) => { try { this.pageScroll.scroll_to_item(3); } catch {} cx.notify(); }); }`,
     ],
   ]);
   // The chat has no command that scrolls it: to its line of that number, as its own keys do. An older build has it elsewhere.
@@ -446,7 +533,7 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
     if (Date.now() > end) throw new Error("a window is not live after 40 s");
   note(`live after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   // A window draws short in its first 15 s (drawpace.js LIGHT_OPEN_MS): the times are those of the whole pages after them.
-  await go(PAGES[0]?.[1] ?? "go:dashboard");
+  await go(CHARTS ? "go:dashboard" : (PAGES[0]?.[1] ?? "go:dashboard"));
   await frames(Math.max(0, opened + 16_000 - Date.now()));
   for (let i = 0; i < LOAD; i++)
     busy.push(
@@ -455,7 +542,54 @@ else process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src"
         windowsHide: true,
       }),
     );
-  for (const [name, cmd] of PAGES) {
+  const reader = CHARTS ? pictureReader(tree) : undefined;
+  if (reader && "none" in reader) throw new Error(reader.none);
+  const layout = (name: string) =>
+    run(wins[0] as Win, ["do", "layout.switch", "--name", name]);
+  const mine = look === "standard" ? "fleet-view" : "fleet-view-lcars";
+  const other = look === "standard" ? "fleet-view-lcars" : "fleet-view";
+  for (let n = 1; n <= CHARTS && reader && !("none" in reader); n++) {
+    const w = wins[0] as Win;
+    // As the window check does it (window-check.ts visit): another page is open while the look is switched, ten quiet
+    // seconds, then one picture thrown away and one at 1, 3 and 10 s after the Dashboard is opened.
+    await go("projects-page");
+    await frames(600);
+    await layout(other);
+    await sleep(3000);
+    await layout(mine);
+    await sleep(10_000);
+    await go("go:dashboard");
+    const opened = Date.now();
+    const from = opened % 1000000;
+    await run(w, ["shot", join(w.home, "first.png")]);
+    const late: string[] = [];
+    for (const second of (flag("at") ?? "1,3,10").split(",").map(Number)) {
+      await sleep(Math.max(0, opened + second * 1000 - Date.now()));
+      const file = join(out, `charts-${n}-${second}s.png`);
+      await run(w, ["shot", file]);
+      const read = (await reader.read([file])).get(file);
+      const text = (read?.lines ?? []).map((l) => l.text).join(" | ");
+      const at = read ? text.search(/Reading (the|what)/) : 0;
+      if (at >= 0)
+        late.push(
+          `${second}s: ${read ? text.slice(at, at + 40) : "the picture was not read"}`,
+        );
+    }
+    const still = late.some((x) => x.startsWith("10s"));
+    if (still) failed++;
+    note(
+      `${still ? "FAIL" : "PASS"} charts ${n}: ${late.join(" / ") || "the page is whole at 1 s"} (load ${loadavg()[0]?.toFixed(1)})`,
+    );
+    await sleep(1500);
+    writeFileSync(
+      join(out, `trace-${n}.json`),
+      JSON.stringify({
+        pictured: from,
+        ...(shared(w)["mp.drawCuts"] as object),
+      }),
+    );
+  }
+  for (const [name, cmd] of CHARTS ? [] : PAGES) {
     for (const c of cmd.split(" ; ")) await go(c);
     await frames(DWELL);
     await shot(name);

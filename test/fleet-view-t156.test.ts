@@ -171,7 +171,8 @@ describe("Plan tab task panel (t156)", () => {
     expect(pv).toMatch(
       /function selectItem\(p, s, id\) \{\s*selectTask\(p, s, id\);/,
     );
-    expect(pv).toContain("selectTask(p, s, x.id); cx.notify();");
+    // The page answers a press on a card that stands in a view of its own (task P30.SS2.SH1.T11).
+    expect(pv).toContain("selectTask(p, s, x.id); pageCx(o, cx).notify();");
   });
 
   it("gives the message field a frame that takes the focus on click", () => {

@@ -1383,7 +1383,7 @@ export function setLiveState(s) {
   // Since when the store does not answer (a try that runs does not end it, only an answer does).
   // A window it never answered has nothing newer to wait for: its values of other machines are old from the first failure.
   if (s?.phase === "down") LIVE.downAt ??= LIVE.state?.liveAt || LIVE.state?.phase === "live" ? Date.now() : Date.now() - DOWN_SILENT_MS;
-  else if (s?.phase === "live" || s?.phase === "off") LIVE.downAt = null;
+  else if (s?.phase === "live" || s?.phase === "off") { if (LIVE.downAt != null) LIVE.backAt = Date.now(); LIVE.downAt = null; }
   // Since when a store that never answered this window is asked.
   if (s?.phase === "live" || s?.phase === "off" || !s?.phase) LIVE.askedAt = null; else LIVE.askedAt ??= Date.now();
   LIVE.state = { ...s };
@@ -4195,7 +4195,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // works again.
   const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
   const failed = (why = "failed", all = LAST_EVENTS.get(slug) ?? []) => { EVENTS_UNREAD.set(slug, why); return brief ? all : all.filter((e) => !e.brief); };
-  // The live copy's lines of it, marked as a part: the newest of each machine only (eventsRead; P30.SS2.SH1.T11).
+  // The live copy's lines of it, marked as a part: the newest of each machine only (eventsRead).
   const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd)); return part; };
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
@@ -4208,7 +4208,6 @@ export async function loadEvents(slug, { brief = false } = {}) {
   }
   if (isLocalFleet(sd.fleet)) {
     // Task P30.SS2.SH2.T8: read once for every caller, and only again when it can hold something new (heldLedgerRead).
-    // A held read and a tail join onto the last whole read only, never onto the live copy's part (P30.SS2.SH1.T11).
     const got = await heldLedgerRead(`events|${slug}`, sd.name, LEDGER_BASE.has(slug), async () => {
       const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
       if (whole !== null) return { all: mapLedgerEvents(jsonl(whole)) };
@@ -4361,7 +4360,7 @@ export function heldLedgerRead(key, name, had, read, now = Date.now()) {
   if (!e) R.set(key, (e = { token: liveToken(name), at: Number.NEGATIVE_INFINITY, lines: 0, seen: 0, chat: 0, chatSeen: 0, written: LEDGER_HOLD.written, p: null }));
   // A line written from here or a chat line after the running read began: it may not hold them, so once more after it.
   if (e.p) return e.written === LEDGER_HOLD.written && e.chat === e.chatSeen ? e.p : e.p.catch(() => null).then(() => heldLedgerRead(key, name, true, read));
-  const age = now < e.at ? Number.POSITIVE_INFINITY : now - e.at; // a clock set back holds no read for ever (P30.SS2.SH1.T11)
+  const age = now < e.at ? Number.POSITIVE_INFINITY : now - e.at;
   const urgent = e.written !== LEDGER_HOLD.written || e.chat !== e.chatSeen;
   const fresh = e.lines === e.seen;
   if (had && liveJoined() && !urgent && (age < LEDGER_HOLD.gapMs || (fresh && age < LEDGER_HOLD.againMs))) return Promise.resolve(null);
@@ -5070,7 +5069,7 @@ export function machineShort(m, os = hostOs(), here = hereNames()) {
     const own = here.filter((n) => n && !isGenericHere(n)), generic = here.filter(isGenericHere);
     return [...own, ...generic].map(knownMachine).find(Boolean) ?? thisMachineShort(os);
   }
-  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : String(m).split(/[-_.]/)[0]);
+  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : (/^[^-_.]+[-_]\d+(?=[-_.]|$)/.exec(m) ?? String(m).split(/[-_.]/))[0]); // box-1 and box-2 are two machines, not two of "box"
 }
 export function machineChip(t, m, size = 10) {
   const tag = machineShort(m);
@@ -6379,7 +6378,7 @@ const CREW_KEEP_MS = 1000;
 // The agents whose terminals this window saw, by crew.js agentKey: { at: when last, on: ran at the last look at its machine, name,
 // p, a, machine, task, word } (crewBrief). It names the agents of a machine that was cut off, one no project listed yet too.
 const SEEN = (globalThis.__fvCrewSeen ??= new Map());
-const hereKeysNow = () => [LIVE.here, HERE.m?.name, HERE.m?.host, hereFleetName()].filter(Boolean);
+export const hereKeysNow = () => [LIVE.here, HERE.m?.name, HERE.m?.host, hereFleetName()].filter(Boolean);
 /** The projects for a place that holds no list of its own (the LCARS bars, Topology, Machines). */
 export const crewProjects = () => (liveUsable() && liveProjectsReady() ? liveProjectsNow() : LAST_ALL.list);
 const LAST_ALL = (globalThis.__fvLastAll ??= { list: [] });
@@ -6488,6 +6487,27 @@ export function runningAgents(projects, live = liveAgent) {
   const c = live === liveAgent ? crewNow(projects) : crewOf({ rows: arr(projects).flatMap((p) => arr(p?.agents).map((a) => ({ p, a }))), live: (p, a) => live(p, a.name) });
   return { running: c.running.length, working: c.working.length };
 }
+/**
+ * The same while the store does not answer (task P30.SS2.SH1.T11): an agent only the store tells of was dropped from the count a
+ * minute after the store went, "0 of 0 running" under a banner that said the last values stand. Those counted last and not heard
+ * of since stay, and `at` is when they were; null when every one is known now. So too for the moment after the store is back,
+ * until the machines have said something new.
+ */
+export function agentsKnown(projects) {
+  const c = crewNow(projects), now = Date.now(), out = { running: c.running.length, working: c.working.length, at: null };
+  const keyOf = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name, r.a);
+  const back = LIVE.backAt != null && now >= LIVE.backAt && now - LIVE.backAt < 2 * SIGN_MS;
+  if (demo() || !liveJoined() || (!liveDown() && !back)) {
+    HEARD.at = now;
+    HEARD.by = new Map(c.running.map((r) => [keyOf(r), r.word === "working"]));
+    return out;
+  }
+  // One of a machine not heard from may stand in no list at all: what the store held of it says "ended" then (livepages.js pageValues).
+  const on = new Set(c.running.map(keyOf)), unheard = new Set(c.away.flatMap((m) => m.rows.map((r) => r.key))), gone = new Set(c.away.filter((m) => !m.old).map((m) => machKey(m.machine, hereKeysNow())));
+  for (const [k, works] of HEARD.by) if (!on.has(k) && (unheard.has(k) || gone.has(k.split("\0")[0]))) { out.running++; if (works) out.working++; out.at = HEARD.at; }
+  return out;
+}
+const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map() });
 /** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
 /** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
 export function liveDirector(projects = liveProjectsNow()) {

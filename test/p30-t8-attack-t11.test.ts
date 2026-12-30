@@ -1,7 +1,7 @@
-// Task P30.SS2.SH2.T8, supervisor's message 18: a second look at P30.SS2.SH1.T11's commits after d6e34bc2, tests only, to break
-// them; message 27: the cure of lib.js brought over by hand. The find in the Dashboard's wait rule (95b93344: after the store was
-// away five minutes, one lost step left the charts on Reading) needs T11's dashboard.js, which this branch does not take; that
-// test is out of this file and stays on T11's branch (a02f16f5 mends it there).
+// Task P30.SS2.SH2.T8, supervisor's message 18: a second look at P30.SS2.SH1.T11's commits after d6e34bc2 (the Dashboard's one
+// wait rule, lib.js), tests only, to break them. The window below is T11's own (test/p30-t11-charts-reading.test.ts): a view is
+// drawn only when told to, its work and timers end with it, and any one step handed to the runtime can be lost.
+// These tests are written against T11's code (origin/fleet/cmd/P30.SS2.SH1.T11); each one that fails there is a find.
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { logLine } from "../src/livestore-keys.ts";
 import { eventsForScreen } from "../src/screen-helpers.ts";
@@ -25,10 +25,122 @@ const dash = await load("dashboard.js");
 const pace = await load("drawpace.js");
 
 const START = Date.parse("2026-12-29T12:00:00Z");
+let now = START;
+const turn = () => new Promise((r) => setImmediate(r));
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await turn();
+};
+
+/** `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes. */
+function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
+  const held = new Map<unknown, Any>();
+  let timers: { at: number; no: number; f: () => void }[] = [];
+  let steps = 0;
+  let alive = true;
+  let draws = 0;
+  const later = (ms: number, kind: string, f: () => void) => {
+    const no = ++steps;
+    if (alive && !lose(no, kind)) timers.push({ at: now + ms, no, f });
+  };
+  const add = (render: (cx: Any) => unknown) => {
+    const o: Any = { dirty: true, tree: null, render };
+    o.cx = {
+      notify: (e?: unknown) => {
+        if (alive) (e ? held.get(e) : o).dirty = true;
+      },
+      sleep: (ms: number) =>
+        new Promise<void>((r) => later(ms, "sleep", () => r())),
+      spawn: (fn: Any) => {
+        if (alive && !lose(++steps, "spawn"))
+          void Promise.resolve(fn(o.cx)).catch(() => {});
+      },
+      timer: {
+        after: (ms: number, fn: Any) => later(ms, "timer", () => fn(o.cx)),
+        every: () => ({ cancel: () => {} }),
+      },
+      new: (Class: Any, props: unknown) => {
+        const view = new Class();
+        const c = add((cx) => view.render(cx));
+        view.init?.(props, c.cx);
+        const entity = { entity: true };
+        held.set(entity, c);
+        return entity;
+      },
+    };
+    return o;
+  };
+  const ws = { contentW: () => 1400 };
+  const page = add((cx) => dash.dashboardView(ws, { accent: "#36c" }, cx));
+  const walk = (x: unknown, text: string[] | null): void => {
+    if (typeof x === "string" || typeof x === "number") text?.push(String(x));
+    else if (Array.isArray(x)) for (const y of x) walk(y, text);
+    else if (x && held.has(x)) {
+      const o = held.get(x);
+      if (!text && o.dirty) {
+        o.dirty = false;
+        o.tree = o.render(o.cx);
+      }
+      walk(o.tree, text);
+    } else {
+      const ops = ((x as Any)?.__ops ?? []) as [string, unknown[]][];
+      if (text && ops.some(([n, a]) => n === "h" && a[0] === 0)) return;
+      for (const [n, a] of ops)
+        if (n === "child" || n === "children") walk(a[0], text);
+    }
+  };
+  const frame = () => {
+    if (page.dirty) {
+      page.dirty = false;
+      draws++;
+      page.tree = page.render(page.cx);
+    }
+    walk(page.tree, null);
+  };
+  return {
+    steps: () => steps,
+    draws: () => draws,
+    /** Something changed in the window: its page is drawn. */
+    wake: () => {
+      page.dirty = true;
+    },
+    said: () => {
+      const text: string[] = [];
+      walk(page.tree, text);
+      return text;
+    },
+    /** Its view is dropped: nothing it began comes back. */
+    drop: () => {
+      alive = false;
+      timers = [];
+    },
+    /** `ms` of the clock, or until `until` holds. */
+    async run(ms: number, until: () => boolean = () => false) {
+      const end = now + ms;
+      for (;;) {
+        frame();
+        await settle();
+        if (until()) return;
+        timers.sort((a, b) => a.at - b.at || a.no - b.no);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = Math.max(now, t.at);
+        setSystemTime(new Date(now));
+        t.f();
+        await settle();
+      }
+      now = end;
+      setSystemTime(new Date(now));
+    },
+  };
+}
+const reading = (w: Any) =>
+  w.said().filter((x: string) => /^Reading/.test(x)) as string[];
 
 let restore = () => {};
 function fresh() {
-  setSystemTime(new Date(START));
+  now = START;
+  setSystemTime(new Date(now));
   resetSharedStore();
   forgetLive(lib, sharedStore);
   lib.resetReads();
@@ -67,6 +179,44 @@ afterEach(() => {
   resetSharedStore();
   setSystemTime();
   restore();
+});
+
+/** What the charts, the projects and the tiles with a read of their own say while they are not read. */
+const waits = (w: Any) =>
+  reading(w).filter((x) => /charts|projects|landed|^Reading…/.test(x));
+/** More steps than the page takes to open; past them nothing is lost. */
+const STEPS = 100;
+
+// waitAgain draws the page again after 1, 2, 4 … 128 s and then never, and begins counting anew only once nothing waits. The
+// store away for some minutes uses all eight while the page waits; when it is back, one step lost of the reads that follow
+// has nothing left to draw the page again, and the charts stay on "Reading" though no step is lost after it.
+test("the store away for five minutes, then one step lost after it is back: the charts still come", async () => {
+  const stuck: number[] = [];
+  for (let k = 1; k <= 40; k++) {
+    fresh();
+    lib.setLivePending(true);
+    let from = Number.POSITIVE_INFINITY;
+    const w = newWindow((n) => n === from + k);
+    await w.run(300_000);
+    lib.setLivePending(false);
+    from = w.steps();
+    w.wake(); // the store's values come in: the page is drawn once
+    await w.run(3 * 3_600_000); // three hours: for good, not late
+    if (waits(w).length) stuck.push(k);
+  }
+  expect(stuck).toEqual([]);
+});
+
+// The same with no step lost: control, so a failure above is the lost step's.
+test("control: the store away for five minutes, nothing lost: the charts come", async () => {
+  fresh();
+  lib.setLivePending(true);
+  const w = newWindow();
+  await w.run(300_000);
+  lib.setLivePending(false);
+  w.wake();
+  await w.run(120_000);
+  expect(waits(w)).toEqual([]);
 });
 
 // lib.js wholeRead joins the last whole read of a local ledger (LEDGER_BASE) and the live copy's part (its newest CHAT_LINES

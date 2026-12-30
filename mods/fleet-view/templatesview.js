@@ -18,7 +18,7 @@ import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBui
 const S = (globalThis.__fvTemplates ??= {
   slug: null, root: "", fleet: "local", folderErr: "", rows: [], listErr: "", listAt: 0, busy: false,
   sel: null, show: null, showErr: "", showBusy: false, orig: null, draft: null,
-  scope: "project", saving: false, result: null, refusal: null, inputs: {}, filled: {}, ask: 0, first: null,
+  scope: "project", saving: false, result: null, refusal: null, inputs: {}, filled: {}, ask: 0, first: null, projErr: "",
 });
 
 const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
@@ -79,7 +79,7 @@ export async function loadTemplates({ force = false } = {}) {
   try {
     await ensureInputs();
     if (!pickedProject()) {
-      const first = async () => M.projectFor(null, await listProjects().catch(() => []));
+      const first = async () => M.projectFor(null, await listProjects().then((all) => { S.projErr = ""; return all; }, (e) => { S.projErr = String(e?.message ?? e); return []; }));
       S.first = await first();
       // Straight after a start the live values hold no project yet: wait for them once before saying there is none
       // (task P30.SS2.SH4.T1).
@@ -187,7 +187,7 @@ export function templatesView(ws, t, cx) {
   else if (!S.busy && S.draft && BOXES.some((k) => !liveHandle(S.inputs[k]))) cx.spawn(async (cx) => { await ensureInputs(); if (BOXES.some((k) => liveHandle(S.inputs[k]))) cx.notify(); });
   syncDraft();
 
-  if (!slug && !demo()) return card(t, "mp-tpl-none").child(S.listAt ? empty(t, "There is no project yet. Add one, and this page shows the templates it sees (its own copies and the built-in ones).") : div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 4)));
+  if (!slug && !demo()) return card(t, "mp-tpl-none").child(S.listAt ? empty(t, S.projErr ? "The projects could not be read, so whether there is one is not known. The page tries again by itself." : "There is no project yet. Add one, and this page shows the templates it sees (its own copies and the built-in ones).") :div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 4)));
   const sd = slug ? cachedSpacedock(slug) : null;
   setBuilderContext({ root: S.root, rows: S.rows, fleet: S.fleet, slug }); // the builder starts from what this page has read
   if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, width: ws?.contentW?.(), onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
@@ -198,7 +198,7 @@ export function templatesView(ws, t, cx) {
   // Over the template, the list keeps to a few rows and scrolls, so the picked one stays in sight.
   const rowsBox = (el) => (narrow ? scrollY("mp-tpl-rows", el.max_h(260), { grow: false }) : el.id("mp-tpl-rows"));
   const list = (narrow ? card(t, "mp-tpl-list").w_full() : card(t, "mp-tpl-list").w(340)).flex_none()
-    .child(cardHeader(t, "Templates", newBtn, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
+    .child(cardHeader(t, "Templates", newBtn, S.listAt ? `${S.listErr && !S.rows.length ? "Templates: how many is not known," : M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
       : S.rows.length ? rowsBox(v_flex().children(S.rows.map((r) => {

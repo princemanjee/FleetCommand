@@ -50,6 +50,7 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
 import { modelCapKey } from "../src/director.ts";
 import { listSpacedocks } from "../src/fleet-home.ts";
 import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { appendEvent } from "../src/ledger.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
@@ -59,8 +60,10 @@ import { planPath, readPlan, validatePlan } from "../src/plan-store.ts";
 import { localSectorName } from "../src/sector-names.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { statsSampler } from "../src/stats.ts";
+import { COMMENT_NOT_SENT } from "../src/task-comments.ts";
 import { getVersion } from "../src/version.ts";
 import {
+  appHomeIn,
   type Capture,
   countRows,
   gatherLooks,
@@ -77,15 +80,24 @@ import {
   type PageSpec,
   type Part,
   partName,
+  READ_LIMIT,
+  type Read,
+  refusedReads,
   renderReport,
   rowVerdict,
   SECONDS,
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
+  spendTile,
+  stillReading,
   stoppedShort,
   type Truth,
+  terminalOver,
+  type UsageDay,
   waitingValues,
+  within,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -119,6 +131,7 @@ import {
   planFacts,
   uncovered,
 } from "../src/window-check-pages.ts";
+import { isLongPage } from "../src/window-check-whole.ts";
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -128,7 +141,12 @@ import {
   preloadOption,
   VM_STAT,
 } from "./window-check-preload.ts";
-import { LOOK_AGAIN, pictureReader } from "./window-check-read.ts";
+import {
+  LOOK_AGAIN,
+  pictureReader,
+  readParts,
+  takeParts,
+} from "./window-check-read.ts";
 import {
   frameRules,
   joinRecords,
@@ -167,6 +185,8 @@ Estimated dollars wasted: $1.50
 const INNER = "FLEET_WINDOW_CHECK_TREE";
 const STORE = "FLEET_WINDOW_CHECK_STORE";
 const win = process.platform === "win32";
+/** The longest a reading of pictures may take before it is ended (a reader runs 180 s on a picture at most). */
+const READ_LIMIT_MS = 900_000;
 
 export interface CheckIo {
   out: (line: string) => void;
@@ -486,7 +506,7 @@ export async function runWindowCheck(
     USERPROFILE: home,
     FLEET_HOME: fleetHome,
     HC_SESSION: `wc${process.pid.toString(36)}${Date.now().toString(36)}`,
-    HERDR_APP_HOME: join(tree, "herdr"),
+    HERDR_APP_HOME: appHomeIn(home),
     HERDR_APP_PATH: app,
     FLEETCTL_NO_ICON: "1",
     FLEETCTL_NO_ROSTER_SYNC: "1",
@@ -1194,9 +1214,48 @@ local_allowed = false
       "sample-staging-ssh",
     ])
       must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
+    // An owner's comment that was not sent: the program's message is behind "Details" (mp-plan-comment-raw-*).
+    must(
+      [
+        "task",
+        "note",
+        "P2.SS1.SH1.T1",
+        "Keep the date under the total.",
+        "--by",
+        "admiral",
+        "--no-send",
+      ],
+      shop,
+    );
+    const card = json<{ notes?: { ts: string }[] }>(
+      ["task", "show", "P2.SS1.SH1.T1", "--json"],
+      {},
+      shop,
+      env1,
+    );
+    await appendEvent(
+      shop,
+      {
+        kind: COMMENT_NOT_SENT,
+        data: {
+          task: "P2.SS1.SH1.T1",
+          note: card.notes?.at(-1)?.ts,
+          why: "the message could not be written (EACCES: permission denied)",
+        },
+      },
+      { mirrorDir: null },
+    );
     // Chat and mail: a line to the team, and two that wait on the owner.
     const said = [
       // The team chat lists the owner's lines and the First Mate's; an agent's lines are in its own box.
+      fc([
+        "say",
+        "all",
+        "When will the delivery date show on the order page?",
+        "--from",
+        "ty",
+      ]),
+      // The strip's own "team" list holds the lines sent to team, the full chat those sent to all: each has its line.
       fc([
         "say",
         "team",
@@ -1218,6 +1277,14 @@ local_allowed = false
         "--from",
         "cmd-p1.ss1.sh1.t3",
       ]),
+      // Two more questions, so that "Reject" and "Wait" have one left when "Approve" has taken another; said before the
+      // certificate's, which stays the newest.
+      ...[
+        "The order page is ready on staging. May I merge it?",
+        "The courier test failed once. May I run it again?",
+      ].map((text) =>
+        fc(["say", "admiral", text, "--from", "cmd-p1.ss2.sh1.t1"]),
+      ),
       fc([
         "say",
         "admiral",
@@ -1342,6 +1409,23 @@ local_allowed = false
     const docTask = firstTask(docs, env1);
     if (docTask)
       agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
+    // An agent that has lost its terminal (it ends at once): the "Ended" lists have one.
+    const second = json<{ id: string }[]>(
+      ["task", "list", "--json"],
+      [],
+      docs,
+      env1,
+    )[1]?.id;
+    if (second)
+      agent(
+        env1,
+        DOCS,
+        docs,
+        "cmd-docs-2",
+        second,
+        "claude-code",
+        "process.exit(0);\n",
+      );
     const theirs = Object.fromEntries(
       [
         "HOME",
@@ -1711,11 +1795,31 @@ local_allowed = false
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
-      const from = Date.now();
+      let from = Date.now();
       // A hidden window draws nothing by itself: it draws when a picture is asked for. A window on a screen draws a
       // page the moment it is opened, and the page starts to read then, so one picture is asked for here and thrown
       // away. Each picture below is taken first and the words read after it: they are the words of that picture.
       sh(app, ["shot", join(tree, "first-draw.png")]);
+      // A page whose numbers say "not read yet" until a read of its own is in: the read is waited for, with a limit,
+      // and the page's clock starts then. Past the limit it is judged as it is, and the mark is found.
+      if (spec.waits !== undefined) {
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (stillReading(await words(), spec.waits) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
+      if (spec.drawn !== undefined) {
+        sh(app, ["do", spec.drawn.run]);
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const end = Date.now() + READ_LIMIT * 1000;
+        while (!showing(await words(), spec.drawn.shows) && Date.now() < end) {
+          await sleep(1000);
+          sh(app, ["shot", join(tree, "first-draw.png")]);
+        }
+        from = Date.now();
+      }
       const captures: Capture[] = [];
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
@@ -1817,6 +1921,16 @@ local_allowed = false
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
         });
       }
+      // A page longer than the window is scrolled, and a picture is taken of each further part of it.
+      const whole = captures.at(-1);
+      if (whole !== undefined && !spec.full && isLongPage(spec.id))
+        whole.rest = await takeParts({
+          picture: whole.picture,
+          run: (c) => sh(app, ["do", c]),
+          draw: () => sh(app, ["shot", join(tree, "first-draw.png")]),
+          take: (file) => take(whole.second, file, from),
+          sleep,
+        });
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
       return captures;
     };
@@ -2121,10 +2235,7 @@ local_allowed = false
     const state = (s: string, list = agents) =>
       list.filter((a) => a.status === s).length;
     const inShop = agents.filter((a) => (a.cwd ?? "").endsWith(SHOP));
-    const usage = json<{ days?: { day?: string; costUsd?: number }[] }>(
-      ["usage", "--json"],
-      {},
-    );
+    const usage = json<{ days?: UsageDay[] }>(["usage", "--json"], {});
     const today = new Date();
     const dayOf = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -2160,8 +2271,10 @@ local_allowed = false
       ).size,
       logLines: (await stats()).LOG ?? 0,
       decisionsShop: holdsIn(shop, env1),
+      // With the two more questions said to the owner above, asked in this project.
       needYouShop:
         holdsIn(shop, env1) +
+        2 +
         agents.filter(
           (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
         ).length,
@@ -2226,9 +2339,12 @@ local_allowed = false
       ),
       workingShop: state("working", inShop),
       online: 2,
-      needYou: holds.length + state("blocked"),
+      // The two more questions said to the owner above (ruling 1) need them too.
+      needYou: holds.length + state("blocked") + 2,
+      // The Dashboard's "asking": the agent that waits at its terminal, and those two questions.
+      asking: state("blocked") + 2,
       // All that is open for the owner: what needs them, and the one message that wants no answer ("The install notes …").
-      mailOpen: holds.length + state("blocked") + 1,
+      mailOpen: holds.length + state("blocked") + 2 + 1,
       // Reported and not looked at: the mark is in the plan's file only (src/unhandled-work.ts), no list says it.
       unseen: [shop, docs, site]
         .flatMap((p) => readPlan(p)?.items ?? [])
@@ -2357,7 +2473,7 @@ local_allowed = false
       // of session logs; no machine locked. Each agent runs on one machine.
       mailSnoozed: 0,
       mailDone: 0,
-      mailQuestions: 1,
+      mailQuestions: 3,
       prompts: 0,
       spendSources: 1,
       locked: 0,
@@ -2381,8 +2497,7 @@ local_allowed = false
         ),
       ),
       spendToday: cost(dayOf(today)),
-      spendWeek: cost(since(7)),
-      spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
+      // spendWeek and spendMonth are set below, with the router's numbers.
       spendAll: cost(""),
       // What went through the stand-in router, as fleetctl reads it on each machine (both ask the same stand-in, so
       // the fleet's figure is twice one machine's). Where the router has spend the tiles show its dollars; where it
@@ -2391,6 +2506,7 @@ local_allowed = false
         type Totals = { requests?: number; cost_usd?: number };
         type Panel = {
           day?: string;
+          agents?: { agent?: string; gateway_tokens?: number }[];
           total?: Totals;
           week?: { total?: Totals } | null;
           month?: { total?: Totals } | null;
@@ -2399,6 +2515,12 @@ local_allowed = false
           json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
           json<Panel>(["spend", "panel", "--json"], {}, site, env2),
         ];
+        // The agents the gateway carried any of today: the session logs of today do not count them again.
+        const routedAgents = panels.flatMap((p) =>
+          (p.agents ?? [])
+            .filter((a) => (a.gateway_tokens ?? 0) > 0)
+            .map((a) => a.agent ?? ""),
+        );
         const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
           panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
         const day = (p: Panel) => p.total;
@@ -2406,6 +2528,9 @@ local_allowed = false
         const month = (p: Panel) => p.month?.total;
         const some = sum(day, "requests") > 0;
         return {
+          // What the line under a week's or a month's tile gives as routed, beside the estimate from the logs.
+          routerWeek: sum(week, "cost_usd").toFixed(2),
+          routerMonth: sum(month, "cost_usd").toFixed(2),
           routerRequests: sum(day, "requests"),
           routerWeekRequests: sum(week, "requests"),
           routerMonthRequests: sum(month, "requests"),
@@ -2415,14 +2540,41 @@ local_allowed = false
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
             : cost(dayOf(today)),
-          spendTileWeek:
-            sum(week, "requests") > 0
-              ? sum(week, "cost_usd").toFixed(2)
-              : cost(since(7)),
-          spendTileMonth:
-            sum(month, "requests") > 0
-              ? sum(month, "cost_usd").toFixed(2)
-              : cost(`${dayOf(today).slice(0, 8)}01`),
+          // "From session logs": the logs alone, with the agents routed today taken out of today's (the page's line under
+          // its tile; the tiles themselves add the routed cost, below).
+          spendWeek: spendTile({
+            routedRequests: sum(week, "requests"),
+            routedCost: 0,
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: since(7),
+          }),
+          spendMonth: spendTile({
+            routedRequests: sum(month, "requests"),
+            routedCost: 0,
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: `${dayOf(today).slice(0, 8)}01`,
+          }),
+          // The routed cost plus the session logs of the earlier days (spendTile): not the routed sum alone.
+          spendTileWeek: spendTile({
+            routedRequests: sum(week, "requests"),
+            routedCost: sum(week, "cost_usd"),
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: since(7),
+          }),
+          spendTileMonth: spendTile({
+            routedRequests: sum(month, "requests"),
+            routedCost: sum(month, "cost_usd"),
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: `${dayOf(today).slice(0, 8)}01`,
+          }),
         };
       })(),
       bugsOpen: (
@@ -2678,7 +2830,8 @@ local_allowed = false
       ];
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
-        for (let i = 0; i < 4; i++) {
+        // A terminal opened by an earlier press may still be connecting and then takes longer to close.
+        for (let i = 0; i < 10; i++) {
           const parts = await look();
           // The tour is ended by its own ×: closed any other way, its made-up projects stay in the window.
           if (parts.some((p) => p.part === "tour")) {
@@ -2691,7 +2844,7 @@ local_allowed = false
             overlaysNow().some((o) => o !== "fleet-view");
           if (!over) break;
           sh(app, ["do", "overlay.close"]);
-          await sleep(200);
+          await sleep(parts.some((p) => terminalOver([p])) ? 600 : 200);
         }
         sh(app, ["do", spec.go]);
         await sleep(300);
@@ -2781,6 +2934,7 @@ local_allowed = false
               return;
             if (control === undefined && !last && step.maybe) continue;
             if (control === undefined) {
+              const covered = terminalOver(await look());
               if (last) row.notSeen.push(rule);
               else
                 row.pressed.push({
@@ -2788,7 +2942,9 @@ local_allowed = false
                   control: { kind: "control", name: rule.name },
                   out: [],
                   wrong: [
-                    `"${step.name}", which is pressed before it, is not on the ${step.part}`,
+                    covered === undefined
+                      ? `"${step.name}", which is pressed before it, is not on the ${step.part}`
+                      : `"${step.name}", which is pressed before it, cannot be reached: ${covered}`,
                   ],
                 });
               return;
@@ -2942,6 +3098,17 @@ local_allowed = false
       }
     }
 
+    // A read the app refused is a fault of the run, not a dash on a page.
+    const gen = join(appHome, "mods", "fleet-view", ".gen");
+    runFaults.push(
+      ...refusedReads(
+        existsSync(gen)
+          ? readdirSync(gen)
+              .filter((f) => f.endsWith("-error.txt"))
+              .map((f) => readFileSync(join(gen, f), "utf8"))
+          : [],
+      ).map((said) => cleaned(said, tree, never)),
+    );
     await end();
     note("closed: the window, the store and both cores");
     // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
@@ -2953,7 +3120,18 @@ local_allowed = false
       const last = visits.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
-      const read = await reader.read(last.map((c) => join(out, c.picture)));
+      // A reading that does not end in READ_LIMIT_MS is ended and named; the run goes on with what has no reading.
+      const lastWord = last.at(-1)?.picture ?? "none";
+      const first = await within(
+        READ_LIMIT_MS,
+        reader.read(last.map((c) => join(out, c.picture))),
+        new Map<string, Read>(),
+      );
+      if (first.timedOut)
+        runFaults.push(
+          `the reading of ${last.length} pictures (the last: ${lastWord}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended and the pictures are not read`,
+        );
+      const read = first.value;
       for (const c of last) {
         const r = read.get(join(out, c.picture));
         if (r) c.read = r;
@@ -2971,7 +3149,16 @@ local_allowed = false
       );
       const files = doubtful.map((c) => join(out, c.picture));
       for (const scale of LOOK_AGAIN) {
-        const more = await reader.read(files, scale);
+        const again = await within(
+          READ_LIMIT_MS,
+          reader.read(files, scale),
+          new Map<string, Read>(),
+        );
+        if (again.timedOut)
+          runFaults.push(
+            `the second reading at ${scale} times (${files.length} pictures, the last: ${doubtful.at(-1)?.picture ?? "none"}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+          );
+        const more = again.value;
         for (const c of doubtful) {
           const r = more.get(join(out, c.picture));
           if (r) c.again = [...(c.again ?? []), r];
@@ -2983,6 +3170,27 @@ local_allowed = false
       note(
         `${doubtful.length} pictures with a cut or covered text were read again at ${LOOK_AGAIN.join(" and ")} times their size`,
       );
+      // The further parts of the long pages.
+      const parts = visits.flatMap(({ spec, captures }) =>
+        captures.flatMap((c) =>
+          (c.rest ?? []).map((part) => ({
+            part,
+            doubtful: (read: Read) =>
+              spec !== undefined && needsSecondLook(spec, { ...c, read }),
+          })),
+        ),
+      );
+      const rest = await within(
+        READ_LIMIT_MS,
+        readParts(reader, (f) => join(out, f), parts, note),
+        [] as string[],
+      );
+      if (rest.timedOut)
+        runFaults.push(
+          `the reading of ${parts.length} further parts of long pages did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+        );
+      for (const p of rest.value) runFaults.push(`${p} could not be read`);
+      note(`${parts.length} further parts of long pages were read`);
     }
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");

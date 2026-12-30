@@ -259,7 +259,9 @@ function forChoices(project, agents) {
   ];
 }
 
-function spec(p, data) {
+export function spec(p, data) {
+  // "No project yet" only of a list that was read (task P30.SS2.SH3.T5).
+  const noDock = data.projectsFailed ? "The projects could not be read" : data.projectsRead === false ? "Reading the projects…" : "No project yet";
   const machines = data.machines.map((m) => [m.name, m.name]);
   const projMachines = (data.project?.machines ?? []).map((n) => [n, n]);
   const agents = (data.project?.agents ?? p.agents ?? []).map((a) => [a.name, a.name]);
@@ -272,7 +274,7 @@ function spec(p, data) {
     case "bug-report": return {
       title: "Report a bug", submit: "Report bug", icon: "alert",
       fields: [
-        { key: "spacedock", label: "Project", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, defaultDock || "No project yet", defaultDock]] },
+        { key: "spacedock", label: "Project", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, defaultDock || noDock, defaultDock]] },
         { key: "title", label: "Title", ph: "Save button does nothing" },
         { key: "happens", label: "What happens", type: "textarea", rows: 3, ph: "Clicking Save leaves the file unsaved, no message" },
         { key: "should", label: "What should happen", type: "textarea", rows: 2, ph: "The file is saved and the title loses its dot" },
@@ -458,7 +460,7 @@ export class Form {
     this.p = props() ?? {};
     // Add/edit secret has its own multi-step wizard (secretwizard.js).
     if (this.p.kind === "secret-add") { this.wiz = new SecretWizard(this.p); this.wiz.init(cx); return; }
-    this.data = { machines: [], projects: [], fleets: [{ name: "local", label: "This fleet", local: true }], project: null, secrets: [] };
+    this.data = { machines: [], projects: [], projectsRead: false, fleets: [{ name: "local", label: "This fleet", local: true }], project: null, secrets: [] };
     this.values = {};
     this.inputs = {};
     this.error = "";
@@ -504,7 +506,8 @@ export class Form {
     take("fleets", listFleets, undefined);
     take("secrets", loadSecrets, []);
     cx.spawn(async (cx) => {
-      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; }
+      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; this.data.projectsFailed = true; }
+      this.data.projectsRead = true;
       refresh(); cx.notify();
       const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
       if (targetSlug) { try { this.data.project = await loadProject(targetSlug); } catch {} }
@@ -1239,7 +1242,7 @@ export class Form {
       if (type === "switch") {
         const on = Boolean(this.values[f.key]);
         return h_flex().pt(12).gap(8).items_center()
-          .child(switchEl(t, `mp-f-sw-${f.key}`, on, (cx) => { this.values[f.key] = !on; cx.notify(); }))
+          .child(switchEl(t, `mp-f-sw-${f.key}`, on, (cx) => { this.values[f.key] = !this.values[f.key]; cx.notify(); }))
           .child(div().text_size(T.text.sm).text_color(on ? t.foreground : t.muted).child(f.label));
       }
       if (type === "seg") {
@@ -1321,6 +1324,8 @@ export const riskOf = (a) => {
 // Text segmented control, 28 px. choices: [[value, label]]; onPick(cx, value).
 // dots: { value: color } puts a status dot before the selected label; tips: { value: tooltip }.
 export function segmented(t, id, choices, value, onPick, { dots = null, tips = null, compact = false } = {}) {
+  // What was picked since this was drawn: B and then A again, before the next draw, picks A (task P30.SS2.SH1.T14).
+  let now = value;
   return h_flex().id(id).flex_none().h(T.h.btn).p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).items_center().bg(t.raised)
     .children(choices.map(([val, text]) => {
       const on = value === val;
@@ -1329,7 +1334,7 @@ export function segmented(t, id, choices, value, onPick, { dots = null, tips = n
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .when(Boolean(tips?.[val]), (el) => el.tooltip(tips[val]))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { if (!on) onPick(cx, val); })
+        .on_click((_e, cx) => { if (on && now === val) return; now = val; onPick(cx, val); })
         .when(Boolean(on && dots?.[val]), (el) => el.child(div().size(T.dot).rounded_full().bg(dots[val])))
         .child(text);
     }));

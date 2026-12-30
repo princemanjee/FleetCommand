@@ -1797,8 +1797,9 @@ const FRAME: ButtonRule[] = [
     { at: "chat", shows: [TEAM_ASKED] },
     { first: [at("chat", "mp-chat-collapse")] },
   ),
-  // The strip names an agent that ended after its Task in capitals; its lines stand before those of the agents at work,
-  // whose names begin the same way.
+  // An agent that ended has an icon on the strip only while its box is on show (mods/fleet-view/chat.js stripAgents,
+  // task P30.SS1.SH1.T63). The strip names it after its Task in capitals; its lines stand before those of the agents at
+  // work, whose names begin the same way.
   frame(
     "chat",
     // By its address ("cmd-P1.SS1.SH1.T1") or by its Task alone: the strip has it one way or the other.
@@ -1875,6 +1876,7 @@ const FRAME: ButtonRule[] = [
     {},
     {
       skip: "it is there only while an agent's terminal is open, and the check's window opens no space; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   frame(
@@ -1891,7 +1893,8 @@ const FRAME: ButtonRule[] = [
     "The Orchestrator's place on the strip beside the chat",
     "Its own messages, or that there are none.",
     { changes: "chat" },
-    { first: [at("sidebar", "mp-act-dash")] },
+    // The strip stands beside the chat only where there is an Orchestrator to talk to; pressing "To" makes one.
+    { first: [at("chat", "mp-chat-to-orchestrator")] },
   ),
   frame(
     "chat",
@@ -2133,6 +2136,10 @@ const FRAME: ButtonRule[] = [
     'The room kept for Herdr\'s "Updated" note',
     "The room is given back to the line.",
     { changes: "lcars-bottom" },
+    {
+      skip: "the check writes down the running version, so no room is kept for Herdr's note",
+      notDrawn: true,
+    },
   ),
   frame(
     "lcars-top",
@@ -2246,7 +2253,12 @@ const FRAME: ButtonRule[] = [
     '"Actions" on the marked line of the command list',
     "What can be done with it is listed.",
     { opens: "palette", changes: "palette" },
-    { first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })] },
+    {
+      // The palette says "actions" on a line that has a ref (an agent or a Task), "open" or "options" on the others: the
+      // rule is for the first (mods/fleet-view/palette.js, drill hint), so it takes none of the others for it.
+      label: "actions",
+      first: [palette, at("palette", "field:*", { text: "cmd-docs-1" })],
+    },
   ),
   // After "Actions", whose name it also fits.
   frame(
@@ -2674,7 +2686,7 @@ const FRAME: ButtonRule[] = [
     "The arrow before a made-up project of the tour",
     "Its lines are shown.",
     {},
-    { skip: UNDER_TOUR },
+    { skip: UNDER_TOUR, notDrawn: true },
   ),
   // ---- the notice
   frame(
@@ -3215,7 +3227,12 @@ const artifactTabs = (page: string): ButtonRule[] => [
 ];
 
 /** The tree of a plan (planeditview.js), on the project's own page and under Artifacts. */
-const treeOf = (page: string, ns: string): ButtonRule[] => [
+// `deepest`: what opens a plan that has Targets, where the plan the page opens on has none.
+const treeOf = (
+  page: string,
+  ns: string,
+  deepest: Step[] = [],
+): ButtonRule[] => [
   choice(
     page,
     `mp-pe-${ns}-sort-priority`,
@@ -3275,7 +3292,11 @@ const treeOf = (page: string, ns: string): ButtonRule[] => [
     '"Show Targets"',
     "The plan is open down to the Targets.",
     {},
-    { first: [at("view", `mp-pt-${ns}-col`)] },
+    {
+      first: [...deepest, at("view", `mp-pt-${ns}-col`)],
+      // Last of its page: a plan picked for it stays picked.
+      ...(deepest.length ? { late: 1 } : {}),
+    },
   ),
   choice(
     page,
@@ -3834,6 +3855,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     {},
     {
       skip: "it is there only when the window opens on a First Mate's Plan page kept from before: no press leads to that page; dev/p30-sh4-t12-window.ts presses it, on a made-up fleet",
+      notDrawn: true,
     },
   ),
   ...planPanel("project-plan", "plan", [
@@ -3867,7 +3889,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "The rest of the column.",
     {},
     {
-      skip: "it is there only where a column of the board holds more cards than one draw makes (20, or 2 in a short draw): no column of the made-up fleet holds more than 20, and whether a draw is short is chance",
+      skip: "it is there only where a column of the board holds more than 20 cards, and none of the made-up fleet does; test/p30-t14-plan-more.test.ts holds it",
       notDrawn: true,
     },
   ),
@@ -4531,7 +4553,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Show all" under "Ready"',
     "All the Tasks that are ready.",
     {},
-    { first: [at("view", "mp-dk-c-ready")] },
+    // It stands there only while no tab is chosen: the tab "Ready" is pressed once where it is, twice where another one is.
+    {
+      first: [
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+      ],
+    },
   ),
   opensPage(
     "dashboard",
@@ -4996,7 +5024,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-sec-empty-act",
     '"Add a secret"',
     "The form for a secret.",
-    { skip: "it is there only when the fleet has no secret, and it has" },
+    {
+      skip: "it is there only when the fleet has no secret, and it has",
+      notDrawn: true,
+    },
   ),
   choice(
     "tokens",
@@ -5078,12 +5109,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Look again" for editors',
     "The editors are looked for again; the list stands as before.",
     { changes: undefined, at: "view", shows: ["Neovim"] },
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
     "mp-set-ed-*-vim",
     'The editor "Vim"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
@@ -5091,7 +5125,10 @@ const MORE_OF_PAGES: ButtonRule[] = [
     'The editor "Automatic"',
     "The choice is lit and kept.",
     {},
-    { first: [at("view", "mp-set-ed-sample-mac-vim")] },
+    {
+      first: [at("view", "mp-set-ed-sample-mac-vim")],
+      absentOn: "win32",
+    },
   ),
   choice(
     "settings",
@@ -5105,14 +5142,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "mp-set-sandbox-on",
     'The sandbox "On"',
     "The choice is lit and kept.",
+    {},
+    { absentOn: "win32" },
   ),
   choice(
     "settings",
     "mp-set-sandbox-off",
     'The sandbox "Off"',
     "The choice is lit and kept.",
-    {},
-    { first: [at("view", "mp-set-sandbox-on")] },
+    // Where "On" is not drawn (Windows) the sandbox is off already: pressing "Off" changes nothing, and must not.
+    { changes: undefined, page: "settings" },
+    // Where "On" is not drawn (Windows), "Off" stands alone and is pressed without it.
+    { first: [at("view", "mp-set-sandbox-on", { maybe: true })] },
   ),
   on("settings")(
     "view",
@@ -5581,7 +5622,10 @@ const PAGE_RULES: ButtonRule[] = [
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),
-  ...treeOf("plan-tree", "a:*"),
+  ...treeOf("plan-tree", "a:*", [
+    at("view", "mp-art-i-sd-local-sample-shop"),
+    at("view", "mp-art-tab-tree"),
+  ]),
   ...fleets("topology", "mp-topo-fleet", "cmd-p1.ss1.sh1.t3", "sample-site"),
   ...MAILBOX,
   ...SHIPSLOG,
@@ -5673,10 +5717,24 @@ export const lookedFor = (
   platform: NodeJS.Platform = process.platform,
 ): boolean => r.skip !== undefined && !r.notDrawn && r.absentOn !== platform;
 
-export const RULES: ButtonRule[] = [
+/**
+ * The rules of a platform: a rule for a control that the app draws not at all there (`absentOn`, with nothing said of
+ * why it is not pressed) is left out, for the page shows what this computer has: on Windows no Vim or Neovim of the
+ * made-up Mac and no sandbox switch.
+ */
+export const rulesOn = (
+  rules: ButtonRule[],
+  platform: NodeJS.Platform = process.platform,
+): ButtonRule[] =>
+  rules.filter((r) => !(r.absentOn === platform && r.skip === undefined));
+
+/** Every rule, for every platform. */
+export const ALL_RULES: ButtonRule[] = [
   ...DECISIONS,
   ...PAGE_RULES,
   ...VIEW,
   ...FRAME,
   ...WINDOW_CONTROLS,
 ];
+
+export const RULES: ButtonRule[] = rulesOn(ALL_RULES);

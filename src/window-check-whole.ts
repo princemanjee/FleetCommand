@@ -1,0 +1,186 @@
+// `fleetctl window check` (task P30.SS2.SH1.T11): a page longer than the window is read in parts. One picture shows a
+// long page's first screen only, and every text further down was "not shown": not proven. The page is scrolled
+// (`page:bottom`), a picture is taken of each part, and a text is judged in the part that shows it. A text that stands
+// in no part, of a page read from its top to its bottom, is covered, crushed or off its side: a fault of the page.
+import {
+  type PictureProof,
+  provePicture,
+  type Read,
+  type ReadLine,
+  secondLook,
+  textsInPicture,
+} from "./window-check-proof.ts";
+
+/** A further picture of one page, scrolled down from the one before it. */
+export interface PagePart {
+  /** The picture's file name, beside the report. */
+  picture: string;
+  /** The page's texts as this picture was taken: a long list may draw only the rows on screen. */
+  words: string[];
+  read?: Read;
+  /** The same picture read at other sizes (needsSecondLook). */
+  again?: Read[];
+}
+
+/** One part as it is judged: the picture's lines, and those of them the page can stand in. */
+export interface View {
+  read: Read;
+  place: Read;
+  words: string[];
+  again?: Read[];
+}
+
+/**
+ * The pages (PageSpec.id, without its look) that are longer than the window on the made-up fleet, by the pictures of the
+ * whole run of 29 Dec 2026. Each further picture costs some seconds, so the others are not scrolled.
+ */
+export const LONG_PAGES = new Set([
+  "dashboard",
+  "projects",
+  "project-overview",
+  "project-plan",
+  "project-board",
+  "templates",
+  "settings",
+  // Its lines scroll in a list of their own, which follows the same commands (mods/fleet-view/shipslog.js).
+  "shipslog",
+]);
+export const isLongPage = (id: string): boolean =>
+  LONG_PAGES.has(id.split("@")[0] as string);
+
+const same = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * How far the page moved between two pictures, in pixels, by the texts that stand once in each: at least three must have
+ * moved alike. 0: it did not move. Undefined: the two have no such texts in common, so what lies between them was not
+ * read. A text that stands more than once (a button on every row) says nothing: it would fit any distance of the rows.
+ */
+export function movedBy(a: Read, b: Read): number | undefined {
+  const once = (lines: ReadLine[]) => {
+    const at = new Map<string, ReadLine | null>();
+    for (const l of lines) {
+      const k = same(l.text);
+      if (k.length >= 5) at.set(k, at.has(k) ? null : l);
+    }
+    return at;
+  };
+  const [from, to] = [once(a.lines), once(b.lines)];
+  const moves: number[] = [];
+  for (const [k, l] of from) {
+    const m = to.get(k);
+    if (l && m && Math.abs(l.x - m.x) < 8) moves.push(l.y - m.y);
+  }
+  // The header and the side list stand still while the page moves: they say nothing of it.
+  const moved = moves.filter((d) => Math.abs(d) > 4);
+  let best: number[] = [];
+  for (const d of moved) {
+    const alike = moved.filter((e) => Math.abs(e - d) <= 4);
+    if (alike.length > best.length) best = alike;
+  }
+  if (best.length >= 3)
+    return Math.round(best.reduce((s, x) => s + x, 0) / best.length);
+  // Nearly every text of the first picture stands where it stood.
+  const texts = [...from.values()].filter((l) => l !== null).length;
+  return texts > 0 && (moves.length - moved.length) / texts >= 0.8
+    ? 0
+    : undefined;
+}
+
+/**
+ * provePicture over every part of a page, the first from its top. A text counts as shown when one part shows it whole.
+ * A text cut or covered in one part and whole in no other is said, and so are texts over each other in any part. What no
+ * part shows is said as before, and its detail says whether the parts meet: only then was the whole page read.
+ */
+export function proveWhole(
+  views: View[],
+  o: { head: string; all: string[]; hidden?: string[] },
+): PictureProof {
+  const first = views[0] as View;
+  const words = [...new Set(views.flatMap((v) => v.words))];
+  if (views.length === 1)
+    return provePicture(first.read, {
+      ...o,
+      words,
+      place: first.place,
+      ...(first.again ? { again: first.again } : {}),
+    });
+  const seen = views.map((v) => {
+    const t = textsInPicture(v.place, words, o.hidden, o.all);
+    const l = secondLook(t, words, v.again ?? [], o.hidden, o.all, v.place);
+    const bad = new Set([...l.cut, ...l.covered]);
+    const none = new Set(t.unseen);
+    // A cut text is said of the longest text that ends in it ("Checkout" of "launch the new checkout"), so the short one
+    // is in neither list: whether it is whole here is asked of it alone.
+    for (const w of t.judged) {
+      const end = ` ${same(w)}`;
+      if (bad.has(w) || ![...l.cut].some((q) => same(q).endsWith(end)))
+        continue;
+      const alone = textsInPicture(v.place, [w], o.hidden, o.all);
+      if (alone.cut.length + alone.covered.length > 0) bad.add(w);
+      else if (alone.unseen.length > 0) none.add(w);
+    }
+    return {
+      bad,
+      judged: t.judged,
+      shown: new Set(t.judged.filter((w) => !bad.has(w) && !none.has(w))),
+    };
+  });
+  const judged = (seen[0] as (typeof seen)[number]).judged;
+  const isShown = (w: string) => seen.some((s) => s.shown.has(w));
+  // Each text is judged in one part: where it is whole, else where it is cut or covered, else in the first.
+  const proofs = views.map((v, i) => {
+    const mine = seen[i] as (typeof seen)[number];
+    const here = (w: string) =>
+      isShown(w)
+        ? mine.shown.has(w)
+        : mine.bad.has(w) || (i === 0 && !seen.some((s) => s.bad.has(w)));
+    return provePicture(v.read, {
+      ...o,
+      words,
+      hidden: [...(o.hidden ?? []), ...judged.filter((w) => !here(w))],
+      place: v.place,
+      ...(v.again ? { again: v.again } : {}),
+    });
+  });
+  const top = proofs[0] as PictureProof;
+  const every = (of: (p: PictureProof) => string[]) => [
+    ...new Set(proofs.flatMap(of)),
+  ];
+  const details: Record<string, string> = {};
+  for (const text of new Set(proofs.flatMap((p) => Object.keys(p.details))))
+    details[text] = every((p) =>
+      p.details[text] === undefined ? [] : [p.details[text]],
+    ).join("; ");
+  const moves = views
+    .slice(1)
+    .map((v, i) => movedBy((views[i] as View).place, v.place));
+  const how = moves.includes(undefined)
+    ? "the pictures of the page's parts do not meet: what lies between them was not read"
+    : moves.every((d) => d === 0)
+      ? "the page did not move when it was scrolled"
+      : "the page was read from its top to its bottom, and no part shows them: covered, crushed or off its side";
+  const gone = judged.filter((w) => !isShown(w));
+  for (const text of top.open)
+    if (gone.length > 0 && details[text] !== undefined)
+      details[text] = `${details[text]}; ${how}`;
+  return {
+    wrong: every((p) => p.wrong),
+    // What a further part leaves open (few lines, few texts) is no fault: its texts were judged in the others.
+    open: top.open,
+    proven: [
+      ...top.proven.filter(
+        (s) =>
+          !s.startsWith("the picture shows") &&
+          proofs.every((p) => p.proven.includes(s)),
+      ),
+      `the pictures of the page's ${views.length} parts show ${judged.length - gone.length} of its ${judged.length} texts`,
+    ],
+    details,
+    once: every((p) => p.once),
+    ...(top.missed ? { missed: top.missed } : {}),
+  };
+}

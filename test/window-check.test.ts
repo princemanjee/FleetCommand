@@ -24,6 +24,7 @@ import {
 import { osSecretBackend } from "../src/secret-store.ts";
 import { collectStats, vmStatFree } from "../src/stats.ts";
 import {
+  appHomeIn,
   type Capture,
   gatherLooks,
   inLook,
@@ -36,18 +37,26 @@ import {
   type PageResult,
   type PageSpec,
   type Part,
+  refusedReads,
   renderReport,
   rowVerdict,
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  showing,
+  spendTile,
+  stillReading,
   stoppedShort,
   tabsAgainstRows,
+  terminalOver,
   totalsAgainstRows,
   twoStates,
+  type UsageDay,
   waitingValues,
+  within,
 } from "../src/window-check.ts";
-import { pagesFor, planFacts } from "../src/window-check-pages.ts";
+import { ALL_RULES, rulesOn } from "../src/window-check-buttons.ts";
+import { NOT_PAGES, pagesFor, planFacts } from "../src/window-check-pages.ts";
 import { proveNumbers } from "../src/window-check-proof.ts";
 
 describe("the two figures the report column and the PC tag brought (P30.SS2.SH3.T3)", () => {
@@ -1362,6 +1371,208 @@ if (file !== "slow" || fs.readFileSync(mark, "utf8").length > 1)
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the rules of a platform", () => {
+  test("Settings' editor and sandbox choices are expected where the app draws them, not on Windows", () => {
+    const names = (p: NodeJS.Platform) =>
+      rulesOn(ALL_RULES, p).map((r) => r.name);
+    for (const n of [
+      "mp-set-ed-*-again",
+      "mp-set-ed-*-vim",
+      "mp-set-ed-*-auto",
+      "mp-set-sandbox-on",
+    ]) {
+      expect(ALL_RULES.some((r) => r.name === n)).toBe(true);
+      expect(names("win32")).not.toContain(n);
+      expect(names("darwin")).toContain(n);
+    }
+    expect(names("win32")).toContain("mp-set-ed-*");
+    // "Off" is drawn everywhere: it is pressed without "On" where that is not there.
+    expect(names("win32")).toContain("mp-set-sandbox-off");
+  });
+});
+
+describe("the week and month on the Spend tile", () => {
+  const days: UsageDay[] = [
+    { day: "2026-12-27", costUsd: 5, agents: { a: { costUsd: 5 } } },
+    {
+      day: "2026-12-28",
+      costUsd: 3,
+      agents: { a: { costUsd: 1 }, b: { costUsd: 2 } },
+    },
+    {
+      day: "2026-12-29",
+      costUsd: 4,
+      agents: { a: { costUsd: 1 }, b: { costUsd: 3 } },
+    },
+  ];
+  const base = { days, today: "2026-12-29", from: "2026-12-27" };
+  test("the routed cost plus the logs of the earlier days, and of today without the routed agents", () => {
+    // 2.00 routed (agent a) + 5 + 3 earlier + b's 3 of today
+    expect(
+      spendTile({
+        ...base,
+        routedRequests: 1,
+        routedCost: 2,
+        routedAgents: ["a"],
+      }),
+    ).toBe("13.00");
+  });
+  test("with no routed request it is the logs alone", () => {
+    expect(
+      spendTile({
+        ...base,
+        routedRequests: 0,
+        routedCost: 0,
+        routedAgents: [],
+      }),
+    ).toBe("12.00");
+  });
+  test("the evening edge: the day is the LOCAL one however far on the gateway's UTC day is, so a clock after 18:00 changes nothing", () => {
+    // 29 Dec 19:30 local is already the 30th in UTC: the logs are by the local day, and so is "today" here.
+    const local = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    for (const at of [
+      new Date(2026, 11, 29, 9, 0),
+      new Date(2026, 11, 29, 19, 30),
+    ]) {
+      expect(local(at)).toBe("2026-12-29");
+      // the logs alone (the line under the tile): the routed agent's 29th is out, the six earlier days stay: 6 x 2.24
+      const all: UsageDay[] = [
+        ...[23, 24, 25, 26, 27, 28].map((d) => ({
+          day: `2026-12-${d}`,
+          costUsd: 2.24,
+          agents: { claude: { costUsd: 2.24 } },
+        })),
+        {
+          day: "2026-12-29",
+          costUsd: 2.24,
+          agents: { claude: { costUsd: 2.24 } },
+        },
+      ];
+      const args = {
+        days: all,
+        routedAgents: ["claude"],
+        today: local(at),
+        from: "2026-12-23",
+      };
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 0 })).toBe(
+        "13.44",
+      );
+      expect(spendTile({ ...args, routedRequests: 6, routedCost: 2 })).toBe(
+        "15.44",
+      );
+    }
+  });
+  test("days before the start of the week or month are not counted", () => {
+    expect(
+      spendTile({
+        ...base,
+        from: "2026-12-29",
+        routedRequests: 1,
+        routedCost: 2,
+        routedAgents: ["a"],
+      }),
+    ).toBe("5.00");
+  });
+});
+
+describe("a page that says it has not read yet", () => {
+  test("is waited for: its mark in the page, not in the frame around it", () => {
+    const part = (name: string, ...words: string[]) => [{ part: name, words }];
+    expect(
+      stillReading(part("view project/activity", "a · Mac", "–"), "–"),
+    ).toBe(true);
+    expect(stillReading(part("view project/activity", "0"), "–")).toBe(false);
+    expect(stillReading(part("status", "–"), "–")).toBe(false);
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "project-activity",
+    );
+    expect(page?.waits).toBe("–");
+  });
+});
+
+describe("the window's reads", () => {
+  test("the check's window has its app's home where a real install has it, under its home folder", () => {
+    expect(appHomeIn(join("t", "home"))).toBe(
+      join("t", "home", ".config", "herdr-app"),
+    );
+  });
+
+  test("a read the app refused is found in the window's error files and said once each", () => {
+    const refused =
+      "Error: /x/mods/fleet-view/.gen/activity-resp.txt is outside every granted read root";
+    expect(
+      refusedReads([
+        `2026-12-29T22:00:00Z\n${refused}\n    at poll (activity.js:514)`,
+        refused,
+        "2026-12-29T22:00:00Z\nTypeError: x is not a function",
+      ]),
+    ).toEqual([`a read was refused in the window: ${refused}`]);
+    expect(refusedReads([])).toEqual([]);
+  });
+});
+
+describe("the Artifacts page", () => {
+  test("is asked for its Plan tab once it is drawn, and waited for until the plan's words are there", () => {
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "artifacts",
+    );
+    expect(page?.go).toBe("fleet-view.artifacts");
+    expect(page?.first).toBeUndefined();
+    expect(page?.drawn?.run).toBe("fleet-view.artifacts-plan");
+    const view = (...words: string[]) => [{ part: "view artifacts", words }];
+    const start = page?.drawn?.shows ?? "";
+    expect(showing(view("Plan", "Ad hoc", "Not reached · 0/2"), start)).toBe(
+      false,
+    );
+    expect(showing(view(`${start} sample-docs, as given.`), start)).toBe(true);
+    expect(showing([{ part: "chat", words: [start] }], start)).toBe(false);
+  });
+});
+
+describe("the machine's Editor page", () => {
+  // Its editor runs in a pane that stayed over the pages opened after it (Spend, Settings), so it has no row.
+  test("is said not to be a page the check opens, with why, and has no row", () => {
+    const page = pagesFor({ shop: "sample-shop", here: "sample-mac" }).find(
+      (p) => p.id === "machine-editor",
+    );
+    expect(page).toBeUndefined();
+    expect(NOT_PAGES["vm:editor"]).toMatch(/pane/);
+  });
+});
+
+describe("the command list's drill hint", () => {
+  test('the rule for "Actions" takes only a line that says "actions"', () => {
+    const rule = ALL_RULES.find((r) => r.name === "hvpl-drill-*");
+    expect(rule?.label).toBe("actions");
+  });
+});
+
+describe("a step with a time limit", () => {
+  test("a reader that never answers is ended, and the run goes on with the late answer", async () => {
+    const never = new Promise<Map<string, string>>(() => {});
+    const t0 = Date.now();
+    const r = await within(50, never, new Map<string, string>());
+    expect(r.timedOut).toBe(true);
+    expect(r.value.size).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+  test("an answer in time is passed on as it is", async () => {
+    const r = await within(1000, Promise.resolve(7), 0);
+    expect(r).toEqual({ value: 7, timedOut: false });
+  });
+});
+
+describe("a terminal over the page", () => {
+  test("is named when a part of the window is one, and is nothing when none is", () => {
+    expect(terminalOver([{ part: "view" }, { part: "termpeek" }])).toContain(
+      "terminal (termpeek) stands over the page",
+    );
+    expect(terminalOver([{ part: "termshell" }])).toContain("termshell");
+    expect(terminalOver([{ part: "view" }, { part: "chat" }])).toBeUndefined();
   });
 });
 

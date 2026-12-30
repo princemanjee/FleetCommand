@@ -10,7 +10,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady, crewNow, hereKeysNow } from "./lib.js";
+import { machKey } from "./crew.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./limitsmodel.js";
@@ -66,6 +67,32 @@ const runNow = () => {
   if (demo() || !liveUsable() || !liveProjectsReady()) return S.run;
   return { ...(S.run ?? {}), byClass: runningByClass(liveProjectsNow()) };
 };
+/**
+ * Task P30.SS2.SH4.T18: how many agents that do Tasks run on the card's machine now, by slot, from the window's own list of
+ * agents. The Director's dry run said 0 where agents ran (its charter's name for this machine matched none of them). `m`: the
+ * charter's machine, `name`: the page's. Null when the window cannot say, and then the dry run's numbers stand.
+ */
+function runningOn(m, name) {
+  if (demo()) return null;
+  const crew = crewNow();
+  // Every name this machine goes by, as the crew itself takes them: without the live store's name a window that had not
+  // read its own machine said "0 running now" (task P30.SS2.SH1.T14).
+  const here = hereKeysNow();
+  const keys = new Set([name, m.name, m.core].filter(Boolean).map((n) => machKey(n, here)));
+  if (crew.away.some((a) => keys.has(machKey(a.machine, here)))) return null;
+  // Nothing found before the spacedocks are read is not "none runs".
+  if (!crew.running.length && !(liveUsable() && liveProjectsReady())) return null;
+  const out = { cloud: 0, local: 0 };
+  for (const r of crew.running) {
+    const labels = r.terminal?.labels ?? {};
+    if (!keys.has(machKey(r.machine, here)) || !TASK_ROLES.has(String(labels["fleet.role"] ?? r.a?.role).toLowerCase())) continue;
+    const local = labels["fleet.route"] === "local" || (S.fallback && String(labels["fleet.class"] ?? r.a?.class) === S.fallback);
+    out[local ? "local" : "cloud"]++;
+  }
+  return out;
+}
+// The roles the machine limits count (src/director.ts countRunning): the First Mate takes no slot.
+const TASK_ROLES = new Set(["commander", "captain", "fighter"]);
 export async function loadLimits({ force = false } = {}) {
   if (S.busy) return;
   if (!force && S.at && Date.now() - S.at < RELOAD_MS) return;
@@ -76,10 +103,10 @@ export async function loadLimits({ force = false } = {}) {
     // them ("no registered spacedock has a [director] table", all the Mac's page said; task P30.SS1.SH1.T13).
     const held = demo() || !liveUsable() || !liveProjectsReady() ? null : liveDirector();
     S.home = held && !isLocalFleet(held.fleet) ? held.fleet : "";
-    if (S.home) { S.show = M.showOf(held.doc); S.err = ""; S.planErr = ""; S.at = Date.now(); return; }
+    if (S.home) { S.fallback = held.doc?.fallback?.class ?? ""; S.show = M.showOf(held.doc);S.err = ""; S.planErr = ""; S.at = Date.now(); return; }
     if (demo()) { S.show = M.showOf(SAMPLE_SHOW); S.run = M.runningOf(SAMPLE_PLAN); S.err = ""; S.planErr = ""; S.at = Date.now(); return; }
     const r = await hp(["director", "show"], { json: true }, 30000);
-    if (r.ok && r.json) { S.show = M.showOf(r.json); S.err = ""; } else { S.err = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0]; }
+    if (r.ok && r.json) { S.fallback = r.json.fallback?.class ?? ""; S.show = M.showOf(r.json);S.err = ""; } else { S.err = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0]; }
     // What runs now comes from a dry run of the Director's own count, so it is the count the Director limits by.
     const p = await hp(["director", "plan"], { json: true }, 60000);
     if (p.ok && p.json) { S.run = M.runningOf(p.json); S.planErr = ""; } else S.planErr = String(p.err || "fleetctl gave no answer").split(/\r?\n/)[0];
@@ -147,7 +174,8 @@ export function machineLimitsCard(t, name, cx) {
   const d = dr.d;
   for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) { const k = `m:${name}:${f}`; seedBox(k, d[f]); }
   for (const f of ["minCloud", "maxCloud", "minLocal", "maxLocal", "minFreeGb", "degraded"]) if (S.inputs[`m:${name}:${f}`]) d[f] = val(`m:${name}:${f}`);
-  const run = S.run?.machines?.[m.name] ?? null;
+  const planned = S.run?.machines?.[m.name] ?? null, now = runningOn(m, name);
+  const run = now ? { ...planned, ...now } : planned;
   const where = `machine:${name}`;
   const { changes, bad } = M.machineChanges(d, m);
   const dirty = Object.keys(changes).length > 0;
@@ -240,7 +268,7 @@ export function limitsView(ws, t, cx) {
   };
   const caps = card(t, "mp-lim-caps").child(cardHeader(t, "Fleet caps", null, `Agents at once, all machines together${S.planErr ? ` · counts not read: ${S.planErr}` : ""}`))
     .child(v_flex().px(T.pad.card).pb(T.pad.card)
-      .when(rows.length === 0, (e) => e.child(empty(t, "The charter sets no caps.")))
+      .when(rows.length === 0, (e) => e.child(empty(t, S.err ? "Whether the charter sets caps is not known until it is read again." : "The charter sets no caps.")))
       .children(rows.flatMap((r) => [capRow({ key: r.cls, cap: r.cap, running: r.running, cls: r.cls, model: "" }, false), ...r.models.map((x) => capRow({ key: x.key, cap: x.cap, running: x.running, cls: r.cls, model: x.model }, true))])));
 
   // -- overrides
@@ -250,7 +278,7 @@ export function limitsView(ws, t, cx) {
   const valueText = ov.none ? "none" : val("ov:value").trim();
   const list = card(t, "mp-lim-overrides").child(cardHeader(t, "Overrides", null, "A cap or a machine limit changed for a time; it ends by itself and the normal value applies again"))
     .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.lg)
-      .when(active.length === 0, (e) => e.child(div().id("mp-lim-ov-none").text_size(T.text.sm).text_color(t.dim).child("No override is active.")))
+      .when(active.length === 0, (e) => e.child(div().id("mp-lim-ov-none").text_size(T.text.sm).text_color(t.dim).child(S.err ? "Whether an override is active is not known until it is read again." : "No override is active.")))
       .children(active.map((o) => h_flex().id(`mp-lim-ov-${o.n}`).gap(T.sp.lg).items_center().py(T.sp.sm).border_t_1().border_color(t.border)
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(div().text_size(T.text.sm).font_semibold().child(`${M.targetWord(o.target, CLASS_NAMES)} → ${M.valueWord(o.value)}`))
@@ -282,11 +310,14 @@ export function limitsView(ws, t, cx) {
     .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.md)
       .child(h_flex().id("mp-lim-primary-chips").gap(T.sp.sm).flex_wrap().items_center()
         .children(names.map((n) => chip(t, `mp-lim-primary-${n}`, n, show.primary.toLowerCase() === n.toLowerCase(), (cx) => { change("primary", M.primaryCall(n), `Main computer is now ${n}`, cx); })))
-        .child(div().text_size(T.text.sm).text_color(t.muted).child(show.primary ? `Now: ${show.primary}` : "None set")))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(show.primary ? `Now: ${show.primary}` : S.err ? "Not known" : "None set")))
       .when(Boolean(S.refusal.primary), (e) => e.child(refusalBox(t, "mp-lim-primary-refusal", S.refusal.primary)))
       .when(Boolean(S.result.primary), (e) => e.child(savedLine("mp-lim-primary-saved", S.result.primary))));
 
-  return v_flex().gap(T.sp.xl).child(caps).child(list).child(mainCard)
+  // Limits that could not be read again stay on screen, said to be the last ones read (the rule of mailbox.js).
+  return v_flex().gap(T.sp.xl)
+    .when(Boolean(S.err), (e) => e.child(div().id("mp-lim-old").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`The agent limits could not be read again: ${S.err}. These are the last ones read.`)))
+    .child(caps).child(list).child(mainCard)
     .child(div().text_size(T.text.xs).text_color(t.dim).child(`Charter: ${show.file}${S.home ? ` on ${fleetLabel(S.home)}; change the limits there` : ""}${S.dev ? ` · ${S.dev}` : ""}`));
 }
 

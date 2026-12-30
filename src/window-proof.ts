@@ -84,6 +84,7 @@ const PLAN_PAGES = ["artifacts", "plan-tree", "plan-map"];
  */
 export const VIEW_PAGES: Record<string, readonly string[]> = {
   "activityview.js": [
+    "dashboard",
     "project-activity",
     "project-agents",
     "agent",

@@ -31,6 +31,8 @@ LARGER = 2
 # A line that ends this near a cut edge may go on past it: the reader leaves a half letter out, and a piece may end
 # in the space between two words. Another piece holds it whole.
 EDGE = 24
+# A piece whose mean brightness (0 to 255) is below this is a dark one: it is read with its colours turned round.
+DARK_BELOW = 110
 
 
 def pieces(width, height):
@@ -122,7 +124,11 @@ def main():
                 piece = image.crop((ox, oy, ox + w, oy + h))
                 piece = piece.resize((w * LARGER, h * LARGER), Image.LANCZOS)
                 # A lower bar for what may be a line of text: a small line beside a large heading was left out.
-                found, _ = reader(np.array(piece)[:, :, ::-1], box_thresh=0.3)
+                pixels = np.array(piece)
+                # Light text on a dark ground (the dark mode, the LCARS bars) is misread on Windows: read it turned round.
+                if pixels.mean() < DARK_BELOW:
+                    pixels = 255 - pixels
+                found, _ = reader(pixels[:, :, ::-1], box_thresh=0.3)
                 boxes = [
                     (
                         text,

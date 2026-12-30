@@ -29,6 +29,13 @@ export const openLink = (url) => {
 export const prsLoaded = (slug) => Boolean(S[slug]);
 export const prPanelState = (slug) => S[slug] ?? null;
 
+/** A read's answer: a failed one always says why or that it failed, so it never reads as "none". */
+export function takePrs(s, r) {
+  s.loading = false;
+  if (r.ok) { s.rows = parsePrList(r.json); s.err = ""; }
+  else s.err = r.err || "The pull requests could not be read: fleetctl gave no answer.";
+}
+
 export function loadPrs(cx, p) {
   const prev = S[p.slug];
   const s = (S[p.slug] = {
@@ -40,9 +47,7 @@ export function loadPrs(cx, p) {
   cx?.spawn(async (cx) => {
     const { positional, options } = prListArgs(rootOf(p));
     const r = await fleetctlFor(p?.fleet, positional, options, 60000);
-    s.loading = false;
-    if (r.ok) { s.rows = parsePrList(r.json); s.err = ""; }
-    else s.err = r.err;
+    takePrs(s, r);
     cx.notify();
   });
   return s;
@@ -165,7 +170,7 @@ export function prList(t, p) {
     const state = overall(row);
     const stateColor = state === "failing" ? BAD : state === "ready" || state === "merged" ? OK : t.dim;
     const head = h_flex().id(`mp-pr-${row.item}`).min_h(T.h.row).px(6).py(4).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
-      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cancelMergePr(s); s.open = on ? null : row.item; cx.notify(); })
+      .hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cancelMergePr(s); s.open = s.open === row.item ? null : row.item; cx.notify(); }) // as it is now, not as drawn (T14)
       .child(div().flex_none().w(44).text_size(T.text.xs).font_medium().text_color(t.muted).child(prRef(row)))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(row.title))
       .child(chips(t, row))

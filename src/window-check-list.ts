@@ -8,7 +8,12 @@
 //
 // `bun src/window-check-list.ts` prints the whole list.
 // Standard library only.
-import { type ButtonRule, RULES, SETTLE } from "./window-check-buttons.ts";
+import {
+  ALL_RULES,
+  type ButtonRule,
+  RULES,
+  SETTLE,
+} from "./window-check-buttons.ts";
 import { pagesFor } from "./window-check-pages.ts";
 
 /** Within how many seconds: something is on the page, and the page is complete (src/window-check.ts LIMITS). */
@@ -286,7 +291,7 @@ export interface ButtonLine {
  * Buttons that change something fleetctl can show, where the check's own line holds the window only: the command that
  * gives the true value, by page and control. A name here that no line has any more fails the test.
  */
-export const WRITES: Record<string, string> = {
+const WRITTEN: Record<string, string> = {
   "mailbox|mp-mb-ask-*-ok": "fleetctl hold list --json",
   "agent|mp-ag-risk-*": "fleetctl agent ls --json",
   "machine-settings|mp-vm-lim-save": "fleetctl director show --json",
@@ -296,6 +301,16 @@ export const WRITES: Record<string, string> = {
   "settings|mp-set-sandbox-off": "fleetctl sandbox --json",
   "frame|mp-tp-dsave": "fleetctl task show <id>",
 };
+
+// As RULES does (rulesOn): what this platform's app does not draw is left out, as the sandbox's "On" on Windows. A name
+// no line has on any platform stays, and fails the test.
+const keysOf = (rules: ButtonRule[]) =>
+  new Set(rules.map((r) => `${r.page}|${r.name}`));
+const here = keysOf(RULES);
+const anywhere = keysOf(ALL_RULES);
+export const WRITES: Record<string, string> = Object.fromEntries(
+  Object.entries(WRITTEN).filter(([k]) => here.has(k) || !anywhere.has(k)),
+);
 
 function truthOf(r: ButtonRule): string {
   const f = r.after?.fleetctl;
