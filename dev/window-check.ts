@@ -2392,8 +2392,7 @@ local_allowed = false
         ),
       ),
       spendToday: cost(dayOf(today)),
-      spendWeek: cost(since(7)),
-      spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
+      // spendWeek and spendMonth are set below, with the router's numbers.
       spendAll: cost(""),
       // What went through the stand-in router, as fleetctl reads it on each machine (both ask the same stand-in, so
       // the fleet's figure is twice one machine's). Where the router has spend the tiles show its dollars; where it
