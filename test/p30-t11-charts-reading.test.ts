@@ -386,6 +386,107 @@ test("the store away: the agents counted last stay, with their time, and are cou
   expect(running(w)).not.toContain("as of ");
 });
 
+/** Six agents of the ROG, one for each thing an agent does, and one that works here; `only`: which of them the store still has. */
+function allSorts(only = ["W1", "W2", "I1", "F1", "Q1", "S1"]) {
+  crews();
+  const v = lib.liveValues();
+  const at = new Date(now).toISOString();
+  v.set("agents", "rog.Orchard.T2", null);
+  const all: [string, string, string, boolean][] = [
+    ["W1", "doing", "working", false],
+    ["W2", "doing", "working", false],
+    ["I1", "doing", "idle", false],
+    ["F1", "review", "idle", false],
+    ["Q1", "doing", "blocked", false],
+    ["S1", "doing", "", true],
+  ];
+  for (const [id, status, live, asleep] of all) {
+    v.set("tasks", `rog.Orchard.${id}`, {
+      id,
+      level: "task",
+      title: `Far job ${id}`,
+      status,
+    });
+    if (!only.includes(id)) {
+      v.set("agents", `rog.Orchard.${id}`, null);
+      continue;
+    }
+    v.set("agents", `rog.Orchard.${id}`, {
+      task: id,
+      name: `cmd-${id}`,
+      kind: "commander",
+      state: "working",
+      at,
+      ...(asleep
+        ? { asleep: true, sleptAt: at }
+        : { live: { status: live, at } }),
+    });
+  }
+}
+/** The rows of the Dashboard's Working list, as "name: text", and the number on its tab. */
+const workingNow = () =>
+  dash
+    .dashboardRows()
+    .working.map((r: Any) => `${r.name}: ${r.text}`)
+    .sort();
+const tab = (w: Any, name: string) => {
+  const said = w.said() as string[];
+  return said[said.indexOf(name) + 1];
+};
+
+test("the store away: every count of the Agents card and the Working list stay as they were last", async () => {
+  fresh();
+  allSorts();
+  const w = newWindow();
+  await w.run(20_000);
+  const before = running(w);
+  expect(before).toBe(
+    "of 6 running · 1 waiting for orders · 1 asks a question · 1 finished · 1 asleep",
+  );
+  expect(workingNow().length).toBe(3);
+  expect(tab(w, "Working")).toBe("3");
+  lib.setLiveState({ phase: "down", error: "no answer" });
+  for (let i = 0; i < 12; i++) {
+    w.wake();
+    await w.run(10_000);
+    expect([i, running(w).replace(/^as of [\d:]+ · /, "")]).toEqual([
+      i,
+      before,
+    ]);
+    expect([i, tab(w, "Working")]).toEqual([i, "3"]);
+  }
+  const names = workingNow().map((x: string) => x.split(":")[0]);
+  expect(names).toEqual(["cmd-T1", "cmd-W1", "cmd-W2"]);
+  // One nobody can see now says of when it is.
+  expect(workingNow()[1]).toMatch(/Far job W1 · as of \d/);
+  // Back, with something new from the ROG: what is so now, nothing twice and nothing kept.
+  lib.setLiveState({ phase: "live", error: null });
+  allSorts(["W1", "I1"]);
+  w.wake();
+  await w.run(5_000);
+  expect(running(w)).toBe(
+    "of 3 running · 1 waiting for orders · 0 finished · 0 asleep",
+  );
+  expect(tab(w, "Working")).toBe("2");
+  expect(workingNow().join()).not.toContain("as of");
+});
+
+test("the store away before the Dashboard was opened: the counts are those of the last look at the crew", async () => {
+  fresh();
+  allSorts();
+  lib.liveProjectsNow();
+  lib.crewBrief(); // as the window looks every second, whatever page is open
+  now += 5_000;
+  setSystemTime(new Date(now));
+  lib.setLiveState({ phase: "down", error: "no answer" });
+  now += 90_000;
+  setSystemTime(new Date(now));
+  const w = newWindow();
+  await w.run(20_000);
+  expect(running(w)).toContain("of 6 running");
+  expect(tab(w, "Working")).toBe("3");
+});
+
 test("a side read slower than its time is not begun over and over, and only the newest writes", async () => {
   fresh();
   const w = newWindow();
