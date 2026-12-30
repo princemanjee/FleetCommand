@@ -419,6 +419,17 @@ function ringRooms(rings) {
     }
   return room;
 }
+/**
+ * Where across the sky a station's name stands (its middle): under its station, or, where it would lie over the planet
+ * (138 by 96, at cx0, cy0), just beside the planet. No ship moves. Its height is judged from its length.
+ */
+function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
+  const top = y - 18, tall = 18 * Math.ceil((String(title).length * 6.7) / (blocked ? 90 : 180));
+  if (top >= cy0 + 48 || top + tall <= cy0 - 48 || Math.abs(x - cx0) >= 69 + 115) return x;
+  const off = 69 + 115 + 4;
+  const right = x >= cx0 ? cx0 + off + 115 <= W : cx0 - off - 115 < 0;
+  return right ? cx0 + off : cx0 - off;
+}
 // A plan's title and what it is of. It keeps its room: the tabs beside it go onto the next line in a narrow window, where
 // the title read "samp…" (task P30.SS2.SH3.T5).
 export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
@@ -566,7 +577,8 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
-        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 39, 230, 36));
+        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))),
+        besidePlanet(sx, sy + ring + 39, s.title, sr.b > 0, cx0, cy0, W), sy + ring + 39, 230, 36));
     });
   });
 

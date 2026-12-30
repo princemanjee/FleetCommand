@@ -175,6 +175,14 @@ describe("the status bar in a narrow window", () => {
     expect(ids(s.fitBar(bar(), 900, 0))).toContain("lim-claude");
   });
 
+  it("keeps the word online at every width", async () => {
+    const s = await load();
+    for (let width = s.barNeeds(bar()); width > 300; width -= 10)
+      expect(
+        s.fitBar(bar(), width, 0).find((x: Any) => x.id === "vms")?.text,
+      ).toBe("2/2 online");
+  });
+
   it("is drawn with the cells that fit the window", async () => {
     const s = await load();
     const herdr = (await import("herdr" as string)) as Any;
@@ -282,6 +290,60 @@ describe("the Board in a window made narrow by the LCARS frame", () => {
       expect(has(byId(el, id), "flex_wrap")).toBe(true);
     const last = byId(el, "mp-board-n-sh");
     expect(has(last, "min_w")).toBe(true);
+    // The four go onto two rows as two and two, never three and one.
+    const pairs = byId(el, "mp-board-sums")
+      .__ops.filter(([n]: [string]) => n === "child" || n === "children")
+      .flatMap(([, args]: [string, Any[]]) => args.flat());
+    expect(pairs.length).toBe(2);
+    for (const pair of pairs)
+      expect(
+        pair.__ops
+          .filter(([n]: [string]) => n === "child" || n === "children")
+          .flatMap(([, args]: [string, Any[]]) => args.flat()).length,
+      ).toBe(2);
+  });
+});
+
+describe("a station's name on the Map", () => {
+  it("stands clear of the planet", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    const item = (id: string, level: string, parent: string | null) => ({
+      id,
+      level,
+      parent,
+      title: "The order page and everything it shows",
+      status: level === "task" ? "blocked" : "doing",
+    });
+    const items = [
+      item("P1", "epic", null),
+      item("P1.SS1", "feature", "P1"),
+      item("P1.SS1.SH1", "sprint", "P1.SS1"),
+      item("P1.SS1.SH1.T1", "task", "P1.SS1.SH1"),
+    ];
+    let el: Any;
+    draw(() => {
+      el = art.planMap(t, items, "t5-label", null, 900);
+      return el;
+    });
+    const all: Any[] = [];
+    const walk = (e: Any) => {
+      if (!e?.__ops) return;
+      all.push(e);
+      for (const [n, args] of e.__ops)
+        if (n === "child" || n === "children")
+          for (const c of (args as Any[]).flat()) walk(c);
+    };
+    walk(el);
+    const of = (e: Any, op: string) =>
+      e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
+    const planet = byId(el, "mp-pm-t5-label-p-P1");
+    const label = all.find((e) => of(e, "w") === 230);
+    expect(label).toBeDefined();
+    const beside =
+      of(label, "left") >= of(planet, "left") + of(planet, "w") ||
+      of(label, "left") + 230 <= of(planet, "left");
+    expect(beside).toBe(true);
   });
 });
 
