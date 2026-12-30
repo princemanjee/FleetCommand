@@ -83,9 +83,11 @@ import {
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  spendTile,
   stoppedShort,
   terminalOver,
   type Truth,
+  type UsageDay,
   waitingValues,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
@@ -2130,7 +2132,7 @@ local_allowed = false
     const state = (s: string, list = agents) =>
       list.filter((a) => a.status === s).length;
     const inShop = agents.filter((a) => (a.cwd ?? "").endsWith(SHOP));
-    const usage = json<{ days?: { day?: string; costUsd?: number }[] }>(
+    const usage = json<{ days?: UsageDay[] }>(
       ["usage", "--json"],
       {},
     );
@@ -2400,6 +2402,7 @@ local_allowed = false
         type Totals = { requests?: number; cost_usd?: number };
         type Panel = {
           day?: string;
+          agents?: { agent?: string; gateway_tokens?: number }[];
           total?: Totals;
           week?: { total?: Totals } | null;
           month?: { total?: Totals } | null;
@@ -2408,6 +2411,12 @@ local_allowed = false
           json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
           json<Panel>(["spend", "panel", "--json"], {}, site, env2),
         ];
+        // The agents the gateway carried any of today: the session logs of today do not count them again.
+        const routedAgents = panels.flatMap((p) =>
+          (p.agents ?? [])
+            .filter((a) => (a.gateway_tokens ?? 0) > 0)
+            .map((a) => a.agent ?? ""),
+        );
         const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
           panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
         const day = (p: Panel) => p.total;
@@ -2424,14 +2433,23 @@ local_allowed = false
           spendTileToday: some
             ? sum(day, "cost_usd").toFixed(2)
             : cost(dayOf(today)),
-          spendTileWeek:
-            sum(week, "requests") > 0
-              ? sum(week, "cost_usd").toFixed(2)
-              : cost(since(7)),
-          spendTileMonth:
-            sum(month, "requests") > 0
-              ? sum(month, "cost_usd").toFixed(2)
-              : cost(`${dayOf(today).slice(0, 8)}01`),
+          // The routed cost plus the session logs of the earlier days (spendTile): not the routed sum alone.
+          spendTileWeek: spendTile({
+            routedRequests: sum(week, "requests"),
+            routedCost: sum(week, "cost_usd"),
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: since(7),
+          }),
+          spendTileMonth: spendTile({
+            routedRequests: sum(month, "requests"),
+            routedCost: sum(month, "cost_usd"),
+            days: usage.days ?? [],
+            routedAgents,
+            today: dayOf(today),
+            from: `${dayOf(today).slice(0, 8)}01`,
+          }),
         };
       })(),
       bugsOpen: (

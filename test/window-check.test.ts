@@ -42,9 +42,11 @@ import {
   SIDE_LIST,
   sameTwice,
   sampleLogTimes,
+  spendTile,
   stoppedShort,
   tabsAgainstRows,
   terminalOver,
+  type UsageDay,
   totalsAgainstRows,
   twoStates,
   waitingValues,
@@ -1384,6 +1386,31 @@ describe("the rules of a platform", () => {
     expect(names("win32")).toContain("mp-set-ed-*");
     // "Off" is drawn everywhere: it is pressed without "On" where that is not there.
     expect(names("win32")).toContain("mp-set-sandbox-off");
+  });
+});
+
+describe("the week and month on the Spend tile", () => {
+  const days: UsageDay[] = [
+    { day: "2026-12-27", costUsd: 5, agents: { a: { costUsd: 5 } } },
+    { day: "2026-12-28", costUsd: 3, agents: { a: { costUsd: 1 }, b: { costUsd: 2 } } },
+    { day: "2026-12-29", costUsd: 4, agents: { a: { costUsd: 1 }, b: { costUsd: 3 } } },
+  ];
+  const base = { days, today: "2026-12-29", from: "2026-12-27" };
+  test("the routed cost plus the logs of the earlier days, and of today without the routed agents", () => {
+    // 2.00 routed (agent a) + 5 + 3 earlier + b's 3 of today
+    expect(
+      spendTile({ ...base, routedRequests: 1, routedCost: 2, routedAgents: ["a"] }),
+    ).toBe("13.00");
+  });
+  test("with no routed request it is the logs alone", () => {
+    expect(
+      spendTile({ ...base, routedRequests: 0, routedCost: 0, routedAgents: [] }),
+    ).toBe("12.00");
+  });
+  test("days before the start of the week or month are not counted", () => {
+    expect(
+      spendTile({ ...base, from: "2026-12-29", routedRequests: 1, routedCost: 2, routedAgents: ["a"] }),
+    ).toBe("5.00");
   });
 });
 

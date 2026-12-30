@@ -2105,6 +2105,41 @@ function selfSection(r: Report): string {
   }</section>`;
 }
 
+/** One day of `fleetctl usage`: what the session logs say, by agent. */
+export interface UsageDay {
+  day?: string;
+  costUsd?: number;
+  agents?: Record<string, { costUsd?: number }>;
+}
+
+/**
+ * The week's or month's figure on the Spend tile, worked out from the made-up logs and the gateway's own numbers, not
+ * from the page (task P30.SS2.SH1.T14): where the gateway carried requests it is the routed cost PLUS the session logs of
+ * the days from `from` on, with the agents routed today taken out of today's only (what the gateway priced is not
+ * counted twice, and one request today does not hide the earlier days). With no routed request it is the logs alone.
+ */
+export function spendTile(o: {
+  routedRequests: number;
+  routedCost: number;
+  days: UsageDay[];
+  routedAgents: string[];
+  today: string;
+  from: string;
+}): string {
+  const routed = new Set(o.routedAgents);
+  let logs = 0;
+  for (const d of o.days) {
+    const day = d.day ?? "";
+    if (day < o.from || day > o.today) continue;
+    if (o.routedRequests > 0 && day === o.today && d.agents)
+      logs += Object.entries(d.agents)
+        .filter(([a]) => !routed.has(a))
+        .reduce((n, [, t]) => n + (t.costUsd ?? 0), 0);
+    else logs += d.costUsd ?? 0;
+  }
+  return (o.routedRequests > 0 ? o.routedCost + logs : logs).toFixed(2);
+}
+
 /**
  * A terminal standing over the page (the header's, or a Task's): what a press that finds its card or button missing
  * says instead of "not on the view", for the page is hidden under it. Undefined when none stands there.
