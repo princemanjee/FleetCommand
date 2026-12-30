@@ -3573,7 +3573,7 @@ export function liveIndex(read = {}) {
       const named = sub(byName, a.space_name), same = named.get(a.tab_name);
       if (same) same.push(a); else named.set(a.tab_name, [a]);
     }
-    return { byAddr, byTab, byName };
+    return { all: list, byAddr, byTab, byName };
   });
   const tm = once(() => read.terminals ?? terminals(), (list) => {
     if (!Array.isArray(list)) return { list: false, all: [], byAddr: new Map(), byTask: new Map(), machines: new Set() };
@@ -3601,6 +3601,7 @@ export function liveIndex(read = {}) {
     return { byTab };
   });
   return {
+    allAgents: () => ag().all,
     agentsAt: (addr) => ag().byAddr.get(addr) ?? [],
     agentAt: (addr) => ag().byAddr.get(addr)?.[0],
     agentInTab: (space, tab) => ag().byTab.get(space)?.get(tab),
@@ -6390,6 +6391,26 @@ export function crewNow(projects = crewProjects()) {
   return crew;
 }
 const CREWS = new WeakMap();
+/**
+ * Task P31.SS1.SH1.T5: a number that moves when an agent's state, name or place does, or one comes or goes, and stands still
+ * otherwise. Herdr's lists give no such sign, so all that shows agents was worked out again at every draw. Read once a turn, from
+ * the lists the turn has read. A title counts only where it is the name shown: a harness changes it several times a second.
+ */
+export function statusRev(ix = turnIndex()) {
+  let rev = REVS.get(ix);
+  if (rev !== undefined) return rev;
+  const list = (read) => { try { return arr(read()); } catch { return []; } };
+  const text = JSON.stringify([
+    list(ix.allAgents).map((a) => [a.address, a.status, a.focused, a.space, a.space_name, a.tab, a.tab_name || a.title || a.program?.name, a.app ?? a.program?.name]),
+    list(ix.allTerminals).map((t) => [t.address, t.name, t.state, t.status?.state ?? t.status, t.foreground?.argv, t.labels]),
+    list(() => [...ix.machineLinks()]), [...awayOf(ix)], hereKeysNow(),
+  ]);
+  if (text !== STATUS_SIGN.text) { STATUS_SIGN.text = text; STATUS_SIGN.rev++; }
+  REVS.set(ix, STATUS_SIGN.rev);
+  return STATUS_SIGN.rev;
+}
+const REVS = new WeakMap();
+const STATUS_SIGN = { text: null, rev: 0 };
 /** How often the crew was worked out and gone through by project (test/p30-t62-crew-once.test.ts checks that a draw does each once). */
 export const crewWork = () => ({ ...CREW_WORK });
 const CREW_WORK = { crews: 0, indexes: 0 };
