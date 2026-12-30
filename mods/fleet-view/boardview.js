@@ -6,11 +6,11 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
-import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
+import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO, liveDown, storeHeardAt, hms } from "./lib.js";
 import { demoBoard } from "./demo.js";
 import { levelNames } from "./planmodel.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
-import { fleetBar } from "./fleetsel.js";
+import { fleetBar, fleetChoicesNow, selectedFleet, setSelectedFleet } from "./fleetsel.js";
 
 const B = (globalThis.__fvBoard ??= { by: {} });
 const REFRESH_MS = ON_SCREEN_EVERY; // plan task 157: no faster than the spacedock on screen
@@ -29,7 +29,7 @@ export function boardState(p, cx) {
   }
   fleetctlFor(p.fleet, ["board"], { json: true, root: p.dir ?? p.path }, 30000).then((r) => {
     s.at = Date.now(); s.busy = false;
-    if (r.ok && r.json) { s.board = r.json; s.err = ""; void keepResult(keptName("board", p.slug), r.json); } else s.err = r.err || "fleetctl board failed";
+    if (r.ok && r.json) { s.board = r.json; s.err = ""; s.okAt = s.at; void keepResult(keptName("board", p.slug), r.json); } else s.err = r.err || "fleetctl board failed";
     cx?.notify?.();
   });
   return s;
@@ -68,6 +68,21 @@ function shipBlock(t, s, level) {
     .children(s.targets.map((g) => targetRow(t, g, level)));
 }
 
+const asOf = (at) => (at ? `as of ${hms(at).slice(0, 5)}` : "as of earlier");
+
+// With the store away no machine is asked, so none is known to be unreachable: the fleets are named and can be chosen,
+// with the time of what is shown (task P30.SS2.SH4.T18: each was marked "unreachable", in red).
+function heldBar(t, cx, at) {
+  const sel = selectedFleet();
+  return h_flex().id("mp-board-fleet-bar").gap(T.sp.xxs).items_center().flex_wrap()
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("Fleet"))
+    .children(fleetChoicesNow().map((c) => h_flex().id(`mp-board-fleet-${c.value}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer()
+      .bg(sel === c.value ? t.surface : "#00000000")
+      .on_click((_e, cx2) => { setSelectedFleet(c.value); cx2.notify(); })
+      .child(div().text_size(T.text.sm).font_medium().text_color(sel === c.value ? t.foreground : t.muted).child(c.label))))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(asOf(at)));
+}
+
 export function boardTab(ws, t, p) {
   const s = boardState(p, ws.rcx);
   const b = s.board;
@@ -75,9 +90,11 @@ export function boardTab(ws, t, p) {
   const level = {
     planet: names.epic, station: names.feature, ship: names.sprint, task: names.task, item: names.item,
   };
-  const bar = fleetBar(t, ws.rcx, "mp-board-fleet");
+  const bar = liveDown() ? heldBar(t, ws.rcx, s.okAt ?? storeHeardAt()) : fleetBar(t, ws.rcx, "mp-board-fleet");
+  // Why there is no board is read whole, on as many lines as it takes: an empty line's one was cut (task P30.SS2.SH4.T18).
   if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board")).child(bar)
-    .child(emptyLine(t, "mp-board-empty", s.err ? `No board: ${s.err}` : "Loading the board…"));
+    .child(s.err ? div().id("mp-board-empty").w_full().min_w(0).px(T.sp.md).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(`No board: ${s.err}`)
+      : emptyLine(t, "mp-board-empty", "Loading the board…"));
   const c = b.counts;
   // A nought, or "none", is said only of a board just read (the rule of mailbox.js): until then, and after a read that failed, a dash.
   const read = s.at > 0 && !s.err;
@@ -93,8 +110,8 @@ export function boardTab(ws, t, p) {
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${known(`${c.readyPlanets}/${c.planets}`)} ${level.planet}s ready`)))
     .child(bar)
-    .when(Boolean(s.err), (e) => e.child(div().id("mp-board-old").text_size(T.text.sm).text_color(WARN).whitespace_normal()
-      .child(`The board could not be read again: ${s.err}. This is the last one read.`)))
+    .when(Boolean(s.err), (e) => e.child(div().id("mp-board-old").w_full().min_w(0).text_size(T.text.sm).text_color(WARN).whitespace_normal()
+      .child(`The board could not be read again: ${s.err.replace(/\.$/, "")}. This is the last one read${s.okAt ? `, ${asOf(s.okAt)}` : ""}.`)))
     // In two pairs, so that a narrow window has two rows of two, not three and one.
     .child(h_flex().id("mp-board-sums").flex_wrap().gap(T.sp.md).children([summary.slice(0, 2), summary.slice(2)].map((pair) => h_flex().flex_1().min_w(312).gap(T.sp.md)
       .children(pair.map(([label, n, id]) => card(t, id).flex_1().min_w(150).p(T.pad.card)

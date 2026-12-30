@@ -42,6 +42,8 @@ export const LONG_PAGES = new Set([
   "project-board",
   "templates",
   "settings",
+  // Its lines scroll in a list of their own, which follows the same commands (mods/fleet-view/shipslog.js).
+  "shipslog",
 ]);
 export const isLongPage = (id: string): boolean =>
   LONG_PAGES.has(id.split("@")[0] as string);
