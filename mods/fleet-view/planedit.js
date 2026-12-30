@@ -188,6 +188,9 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
       kids.set(k, l.map((x, i) => [x, of(x), i, shown(x)]).sort(([, a, i, p], [, b, j, q]) => p - q || a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
     }
   }
+  // In either sort, what is not done stands above what is done; inside each half the order chosen stays. `mine` is left alone:
+  // work is picked, and a move is placed, by the owner's order.
+  for (const [k, l] of kids) if (l.some((x) => x.status === "done") && l.some((x) => x.status !== "done")) kids.set(k, [...l.filter((x) => x.status !== "done"), ...l.filter((x) => x.status === "done")]);
   return { items: list, byId, kids, mine, placed };
 }
 const isTask = (x) => x.level === "task" || !x.level;

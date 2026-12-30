@@ -118,7 +118,7 @@ for (const [name, said] of [
     test("an open list of priorities stays in its picture while another row of the block changes", () => {
       expect(said.menu).toBeGreaterThan(3);
       expect(said.menuDrawn.filter((x) => x.startsWith("rows"))).toEqual([
-        "rows0",
+        "rows10",
       ]);
       expect(said.menuKept).toEqual({
         came: true,

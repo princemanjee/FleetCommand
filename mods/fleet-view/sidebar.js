@@ -20,7 +20,7 @@ import { theme, shared, setShared, run, settings, keys, agents, terminals } from
 import * as herdrApp from "herdr"; // `window` from the namespace: an app without it means "seen"
 import {
   demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
-  crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
+  statusRev, crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber, sharedRead } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
@@ -315,6 +315,12 @@ export const sideFound = (n, { read, failed }) => (n || (read && !failed) ? `${n
 
 /** The rows of a short draw. */
 export const ROWS_LIGHT = 45;
+/** How long the worked-out list is kept while nothing says that it changed. */
+export const LIST_KEEP_MS = 3000;
+const LIST_NOS = new WeakMap();
+let listNos = 0;
+/** A number for a list, the same for as long as it is the same list. */
+const listNo = (l) => { if (!l) return 0; if (!LIST_NOS.has(l)) LIST_NOS.set(l, ++listNos); return LIST_NOS.get(l); };
 // The spacedocks: the panel's own read, or while that holds none the lists the open page has ("SPACEDOCKS 0" stood beside an open one).
 export function spacedocksNow(own) {
   const mine = (own ?? []).filter((p) => !p.loose);
@@ -490,6 +496,30 @@ export class Sidebar {
   listLate(sec) { return sec === "projects" && !this.projects.length && liveUsable() && liveHasProjects(); }
   addOf(sec) {
     return { projects: ["Commission spacedock", () => openForm("project-new")], vms: engineHas("vm", "add") ? ["Add machine", () => openForm("vm-add", {})] : null, agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
+  }
+
+  /**
+   * The section as it is now (task P31.SS1.SH1.T5): the one of the draw before while nothing it shows has moved. What gives no sign
+   * of a change (the model a session's log names, a machine's age in words) is at most LIST_KEEP_MS old: a kept list asks for one
+   * more draw when that time is over. The machines' figures move with every reading, so that section is not kept.
+   */
+  listNow(t, v, sec, cx) {
+    const key = sec === "vms" || demo() ? null : this.listKey(t, v, sec), now = Date.now(), was = K(this).kept;
+    if (key !== null && was?.key === key && now - was.at < LIST_KEEP_MS) {
+      if (!was.due) { was.due = true; cx.timer.after(LIST_KEEP_MS - (now - was.at) + 1, (cx) => { if (K(this).kept === was) cx.notify(); }); }
+      return was.group;
+    }
+    const group = this.build(t, v, sec);
+    K(this).kept = key === null ? null : { key, at: now, group, due: false };
+    return group;
+  }
+  /** All that build() reads, as text. A list that was read again is another list: its rows are in it by themselves. */
+  listKey(t, v, sec) {
+    const stats = vmStats();
+    return JSON.stringify([sec, v, this.q, [...this.expanded], this.detail, statusRev(),
+      [this.projects, liveUsable() && liveProjectsReady() ? crewProjects() : null, this.copyGroups].map(listNo),
+      this.listsCounted ?? listsKnown(), shared("mp.treeOpen"), shared("mp.waiting"), terminalOnShow(), [t.muted, t.dim],
+      selectedFleet(), fleetChoicesNow(), fleetctlProblem(), spacedockListErrors(), unreachableFleets(), Object.keys(stats).filter((n) => !stats[n]?.ok)]);
   }
 
   // The explorer section of the mode: { sec, title, count, rows }; each row
@@ -1085,7 +1115,7 @@ export class Sidebar {
 
     const sec = sectionOf(modeOf(v));
     this.sec = sec;
-    const group = this.build(t, v, sec);
+    const group = this.listNow(t, v, sec, cx);
     const flat = group.rows;
     K(this).kbList = flat;
     if (this.kbSel && !flat.some((x) => x.key === this.kbSel)) this.kbSel = flat.find((x) => x.sel)?.key ?? flat[0]?.key ?? null;

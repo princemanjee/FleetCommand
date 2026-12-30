@@ -124,8 +124,18 @@ describe("project activity runs read the terminal lists once (task P9.SS2.SH3.T4
     for (const r of runs) {
       expect(r.machOn).toBe(true);
       expect(r.mach).toBeNull();
-      // the steps are an hour old: no run is drawn running, live terminal or not
-      expect(r.live).toBe(false);
+    }
+    // Task P31.SS1.SH1.T12: a working agent's newest run is live however old its last line; its older runs are
+    // not, and no run of an agent without a terminal is.
+    for (let i = 0; i < 8; i++) {
+      const own = runs
+        .filter((r: { a: string }) => r.a === cmd(i))
+        .sort((x: { last: number }, y: { last: number }) => y.last - x.last);
+      expect(own.map((r: { live: boolean }) => r.live)).toEqual([
+        i < 5,
+        false,
+        false,
+      ]);
     }
   });
 

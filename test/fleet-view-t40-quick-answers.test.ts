@@ -79,7 +79,8 @@ describe("quick answers only on a question, in its thread (T40)", () => {
       'const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);',
     );
     expect(chat).toContain(
-      "this.sendTo(cx, e.from, text, e.task, replyThread(e));",
+      // Task P31.SS1.SH1.T17: and the message it answers, for a line that goes to another machine.
+      "this.sendTo(cx, e.from, text, e.task, replyThread(e), { id: e.id ?? null, from: e.from, ts: e.ts, text: e.text });",
     );
     expect(chat).toContain(
       // Task P10.SS1.SH1.T91: in the copy that holds the message answered (`dest`, onechat.routeSlug).
