@@ -170,8 +170,10 @@ export function startedOnSystem(pid: number): bigint | undefined {
 
 /**
  * True when `pid` is `root` or one of its descendants in `parents`. A process counts as a child
- * only when it started at or after its parent did. Where either start cannot be told (the parent
- * has ended and nothing has its number), the parent number is all there is.
+ * only when it started at or after its parent did. Where a parent's start cannot be told (it has
+ * ended and nothing has its number), the nearest one above it whose start is known counts, so an
+ * older program under such a number is still told apart (task P30.SS2.SH5.T18). Where none is
+ * known, the parent number is all there is.
  */
 export function isDescendant(
   parents: Map<number, number>,
@@ -192,13 +194,16 @@ export function isDescendant(
   return false;
 }
 
-/** Whether no process on `path` (child first, then each parent) started before its parent. */
+/** Whether no process on `path` (child first, then each parent) started before the nearest known start above it. */
 function startedInOrder(path: number[], startedOf: StartedOf): boolean {
-  return path.slice(1).every((parent, i) => {
-    const child = startedOf(path[i] as number);
-    const since = startedOf(parent);
-    return child === undefined || since === undefined || child >= since;
-  });
+  let child: bigint | undefined;
+  for (const pid of path) {
+    const since = startedOf(pid);
+    if (since === undefined) continue;
+    if (child !== undefined && child < since) return false;
+    child = since;
+  }
+  return true;
 }
 
 /** Every pid in `parents` that is `root` or descends from `root`. */

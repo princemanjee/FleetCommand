@@ -9,7 +9,6 @@ import { processEndExact } from "./check-procs.ts";
 import type { Platform } from "./paths.ts";
 import {
   descendantsOf,
-  isDescendant,
   type StartedOf,
   sampleParents,
   startedOnSystem,
@@ -28,14 +27,31 @@ export interface TreeEndOptions {
    * touches an unrelated pre-existing process if the OS later reuses a pid.
    */
   ignorePids?: ReadonlySet<number>;
+  /**
+   * When `pid` started, as its caller recorded it: another program that has the number by now is
+   * left alone, and what `pid` started is still found once `pid` itself has ended.
+   */
+  started?: bigint;
+  /** Told of each process just before it is ended, with its start and name where they are known. */
+  ending?: (
+    pid: number,
+    started: bigint | undefined,
+    name: string | undefined,
+  ) => void;
   /** The machine the tree is on; tests give a made-up one. */
   system?: TreeSystem;
 }
 
 /** What `processTreeEnd` reads and does on the machine. */
 export interface TreeSystem {
-  parents(): Map<number, number> | undefined;
+  /** The parent of every process; `names`, when given, gets each one's program name. */
+  parents(names?: Map<number, string>): Map<number, number> | undefined;
   startedOf: StartedOf;
+  /**
+   * False where `startedOf` never knows a start (macOS, Linux): parent numbers are followed as they
+   * are. Otherwise a number whose start cannot be read is never followed.
+   */
+  startsTold?: boolean;
   /** End one process alone; `started`, when known, is the start of the one meant. */
   end(pid: number, started: bigint | undefined): void;
 }
@@ -43,6 +59,7 @@ export interface TreeSystem {
 const thisMachine: TreeSystem = {
   parents: sampleParents,
   startedOf: startedOnSystem,
+  startsTold: process.platform === "win32",
   end(pid, started) {
     // Windows: only while the number still belongs to the process meant.
     if (started !== undefined && processEndExact(pid, String(started))) return;
@@ -116,7 +133,9 @@ export function processEnd(pid: number, o: { alone?: boolean } = {}): void {
  * mid-kill (such as a fast script cycle) cannot survive as orphans. On Windows the start time
  * of each process of the tree is noted when it is first seen: an older program that names a
  * reused number as its parent is not part of the tree, and a number of the tree that another
- * program has by now is left alone (task P30.SS1.SH1.T129). On POSIX, `SIGKILL` is also sent
+ * program has by now is left alone (task P30.SS1.SH1.T129). A number whose start could not be read
+ * there is never followed, `pid` itself included unless `started` gives its start: which program
+ * its children belong to cannot be told (task P30.SS2.SH5.T18). On POSIX, `SIGKILL` is also sent
  * to the process group (`-pid`, when spawned with `detached: true`).
  */
 export function processTreeEnd(pid: number, opts: TreeEndOptions = {}): void {
@@ -125,27 +144,70 @@ export function processTreeEnd(pid: number, opts: TreeEndOptions = {}): void {
   const ignore = opts.ignorePids;
   const mayTouch = (p: number) =>
     p !== process.pid && (p === pid || !ignore?.has(p));
+  const startsTold = system.startsTold ?? true;
 
   /** The start of each process of the tree, as first read. */
   const noted = new Map<number, bigint>();
-  const startedOf: StartedOf = (p) => noted.get(p) ?? system.startedOf(p);
   const known = new Set<number>();
-  const note = (p: number) => {
+  const note = (p: number, started: bigint | undefined) => {
     known.add(p);
-    const started = startedOf(p);
     if (started !== undefined) noted.set(p, started);
   };
-  const end = (p: number) => system.end(p, noted.get(p));
+  const names = new Map<number, string>();
+  const told = new Set<number>();
+  const tell = (p: number) => {
+    if (told.has(p)) return;
+    told.add(p);
+    opts.ending?.(p, noted.get(p), names.get(p));
+  };
+  const end = (p: number) => {
+    tell(p);
+    system.end(p, noted.get(p));
+  };
 
-  note(pid);
-  const parents0 = system.parents();
-  if (parents0 !== undefined) {
-    for (const d of descendantsOf(parents0, pid, startedOf))
-      if (mayTouch(d)) note(d);
-  }
+  /** Note every process of the tree in the list `parents`, and return them. */
+  const noteTree = (parents: Map<number, number>): number[] => {
+    // A number of the tree that another program has now: that program, and what it started,
+    // are not part of the tree.
+    for (const [k, started] of noted) {
+      const holder = system.startedOf(k);
+      if (holder === undefined || holder === started) continue;
+      parents.delete(k);
+      for (const [child, parent] of parents)
+        if (parent === k && (system.startedOf(child) ?? 0n) >= holder)
+          parents.delete(child);
+    }
+    // One read for each number, so it has one start all through this list.
+    const read = new Map<number, bigint | undefined>(noted);
+    const startedOf: StartedOf = (p) => {
+      if (!read.has(p)) read.set(p, system.startedOf(p));
+      return read.get(p);
+    };
+    const members = () => {
+      const out = new Set<number>();
+      for (const k of startsTold ? noted.keys() : known)
+        for (const d of descendantsOf(parents, k, startedOf)) out.add(d);
+      return [...out];
+    };
+    let found = members();
+    const unread = found.filter((p) => startedOf(p) === undefined);
+    if (startsTold && unread.length > 0) {
+      for (const p of unread) parents.delete(p);
+      found = members();
+    }
+    found = found.filter(mayTouch);
+    for (const p of found) note(p, startedOf(p));
+    return found;
+  };
+
+  note(pid, opts.started ?? system.startedOf(pid));
+  const parents0 = system.parents(names);
+  if (parents0 !== undefined) noteTree(parents0);
 
   const endGroup = () => {
     if (platform === "win32" || !opts.group || opts.system) return;
+    // The group's members end here at once, so those found are told of first.
+    for (const p of known) if (parents0?.has(p)) tell(p);
     try {
       process.kill(-pid, "SIGKILL");
     } catch {
@@ -165,30 +227,10 @@ export function processTreeEnd(pid: number, opts: TreeEndOptions = {}): void {
   // Sweep surviving descendants (and any children they spawned before dying) up to
   // three passes so a chain cannot outrun a single kill.
   for (let pass = 0; pass < 3; pass++) {
-    const parents = system.parents();
+    const parents = system.parents(names);
     if (parents === undefined) break;
-    // A number of the tree that another program has now: that program, and what it started,
-    // are not part of the tree.
-    for (const [k, started] of noted) {
-      const holder = system.startedOf(k);
-      if (holder === undefined || holder === started) continue;
-      parents.delete(k);
-      for (const [child, parent] of parents)
-        if (parent === k && (system.startedOf(child) ?? 0n) >= holder)
-          parents.delete(child);
-    }
-    const survivors: number[] = [];
-    for (const p of parents.keys()) {
-      if (!mayTouch(p)) continue;
-      for (const k of known) {
-        if (isDescendant(parents, p, k, startedOf)) {
-          survivors.push(p);
-          break;
-        }
-      }
-    }
+    const survivors = noteTree(parents);
     if (survivors.length === 0) break;
-    for (const p of survivors) note(p);
     for (const p of survivors) end(p);
     endGroup();
   }

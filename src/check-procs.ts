@@ -3,22 +3,35 @@
 // its steps started. A check whose runner was killed leaves that record behind, so the next check
 // and `fleetctl land cancel` can end what is still running, even a process whose parent has gone.
 // A process is named by its pid and its start time, so a reused pid is never ended.
+// Every process a check lists or ends is also written to `.fleet/merge-check-ended.log`, which
+// stays after the check (task P30.SS2.SH5.T18).
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { processTreeEnd } from "./proc.ts";
-import { descendantsOf, sampleParents } from "./process-tree.ts";
+import { dirname, join } from "node:path";
+import {
+  processTreeEnd,
+  type TreeEndOptions,
+  type TreeSystem,
+} from "./proc.ts";
+import {
+  descendantsOf,
+  type StartedOf,
+  sampleParents,
+} from "./process-tree.ts";
 
 interface Proc {
   pid: number;
   started: string;
+  name?: string;
 }
 
 interface CheckRecord {
@@ -258,7 +271,101 @@ function startedWindows(pid: number): string | undefined {
   }
 }
 
-const running = (p: Proc) => processStarted(p.pid) === p.started;
+/** What a check reads and does on the machine; tests give a made-up one. */
+export interface CheckSystem {
+  /** The parent of every process; `names`, when given, gets each one's program name. */
+  parents(names?: Map<number, string>): Map<number, number> | undefined;
+  started(pid: number): string | undefined;
+  name(pid: number): string | undefined;
+  /** End one process alone; without it, processes are ended on this machine. */
+  end?: TreeSystem["end"];
+}
+
+const thisMachine: CheckSystem = {
+  parents: (names) => sampleParents(names),
+  started: (pid) => processStarted(pid),
+  name: (pid) => processName(pid),
+};
+
+const running = (p: Proc, system: CheckSystem = thisMachine) =>
+  system.started(p.pid) === p.started;
+
+/** A start time that can be held against another one; undefined for the Mac's, which is words. */
+function startNumber(started: string | undefined): bigint | undefined {
+  return started !== undefined && /^\d+$/.test(started)
+    ? BigInt(started)
+    : undefined;
+}
+
+/** The log is set aside at this size, and the one set aside before it dropped. */
+const LOG_BYTES = 1024 * 1024;
+
+/** A start as it is kept, and for Windows (100 ns steps since 1601) as a time too. */
+function startText(started: string | undefined): string {
+  if (started === undefined || started === "") return "unknown";
+  if (!/^\d{18}$/.test(started)) return started;
+  const ms = Number(BigInt(started) / 10_000n) - 11_644_473_600_000;
+  return `${started} (${new Date(ms).toISOString()})`;
+}
+
+/**
+ * One line in `.fleet/merge-check-ended.log`, beside the folder of the check's worktree `dir`: when,
+ * the Task, `listed` or `ending`, the process's number, name and start, and why.
+ */
+function logProc(
+  dir: string,
+  task: string,
+  what: "listed" | "ending",
+  p: { pid: number; started?: string; name?: string },
+  why: string,
+): void {
+  const file = `${dirname(dir)}-ended.log`;
+  try {
+    if (existsSync(file) && statSync(file).size >= LOG_BYTES)
+      renameSync(file, `${file}.old`);
+    const at = new Date().toISOString();
+    const start = startText(p.started);
+    const line = [at, task, what, p.pid, p.name ?? "unknown", start, why];
+    appendFileSync(file, `${line.join("\t")}\n`);
+  } catch {
+    // the log only helps a later reading; it never fails a check
+  }
+}
+
+const under = (p: Proc) => `under ${p.pid} ${p.name ?? "unknown"}`;
+
+/** End the recorded process `p` and what it started, each written to the log first. */
+function endTree(
+  dir: string,
+  task: string,
+  p: Proc,
+  why: string,
+  system: CheckSystem,
+  opts: Pick<TreeEndOptions, "group" | "ignorePids"> = {},
+): void {
+  const { end } = system;
+  processTreeEnd(p.pid, {
+    ...opts,
+    started: startNumber(p.started),
+    ending: (pid, started, name) => {
+      const own = pid === p.pid;
+      const at =
+        started !== undefined
+          ? String(started)
+          : own
+            ? p.started
+            : system.started(pid);
+      const called = name ?? (own ? p.name : undefined) ?? system.name(pid);
+      const row = { pid, started: at, name: called };
+      logProc(dir, task, "ending", row, `${why}; ${own ? "listed" : under(p)}`);
+    },
+    system: end && {
+      parents: system.parents,
+      startedOf: (pid) => startNumber(system.started(pid)),
+      end,
+    },
+  });
+}
 
 function readRecord(file: string): CheckRecord | undefined {
   try {
@@ -269,23 +376,43 @@ function readRecord(file: string): CheckRecord | undefined {
 }
 
 /** End every recorded process that is still the one recorded. */
-function endProcs(procs: Proc[]): void {
-  for (const p of procs)
-    if (p.pid !== process.pid && running(p)) processTreeEnd(p.pid);
+function endProcs(
+  dir: string,
+  record: CheckRecord,
+  why: string,
+  system: CheckSystem,
+): void {
+  for (const p of record.procs)
+    if (p.pid !== process.pid && running(p, system))
+      endTree(dir, record.task, p, why, system);
 }
 
 export interface CheckWatch {
   /** Note a step's process and, from then on, everything it starts. */
   step(pid: number): void;
+  /** Look now at what the listed processes have started; the watch does so by itself too. */
+  look(): void;
   /** End what the steps started and is still running. */
   endStrays(): void;
+  /**
+   * End the step `pid` and all it started, also once the step itself has ended: its children are
+   * told from older programs that name the same number by the step's recorded start.
+   */
+  endStep(
+    pid: number,
+    opts?: Pick<TreeEndOptions, "group" | "ignorePids">,
+  ): void;
   cancelled(): boolean;
   /** End the strays and drop the record; true when the check was cancelled meanwhile. */
   close(): boolean;
 }
 
 /** Keep the record of the check running in the worktree `dir` for `task`. */
-export function watchCheck(dir: string, task: string): CheckWatch {
+export function watchCheck(
+  dir: string,
+  task: string,
+  system: CheckSystem = thisMachine,
+): CheckWatch {
   const file = `${dir}${RECORD}`;
   const cancel = `${dir}${CANCEL}`;
   const record: CheckRecord = {
@@ -302,36 +429,69 @@ export function watchCheck(dir: string, task: string): CheckWatch {
     }
   };
   const seen = new Set<string>();
-  const add = (pid: number): boolean => {
-    const started = processStarted(pid);
-    if (started === undefined || seen.has(`${pid}:${started}`)) return false;
-    seen.add(`${pid}:${started}`);
-    record.procs.push({ pid, started });
+  const add = (p: Proc, why: string): boolean => {
+    if (seen.has(`${p.pid}:${p.started}`)) return false;
+    seen.add(`${p.pid}:${p.started}`);
+    record.procs.push(p);
+    logProc(dir, task, "listed", p, why);
     return true;
   };
+  /** Start times are held against each other on Windows only: elsewhere no parent number is stale. */
+  const compares = system.end !== undefined || process.platform === "win32";
   const look = () => {
-    const parents = sampleParents();
+    const names = new Map<number, string>();
+    const parents = system.parents(names);
     if (parents === undefined) return;
+    // One read for each number, so a process has one start all through this look.
+    const read = new Map<number, string | undefined>();
+    const startOf = (pid: number) => {
+      if (!read.has(pid)) read.set(pid, system.started(pid));
+      return read.get(pid);
+    };
     let changed = false;
-    for (const known of record.procs.filter(running))
-      for (const d of descendantsOf(parents, known.pid))
-        if (d !== process.pid && add(d)) changed = true;
+    for (const known of [...record.procs]) {
+      if (startOf(known.pid) !== known.started) continue;
+      known.name ??= names.get(known.pid);
+      const since = startNumber(known.started);
+      const order: StartedOf = (pid) =>
+        compares ? startNumber(startOf(pid)) : undefined;
+      for (const d of descendantsOf(parents, known.pid, order)) {
+        if (d === process.pid) continue;
+        const started = startOf(d);
+        if (started === undefined) continue;
+        // What started before the listed program is not its own, whatever parent it names.
+        const at = startNumber(started);
+        if (at !== undefined && since !== undefined && at < since) continue;
+        if (add({ pid: d, started, name: names.get(d) }, under(known)))
+          changed = true;
+      }
+    }
     if (changed) save();
   };
+  const steps = new Map<number, Proc>();
   save();
   const timer = setInterval(look, WATCH_MS);
   timer.unref();
   return {
     step(pid) {
-      if (add(pid)) save();
+      const started = system.started(pid);
+      if (started === undefined) return;
+      const p: Proc = { pid, started, name: system.name(pid) };
+      steps.set(pid, p);
+      if (add(p, "a step of the check")) save();
     },
+    look,
     endStrays() {
-      endProcs(record.procs);
+      endProcs(dir, record, "a step ended", system);
+    },
+    endStep(pid, opts) {
+      const p = steps.get(pid) ?? { pid, started: "" };
+      endTree(dir, task, p, "a step ended", system, opts);
     },
     cancelled: () => existsSync(cancel),
     close() {
       clearInterval(timer);
-      endProcs(record.procs);
+      endProcs(dir, record, "the check ended", system);
       // The record goes first: `cancelChecks` counts a check as stopped only while it is there.
       rmSync(file, { force: true });
       const was = existsSync(cancel);
@@ -373,10 +533,14 @@ export function liveCheckDirs(root: string, task: string): Set<string> {
 }
 
 /** End the processes left by checks of `task` whose runner has gone, and drop their records. */
-export function endDeadChecks(root: string, task: string): void {
+export function endDeadChecks(
+  root: string,
+  task: string,
+  system: CheckSystem = thisMachine,
+): void {
   for (const { dir, record } of records(root, task)) {
-    if (running(record.runner)) continue;
-    endProcs(record.procs);
+    if (running(record.runner, system)) continue;
+    endProcs(dir, record, "left by a check that was stopped", system);
     rmSync(`${dir}${RECORD}`, { force: true });
     rmSync(`${dir}${CANCEL}`, { force: true });
   }
@@ -387,14 +551,18 @@ export function endDeadChecks(root: string, task: string): void {
  * runner itself goes on, and merges nothing); a dead one's leftovers are ended. Returns true when
  * a live check was stopped.
  */
-export function cancelChecks(root: string, task: string): boolean {
-  endDeadChecks(root, task);
+export function cancelChecks(
+  root: string,
+  task: string,
+  system: CheckSystem = thisMachine,
+): boolean {
+  endDeadChecks(root, task, system);
   let stopped = false;
   for (const { dir, record } of records(root, task)) {
     writeFileSync(`${dir}${CANCEL}`, "");
     if (!existsSync(`${dir}${RECORD}`)) continue;
     stopped = true;
-    endProcs(record.procs);
+    endProcs(dir, record, "the check was cancelled", system);
   }
   return stopped;
 }
