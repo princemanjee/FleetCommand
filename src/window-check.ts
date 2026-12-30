@@ -2083,15 +2083,43 @@ export function holdKnown(
 export const heldPasses = (h: Held): boolean =>
   h.fresh.length === 0 && h.unproven.length === 0;
 
-/** The lines of `mine` that `main` does not have word for word: the file may shrink, and may not grow or widen. */
+/**
+ * The lines of `mine` that `main` does not have: the file may shrink, and may not grow or widen. A line of main's with the same
+ * page, part and text word for word may name another Task (it is handed on); each line of main's counts once, so a line
+ * doubled under a second Task, a new line and a changed text are growth.
+ */
 export function knownFaultsGrew(
   mine: KnownFault[],
   main: KnownFault[],
 ): KnownFault[] {
-  const key = (l: KnownFault) =>
+  const exact = (l: KnownFault) =>
     JSON.stringify([l.page, l.part, l.text, l.task]);
-  const have = new Set(main.map(key));
-  return mine.filter((l) => !have.has(key(l)));
+  const same = (l: KnownFault) => JSON.stringify([l.page, l.part, l.text]);
+  const left = new Map<string, number>();
+  for (const l of main) left.set(exact(l), (left.get(exact(l)) ?? 0) + 1);
+  // A line with its own Task is matched first, so a handed-on line never takes the place of one that kept its Task.
+  const rest = mine.filter((l) => {
+    const n = left.get(exact(l)) ?? 0;
+    if (n > 0) left.set(exact(l), n - 1);
+    return n === 0;
+  });
+  const free = new Map<string, number>();
+  const taken = new Map<string, number>();
+  for (const l of main) taken.set(exact(l), (taken.get(exact(l)) ?? 0) + 1);
+  for (const l of mine) taken.set(exact(l), (taken.get(exact(l)) ?? 0) - 1);
+  // What of main's no line of `mine` kept as it was: these may be handed on.
+  for (const l of main) {
+    const n = taken.get(exact(l)) ?? 0;
+    if (n > 0) {
+      taken.set(exact(l), n - 1);
+      free.set(same(l), (free.get(same(l)) ?? 0) + 1);
+    }
+  }
+  return rest.filter((l) => {
+    const n = free.get(same(l)) ?? 0;
+    if (n > 0) free.set(same(l), n - 1);
+    return n === 0;
+  });
 }
 
 /** How many rows are red, not proven and green, and the one line that says so. */

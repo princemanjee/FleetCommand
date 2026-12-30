@@ -8,8 +8,9 @@ import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { runRefresh } from "./pagerefresh.js";
-import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder, lastKnown } from "./lib.js";
 import { ring } from "./charts.js";
+import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
@@ -67,7 +68,8 @@ export function spendErrors(bad) {
     const err = String(g.err ?? "").trim();
     (by.get(err) ?? by.set(err, []).get(err)).push(fleetLabel(g.fleet));
   }
-  return [...by].map(([err, names]) => `${names.join(", ")}: ${err}`).join("; ");
+  // A part that ends in its own full stop loses it before the "; " that joins it to the next (".;" on the ROG).
+  return [...by].map(([err, names], i) => `${names.join(", ")}: ${i < by.size - 1 ? err.replace(/\.+$/, "") : err}`).join("; ");
 }
 // The body of the banner: the error fleetctl printed, which carries what to run.
 export const spendBannerText = (err) => String(err ?? "");
@@ -195,17 +197,21 @@ function refresh(cx, S) {
     S.rev = liveJoined() ? liveSpendRev() : null;
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
-    const names = targetFleets(sel, choices);
+    let names = targetFleets(sel, choices);
     // P10.SS1.SH1.T9 (bug B7): every fleet the totals leave out is named under them (unreadNote), so one machine's
     // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
+    // With the store away, one that cannot be reached is counted by its last report (task P30.SS2.SH3.T5).
+    const held = sel === ALL ? withKept(names, S.unread) : { names, unread: S.unread, kept: [], keptAt: null };
+    ({ names } = held);
+    Object.assign(S, { unread: held.unread, kept: held.kept, keptAt: held.keptAt });
     const ask = panelsToAsk(names);
     const got = await Promise.all(names.map(async (fleet) => {
       if (!ask(fleet)) return { fleet, ok: false, json: null, err: FAILED.by.get(fleet).err };
       if (!liveJoined()) started();
       const r = liveJoined() ? liveSpendRead(fleet, "panel") : await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
-      const g = { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
+      const g = { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer", missing: Boolean(r.missing) };
       panelSaid(g);
       return g;
     }));
@@ -235,8 +241,12 @@ function refresh(cx, S) {
     S.outsidePending = !liveJoined() && ok.length > 0 && !S.outsideRaw;
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
-    S.err = bad.length ? spendErrors(bad) : null;
-    S.failed = [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => fleetLabel(g.fleet));
+    // A report not here yet is no failed read; the session logs still stand in for it below, as for one that failed.
+    const failed = bad.filter((g) => !g.missing);
+    S.awaited = bad.filter((g) => g.missing).map((g) => g.fleet);
+    if (ok.length) S.unread = [...new Set([...S.unread, ...S.awaited])];
+    S.err = failed.length ? spendErrors(failed) : null;
+    S.failed = [...failed].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => fleetLabel(g.fleet));
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
     // P8.SS1.SH1.T47: and the month. This estimate stands in for the panel, so it is read as often as the panel is.
@@ -277,7 +287,7 @@ function bars(t, groups) {
 function shieldCard(t, ships) {
   return card(t, "mp-sp-shields").child(cardHeader(t, "Shields"))
     .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child("Hosted spend against each Ship's limit"))
-    .child(ships.length === 0 ? empty(t, S.err ? "Whether a Ship has launched is not known: not every spend read worked." : "No Ship has launched yet.")
+    .child(ships.length === 0 ? empty(t, someMissing(S) ?"Whether a Ship has launched is not known: not every spend read worked." : "No Ship has launched yet.")
       : v_flex().gap(T.sp.md).px(T.pad.card).pb(T.pad.card).children(ships.map((s, i) => {
         const pct = shieldPct(s);
         return h_flex().id(`mp-sp-s${i}`).gap(T.sp.md).items_center()
@@ -326,7 +336,7 @@ function tokensCard(t, panel) {
   // The line under the heading wraps: cut to one line, the percent was lost (task P30.SS2.SH1.T14).
   return card(t, "mp-sp-tokens").child(cardHeader(t, "Tokens by Task"))
     .child(div().px(T.pad.card).pb(T.sp.md).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`Each program's own usage, today, beside OmniRoute dollars · flag above ${panel?.token_drift_percent ?? 10}%`))
-    .child(rows.length === 0 ? empty(t, S.err ? "Whether there are token records today is not known: not every spend read worked." : "No token records today.")
+    .child(rows.length === 0 ? empty(t, someMissing(S) ?"Whether there are token records today is not known: not every spend read worked." : "No token records today.")
       : v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(rows.map(row)));
 }
 
@@ -445,13 +455,30 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
+/**
+ * With the store away a machine that cannot be heard is counted by what it last reported (lib.js lastKnown), not left out
+ * as "not counted": { names, unread, kept, keptAt } from the fleets to be read and those left out.
+ */
+export function withKept(names, unread, last = lastKnown) {
+  const held = (unread ?? []).map((fleet) => ({ fleet, was: last(fleet) })).filter((x) => x.was?.spend?.panel);
+  const kept = held.map((x) => x.fleet);
+  const times = held.map((x) => x.was.spendAt).filter(Boolean);
+  return { names: [...names, ...kept], unread: (unread ?? []).filter((f) => !kept.includes(f)), kept, keptAt: times.length ? Math.min(...times) : null };
+}
+/** A figure with a machine's last report in it says of when that is. */
+const dated = (st, tile) => (st.kept?.length ? { ...tile, sub: `${tile.sub} · ${st.kept.map((f) => machineShort(f)).join(", ")} ${st.keptAt ? asOfText(st.keptAt) : "as of earlier"}` } : tile);
 /** A tile of spend that was not all read says no nought (the rule of mailbox.js). */
-const sure = (st, tile) => (st.err && tile.value === "$0" ? { ...tile, value: "—" } : tile);
-export const spendTile = (st = S) => sure(st, known(st, unfinished(st, tileOf(st))));
+const sure = (st, tile) => (someMissing(st) && tile.value === "$0" ? { ...tile, value: "—" } : tile);
+/** Whether a machine's spend is missing from the totals: its read failed, or its report is not here yet. */
+const someMissing = (st) => Boolean(st.err || st.awaited?.length);
+// A report not here yet is no failed read ("Spend could not be read" stood there before anything was read, on the ROG,
+// task P30.SS2.SH3.T5): it is being read, and once the copy is read the machine is named.
+const notYet = (st) => (st.awaited?.length && liveUsable() ? { value: "–", sub: `no spend reported yet by ${st.awaited.map((f) => machineShort(f)).join(", ")}`, tone: "wait" } : WAIT);
+export const spendTile = (st = S) => dated(st, sure(st, known(st, unfinished(st, tileOf(st)))));
 // The first panel is drawn before the session logs are in: its figure is not the whole yet ($2.00, then ~$2.24).
 const unfinished = (st, tile) => (st.outsidePending && tile.tone !== "bad" ? { ...tile, sub: `${tile.sub} · session logs still being read` } : tile);
-export const spendWeek = (st = S) => sure(st, known(st, weekOf(st)));
-export const spendMonth = (st = S) => sure(st, known(st, monthOf(st)));
+export const spendWeek = (st = S) => dated(st, sure(st, known(st, weekOf(st))));
+export const spendMonth = (st = S) => dated(st, sure(st, known(st, monthOf(st))));
 function tileOf(st) {
   const p = st.panel, L = st.logs;
   if (p) {
@@ -469,7 +496,7 @@ function tileOf(st) {
     return { value: text.startsWith("~") ? text : "—", sub: (text.startsWith("~") ? "estimate from session logs" : spendErrorTitle(st.err)) + unreadNote(st.unread), tone: "dim" };
   }
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
-  return { value: "…", sub: "reading spend", tone: "wait" };
+  return notYet(st);
 }
 
 // This week's money (P8.SS1.SH1.T42): the last 7 days to today from the same read. The panel's week total
@@ -488,7 +515,7 @@ function weekOf(st) {
   }
   if (p) return { value: "—", sub: "this week not read: that fleet's fleetctl has no week total yet", tone: "dim" };
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
-  return { value: "…", sub: "reading spend", tone: "wait" };
+  return notYet(st);
 }
 // This month's money (P8.SS1.SH1.T47): the calendar month to today, the same way as the week. The panel's month
 // total when StarFleet Command was read, else the session-log estimate for the month.
@@ -506,7 +533,7 @@ function monthOf(st) {
   }
   if (p) return { value: "—", sub: "this month not read: that fleet's fleetctl has no month total yet", tone: "dim" };
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
-  return { value: "…", sub: "reading spend", tone: "wait" };
+  return notYet(st);
 }
 
 // Several fleets' histories in one: totals added, the earliest start, every source kept and named by its fleet.
@@ -661,9 +688,9 @@ export function spendView(ws, t, cx) {
     const L = S.logs;
     return v_flex().gap(12).child(bar)
       .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
-      .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
+      .child(S.err ? spendBanner(t, S.err) : S.awaited?.length && liveUsable() ? card(t, "mp-sp-awaited").child(empty(t, `No spend reported yet by ${S.awaited.map((f) => machineShort(f)).join(", ")}.`)) : skeleton(t, 6))
       // Logs no machine has reported are not "No usage in the logs today" (task P30.SS2.SH4.T6).
-      .when(Boolean(S.err && L) && (L.tokens > 0 || !S.unreported?.length), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
+      .when(Boolean(someMissing(S) && L) &&(L.tokens > 0 || !S.unreported?.length), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
       .child(historyCard(t));
   }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
@@ -678,11 +705,11 @@ export function spendView(ws, t, cx) {
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
           ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))
-          : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(S.err ? "—" : spendTotalText(p)))
+          : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(someMissing(S) ? "—" : spendTotalText(p)))
         // No nought, and no "none", of spend that was not all read (the rule of mailbox.js).
-        .child(div().text_size(T.text.sm).text_color(t.dim).child(S.err && !p.total.requests ? "What was spent today is not known" : requestsLine(p.total)))))
+        .child(div().text_size(T.text.sm).text_color(t.dim).child(someMissing(S) && !p.total.requests ?"What was spent today is not known" : requestsLine(p.total)))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
-      .child(groups.length ? bars(t, groups) : empty(t, S.err ? "What was spent today is not known: not every spend read worked." : S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
+      .child(groups.length ? bars(t, groups) : empty(t, someMissing(S) ? "What was spent today is not known: not every spend read worked." : S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
       .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))
