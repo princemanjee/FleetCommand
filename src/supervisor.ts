@@ -1229,7 +1229,7 @@ const holdNumber = (id: string): number =>
 
 /**
  * Task P31.SS1.SH1.T19: the supervisor's own open question about a refused step closes (as not needed) when a question
- * of someone else's was asked NEWER on the same Task (a higher D number): that one covers it. An older question
+ * the First Mate raised by hand (`raisedBy`) was asked NEWER on the same Task (a higher D number): that one covers it. An agent's question, or an older one,
  * closes nothing, so the owner still sees both. Returns the ids it closed.
  */
 export async function closeSupersededHeld(root: string): Promise<string[]> {
@@ -1244,7 +1244,7 @@ export async function closeSupersededHeld(root: string): Promise<string[]> {
       (o) =>
         o.hold !== undefined &&
         o.hold.origin === hold.origin &&
-        o.hold.source?.startsWith("held-back:") !== true &&
+        o.hold.raisedBy === "first-mate" &&
         holdNumber(o.id) > holdNumber(own.id),
     );
     if (!newer) continue;

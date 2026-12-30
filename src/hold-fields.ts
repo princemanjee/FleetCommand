@@ -54,6 +54,8 @@ export interface HoldLevelFields {
   asker?: string;
   /** When it was asked. */
   asked?: string;
+  /** Set to `first-mate` when the First Mate raised it by hand with `fleetctl hold` (task P31.SS1.SH1.T19). */
+  raisedBy?: "first-mate";
   /** When the present holder's wake was queued. */
   woken?: string;
   path?: HoldStep[];
@@ -70,6 +72,7 @@ const FIELDS = [
   "category",
   "asker",
   "asked",
+  "raisedBy",
   "woken",
   "path",
 ] as const;

@@ -141,6 +141,10 @@ type Part = {
   text?: string;
   is_error?: boolean;
   content?: string | Part[];
+  id?: string;
+  tool_use_id?: string;
+  name?: string;
+  input?: Record<string, unknown>;
 };
 interface Entry {
   type?: string;
@@ -161,6 +165,22 @@ const textOf = (content: string | Part[] | undefined): string =>
     .map((p) => p.text ?? "")
     .join(" ")
     .trim();
+
+/** A tool call as the screen draws it: the tool and the first line of its command, path, pattern or description. */
+function toolCall(p: Part): string {
+  const input = p.input ?? {};
+  const key = [
+    "command",
+    "file_path",
+    "path",
+    "pattern",
+    "url",
+    "description",
+  ].find((k) => typeof input[k] === "string" && input[k] !== "");
+  const first = key === undefined ? "" : String(input[key]).split(/\r?\n/)[0];
+  const one = (first ?? "").trim();
+  return `${p.name ?? "tool"}(${one.length > 160 ? `${one.slice(0, 157)}...` : one})`;
+}
 
 /** The end of the newest session file Claude Code keeps for work in `cwd`. */
 function sessionTail(cwd: string, home?: string): string | undefined {
@@ -198,10 +218,13 @@ function sessionTail(cwd: string, home?: string): string | undefined {
 export function sessionRefusal(
   cwd: string,
   home?: string,
-): { refused: string | undefined } | undefined {
+): { refused: string | undefined; step?: string } | undefined {
   const tail = sessionTail(cwd, home);
   if (tail === undefined) return undefined;
   let refused: string | undefined;
+  /** The step the refused result answers: the tool_use with the id the result names. */
+  let refusedStep: string | undefined;
+  const calls = new Map<string, string>();
   let step: string | undefined;
   let typed = false;
   let seen = false;
@@ -216,6 +239,9 @@ export function sessionRefusal(
     const parts = partsOf(entry.message?.content);
     if (entry.type === "assistant") {
       seen = true;
+      for (const p of parts)
+        if (p.type === "tool_use" && p.id !== undefined)
+          calls.set(p.id, toolCall(p));
       const id = entry.message?.id;
       // Steps run side by side share a message: their results do not overtake one another.
       if (parts.some((p) => p.type === "tool_use") && id !== step) {
@@ -230,6 +256,10 @@ export function sessionRefusal(
           const result = textOf(p.content);
           if (p.is_error === true && REFUSAL.test(result)) {
             refused = result;
+            refusedStep =
+              p.tool_use_id === undefined
+                ? undefined
+                : calls.get(p.tool_use_id);
             typed = false;
           }
         }
@@ -240,7 +270,10 @@ export function sessionRefusal(
         typed = true;
     }
   }
-  return seen ? { refused } : undefined;
+  if (!seen) return undefined;
+  return refused !== undefined && refusedStep !== undefined
+    ? { refused, step: refusedStep }
+    : { refused };
 }
 
 export interface HeldTerminal {
@@ -354,7 +387,8 @@ export async function heldAt(
       : undefined;
   const said = session === undefined ? refusalOn(screen) : session.refused;
   if (said === undefined) return undefined;
-  const step = refusedStepOn(screen);
+  // The step comes from where the refusal came from: the session file's own tool call, never the screen's other one.
+  const step = session === undefined ? refusedStepOn(screen) : session.step;
   return step === undefined
     ? { why: "refused", said }
     : { why: "refused", said, step };

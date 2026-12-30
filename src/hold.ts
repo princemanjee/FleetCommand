@@ -1835,6 +1835,17 @@ export async function runHoldCommand(
         options = decisionOptions(f, texts);
         reasons = recommendedReasons(options as DecisionOption[]);
       }
+      // The record says who raised it by hand, so the supervisor closes its own refusal question only for the First Mate's.
+      const role = await (async () => {
+        try {
+          const { terminalRole } = await import("./agent-guard.ts");
+          return await (
+            o.callerRole ?? (() => terminalRole(o.env ?? process.env))
+          )();
+        } catch {
+          return undefined;
+        }
+      })();
       const item = await holdTask(
         root,
         {
@@ -1843,6 +1854,9 @@ export async function runHoldCommand(
           options,
           multi: f.multi,
           reasons,
+          ...(role === "first-mate" || role === "orchestrator"
+            ? { levels: { raisedBy: "first-mate" as const } }
+            : {}),
           ...(f.noAuto ? { noAuto: true } : {}),
         },
         po,
