@@ -1546,7 +1546,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Refused lines"))
           .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
             .child(sel("refused", d.refused?.lines || "(the screen showed no lines)", { size: T.text.sm, line: T.lh.sm, color: WARN }))
-            .child(div().flex_none().child(button(t, `mp-dec-term-${rid}`, "Show its terminal", (_e, cx) => { showAgentTerminal(null, d.refused.agent, { address: d.refused.address, remote: d.refused.remote }); cx.stop_propagation(); }, { small: true }))))))
+            .child(h_flex().child(button(t, `mp-dec-term-${rid}`, "Show its terminal", (_e, cx) => { showAgentTerminal(null, d.refused.agent, { address: d.refused.address, remote: d.refused.remote }); cx.stop_propagation(); }, { small: true }))))))
         .when(Boolean(d.fallback) && !a, (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
         .when(Boolean(d.note), (el) => el.child(sel("note", d.note, { size: T.text.base, line: T.lh.base })))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
