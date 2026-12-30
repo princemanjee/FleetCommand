@@ -452,7 +452,8 @@ export function agentsSummary(ws, t, p) {
   const waiting = facts.filter((f) => f.live?.status === "blocked" || f.cur?.status === "blocked").slice(0, 3);
   const open = (_e, cx) => { openTab("agents"); cx?.notify?.(); };
   return card(t, "mp-agents").overflow_hidden()
-    .child(cardHead(t, `Agents (${facts.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
+    // Before the crew was read no nought is said (the rule of mailbox.js).
+    .child(cardHead(t, `Agents (${facts.length || everyPageRead() ? facts.length : "–"})`,h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
     .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", noAgentsText(noneRunningText(over)), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))

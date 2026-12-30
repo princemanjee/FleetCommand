@@ -619,6 +619,29 @@ describe("Topology, when the live store cannot be reached", () => {
   });
 });
 
+describe("the Agents card, before the agents are read", () => {
+  it("does not count 0 agents", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const view = await import("../mods/fleet-view/agentsview.js");
+    const p = { slug: "t5-none", name: "t5-none", agents: [] };
+    const ws = { projects: [p], machines: [], navMark: (el: Any) => el };
+    // As in a window that does not know yet whether it has a live store.
+    const live = (globalThis as Any).__fvLive;
+    const pending = live.pending;
+    live.pending = true;
+    let said = "";
+    try {
+      said = draw(() => view.agentsSummary(ws, t, p))
+        .map(([s]) => s)
+        .join(" | ");
+    } finally {
+      live.pending = pending;
+    }
+    expect(said).not.toContain("Agents | 0");
+    expect(said).toContain("Agents (–)");
+  });
+});
+
 describe("the check, reading a whole row in two boxes", () => {
   const below = "commander · claude-code · opus · high";
   const words = [below, "commander · claude-code · sonnet · medium"];
