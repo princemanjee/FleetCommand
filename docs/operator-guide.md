@@ -440,6 +440,8 @@ If the process that was landing a Task dies, or a catch-up worker commits its me
 fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited; takes up a landing nobody is running
 fleetctl land retry <task>                   # run a stuck landing again from the step it stopped at
 fleetctl land run                            # run this spacedock's queue now
+fleetctl land queue <task>                   # put an accepted Task on the landing queue and return at once
+fleetctl land show <task> [--json]           # where that Task stands: queued, landing, catching-up, stuck, landed or none
 fleetctl land cancel <task>                  # drop a task from the landing queue (nothing is undone)
 fleetctl land setup [--dry-run] [--machine SECTOR]  # write the land setting, and the machine that lands, into every registered spacedock's charter
 ```

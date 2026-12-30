@@ -4007,11 +4007,17 @@ The checks are `bun test test/projects-model.test.ts` (the rules and the counts)
 
 ### A call's time limit on a Mac (task P30.SS2.SH5.T14)
 
-The app's `hc()` takes no time limit and stops at 30 s. `coreExec` (`mods/fleet-view/lib.js`) uses it for calls of 30 s or less, and starts the `hc` program itself, with the caller's limit (at most 600 s), for longer ones. A Merge press stopped by that limit reads `worktree diff` again and reports merged, landing or not begun (`mods/fleet-view/taskpanel.js`); while the state is merged or landing, Merge does nothing.
+The app's `hc()` takes no time limit and stops at 30 s. `coreExec` (`mods/fleet-view/lib.js`) uses it for calls of 30 s or less, and starts the `hc` program itself, with the caller's limit (at most 600 s), for longer ones.
 
 A stopped `berth merge` can leave a merge half done: the default branch moves before the Task is marked done and before the ledger records the merge, and running the merge again answers "up to date" without doing either.
 
 Check: `bun test test/p30-sh5-merge-press-time.test.ts`.
+
+### A Merge press (task P30.SS2.SH5.T14)
+
+The press calls `fleetctl land queue`, which starts a detached landing run and returns, then reads `fleetctl land show` every 5 s until the Task has landed or stopped (`mods/fleet-view/landpress.js`). A press with no answer is shown as not known, never as refused. The press is remembered by the running window only: after a restart the landing goes on, and `fleetctl land status` shows it.
+
+Check: `bun test test/p30-sh5-merge-press-time.test.ts test/p30-sh5-land-queue-cli.test.ts`.
 
 ## Previews of dev servers on other machines (task P19.SS3.SH1.T2)
 
