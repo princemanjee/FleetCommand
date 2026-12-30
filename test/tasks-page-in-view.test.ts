@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { forgetLive } from "./fake-live-store.ts";
 import {
+  resetReadTextFileHandler,
   setExecHandler,
   setReadTextFileHandler,
   sharedStore,
@@ -32,7 +33,11 @@ const project = (name: string, items: unknown[]) => ({
 });
 const T1 = { id: "P1.T1", title: "First", status: "todo", level: "task" };
 
-afterAll(() => forgetLive(lib, sharedStore));
+afterAll(() => {
+  forgetLive(lib, sharedStore);
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+});
 
 beforeAll(async () => {
   setReadTextFileHandler(async () => null);

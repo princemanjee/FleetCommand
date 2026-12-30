@@ -1,11 +1,19 @@
 // Task P30.SS2.SH4.T6: "none" is said only of what was read. Decisions said "Could not read the decisions" and right under it
 // "Nothing waits on you"; the Mailbox said 0 and "All clear" while its rows were loading, the Dashboard "all clear" beside them.
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
   type RecordedElement,
   type RecordedOp,
+  resetReadTextFileHandler,
   resetSharedStore,
   setExecHandler,
   setReadTextFileHandler,
@@ -51,6 +59,10 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(G, was, { error: was.error ?? null, okAt: was.okAt });
   setRecordElements(false);
+});
+afterAll(() => {
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
 });
 
 describe("Decisions after a read that failed", () => {

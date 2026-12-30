@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { forgetLive } from "./fake-live-store.ts";
 import {
+  resetReadTextFileHandler,
   setExecHandler,
   setReadTextFileHandler,
   sharedStore,
@@ -42,7 +43,11 @@ beforeAll(async () => {
   spend = await load("spendview.js");
   decisions = await load("decisions.js");
 });
-afterAll(() => forgetLive(lib, sharedStore));
+afterAll(() => {
+  forgetLive(lib, sharedStore);
+  resetReadTextFileHandler();
+  setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+});
 
 const say = (id: string, from: string, text: string) => ({
   id,

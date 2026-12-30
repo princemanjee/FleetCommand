@@ -21,6 +21,7 @@ import {
   keepModState,
   resetSharedStore,
   resetWindowState,
+  resetReadTextFileHandler,
   setExecHandler,
   setHomes,
   setNextCommand,
@@ -514,6 +515,8 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     setSystemTime();
     putBack();
     rmSync(base, { recursive: true, force: true });
+    resetReadTextFileHandler();
+    setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
   });
 
   it("the pace of a time does not depend on where its edges fall, and shows a command started more often", () => {
