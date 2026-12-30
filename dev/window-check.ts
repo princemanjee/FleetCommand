@@ -3154,7 +3154,7 @@ local_allowed = false
       );
       const rest = await within(
         READ_LIMIT_MS,
-        readParts(reader, (f) => join(out, f), parts),
+        readParts(reader, (f) => join(out, f), parts, note),
         [] as string[],
       );
       if (rest.timedOut)
