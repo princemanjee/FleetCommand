@@ -284,7 +284,10 @@ describe("a plan whose page was left", () => {
 describe("the window's pages", () => {
   let restore = () => {};
   let builder: ReturnType<typeof setInterval> | undefined;
+  let asOf: number | null = null;
+  const clients: { stop(): unknown }[] = [];
   beforeEach(() => {
+    asOf = lib.liveValues().asOf;
     restore = mock.keepModState();
     const g = globalThis as Any;
     Object.assign(g.__fvArt, { at: 0, busy: 0, list: [], sel: null });
@@ -292,10 +295,13 @@ describe("the window's pages", () => {
   });
   afterEach(() => {
     clearInterval(builder);
+    // One that goes on would write the time of its last answer into the next test file.
+    for (const c of clients.splice(0)) c.stop();
     lib.setLiveStepper(null);
     forgetLive(lib, mock.sharedStore);
     mock.sharedStore.delete("mp.center");
     restore();
+    lib.liveValues().asOf = asOf; // the next test file has times of its own, and a machine older than this one is silent
   });
   const SLUG = "local:Alpha";
   const art = () => (globalThis as Any).__fvArt;
@@ -351,6 +357,7 @@ describe("the window's pages", () => {
       building.on = false;
     }, 1);
     const client = clientOf(s, values, cursors);
+    clients.push(client);
     return {
       pages,
       values,

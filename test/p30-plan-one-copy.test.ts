@@ -9,6 +9,9 @@ type Any = any;
 const mod = (f: string) =>
   new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
 const planview: Any = await import(mod("planview.js"));
+const drawpace: Any = await import(mod("drawpace.js"));
+const GPUI: string = "gpui-kit"; // a name only the app and the stand-in have, not the type check
+const { div }: Any = await import(GPUI);
 const t: Any = new Proxy({}, { get: () => "#123456" });
 
 let restore = () => {};
@@ -126,6 +129,55 @@ test("the project as it was before is let go, though views that drew it are stil
   }
   expect(v.first.deref()).toBeUndefined();
   expect(v.views.length).toBeGreaterThan(3); // read last: the views are held until here
+});
+
+test("a plan that was left is in nothing the page's rows and cards work on", async () => {
+  const v = await visited();
+  expect(v.s.o.view.items.length).toBe(33);
+  planview.letPlansGo();
+  expect(v.s.o).toEqual({});
+  expect(v.s.model).toBeNull();
+  // Opened again it is drawn whole, by the views that are left or by new ones.
+  Object.assign(v.s, await planview.loadPlan(v.second, { labels: [] }));
+  planview.planTab(v.host, t, v.second, v.cx);
+  expect(v.s.o.view.items.length).toBe(33);
+});
+
+test("once a plan was let go every panel is drawn again, both its copies, and then stands still", () => {
+  const { cx, views, settle } = app();
+  const host = drawpace.newParts("one-copy");
+  let now = "with the plan";
+  let draws = 0;
+  // What a panel drew holds the project in its handlers; here the text it was made with stands for that.
+  const look = (sig: string) =>
+    drawpace.partsLook(host, cx, () => {
+      const held = now;
+      drawpace.partIs(host, "tile", sig, () => {
+        draws++;
+        return div().id(held);
+      });
+    });
+  const copies = () =>
+    views
+      .map((v) => v.drew)
+      .filter((el) => find(el, "with the plan") || find(el, "without it"));
+  for (const sig of ["1 task", "2 tasks"]) {
+    look(sig);
+    settle();
+  }
+  now = "without it";
+  look("2 tasks");
+  settle();
+  expect(copies().some((el) => find(el, "with the plan"))).toBe(true); // its words did not change
+  drawpace.drawAnew();
+  look("2 tasks");
+  settle();
+  expect(copies().length).toBeGreaterThan(1);
+  expect(copies().filter((el) => find(el, "with the plan"))).toEqual([]);
+  const before = draws;
+  look("2 tasks");
+  settle();
+  expect(draws).toBe(before);
 });
 
 test("a press on a row drawn before works on the plan as it is now", async () => {
