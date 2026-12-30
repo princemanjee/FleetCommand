@@ -370,7 +370,47 @@ describe("the Orchestrator is told", () => {
     const fewer = lines.filter((l) => l.startsWith("Fewer agents run"));
     expect(fewer).toHaveLength(1);
     expect(fewer[0]).toContain("1 authorized Task waits");
-    expect(fewer[0]).toContain('T1 "Stand-in task 1"');
+    expect(fewer[0]).toContain('T2: T1 "Stand-in task 1"');
+  });
+
+  test("pairs each waiting reason with its own Task id and only resends within 30 min when a Task joins", async () => {
+    const f = await off(3);
+    await setItem(f.repo, "T2", { after: ["T1"] });
+    await setItem(f.repo, "T3", { after: ["T1"] });
+    await authorizeItems(f.repo, "T2", true);
+    const lines: string[] = [];
+    f.deps.tellOrchestrator = async (l) => {
+      lines.push(l);
+    };
+    const fewer = () => lines.filter((l) => l.startsWith("Fewer agents run"));
+
+    f.deps.now = T0;
+    await runDirectorPass(f.runtime, f.deps);
+    expect(fewer()).toHaveLength(1);
+    expect(fewer()[0]).toContain('T2: T1 "Stand-in task 1"');
+
+    // Changing T2's reason wording within 30 min does NOT resend the alert.
+    await setItem(f.repo, "T2", { status: "blocked" }, { byHand: true });
+    f.deps.now = T0 + 5 * 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    expect(fewer()).toHaveLength(1);
+    await setItem(f.repo, "T2", {
+      status: "todo",
+      after: [],
+      desc: "Build it.",
+    });
+    f.deps.now = T0 + 7 * 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    expect(fewer()).toHaveLength(1);
+
+    // Another Task joining the waiting set within 30 min DOES resend, naming each with its own id.
+    await authorizeItems(f.repo, "T3", true);
+    f.deps.now = T0 + 10 * 60_000;
+    await runDirectorPass(f.runtime, f.deps);
+    expect(fewer()).toHaveLength(2);
+    expect(fewer()[1]).toContain("2 authorized Tasks wait");
+    expect(fewer()[1]).toContain("T2: its file list and try-it steps");
+    expect(fewer()[1]).toContain('T3: T1 "Stand-in task 1"');
   });
 });
 
