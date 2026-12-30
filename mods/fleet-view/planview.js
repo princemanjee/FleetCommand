@@ -709,6 +709,8 @@ export function planTab(host, t, p, cx) {
   const head = reading ? planPartText(count.read) : [summaryLine(s.model), planOld(p)].filter(Boolean).join(" · ");
   // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
   // wrapped text) are drawn again at every draw of the window.
+  // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
+  s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
   const cards = reading ? null : board(o, host, t, p, s);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)

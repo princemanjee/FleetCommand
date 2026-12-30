@@ -49,7 +49,7 @@ const of = (pages: Page[], view: string) =>
 
 /** The most calls one draw of a page may make: 2,000, but for the plan pages, held where they are now until they are cut too. */
 const MOST: Record<string, number> = {
-  "project/plan": 8200, // planview.js: the board and the tree in one draw
+  "project/plan": 3300,
   "project/epics": 3900, // in the middle of a long plan 5,300: rows are made above the screen too
   "project/tasks": 3200,
   dashboard: 800, // the wait page; whole, its panels are drawn one by one
