@@ -4531,7 +4531,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
     '"Show all" under "Ready"',
     "All the Tasks that are ready.",
     {},
-    { first: [at("view", "mp-dk-c-ready")] },
+    // It stands there only while no tab is chosen: the tab "Ready" is pressed once where it is, twice where another one is.
+    {
+      first: [
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+        at("view", "mp-dk-c-ready", { unless: "mp-dk-more-ready" }),
+      ],
+    },
   ),
   opensPage(
     "dashboard",
