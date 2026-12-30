@@ -303,6 +303,7 @@ describe("which pages", () => {
     for (const id of LONG_PAGES)
       expect(pages.some((p) => p.id === id)).toBe(true);
     expect(isLongPage("dashboard@dark")).toBe(true);
+    expect(isLongPage("limits@lcars")).toBe(true); // its model rows (task P31.SS1.SH1.T26)
     expect(isLongPage("project-tasks")).toBe(false);
   });
   test("the Tasks page's closed list of agents is not looked for in its picture", () => {
