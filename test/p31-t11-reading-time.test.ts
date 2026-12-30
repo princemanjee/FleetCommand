@@ -38,9 +38,13 @@ describe("how many text readers run at once on Windows", () => {
   test("a reader of about 2 GB: the ROG with 14 GB free runs two in each of two windows", () => {
     expect(readersFor(16, 14, 2, 2)).toBe(2);
     expect(readersFor(16, 30, 1, 2)).toBe(4);
-    // Elsewhere as before.
     expect(readersFor(16, 14, 2)).toBe(1);
-    expect(readersFor(16, 30, 2)).toBe(3);
+  });
+  test("the quarter of the cores is shared by the windows too: eight at once on the ROG ran it out of memory", () => {
+    // The whole check of 30 Dec 2026, 15:09: four readers in each of two windows, with other checks beside them.
+    expect(readersFor(16, 30, 2, 2)).toBe(2);
+    expect(readersFor(16, 30, 2)).toBe(2);
+    expect(readersFor(16, 100, 4, 2)).toBe(1);
   });
 });
 

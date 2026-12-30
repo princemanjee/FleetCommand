@@ -204,10 +204,11 @@ function pythonReader(): string[] | { none: string } {
 }
 
 /**
- * How many readers to run at once (Windows and Linux). A quarter of the cores, as before; and no more than
- * (free GB - 6) / `readerGb`, for one reader takes about 3.3 GB (4 is given it): that is shared by the `halves` of a
- * split run, which each read at the end. On Windows one took at most 1.7 GB (the ROG, 30 Dec 2026), and 2 is given it.
- * Never under 1.
+ * How many readers to run at once (Windows and Linux). A quarter of the cores, and no more than (free GB - 6) /
+ * `readerGb`, for one reader takes about 3.3 GB (4 is given it): both are shared by the `halves` of a split run, which
+ * each read at the end. On Windows one took 1.7 to 2 GB (the ROG, 30 Dec 2026), and 2 is given it. Eight at once there
+ * were hardly quicker than four (29 s a picture against 35) and, with other checks beside them, ran the computer out of
+ * memory. Never under 1.
  */
 export function readersFor(
   cores: number,
@@ -215,8 +216,9 @@ export function readersFor(
   halves: number,
   readerGb = 4,
 ): number {
-  const byCores = Math.floor(cores / 4);
-  const byMemory = Math.floor((freeGb - 6) / readerGb / Math.max(1, halves));
+  const share = Math.max(1, halves);
+  const byCores = Math.floor(cores / 4 / share);
+  const byMemory = Math.floor((freeGb - 6) / readerGb / share);
   return Math.max(1, Math.min(byCores, byMemory));
 }
 
