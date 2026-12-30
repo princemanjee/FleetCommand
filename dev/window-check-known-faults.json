@@ -338,6 +338,12 @@
   {
     "page": "project-plan",
     "part": "view",
+    "text": "\"mp-plan-more-*\" (\"more\" under a column) has a written expectation and was not on the page, so it was not pressed",
+    "task": "P30.SS2.SH1.T14"
+  },
+  {
+    "page": "project-plan",
+    "part": "view",
     "text": "\"mp-plan-comment-raw-*\" (\"Details\" of a comment) has a written expectation and was not on the page, so it was not pressed",
     "task": "P30.SS2.SH1.T14"
   },
@@ -2487,7 +2493,7 @@
     "page": "templates@dark",
     "part": "view",
     "text": "a text is cut off in the picture, only its beginning is shown: \"commander · claude-code · opus · high\"",
-    "task": "P30.SS2.SH3.T3"
+    "task": "P30.SS2.SH1.T14"
   },
   {
     "page": "templates@dark",
