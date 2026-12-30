@@ -133,6 +133,21 @@ describe("Machines while the store is away", () => {
   });
 });
 
+describe("Topology while the store is away", () => {
+  it("calls no machine unreachable", async () => {
+    const v = await mod("topologyview.js");
+    await mod("lib.js");
+    const fleets = [{ name: "far", reachable: false, reason: "no answer" }];
+    const note = () => v.topologyRows(fleets)[0].note;
+    await having(
+      (globalThis as Any).__fvLive,
+      { here: "here", state: { phase: "down" } },
+      () => expect(note()).toBe("not known while the live store is away"),
+    );
+    expect(note()).toBe("not reachable: no answer");
+  });
+});
+
 describe("Status bar before the other machines' lists are in", () => {
   it("counts no agent and no machine", async () => {
     const v = await mod("status.js");

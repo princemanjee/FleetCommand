@@ -67,7 +67,7 @@ export function topologyRows(fleets) {
   for (const f of arr(fleets)) {
     // Task P10.SS1.SH1.T131: a degraded member (its upgrade failed or has not finished) stays in the tree, marked with why.
     const degraded = typeof f.degraded === "string" && f.degraded ? f.degraded : null;
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? f.note ?? countsLine(f.counts) : f.unheard ? `Not connected · ${f.reason}` : `not reachable: ${f.reason ?? "no answer"}` });
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? f.note ?? countsLine(f.counts) : liveDown() ? "not known while the live store is away" : f.unheard ? `Not connected · ${f.reason}` : `not reachable: ${f.reason ?? "no answer"}` });
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;
