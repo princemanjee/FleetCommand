@@ -787,10 +787,12 @@ export function provePicture(
       // The two lines of one wrapped text, whose boxes the reader draws into each other: the upper and then the lower
       // are one text the window drew ("Write the getting-started" over "page", on the plan's map).
       const [upper, lower] = a.y <= b.y ? [pa, pb] : [pb, pa];
+      // A row's age ("4m") stands between its two lines, and the reader boxes it with the upper one.
+      const aged = upper.replace(/ \d+[smhd]$/, "");
       if (
         Math.abs(a.y - b.y) > 0.4 * Math.min(a.h, b.h) &&
         [...o.words, ...o.all].some((w) =>
-          plain(w).includes(plain(`${upper} ${lower}`)),
+          [upper, aged].some((u) => plain(w).includes(plain(`${u} ${lower}`))),
         )
       )
         continue;
@@ -914,7 +916,16 @@ export function textsInPicture(
           const short = run.length < 8 && l.p !== run ? 1 : 0;
           if (few + short > 1) continue;
           if (from && (l === from || !follows(from, l))) continue;
-          if (exact ? !l.p.includes(run) : !inOne(l.p, run)) continue;
+          // The last line of a wrapped text, which every box misreads and another pass read letter for letter
+          // ("waits for vour do_" for "waits for your go.", task P30.SS2.SH1.T14): the box says where it stands.
+          const readRight = () =>
+            Boolean(from) &&
+            j === t.length &&
+            run.length >= 8 &&
+            each.includes(run) &&
+            nearIn(l.p, run, { per: 6 });
+          if (exact ? !l.p.includes(run) : !inOne(l.p, run) && !readRight())
+            continue;
           if (rest(j, l, few + short)) return true;
         }
       }
