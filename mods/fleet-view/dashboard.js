@@ -1287,7 +1287,7 @@ function layout(P, at) {
   const { t, cw, wide, leftW } = P, n = P.tiles?.length ?? TILES(), per = tilesPerRow(cw, n, T.sp.lg), row = () => h_flex().w_full().gap(T.sp.lg).items_start();
   const cell = (name) => div().flex_1().min_w(0).child(at(name));
   const tileRows = [];
-  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`))));
+  for (let i = 0; i < n; i += per) tileRows.push(h_flex().id(`mp-dk-tr${i}`).w_full().items_start().gap(T.sp.lg).children(Array.from({ length: Math.min(per, n - i) }, (_, j) => cell(`tile${i + j}`))));
   const needs = panel(t, "mp-dk-main").gap(T.sp.sm).child(at("tabs"))
     .child(v_flex().w_full().children(Array.from({ length: P.lists ?? 1 }, (_, i) => at(`list${i}`))));
   const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg).child(at("activity"))
