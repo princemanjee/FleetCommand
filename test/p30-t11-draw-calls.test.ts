@@ -12,6 +12,8 @@ interface Page {
   calls: number;
   most: number;
   rows: [string, number][];
+  cols: [string, [string, number][]][];
+  treeHigh: number;
   error?: string;
   text: string;
   panels: [string, number][];
@@ -35,7 +37,9 @@ async function count(tasks: number, views?: unknown[]): Promise<Page[]> {
   return JSON.parse(out);
 }
 const FINISHED = { kind: "tasks-page", finished: true };
-const [large, small, all] = await Promise.all([
+const PLAN = { kind: "project", slug: "local:sample-shop", tab: "plan" };
+const BOARD_AT = [2600, 3600];
+const [large, small, all, boards] = await Promise.all([
   count(900),
   count(300, [FINISHED]),
   count(900, [
@@ -43,6 +47,10 @@ const [large, small, all] = await Promise.all([
     { ...FINISHED, top: 12_000 },
     { ...FINISHED, top: 1e9 },
   ]),
+  count(
+    900,
+    BOARD_AT.map((top) => ({ ...PLAN, top })),
+  ),
 ]);
 const of = (pages: Page[], view: string) =>
   pages.find((x) => x.view === view) as Page;
@@ -71,6 +79,37 @@ test("no panel of the Dashboard makes more than 1,200", () => {
   const { panels } = of(large, "dashboard");
   expect(panels.length).toBeGreaterThan(4);
   expect(panels.filter(([, n]) => n > 1200)).toEqual([]);
+});
+
+test("the Plan's board makes the cards on screen and few others, and is as long as with all of them", () => {
+  const HIGH = 130; // what a card not laid out yet counts as (planview.js CARD_H)
+  const GAP = 6;
+  const from = [0, 0];
+  boards.forEach((x, i) => {
+    expect(x.error).toBeUndefined();
+    expect(x.cols.length).toBe(6);
+    const top = BOARD_AT[i] as number;
+    for (const [status, els] of x.cols) {
+      const cards = els.reduce(
+        (n, [id, h]) =>
+          n + (id.startsWith("mp-plan-card-") ? 1 : (h + GAP) / (HIGH + GAP)),
+        0,
+      );
+      expect([status, cards]).toEqual([status, Math.round(cards)]); // whole cards
+      if (status === "done") expect(cards).toBe(20);
+      // No room reaches into the screen. The first card stands about 200 below the tree's height (ROWS_TOP and BOARD_HEAD).
+      let y = 200 + x.treeHigh;
+      for (const [id, h] of els) {
+        const high = id.startsWith("mp-plan-card-") ? HIGH : h;
+        if (id.startsWith("mp-plan-room-")) {
+          expect(y + high < top || y > top + 1000).toBe(true);
+          from[i] = (from[i] ?? 0) + 1;
+        }
+        y += high + GAP;
+      }
+    }
+  });
+  expect(from[1]).toBeGreaterThan(0); // there are rooms at all
 });
 
 test("the Tasks page with its finished Tasks shown makes no more calls for more Tasks", () => {

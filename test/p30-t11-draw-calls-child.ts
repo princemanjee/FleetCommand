@@ -162,6 +162,8 @@ for (const view of VIEWS) {
   };
   let most = 0;
   let rows: [string, number][] = [];
+  let cols: [string, [string, number][]][] = [];
+  let treeHigh = 0;
   let words = "";
   let mostBy = new Map<string, number>();
   let last = 0;
@@ -185,6 +187,25 @@ for (const view of VIEWS) {
             idOf(e),
             Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
           ]);
+        // The board's columns: their cards (no height of their own here) and the empty rooms between them.
+        cols = walk(tree)
+          .filter((e) => /^mp-plan-col-/.test(idOf(e)))
+          .map((col) => [
+            idOf(col).slice(12),
+            walk(col)
+              .filter((e) => /^mp-plan-(card|room)-/.test(idOf(e)))
+              .map((e): [string, number] => [
+                idOf(e),
+                Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
+              ]),
+          ]);
+        // How high the Plan's tree is: its rows and the empty rooms among them.
+        const tree1 = walk(tree).find((e) => idOf(e) === "mp-pe-plan-rows");
+        treeHigh = (tree1 ? childrenOf(tree1) : []).reduce(
+          (n: number, e: Mod) =>
+            n + Number(opsOf(e).find(([k]) => k === "h")?.[1][0] ?? 0),
+          0,
+        );
         if (last >= most) mostBy = by;
         most = Math.max(most, last);
       }
@@ -208,6 +229,8 @@ for (const view of VIEWS) {
     calls: last,
     most,
     rows,
+    cols,
+    treeHigh,
     text: words,
     ...(error ? { error } : {}),
     parts: [...mostBy].sort((a, b) => b[1] - a[1]).slice(0, 24),

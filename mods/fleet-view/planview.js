@@ -229,7 +229,7 @@ const CALL_DOT = { running: WARN, done: OK, failed: BAD, pending: "#9aa3ad" };
 function workflowsCard(t, s) {
   const rows = workflowRows(s.workflows, s.wfOpen ??= new Set());
   if (rows.length === 0) return null;
-  return v_flex().id("mp-plan-workflows").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs)
+  return v_flex().id("mp-plan-workflows").on_size_change((size) => { s.flowsH = Math.round(size.height / (settings().zoom || 1)); }).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs)
     .child(div().px(T.sp.md).h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted).child("Workflow runs"))
     .children(rows.map((r) => {
       const pad = T.sp.md + (r.kind === "run" ? 0 : r.kind === "phase" ? 16 : 32);
@@ -261,7 +261,38 @@ function boardCols(s) {
  * an empty room as high as it was last drawn is in its place. What stands between the two is not reckoned, so it comes early.
  */
 const boardNear = (host, s) => { const part = drawnPart(host); return !part || ROWS_TOP + (s.treeH ?? 0) <= part.bottom; };
-const CARD_H = 130; // about how high a card is, for a board not drawn yet
+const CARD_H = 130; // about how high a card is, for one not drawn yet
+const BOARD_HEAD = 90; // what stands over the first card under the tree, about: the board's two lines and its columns' names
+const BOARD_LESS = 100; // of what is drawn above and below the screen (planeditview.js MORE_PX), left out here: six columns are many cards
+/**
+ * The cards of one column near the part on screen, an empty room as high as the others in their place (task P30.SS2.SH1.T11): the
+ * whole board was 4,886 calls, over twice what a draw has. A card is as high as its words, so each says its height once it is laid
+ * out; one not made yet counts as high as the others are on average. `far(x)` tells the keyboard of a card not made.
+ */
+function columnNear(host, s, name, list, card, far) {
+  const part = drawnPart(host);
+  if (!part) return list.map(card);
+  const by = (s.cardHs ??= new Map()), els = [];
+  const guess = by.size ? Math.round([...by.values()].reduce((n, h) => n + h, 0) / by.size) : CARD_H;
+  let y = ROWS_TOP + (s.treeH ?? 0) + (s.flowsH ?? 0) + BOARD_HEAD, room = 0;
+  const close = () => { if (room) els.push(div().id(`mp-plan-room-${name}-${els.length}`).flex_none().h(room - T.sp.sm)); room = 0; };
+  for (const x of list) {
+    const high = by.get(x.id) ?? guess;
+    // The card an agent is being chosen on stays, wherever it is.
+    if ((y + high < part.top + BOARD_LESS || y > part.bottom - BOARD_LESS) && s.delegate?.task !== x.id) { room += high + T.sp.sm; far(x); }
+    else {
+      close();
+      els.push(card(x).flex_none().on_size_change((size, cx) => {
+        const h = Math.round(size.height / (settings().zoom || 1));
+        by.set(x.id, h);
+        if (Math.abs(h - high) > 1) cx?.notify?.();
+      }));
+    }
+    y += high + T.sp.sm;
+  }
+  close();
+  return els;
+}
 function board(o, host, t, p, s) {
   // A column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
@@ -273,7 +304,7 @@ function board(o, host, t, p, s) {
   return h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
-    .children(c.tasks.slice(0, most(c.status)).map((x) => {
+    .children(columnNear(host, s, c.status, c.tasks.slice(0, most(c.status)), (x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[priorityOf(s.view.byId, x).value] ?? PRIO.normal;
       return planCard(o, v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
@@ -284,10 +315,12 @@ function board(o, host, t, p, s) {
           .child(div().text_color(pcolor).child(plabel)))
         // A line of its own, as wide as the card, that wraps: beside the id it ran over the card's edge into the next one
         // (task P30.SS2.SH4.T12).
-        .when(wait.length > 0, (el) => el.child(div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`)))
-        .child(delegateRow(host, t, p, s, x))
-        .child(commentsLink(t, p, s, x)), x, () => selectTask(p, s, x.id));
-    }))
+        .children([
+          wait.length ? div().id(`mp-plan-after-${x.id}`).w_full().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(WARN).child(`after ${wait.join(", ")}`) : null,
+          delegateRow(host, t, p, s, x),
+          commentsLink(t, p, s, x),
+        ].filter(Boolean)), x, () => selectTask(p, s, x.id));
+    }, (x) => farCard(o, x, () => selectTask(p, s, x.id))))
     // While the draw is short the two cards are the limit whatever is pressed, so the rest is said, not offered: a
     // "1 more" button stood under a column of three for those seconds and a press did nothing (task P30.SS2.SH1.T14).
     .when(c.tasks.length > most(c.status), (el) => el.child(host.shortDraw
