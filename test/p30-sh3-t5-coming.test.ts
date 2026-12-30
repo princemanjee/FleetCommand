@@ -94,6 +94,45 @@ describe("Spend", () => {
   });
 });
 
+describe("Machines while the store is away", () => {
+  it("are not known, not offline", async () => {
+    const v = await mod("vmview.js");
+    await mod("lib.js");
+    await having(
+      (globalThis as Any).__fvLive,
+      { here: "here", state: { phase: "down" } },
+      () => {
+        expect(v.onlineWords(1, 10)).toBe("1 online · 10 not known");
+        expect(v.onlineWords(11, 0)).toBe("11 online");
+      },
+    );
+    expect(v.onlineWords(1, 10)).toBe("1 online");
+  });
+
+  it("are not counted against the total in the status bar", async () => {
+    const v = await mod("status.js");
+    const bar = {
+      projects: [],
+      machines: [
+        { name: "here", local: true, here: true },
+        { name: "far", online: false },
+      ],
+      machinesRead: true,
+      local: { cpu: [], ram: [], disk: [] },
+      history: {},
+      stats: {},
+      s: null,
+    };
+    const items = await having(
+      (globalThis as Any).__fvLive,
+      { here: "here", state: { phase: "down" } },
+      () => v.Status.prototype.items.call(bar, t),
+    );
+    const vms = items.find((x: Any) => x.id === "vms");
+    expect(vms.text).toStartWith("1 online · 1 not known");
+  });
+});
+
 describe("Status bar before the other machines' lists are in", () => {
   it("counts no agent and no machine", async () => {
     const v = await mod("status.js");
