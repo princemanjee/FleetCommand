@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { madeUpPlan } from "../dev/made-up-fleet.ts";
 import {
+  allText,
   childrenOf,
   hostShared,
   idOf,
@@ -27,6 +28,7 @@ const VIEWS: Mod[] = process.argv[3]
         "agents",
         "tasks",
         "plan",
+        "epics",
         "board",
         "activity",
         "chat",
@@ -140,7 +142,15 @@ const cxOf = (o: Held | null): Mod => {
   return cx;
 };
 const page = cxOf(null);
-const out = [];
+// Each page's own values are in, as after the window has read them: without this a project's tabs were drawn with an empty plan.
+(globalThis as Mod).__fvLive.pages = {
+  ready: () => true,
+  baseReady: () => true,
+  planRead: () => true,
+  chatReady: () => true,
+  opening: () => false,
+};
+const out: unknown[] = [];
 for (const view of VIEWS) {
   hostShared.set("mp.project", slug);
   hostShared.set("mp.view", view);
@@ -152,6 +162,8 @@ for (const view of VIEWS) {
   };
   let most = 0;
   let rows: [string, number][] = [];
+  let words = "";
+  let mostBy = new Map<string, number>();
   let last = 0;
   let by = new Map<string, number>();
   const panels = new Map<string, number>();
@@ -166,12 +178,14 @@ for (const view of VIEWS) {
         by = new Map();
         const tree = ws.render(page);
         last = calls(tree, by);
+        words = allText(tree).join(" | ").slice(0, 3000);
         rows = walk(tree)
           .filter((e) => /^mp-tasks-/.test(idOf(e)))
           .map((e) => [
             idOf(e),
             Number(opsOf(e).find(([n]) => n === "h")?.[1][0] ?? 0),
           ]);
+        if (last >= most) mostBy = by;
         most = Math.max(most, last);
       }
       for (const c of [...held.values()])
@@ -194,10 +208,14 @@ for (const view of VIEWS) {
     calls: last,
     most,
     rows,
+    text: words,
     ...(error ? { error } : {}),
-    parts: [...by].sort((a, b) => b[1] - a[1]).slice(0, 7),
+    parts: [...mostBy].sort((a, b) => b[1] - a[1]).slice(0, 24),
     panels: [...panels].sort((a, b) => b[1] - a[1]).slice(0, 7),
   });
 }
-process.stdout.write(JSON.stringify(out));
+// All of it out before the end: a pipe takes a long text in parts.
+await new Promise<void>((done) =>
+  process.stdout.write(JSON.stringify(out), () => done()),
+);
 process.exit(0);

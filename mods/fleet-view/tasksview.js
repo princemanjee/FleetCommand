@@ -168,7 +168,7 @@ const line = (t, id, color, text) => div().id(id).text_size(T.text.xs).text_colo
 const GAP = 2, HEAD_HIGH = 30, LINE_HIGH = 18; // the last two about: MORE_PX is made on both sides of the screen
 /**
  * The page's list: `put` adds a heading or a line, `row` a row of one height, made only when it is near the part on screen (task
- * P30.SS2.SH1.T11): with 1,300 finished Tasks shown a draw made 36,523 calls, many times what it has. An empty room as high as
+ * P30.SS2.SH1.T11): with 900 Tasks shown a draw made 25,323 calls, many times what it has. An empty room as high as
  * the rows not made stands in their place, so the page is as long and every row where it was.
  */
 function nearList(root, ws) {

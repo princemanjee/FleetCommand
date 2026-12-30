@@ -1225,7 +1225,8 @@ function waitPage(t, cw, cx, host = null) {
     const i = /^tile(\d+)$/.exec(name)?.[1];
     if (i != null) return by.has(name) ? by.get(name)(cx) : statTile(t, `mp-dk-t${i}`, tiles?.[i] ?? { label: TILE_NAMES[i][0], value: "–", sub: "reading…" });
     if (titles[name]) return blankPanel(t, name, titles[name][1], titles[name][0]).child(txt(T.text.xs, t.dim).child("Reading…"));
-    return (name !== "ask" && by.get(name) ? by.get(name)(cx) : quiet[name]?.()) ?? div();
+    // The kept rows stand until the page is whole: the list and its tabs here too made this draw 1,366 calls (task P30.SS2.SH1.T11).
+    return (quiet[name] ?? by.get(name)?.bind(null, cx))?.() ?? div();
   };
   return layout(P, at);
 }
