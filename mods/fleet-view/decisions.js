@@ -576,12 +576,26 @@ export function build(projects, sel = ALL_FLEETS) {
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
 }
 
+// Whether anything that waits in `g` holds work up: a blocked Task, or a question not all of whose Tasks are finished.
+// A question that names no Task of the plan counts as holding work up.
+function stopsWork(g) {
+  if (g.plan.some((it) => !agedText(it.p?.fleet))) return true;
+  const status = new Map();
+  for (const p of g.ps) for (const x of arr(p.tasks)) if (status.get(String(x.id)) !== "done") status.set(String(x.id), x.status);
+  return groupCounts(g.items).open.some((d) => {
+    const own = (d.links ?? []).filter((id) => status.has(id));
+    return !d.aged && !(own.length && own.every((id) => status.get(id) === "done"));
+  });
+}
+
 // A group's alert level comes from its agents' live state, which changes between data loads: worked out on every
 // call, also for groups builtFor() kept.
 function liveLevels(groups) {
   for (const g of groups) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.level = !g.waiting ? null : g.working ? "yellow" : "red";
+    // Task P30.SS2.SH4.T18: a question whose Task is finished stops no work.
+    g.stops = stopsWork(g);
+    g.level = !g.waiting ? null : g.working || !g.stops ? "yellow" : "red";
   }
   return groups;
 }
@@ -1300,7 +1314,7 @@ export async function decisionById(id) {
 }
 
 // ------------------------------------------------------------ view
-const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN] };
+const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN], finished: ["Yellow alert · these wait on you, and no work is stopped", WARN] };
 const openTask = ({ x, p }) => (_e, cx) => {
   selectProject(p.slug, "tasks"); showCenter("mp-view");
   modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
@@ -1529,7 +1543,7 @@ export function decisionsView(ws, t, cx, openForm) {
     // What only a machine not heard from lists may still wait there: never "All decided" (task P30.SS1.SH1.T32).
     const old = oldText();
     const here = tabWaiting(g, onTab);
-    const [label, color] = g.level && here ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : g.others ? ["None waiting on you", OK] : ["All decided", OK];
+    const [label, color] = g.level && here ? ALERT[!g.working && !g.stops ? "finished" : g.level] :g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : g.others ? ["None waiting on you", OK] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const rows = drawn.map((r) => r.draw());
     return v_flex().gap(T.sp.md)

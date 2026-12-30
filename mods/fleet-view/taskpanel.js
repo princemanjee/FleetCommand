@@ -314,11 +314,12 @@ function headerActions(host, t, p, x, w, ws, key) {
   let mergeEl = null;
   if (w?.merged) mergeEl = h_flex().id("mp-tp-merged").h(24).px(6).gap(6).items_center().text_size(T.text.sm).text_color(OK)
     .tooltip(`${w.branch} merged ${fmtDate(w.merged)}${w.merge_sha ? ` (${w.merge_sha})` : ""}`).child(div().size(T.dot).rounded_full().bg(OK)).child("Merged");
-  else if (liveWt && !w.machine && engineHas("worktree", "merge")) {
+  // A done Task has nothing left to merge from here (task P30.SS2.SH4.T18).
+  else if (x.status !== "done" && liveWt && !w.machine && engineHas("worktree", "merge")) {
     const unknown = host.tpUnknown?.key === key ? host.tpUnknown : null;
     const went = unknown && ["merged", "landing"].includes(mergeState(unknown, x));
     const why = went ? "The merge went through: there is nothing to merge again"
-      : !(x.status === "review" || x.status === "done") ? "Merge when the task is in Review or Done"
+      : x.status !== "review" ? "Merge when the task is in Review"
       : isEngineProject(p) && !demo() && !x.accepted ? `Accept the task first (fleetctl task accept ${x.id} "<words>")`
       : ws && ws.dirty > 0 ? `${ws.dirty} uncommitted change(s) in the worktree: the agent should commit first`
       : ws && !ws.ahead ? "Nothing to merge: the branch has no new commits" : "";
