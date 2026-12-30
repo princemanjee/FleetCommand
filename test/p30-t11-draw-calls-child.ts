@@ -203,7 +203,12 @@ for (const view of VIEWS) {
         const tree1 = walk(tree).find((e) => idOf(e) === "mp-pe-plan-rows");
         treeHigh = (tree1 ? childrenOf(tree1) : []).reduce(
           (n: number, e: Mod) =>
-            n + Number(opsOf(e).find(([k]) => k === "h")?.[1][0] ?? 0),
+            n +
+            Number(
+              held.get(e)?.view.p?.room ??
+                opsOf(e).find(([k]) => k === "h")?.[1][0] ??
+                0,
+            ),
           0,
         );
         if (last >= most) mostBy = by;

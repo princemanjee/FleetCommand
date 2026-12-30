@@ -22,7 +22,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, pageCx, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -205,7 +205,7 @@ function treeView(o, t, p, s, reading) {
     const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
       .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
-      .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
+      .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(pageCx(o, cx)); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
       .children([
@@ -217,7 +217,9 @@ function treeView(o, t, p, s, reading) {
         group && !narrow ? div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)) : null, // the titles have its room beside a panel
         group ? div().flex_none().w(small ? 32 : 72).text_color(whole ? t.muted : t.dim).child(!whole ? (small ? "…" : partWord()) : small ? `${counts.done}/${counts.total}` : progressText(counts)) : null,
       ].filter(Boolean));
-  }, T.h.rowTall);
+  }, T.h.rowTall, ROWS_TOP,
+  // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
+  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level], (s.sel ?? s.scope) === item.id]);
   s.treeH = rows.length * T.h.rowTall; // where the board under it begins (boardNear)
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
@@ -730,6 +732,7 @@ export function planTab(host, t, p, cx) {
   }
   readDrafts(cx);
   const o = editable(host, p, s, cx);
+  o.blocks = rowBlocks(host, `plan ${p.slug}`, cx); // by project: one's rows never stand in another's blocks (task P30.SS2.SH1.T11)
   // Edit pressed on another page (openInPlan): the form opens once the item's details are in; its boxes are never made in a draw.
   if (s.wantEdit && s.wantEdit !== s.sel) s.wantEdit = null;
   if (s.wantEdit && canEdit(o, s.wantEdit)) { const id = s.wantEdit; s.wantEdit = null; cx?.timer?.after?.(1, (cx) => startEdit(o, id, cx)); }

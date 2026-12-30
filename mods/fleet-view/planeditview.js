@@ -545,8 +545,12 @@ export function rowBlocks(host, ns, cx) {
   partsLook(b, cx, (cx) => { b.pageCx = cx; });
   return b;
 }
+/** Of the blocks whose names begin with `kind`, those not in `names` are gone from the page; the others are not asked about. */
+export function blocksOff(blocks, kind, names) {
+  partsOff(blocks, new Set([...names, ...[...blocks.places.keys()].filter((x) => !x.startsWith(kind))]));
+}
 /** The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. */
-const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
+export const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
 /** All that a row shows besides its own fields, as text: its block is drawn again when that changes. */
 export function rowSign(o, item) {
   const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);
@@ -558,7 +562,8 @@ export function rowSign(o, item) {
 function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
   const some = rows.slice(i, i + BLOCK), name = `rows${i}`;
   for (const r of some) o.host.navPush(rowNav(o, r.item, r));
-  partIs(o.blocks, name, JSON.stringify([look, some.map((r) => [rowSign(o, r.item), sign(r)])]), () => v_flex().children(some.map((r, k) => draw(r, i + k))), { room: some.length * rowH });
+  partIs(o.blocks, name, JSON.stringify([look, some.map((r) => [rowSign(o, r.item), sign(r)])]), () => v_flex().children(some.map((r, k) => draw(r, i + k))), { room: some.length * rowH,
+    stay: some.some((r) => U.menu === rowMenu(o, r)) }); // an open list stays in the picture it was opened in
   o.blockNames.add(name);
   return partAt(o.blocks, name, some.length * rowH);
 }
@@ -582,7 +587,7 @@ export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
       gap += n;
       for (const r of rows.slice(i, i + n)) o.host.navPush(rowNav(o, r.item, r));
     }
-    partsOff(o.blocks, o.blockNames);
+    blocksOff(o.blocks, "rows", o.blockNames);
   } else rows.forEach((r, i) => {
     const y = top + i * rowH;
     // The row whose list of priorities is open keeps it, wherever it is.
