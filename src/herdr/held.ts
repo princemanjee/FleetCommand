@@ -221,6 +221,22 @@ export interface HeldTerminal {
   cwd?: string;
   labels?: Record<string, string>;
   status?: { state?: string; kind?: string | null; msg?: string } | null;
+  /** The line to type wakes it after its usage limit's reset. */
+  usageLimitOver?: boolean;
+}
+
+/** A menu's first choice that is not about the limit: a question of its own, whatever limit text stands above it. */
+const OTHER_MENU =
+  /^[\s│]*(?:[❯›>●]\s*)?1\.\s+(?!.*\b(?:wait|limit|quota|upgrade)\b)\S/im;
+
+/** Whether the screen is the usage limit's menu and nothing else that asks. */
+async function atLimitMenu(screen: string, t: HeldTerminal): Promise<boolean> {
+  if (t.usageLimitOver !== true || OTHER_MENU.test(screen)) return false;
+  // Imported here: that module types through the send that asks this one.
+  const { detectUsageLimit } = await import("../quota-continue.ts");
+  return (
+    detectUsageLimit(screen, { shipClass: t.labels?.["fleet.class"] }) !== null
+  );
 }
 
 /** Why nothing of FleetCommand's own may be typed into this terminal now; undefined when it may. */
@@ -241,7 +257,7 @@ export async function heldAt(
   const prompt = promptOn(screen);
   if (prompt !== undefined) return { why: "permission", said: prompt };
   // The core's word that it waits for a person holds whatever the screen says: a menu of its own reads like none.
-  if (t.status?.state === "blocked") {
+  if (t.status?.state === "blocked" && !(await atLimitMenu(screen, t))) {
     const tail = screen
       .split(/\r?\n/)
       .filter((l) => l.trim() !== "")
@@ -272,6 +288,7 @@ export async function textToType(
   address: string,
   text: string,
   guard: "program" | "person",
+  usageLimitOver?: boolean,
 ): Promise<string> {
   const info = await client
     .call("terminal.get", { terminal: address })
@@ -281,6 +298,7 @@ export async function textToType(
     cwd: info?.cwd,
     labels: info?.labels,
     status: info?.status,
+    usageLimitOver,
   });
   if (held === undefined) return text;
   if (held.why === "refused") {

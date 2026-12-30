@@ -163,6 +163,8 @@ function fakeCore(
         );
         return { terminals: filtered, hidden_finished: 0, machines: [] };
       }
+      if (method === "terminal.get")
+        return terminals.find((t) => t.address === params.terminal);
       if (method === "terminal.read") {
         return {
           complete: true,
@@ -511,6 +513,46 @@ describe("quota hold and resume at reset time", () => {
       { terminal: "t-agy", text: QUOTA_RESET_MESSAGE, force: true },
     ]);
   });
+
+  // Task P30.SS2.SH5.T19: the core says `blocked` at the limit menu, and also at a question.
+  const limit =
+    "You have exhausted your capacity on this model. Your quota will reset after 1h30m.";
+  for (const [what, below, typed] of [
+    ["the limit menu", "  1. Wait\n  2. Upgrade", 1],
+    [
+      "a permission prompt under the limit text",
+      " Do you want to proceed?\n ❯ 1. Yes\n   2. No",
+      0,
+    ],
+    [
+      "a question menu under the limit text",
+      " Which one?\n ❯ 1. Delete the old file\n   2. Keep",
+      0,
+    ],
+  ] as const)
+    test(`${what}: typed ${typed} time(s) after the reset`, async () => {
+      const home = join(base, `home-agy-${what.replace(/\W+/g, "-")}`);
+      const name = `repo-${what.replace(/\W+/g, "-")}`;
+      await sampleRepo(home, name, { shipClass: "antigravity" });
+      const term = makeTerminal("t-agy", {
+        shipClass: "antigravity",
+        spacedock: name,
+        task: "t1",
+        statusState: "blocked",
+      });
+      const screens = { "t-agy": limit };
+      const core = fakeCore([term], screens);
+      const pass = (time: string) =>
+        quotaContinuePass(core.client, {
+          fleetHome: home,
+          now: new Date(`2026-12-18T${time}:00.000Z`),
+        });
+      await pass("14:00");
+      screens["t-agy"] = `${limit}\n${below}`;
+      await pass("15:30");
+      await pass("15:31");
+      expect(core.sent).toHaveLength(typed);
+    });
 
   test("a failed terminal send keeps the hold and retries on the next pass, then sends once", async () => {
     const home = join(base, "home-retry");

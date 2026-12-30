@@ -840,6 +840,7 @@ export async function resumeQuotaHolds(
         await ops.send(hold.terminal, message, {
           guard: "program",
           force: agentState(live) === "blocked",
+          usageLimitOver: true,
         });
       } catch (e) {
         // Keep the hold so the next pass retries delivery.

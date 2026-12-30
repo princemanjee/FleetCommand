@@ -39,6 +39,8 @@ export type SendOptions = Omit<TerminalSendRequest, "terminal" | "text"> & {
    * `person` for words a person wrote and it passes on. Absent: a person types it now.
    */
   guard?: "program" | "person";
+  /** The line that wakes an agent after its usage limit's reset: it may be typed at the limit menu (src/herdr/held.ts). */
+  usageLimitOver?: boolean;
 };
 
 export interface WaitOptions {
@@ -131,7 +133,7 @@ export function createTerminalOps(client: Pick<HcClient, "call">): TerminalOps {
         throw new HcError(
           `send needs the text as a string, got ${typeof text}`,
         );
-      const { guard, ...rest } = options;
+      const { guard, usageLimitOver, ...rest } = options;
       const address = checkTerminal(terminal);
       const type = (line: string) =>
         client.call("terminal.send", {
@@ -141,7 +143,7 @@ export function createTerminalOps(client: Pick<HcClient, "call">): TerminalOps {
         });
       return guard === undefined
         ? type(text)
-        : textToType(client, address, text, guard).then(type);
+        : textToType(client, address, text, guard, usageLimitOver).then(type);
     },
     read: (terminal, lines) =>
       client.call("terminal.read", {
