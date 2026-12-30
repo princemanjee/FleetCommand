@@ -1383,7 +1383,7 @@ export function setLiveState(s) {
   // Since when the store does not answer (a try that runs does not end it, only an answer does).
   // A window it never answered has nothing newer to wait for: its values of other machines are old from the first failure.
   if (s?.phase === "down") LIVE.downAt ??= LIVE.state?.liveAt || LIVE.state?.phase === "live" ? Date.now() : Date.now() - DOWN_SILENT_MS;
-  else if (s?.phase === "live" || s?.phase === "off") LIVE.downAt = null;
+  else if (s?.phase === "live" || s?.phase === "off") { if (LIVE.downAt != null) LIVE.backAt = Date.now(); LIVE.downAt = null; }
   // Since when a store that never answered this window is asked.
   if (s?.phase === "live" || s?.phase === "off" || !s?.phase) LIVE.askedAt = null; else LIVE.askedAt ??= Date.now();
   LIVE.state = { ...s };
@@ -4196,7 +4196,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
   const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
   const failed = (why = "failed", all = LAST_EVENTS.get(slug) ?? []) => { EVENTS_UNREAD.set(slug, why); return brief ? all : all.filter((e) => !e.brief); };
   // The live copy's lines of it, marked as a part: the newest of each machine only (eventsRead).
-  const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd.name)); return part; };
+  const livePart = () => { const part = mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)); LIVE_PART.set(part, liveLogCut(sd)); return part; };
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
   // Task P30.SS1.SH1.T26: the open Task's project too, whose chat is in the side panel.
@@ -4413,11 +4413,15 @@ export function ledgerBound(list, keep = LEDGER_TAIL, now = Date.now()) {
 // The lists that came from the live copy, which holds a project's newest log lines only: whether lines before them are left out.
 const LIVE_PART = new WeakMap();
 const WHOLE_READ = new WeakMap(); // a live part -> { base, all }, so the same list is given again
-/** Whether the live copy holds as many log lines of the project `name` as it ever does, so there may be older ones. */
-function liveLogCut(name) {
-  const sd = liveToken(name);
+/**
+ * Whether the live copy holds as many log lines of the project `p` as it ever does, so there may be older ones. Another machine's
+ * lines have a read of their own, with its own limit; this machine's come with everyone's, so there all lines count (pagereads.js
+ * chatReads).
+ */
+function liveLogCut(p) {
+  const sd = liveToken(p.name), here = isLocalFleet(p.fleet), m = here ? LIVE.here : liveToken(String(p.fleet));
   let n = 0;
-  for (const [k] of LIVE.values.entries("log")) if (liveSplitKey(k)?.spacedock === sd && ++n >= CHAT_LINES) return true;
+  for (const [k] of LIVE.values.entries("log")) { const at = liveSplitKey(k); if (at?.spacedock === sd && (here || at.machine === m) && ++n >= CHAT_LINES) return true; }
   return false;
 }
 /**
@@ -5065,7 +5069,7 @@ export function machineShort(m, os = hostOs(), here = hereNames()) {
     const own = here.filter((n) => n && !isGenericHere(n)), generic = here.filter(isGenericHere);
     return [...own, ...generic].map(knownMachine).find(Boolean) ?? thisMachineShort(os);
   }
-  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : String(m).split(/[-_.]/)[0]);
+  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : (/^[^-_.]+[-_]\d+(?=[-_.]|$)/.exec(m) ?? String(m).split(/[-_.]/))[0]); // box-1 and box-2 are two machines, not two of "box"
 }
 export function machineChip(t, m, size = 10) {
   const tag = machineShort(m);
@@ -6483,6 +6487,27 @@ export function runningAgents(projects, live = liveAgent) {
   const c = live === liveAgent ? crewNow(projects) : crewOf({ rows: arr(projects).flatMap((p) => arr(p?.agents).map((a) => ({ p, a }))), live: (p, a) => live(p, a.name) });
   return { running: c.running.length, working: c.working.length };
 }
+/**
+ * The same while the store does not answer (task P30.SS2.SH1.T11): an agent only the store tells of was dropped from the count a
+ * minute after the store went, "0 of 0 running" under a banner that said the last values stand. Those counted last and not heard
+ * of since stay, and `at` is when they were; null when every one is known now. So too for the moment after the store is back,
+ * until the machines have said something new.
+ */
+export function agentsKnown(projects) {
+  const c = crewNow(projects), now = Date.now(), out = { running: c.running.length, working: c.working.length, at: null };
+  const keyOf = (r) => agentKey(machKey(r.machine, hereKeysNow()), r.p, r.name, r.a);
+  const back = LIVE.backAt != null && now >= LIVE.backAt && now - LIVE.backAt < 2 * SIGN_MS;
+  if (demo() || !liveJoined() || (!liveDown() && !back)) {
+    HEARD.at = now;
+    HEARD.by = new Map(c.running.map((r) => [keyOf(r), r.word === "working"]));
+    return out;
+  }
+  // One of a machine not heard from may stand in no list at all: what the store held of it says "ended" then (livepages.js pageValues).
+  const on = new Set(c.running.map(keyOf)), unheard = new Set(c.away.flatMap((m) => m.rows.map((r) => r.key))), gone = new Set(c.away.filter((m) => !m.old).map((m) => machKey(m.machine, hereKeysNow())));
+  for (const [k, works] of HEARD.by) if (!on.has(k) && (unheard.has(k) || gone.has(k.split("\0")[0]))) { out.running++; if (works) out.working++; out.at = HEARD.at; }
+  return out;
+}
+const HEARD = (globalThis.__fvCrewHeard ??= { at: 0, by: new Map() });
 /** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
 /** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
 export function liveDirector(projects = liveProjectsNow()) {

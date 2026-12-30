@@ -26,6 +26,7 @@ interface Said {
   jumped: [number, number];
   beside: number[];
   narrow: string[];
+  broken: string[];
   passed: { on: string[]; page: string[] };
   moved: number;
   heights: number[];
@@ -82,6 +83,10 @@ for (const [name, said] of [
     test("no row keeps an old state: after rounds of changes each is what the page draws afresh", () => {
       expect(said.moved).toBeGreaterThan(3); // the changes came through
       expect(said.odd).toEqual([]);
+    });
+
+    test("a count of Tasks stands on one line at every width", () => {
+      expect(said.broken).toEqual([]);
     });
 
     test("a row's own priority changes under a higher one of its parent: no old row", () => {

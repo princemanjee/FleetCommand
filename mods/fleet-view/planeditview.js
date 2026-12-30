@@ -529,6 +529,8 @@ export function drawnPart(host, more = MORE_PX) {
   return { top: band.top - more, bottom: band.bottom + more };
 }
 // ---- rows in blocks, each a view of its own (task P30.SS2.SH1.T11)
+/** How wide the column of the counts is, so that the longest stands on one line: "0/209" broke after "0/20" (task P30.SS2.SH1.T11). */
+export const countWide = (texts, least) => Math.max(least, ...texts.map((x) => Math.ceil(String(x).length * 7.5)));
 /** How many rows one block has: about 1,100 calls, half of what a draw has on a busy machine. */
 export const BLOCK = 10;
 /**

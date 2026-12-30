@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, agentsKnown, sharedRead, liveValues, liveSpendRev, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, tagChips, machineShort, shortAgentName,
@@ -174,8 +174,10 @@ export const SLOW_TILES_MS = 5000;
 function slowTiles(cx) {
   if (demo()) return;
   if (!liveUsable()) { ensureWaste(cx); return; }
-  if (S.slowAt && Date.now() - S.slowAt < 30000) return;
-  S.slowAt = Date.now();
+  // A report that came in since is taken at the draw its coming asked for: there may be no later one (task P30.SS2.SH1.T11).
+  const rev = liveJoined() ? liveSpendRev() : null;
+  if (S.slowAt && Date.now() - S.slowAt < 30000 && (U.days || S.slowRev === rev)) return;
+  S.slowAt = Date.now(); S.slowRev = rev;
   // Task P26.SS4.SH1.T3: with a store joined these tiles read the values the watchers put (dollars, usage, failure log):
   // memory only, so they fill at once. Task P30.SS1.SH1.T13: each in a step of its own after the draw: a spawned body begins
   // inside the draw that asks for it, and with the draw's own work that was past the runtime's limit.
@@ -187,16 +189,24 @@ function slowTiles(cx) {
 /** A side read that says nothing for this long is given up, and the next refresh starts it again. */
 const SIDE_SILENT_MS = 60000;
 const SIDES = new Map();
-/** Runs `work` as the read `name`, one at a time: asked while it runs, it runs once more after. The page is drawn when it ends. */
+const SIDE_TURNS = new Map(), SIDE_GIVEN = new Map(); // by name: which run is the newest, and how often one was given up since one was in time
+/**
+ * Runs `work(cx, newest)` as the read `name`, one at a time: asked while it runs, it runs once more after. The page is drawn when
+ * it ends. One given up may still run, and end after the one begun in its place: it writes only while `newest()` holds.
+ */
 export function sideRead(name, cx, work) {
   let s = SIDES.get(name);
   if (!s) {
     s = {};
     s.run = onePass(() => new Promise((done) => {
-      s.from = Date.now();
+      const from = (s.from = Date.now()), mine = (SIDE_TURNS.get(name) ?? 0) + 1, newest = () => SIDE_TURNS.get(name) === mine;
+      SIDE_TURNS.set(name, mine);
       s.cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
-        try { await s.work(cx); } finally { s.from = 0; done(); try { cx.notify(); } catch {} }
+        try { await s.work(cx, newest); } finally {
+          if (newest()) { s.from = 0; if (Date.now() - from < SIDE_LATE_MS) SIDE_GIVEN.delete(name); try { cx.notify(); } catch {} }
+          done();
+        }
       });
     }), { silentMs: SIDE_SILENT_MS });
     SIDES.set(name, s);
@@ -205,9 +215,20 @@ export function sideRead(name, cx, work) {
   s.work = work;
   return s.run();
 }
-/** A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value changes. */
+const SIDE_LATE_MS = 10000;
+/**
+ * A side read that died (a step of it was lost, or the view it ran in) is begun anew: nothing else asks for it until a value
+ * changes. One that is only slow looks the same, so each time it gets twice as long (16 times at most): on a slow machine it was
+ * begun again every 10 s and never ended (P30.SS2.SH3.T5).
+ */
 function sidesAgain(cx) {
-  for (const [name, s] of SIDES) if (s.from && Date.now() - s.from > (liveUsable() ? 10000 : SIDE_SILENT_MS)) { SIDES.delete(name); sideRead(name, cx, s.work); }
+  for (const [name, s] of SIDES) {
+    const given = SIDE_GIVEN.get(name) ?? 0;
+    if (!s.from || Date.now() - s.from <= (liveUsable() ? SIDE_LATE_MS : SIDE_SILENT_MS) * 2 ** Math.min(given, 4)) continue;
+    SIDE_GIVEN.set(name, given + 1);
+    SIDES.delete(name);
+    sideRead(name, cx, s.work);
+  }
 }
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
@@ -236,12 +257,13 @@ function refresh(cx) {
     const sides = [];
     const beside = () => {
       if (sides.length) return;
-      const side = (name, work) => sides.push(sideRead(name, cx, async () => { await work(); step(name); }).catch(() => {}));
-      side("machines", async () => { try { S.machines = await loadMachines(); S.machinesErr = null; } catch (e) { S.machinesErr = e; } });
-      side("landing", async () => { try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); S.landErr = null; } catch (e) { S.landErr = e; } });
-      side("mailbox", async () => {
+      const side = (name, work) => sides.push(sideRead(name, cx, async (_cx, newest) => { await work(newest); step(name); }).catch(() => {}));
+      side("machines", async (newest) => { try { const got = await loadMachines(); if (newest()) { S.machines = got; S.machinesErr = null; } } catch (e) { if (newest()) S.machinesErr = e; } });
+      side("landing", async (newest) => { try { const got = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); if (newest()) { S.landing = got; S.landErr = null; } } catch (e) { if (newest()) S.landErr = e; } });
+      side("mailbox", async (newest) => {
         try {
           const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
+          if (!newest()) return;
           S.mail = needsYouItems(mb.items, mb.done);
           S.blockedReview = blockedReviewCounts(mb.items, mb.done);
           publishCount(needsYouCount(mb.items, mb.done));
@@ -912,8 +934,13 @@ export function stillCurrent(rows, freed, aged = agedText) {
   const old = (fleet) => { let v = by.get(fleet); if (v === undefined) by.set(fleet, (v = Boolean(aged(fleet)))); return v; };
   return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
 }
+/**
+ * Whether the live store was read and no machine has put a report of this kind there: nothing is being read then, so no tile
+ * says it is (task P30.SS2.SH1.T11). The report is drawn when it comes: its coming draws the page.
+ */
+const noReport = (kind) => liveJoined() && !liveDown() && sharedRead() && !liveValues().keys("spend").some((k) => k.endsWith(`._.${kind}`));
 /** The failure log's tile: with the store away nothing is being read, so it does not say it is (it said so for good). */
-export const wasteSaid = (w) => (w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim", unread: true } : w);
+export const wasteSaid = (w) => (w.tone === "wait" && noReport("waste") ? { value: "–", sub: "no failure log reported yet", tone: "dim" } : w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim", unread: true } : w);
 /** The tiles in order: what each says and what a press on it does. */
 /**
  * The line under "Agents working". Asleep are the ones the LCARS side list names (the crew's): one whose Task is done is over, and
@@ -921,12 +948,12 @@ export const wasteSaid = (w) => (w.tone === "wait" && liveJoined() && liveDown()
  */
 export function agentsSub(projects, RA = runningAgents(projects)) {
   const c = shipCounts(projects);
-  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${crewNow().asleep.length} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`;
+  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${crewNow().asleep.length} asleep${c.unheard && !RA.at ? ` · ${c.unheard} not counted` : ""}`;
 }
 function tileList(t, G, X, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
-  const RA = runningAgents(S.projects);
+  const RA = agentsKnown(S.projects);
   const d7 = sum(X.done, N - 7), p7 = sum(X.done, N - 14, N - 7);
   const delta = d7 - p7;
   const TSd = taskSets(S.projects);
@@ -947,7 +974,7 @@ function tileList(t, G, X, cx) {
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   return [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
-    { label: "Agents working", value: RA.working, sub: aged(agentsSub(S.projects, RA)), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
+    { label: "Agents working", value: RA.working, sub: RA.at && !old ? `${asOfText(RA.at)} · ${agentsSub(S.projects, RA)}` : aged(agentsSub(S.projects, RA)), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
     { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
     { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
@@ -969,7 +996,7 @@ function tileList(t, G, X, cx) {
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
     ...((L) => [{ label: "Not landed", wait: landState.is === "reading", value: countText(landState), color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : stateText(landState, { what: "what has landed", none: "all accepted work has landed" }), values: [L.n, L.n], spark: WARN,
       onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : stateText(landState, { what: "what has landed", none: "Everything accepted has landed." }), "info") }])(S.landing ?? landingSummary([])),
-    { label: "Tokens today", wait: !tokToday && !tokRead, value: tokToday || tokRead ? fmtNum(tokToday) : "–", sub: !tokToday && !tokRead ? "reading the token use…" : tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
+    { label: "Tokens today", wait: !tokToday && !tokRead && !noReport("usage"), value: tokToday || tokRead ? fmtNum(tokToday) : "–", sub: !tokToday && !tokRead ? (noReport("usage") ? "no token use reported yet" : "reading the token use…") : tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
 }
@@ -1415,7 +1442,7 @@ export function dashboardView(ws, t, cx) {
 }
 /** What this page holds is let go (a test's own start). */
 export function forgetDash() {
-  SIDES.clear();
+  SIDES.clear(); SIDE_GIVEN.clear();
   Object.assign(S, { at: 0, slowAt: 0, liveRev: null, loading: 0, retryAt: 0, projects: [], machines: [], machinesErr: null, mail: [], err: null, landing: null, landErr: null, blockedReview: null, decRows: null, decKey: null, freed: null, greyFrom: 0, askedAt: 0, keptAt: 0, look: null });
   SER = { at: -1 };
   Object.assign(SER_RUN, { loading: 0, retryAt: 0 });
