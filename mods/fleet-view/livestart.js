@@ -150,6 +150,24 @@ export const VIEW_EVERY_MS = 100;
 export const LET_GO_MS = 5000;
 const LET_GO_AGAIN_MS = 500;
 const OWED = { gone: false }; // values went, and what was made of them was not given back yet (letGo `soon`)
+/**
+ * Task P31.SS1.SH1.T13: a read of a page that never came back, or anything else the app does not free, holds the project it was
+ * given for good, and a large plan's whole build with it: 11 to 16 MiB. Which one it is differs from window to window, so the
+ * projects of the builds before are given what the newest build says of them. Whoever holds one holds the plan as it is now.
+ */
+const BUILDS = []; // the projects as they were before values went, held weakly
+function noteBuilds() {
+  for (const x of liveProjectsNow()) {
+    const p = liveNewest(x);
+    if (!BUILDS.some((r) => r.deref() === p)) BUILDS.push(new WeakRef(p));
+  }
+}
+function renewBuilds() {
+  for (const r of BUILDS.splice(0)) {
+    const p = r.deref(), now = p && liveNewest(p);
+    if (now && now !== p) Object.assign(p, now);
+  }
+}
 /** The last plan that was left stays this long, so that coming back to it draws its rows at once (ms). */
 export const KEEP_PLAN_MS = 120000;
 /** A plan of more items than this is a large one: a kept plan goes before it is read. */
@@ -194,8 +212,10 @@ export const copyShown = () => (centerShown() === "mp-view" && view()?.kind === 
  * stays. `soon`: another large plan waits to be read, so the build is not waited for; what else is held goes the next time.
  */
 export async function letGo(pages, sleep, redraw, { kept = null, soon = false } = {}) {
+  noteBuilds();
   let gone = await pages.letGo(kept?.name ?? null);
   if (gone === null) return null;
+  noteBuilds(); // one may have ended while the page was saved
   gone ||= OWED.gone;
   OWED.gone = soon && gone;
   if (gone && soon) { copyChanged(); liveProjectsNow(); } else if (gone) {
@@ -203,7 +223,8 @@ export async function letGo(pages, sleep, redraw, { kept = null, soon = false } 
     const from = Date.now(), fresh = () => { const b = liveProjectsBuilt(); return b != null && b.at - b.ms >= from; };
     copyChanged(); liveProjectsNow();
     for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
-  }
+    if (fresh()) renewBuilds();
+  } else if (!OWED.gone) BUILDS.length = 0;
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
   const again = !(artifacts ? letListGo(gone) : letArtifactsGo());
   const open = !artifacts && shown === "project" ? view().slug : null;

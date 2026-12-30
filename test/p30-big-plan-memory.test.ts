@@ -847,6 +847,35 @@ describe("the window's pages", () => {
     expect(await w.leave()).toBe(false);
   });
 
+  test("whoever still holds the project as it was holds what it is now, not the whole plan", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    // As a read that never came back does, and a handler the app keeps: for good, and nothing gives it up.
+    const held = alpha();
+    const refs = weak();
+    expect(refs.length).toBe(TASKS + 1);
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave()).toBe(true);
+    expect(held).not.toBe(alpha());
+    expect(held.planItems).toBe(alpha().planItems);
+    expect(held.tasks).toBe(alpha().tasks);
+    expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+    expect(held.slug).toBe(SLUG); // read last, so it is held until here
+  });
+
+  test("the same when the plan went ahead of another one, at the next time", async () => {
+    const w = open();
+    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    const held = alpha();
+    const refs = weak();
+    await w.go({ kind: "dashboard" });
+    expect(await w.leave({ soon: true })).toBe(true);
+    expect(await w.leave()).toBe(true);
+    expect(held.planItems).toBe(alpha().planItems);
+    expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
+    expect(held.slug).toBe(SLUG);
+  });
+
   test("which plan is kept: the last one left, for two minutes, and none beside another large one", () => {
     let page = "dashboard";
     const items: Record<string, number> = { a: 3000, b: 2000, small: 40 };

@@ -504,11 +504,11 @@ export function startSweeps(cx) {
       const gone = canary.deref() === undefined;
       if (!gone && made < 1500000) { cx.timer.after(4, step); return; }
       writeTextFile(${JSON.stringify(dir)} + "/" + String(++n).padStart(3, "0") + ".txt", (gone ? "collected" : "NOT collected") + " after " + made + " rings, " + (Date.now() - from) + " ms").catch(() => {});
-      cx.timer.after(15000, round);
+      cx.timer.after(7000, round);
     };
     step(cx);
   };
-  cx.timer.after(15000, round);
+  cx.timer.after(7000, round);
 }
 `,
   );
