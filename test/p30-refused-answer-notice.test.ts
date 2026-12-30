@@ -173,6 +173,18 @@ describe("an answer that is refused says so on its row", () => {
     expect(page()).toContain("Your answer was not accepted");
   });
 
+  // Task P31.SS1.SH1.T6: the banner at the top gave the program's raw error over the row's plain words.
+  it("gives the same plain reason in the top banner as on the row, with no program text", async () => {
+    answerResult = AGENT;
+    await answer();
+    const said = page();
+    const why = dec.answerNotice(AGENT.stderr, "local").why;
+    expect(said.split(why).length - 1).toBe(2);
+    expect(said).not.toContain("fleetctl answer");
+    expect(said).not.toContain("refused:");
+    expect(said).not.toContain("--by first-mate");
+  });
+
   it("goes once the answer is accepted", async () => {
     answerResult = AGENT;
     const input = await answer();
