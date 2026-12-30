@@ -4,7 +4,7 @@
 // folders. Nothing of the owner's is read, sent to or shown.
 //
 //   bun dev/p30-heap-holders.ts <out folder> [--trials idle,work,plan,...] [--seconds 60] [--rounds 2] [--tasks 900] [--far 32]
-//       [--every 4000] [--records] [--remote] [--count] [--mod <another copy's mods/fleet-view>]
+//       [--every 4000] [--records] [--remote] [--count] [--ledger-mib <n>] [--mod <another copy's mods/fleet-view>]
 // --records  the 26 other projects get agents, reports, talk and tokens too, not only their plans
 //
 // Each trial stands the window on one page for --seconds, with or without work going on (a Task of the local plan changes
@@ -294,6 +294,39 @@ function work(): void {
     }
   worked++;
 }
+// --ledger-mib <n>: this machine's ledger is made that large with older chat lines, as the owner's PC ledger of 2.9 MB is.
+// Over 1 MiB the window's own file read refuses it, and the window asks fleetctl for its records instead (lib.js loadEvents).
+const LEDGER_MIB = Number(flag("ledger-mib") ?? 0);
+function growLedger(n: number): void {
+  const file = join(repo, ".fleet", "ledger", "events.jsonl");
+  const lines: string[] = [readFileSync(file, "utf8").trimEnd()];
+  let size = lines[0]?.length ?? 0;
+  const from = Date.now() - 20 * 86_400_000;
+  for (let i = 0; size < n * 1024 * 1024; i++) {
+    const at = new Date(from + i * 60_000).toISOString();
+    const line = JSON.stringify({
+      v: 1,
+      id: `00000000-0000-4000-9000-${i.toString(16).padStart(12, "0")}`,
+      ts: at,
+      kind: "message.say",
+      actor: i % 2 ? "first-mate" : "admiral",
+      data: {
+        from: i % 2 ? "first-mate" : "admiral",
+        to: i % 2 ? "admiral" : "first-mate",
+        text: `${"the window reads each page from its copy and says when that was ".repeat(4)}${i}`,
+      },
+    });
+    lines.push(line);
+    size += line.length + 1;
+  }
+  // Oldest first, as a ledger is.
+  const all = lines.flatMap((l) => l.split("\n")).filter(Boolean);
+  all.sort((a, b) =>
+    String(JSON.parse(a).ts).localeCompare(String(JSON.parse(b).ts)),
+  );
+  writeFileSync(file, `${all.join("\n")}\n`);
+  note(`this machine's ledger: ${mib(size)}, ${all.length} records`);
+}
 function writeMadeUpPlanOnly(): void {
   writeFileSync(
     join(repo, ".fleet", "ledger", "plan.json"),
@@ -473,6 +506,7 @@ try {
   if (made.status !== 0)
     throw new Error(`commission: ${made.stdout}${made.stderr}`);
   writeMadeUpProject(repo, localPlan);
+  if (LEDGER_MIB) growLedger(LEDGER_MIB);
   core = startCore(hc, home);
   env = { ...env, ...core.env, HERDR_APP_PATH: app, FLEET_HOME: home };
   fill();
