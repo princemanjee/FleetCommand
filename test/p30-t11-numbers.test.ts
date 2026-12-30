@@ -273,9 +273,16 @@ const CASES: [string, string[], [number, string][], string?][] = [
     // biome-ignore format: a row of the page on each line
     [
       "Board", "0/2 Planets ready", "0/4", "Space Stations ready", "7/11", "Targets done", "0", "Targets locked",
-      "0/4", "Ships ready", "P2", "Bugs", "P2.SS1", B1, "P2.SS1.SH1", "Intake", "P2.SS2", B2, "P2.SS2.SH1", "Intake",
+      "0/4", "Ships ready", "P2", "Bugs", "P2.SS1", B1, "P2.SS1.SH1", "Intake", "0/day · 0/1 Tasks", "P2.SS2", B2, "P2.SS2.SH1", "Intake", "0/day · 0/1 Tasks",
+      "P1.SS1.SH1", "Checkout sprint 1", "0.29/day · 2/3 Tasks", "P1.SS2.SH1", "Release pipeline", "0/day · 0/3 Tasks",
     ],
     [
+      // The decisions counted as Tasks, a done one too many, and a wrong speed.
+      [24, "0.29/day · 2/4 Tasks"],
+      [24, "0.29/day · 3/3 Tasks"],
+      [24, "0.43/day · 2/3 Tasks"],
+      [27, "0/day · 0/4 Tasks"],
+      [16, "0/day · 0/2 Tasks"],
       [1, "1/2 Planets ready"],
       [2, "1/4"],
       [4, "8/11"],
@@ -508,12 +515,6 @@ describe("the made-up fleet's own figures", () => {
       );
     expect(rows("dashboard")).toContain("log on PC");
     expect(rows("project-activity")).toContain("cmd-p1.ss1.sh1.t3 · PC");
-  });
-});
-
-describe("a number the Board does not agree on stays without an expected value", () => {
-  test("the Tasks of a Ship: src/tactical-board.ts counts its decisions among them", () => {
-    expect(said("project-board", ["0.29/day · 2/4 Tasks"]).open.length).toBe(1);
   });
 });
 

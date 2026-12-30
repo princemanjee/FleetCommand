@@ -459,7 +459,7 @@ const RECORDS = sampleFleet.ledger as {
   ts: string;
   kind: string;
   actor?: string;
-  data: { task?: string; name?: string };
+  data: { task?: string; name?: string; state?: string };
 }[];
 const LAST_RECORD = Date.parse(RECORDS.at(-1)?.ts ?? "");
 /** The sample's agents that were given a Task, and the one the driver puts to sleep. */
@@ -608,6 +608,20 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
   };
   for (const name of new Set([...COMMANDERS, ...LINES_SAID.map((l) => l.name)]))
     out[`made:runs:${name}`] = RUNS.filter((r) => r.name === name).length;
+  // A Ship's speed: its Tasks reported done in the last 7 days, a day. The driver moves every record to the last hours.
+  for (const ship of ["P1.SS1.SH1", "P1.SS2.SH1", "P2.SS1.SH1", "P2.SS2.SH1"])
+    out[`made:perDay:${ship}`] =
+      Math.round(
+        (new Set(
+          REPORTS.filter(
+            (r) =>
+              r.data.state === "done" &&
+              r.actor?.toUpperCase().startsWith(`CMD-${ship}.T`),
+          ).map((r) => r.actor?.toUpperCase()),
+        ).size /
+          7) *
+          100,
+      ) / 100;
   // A Task's comments are its agent's reports and its dispatches.
   for (const name of COMMANDERS) {
     const id = name.replace(/^cmd-/, "").toUpperCase();
@@ -1025,8 +1039,7 @@ const LINES: Record<string, string[][]> = {
       "{made:endedMin}m {made:endedSec}s",
     ],
   ],
-  // The figures stand before their labels here. How many Tasks a Ship has, on the Board, counts its decisions too: that
-  // number has no expected value until the Board counts as the Plan does.
+  // The figures stand before their labels here. A Ship's Tasks are the plan's, its decisions left out.
   "project-board": [
     ["Board", "{ready:epic}/{plan:epic} Planets ready"],
     ["{ready:feature}/{plan:feature}", "Space Stations ready"],
@@ -1035,7 +1048,15 @@ const LINES: Record<string, string[][]> = {
     ["{ready:sprint}/{plan:sprint}", "Ships ready"],
     ["P2", "Bugs"],
     ...BUG_STATIONS,
-    ...BUG_STATIONS.map(([id]) => [`${id}.SH1`, "Intake"]),
+    ...[
+      ["P1.SS1.SH1", "Checkout sprint 1"],
+      ["P1.SS2.SH1", "Release pipeline"],
+      ...BUG_STATIONS.map(([id]) => [`${id}.SH1`, "Intake"]),
+    ].map(([id, title]) => [
+      id as string,
+      title as string,
+      `{made:perDay:${id}}/day · {done:${id}}/{tasks:${id}} Tasks`,
+    ]),
   ],
   bugs: BUGS.map(([bug, , title]) => [bug, title]),
   templates: [
