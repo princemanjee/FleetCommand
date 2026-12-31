@@ -315,11 +315,11 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   }
 
   // Task P30.SS2.SH2.T9: what the pages in view read: every page's, the open page's, its chat's, and the project's whose Task is
-  // open in the side panel (on any machine: the panel names the project alone).
-  function readsNow() {
+  // open in the side panel (on any machine: the panel names the project alone). `kept`: a page left a moment ago, as if it were open.
+  function readsNow(kept = null) {
     const named = decisionsNamed(values), shown = panel();
     return [...BASE, ...openReads(named), ...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads),
-      ...(shown ? readsOf({ kind: "project" }, { project: shown }) : []), ...(reading ? readsKept.get(reading) ?? [] : [])];
+      ...(shown ? readsOf({ kind: "project" }, { project: shown }) : []), ...(reading ? readsKept.get(reading) ?? [] : []), ...(kept ? readsKept.get(kept) ?? [] : [])];
   }
   // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
   function covered(reads, id) {
@@ -339,19 +339,20 @@ export function createPages({ values, cursors, view, project, chat = project, pa
    * Task P30.SS2.SH2.T9: gives back the Tasks, their texts, the agents and the decisions that no page or panel in view needs. A
    * page left with changes is saved first, so opening it again finds all of it in its cache. Its places in the store go before
    * its values: from then on whoever reads it reads it whole, and a break half way loses nothing.
-   * Resolves with whether anything was given back; null: not now (a page is being read or cannot be saved), ask again.
+   * Resolves with whether anything was given back; null: not now (a page is being read or cannot be saved), ask again. `kept`: the name
+   * of a page left a moment ago, whose values stay as if it were open (task P31.SS1.SH1.T15).
    */
-  async function letGo() {
+  async function letGo(kept = null) {
     const busy = () => reading != null || opening > 0 || (values.refill?.size ?? 0) > 0;
     if (busy() || (letting != null && now() - letting < SAVE_LOST_MS)) return null;
     if (unable.page !== current()) unable = { page: current(), n: 0, until: 0 };
     if (now() < unable.until) return null;
     const mine = (letting = now()), before = failed;
     try {
-      for (const [name, own] of left(readsNow())) if (due(name) && failed === before) await saveOwn(name, own);
+      for (const [name, own] of left(readsNow(kept))) if (due(name) && failed === before) await saveOwn(name, own);
       if (failed !== before) { unable.n++; unable.until = now() + LET_GO_WAIT_MS * 2 ** Math.min(unable.n, 9); return null; }
       if (busy()) return null;
-      let reads = readsNow();
+      let reads = readsNow(kept);
       const names = left(reads);
       if (names.some(([name]) => due(name))) return null;
       for (const [name] of names) {
@@ -363,7 +364,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       for (const m of [planRead, planSeen]) for (const f of [...m.keys()]) if (!covered(reads, `tasks|${f}`)) m.delete(f);
       let gone = false, from = now();
       for (const b of LET_GO) for (const k of values.keys(b)) {
-        if (now() - from >= SAVE_SLICE_MS) { await sleep(1); reads = readsNow(); from = now(); } // another page may be open by now
+        if (now() - from >= SAVE_SLICE_MS) { await sleep(1); reads = readsNow(kept); from = now(); } // another page may be open by now
         if (inReads(reads, b, k)) continue;
         put(b, k, undefined);
         fresh.delete(`${b} ${k}`);
@@ -375,6 +376,14 @@ export function createPages({ values, cursors, view, project, chat = project, pa
 
   return {
     current,
+    /** How many items the plan of the page on screen has by its project's summary (Infinity: not told); null where that shows no plan. */
+    planShown() {
+      const filter = planFilter(inView());
+      if (!filter || !readsOf(view(), inView()).some((r) => r.bucket === "tasks")) return null;
+      let n = null;
+      for (const [k, v] of values.entries("spacedocks")) if (v?.counts && keyMatches(filter.replace(/>$/, "summary"), k)) n = Math.max(n ?? 0, Object.values(v.counts).reduce((a, b) => a + Number(b || 0), 0));
+      return n ?? Infinity;
+    },
     letGo,
     /**
      * The page on screen from the caches, each read from disk once per window, the smallest first: what every page shares,

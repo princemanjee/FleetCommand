@@ -352,11 +352,12 @@ const CASES: [string, string[], [number, string][], string?][] = [
   ],
   [
     "plan-tree",
+    // It opens with its Planets only (task P31.SS1.SH1.T37): a Space Station is listed when its Planet is opened.
     // biome-ignore format: a row of the page on each line
     [
       "2 Planets · 3 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done",
-      "Planet", "Ad hoc", "0/2", "Space Station", "Write the getting-started page", "0/1",
-      "Planet", "Assimilation: How the old shop takes payments", "0/1", "Space Station", "Assimilation", "0/1",
+      "Planet", "Ad hoc", "0/2",
+      "Planet", "Assimilation: How the old shop takes payments", "0/1",
     ],
     [
       [
@@ -365,8 +366,6 @@ const CASES: [string, string[], [number, string][], string?][] = [
       ],
       [3, "0/1"],
       [6, "1/1"],
-      [9, "0/2"],
-      [12, "0/3"],
     ],
   ],
   [
