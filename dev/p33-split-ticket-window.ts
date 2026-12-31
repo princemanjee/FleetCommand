@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Terminal } from "../src/herdr/types.ts";
+import { fsIsFile, resolveProgram } from "../src/paths.ts";
 import type { PlanItem } from "../src/plan-store.ts";
 import type { Capture } from "../src/window-check.ts";
 import { unwritten } from "../src/window-check-buttons.ts";
@@ -111,9 +112,12 @@ const say = (ok: boolean, what: string, more = "") => {
 };
 const reader = pictureReader(root);
 if ("none" in reader) throw new Error(reader.none);
-const hc = spawnSync("sh", ["-c", "command -v hc"], {
-  encoding: "utf8",
-}).stdout.trim();
+const hc = resolveProgram("hc", {
+  platform: "darwin",
+  pathEnv: process.env.PATH ?? "",
+  isFile: fsIsFile("darwin"),
+});
+if (hc === undefined) throw new Error("no hc on PATH");
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, home);
 const env: Record<string, string | undefined> = {
