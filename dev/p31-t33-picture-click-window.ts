@@ -81,7 +81,12 @@ const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, home);
 const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
 const run = (a: string[]) =>
-  spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000, windowsHide: true });
+  spawnSync(app, a, {
+    env,
+    encoding: "utf8",
+    timeout: 30_000,
+    windowsHide: true,
+  });
 let pw: ProofWindow | undefined;
 try {
   const il: string[] = [];
@@ -119,7 +124,9 @@ try {
   run(["do", "fleet-view.go:project:FleetDemo@overview"]);
   await sleep(8000);
   writeFileSync(join(out, "pid.txt"), String(pw.pid ?? ""));
-  console.log(`READY pid=${pw.pid} how=${pw.how} file-there=${there} file-gone=${gone}`);
+  console.log(
+    `READY pid=${pw.pid} how=${pw.how} file-there=${there} file-gone=${gone}`,
+  );
   const cmdFile = join(out, "cmd.txt");
   writeFileSync(cmdFile, "");
   let done = 0;

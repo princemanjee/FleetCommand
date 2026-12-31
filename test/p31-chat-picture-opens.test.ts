@@ -52,7 +52,12 @@ const opsOf = (e: Any) => (e.__ops as [string, Any[]][]).map(([n]) => n);
 const chip = (c: Any, f: Any, remove: Any = null) => {
   setRecordElements(true);
   try {
-    return c.fileChip(new Proxy({}, { get: () => "#888" }), "mp-c-f-0-0", f, remove);
+    return c.fileChip(
+      new Proxy({}, { get: () => "#888" }),
+      "mp-c-f-0-0",
+      f,
+      remove,
+    );
   } finally {
     setRecordElements(false);
   }
@@ -72,7 +77,8 @@ describe("a picture's box in the chat", () => {
     const el = chip(c, pic("/x/shot.png"), () => gone.push("x"));
     const cross = walk(el).find((e) =>
       (e as Any).__ops.some(
-        ([n, a]: [string, Any[]]) => n === "tooltip" && a[0] === "Remove shot.png",
+        ([n, a]: [string, Any[]]) =>
+          n === "tooltip" && a[0] === "Remove shot.png",
       ),
     ) as Any;
     expect(cross).toBeDefined();
@@ -86,7 +92,9 @@ describe("a picture's box in the chat", () => {
 
   it("a file kind that is no picture is not made clickable", () => {
     const { c } = panel(true);
-    const ops = opsOf(chip(c, { ...pic("/x/a.txt"), image: false, name: "a.txt" }));
+    const ops = opsOf(
+      chip(c, { ...pic("/x/a.txt"), image: false, name: "a.txt" }),
+    );
     expect(ops).not.toContain("on_click");
   });
 });
@@ -122,5 +130,4 @@ describe("pressing a picture", () => {
     expect(c.picNote).toContain("shot.png");
     expect(c.picNote).toContain("gone or lies on another machine");
   });
-
 });
