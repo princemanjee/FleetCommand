@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run sheet template · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/agents/run-sheet-template.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Run sheet template</span>
+    <a class="pill" href="/FleetCommand/">Home</a>
+    <a class="pill" href="/FleetCommand/docs/">Docs</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Back to the home page</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/parts/">Section parts</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="run-sheet-template">Run sheet template</h1>
+
+<p>For a long run of steps that cannot be undone, such as rewriting history or deleting the only other
+copy of something. Copy the part under “The sheet”, fill it in, and have it read before the first
+step runs.</p>
+
+<h2 id="three-fixed-rules">Three fixed rules</h2>
+
+<p>No sheet changes or drops these.</p>
+
+<ol>
+  <li>There is one rehearsal at full size and over the real connection. Every item the real run will
+touch is in it, and it reaches each machine and service the way the real run will. A rehearsal on
+local copies or on a sample is practice and does not count.</li>
+  <li>The sheet never switches off what restarts the supervisor during read-only steps. Counting,
+listing, checking and comparing change nothing, so whatever restarts the supervisor stays on.
+Only a step that changes something may need it off; that step says so and turns it on again.</li>
+  <li>‘prepared’ is a state of its own and never ‘done’. A written sheet, proved copies and a passed
+rehearsal make a run ‘prepared’. It is ‘done’ only when the real steps have run and their results
+were read.</li>
+</ol>
+
+<h2 id="states">States</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>State</th>
+      <th>Means</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>planned</td>
+      <td>The sheet is being written.</td>
+    </tr>
+    <tr>
+      <td>prepared</td>
+      <td>Written, copies proved, rehearsal passed. Nothing real has changed.</td>
+    </tr>
+    <tr>
+      <td>running</td>
+      <td>A real step has started.</td>
+    </tr>
+    <tr>
+      <td>stopped</td>
+      <td>A step failed or was refused. The sheet says what has changed so far.</td>
+    </tr>
+    <tr>
+      <td>undone</td>
+      <td>The old state was restored and checked.</td>
+    </tr>
+    <tr>
+      <td>done</td>
+      <td>Every real step ran and every result was read.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="the-sheet">The sheet</h2>
+
+<ul>
+  <li><strong>What it changes, and why:</strong></li>
+  <li><strong>State:</strong> planned</li>
+  <li><strong>The owner’s approval</strong> (their words and the date):</li>
+  <li><strong>Machines and services needed</strong>, each checked reachable:</li>
+  <li><strong>How long everyone else must stop</strong>, measured in the rehearsal:</li>
+  <li><strong>Last point where the old state can be restored:</strong></li>
+</ul>
+
+<h3 id="rehearsal">Rehearsal</h3>
+
+<ul>
+  <li><strong>Date, and how much it covered</strong> (number of items, out of how many):</li>
+  <li><strong>Connection used</strong> (the same as the real run, or say what differs):</li>
+  <li><strong>Time taken, and what failed:</strong></li>
+</ul>
+
+<h3 id="steps">Steps</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Step</th>
+      <th>Changes something?</th>
+      <th>Restarting the supervisor</th>
+      <th>Proof it worked</th>
+      <th>How to go back</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td> </td>
+      <td>no</td>
+      <td>on</td>
+      <td> </td>
+      <td>nothing to restore</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="if-a-step-fails-or-is-refused">If a step fails or is refused</h3>
+
+<p>Stop, set the state to ‘stopped’, and report it. Do not look for a way round a refusal.</p>
+
+<h2 id="example-removing-large-old-files-from-a-repos-history">Example: removing large old files from a repo’s history</h2>
+
+<p>This example is made up. Some large files that are no longer used make a repo slow to copy. Removing
+them means replacing its history on the hosting service and on every machine that holds a copy.</p>
+
+<ul>
+  <li><strong>What it changes:</strong> every branch and tag gets new history. Once work starts again and is pushed,
+the old history cannot be brought back.</li>
+  <li><strong>State after the rehearsal:</strong> ‘prepared’. The backups are proved and no real history has changed.
+Reporting that as ‘done’ would be false.</li>
+  <li><strong>Rehearsal:</strong> the first try ran on local copies only, and that was not enough: it left out the
+real push to the hosting service and the other machines. It was run again under rule 1.</li>
+  <li><strong>How long everyone else must stop:</strong> first given as 30 minutes. The rehearsal took longer, so the
+longer time was told before a date was chosen.</li>
+  <li><strong>Machines needed:</strong> every machine with a copy must take the new history in the same run, or the
+old files can come back from it. One machine was offline, so the run waited.</li>
+</ul>
+
+<p>How its steps are filled in:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Step</th>
+      <th>Changes something?</th>
+      <th>Restarting the supervisor</th>
+      <th>Proof it worked</th>
+      <th>How to go back</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>List every copy of the repo</td>
+      <td>no</td>
+      <td>on</td>
+      <td>the list, with a count</td>
+      <td>nothing to restore</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>Back up each copy and open each backup</td>
+      <td>no</td>
+      <td>on</td>
+      <td>backups opened, out of copies found</td>
+      <td>nothing to restore</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>Replace the history on the hosting service</td>
+      <td>yes</td>
+      <td>off until step 4 ends</td>
+      <td>branches and tags read back</td>
+      <td>push the saved history</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>Move every copy to the new history</td>
+      <td>yes</td>
+      <td>off, then on again</td>
+      <td>each copy reads the new history</td>
+      <td>the backup of that copy</td>
+    </tr>
+  </tbody>
+</table>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.10.3</span>
+    <span>macOS, Windows and Linux</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>
