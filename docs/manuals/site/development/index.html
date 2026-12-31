@@ -259,6 +259,10 @@ gets too old, and blocks every merge.</p>
 <pre><code class="language-sh">FLEET_TEST_CLOCK_DAYS=60 bun run check
 </code></pre>
 <p>In PowerShell: <code>$env:FLEET_TEST_CLOCK_DAYS=60; bun run check</code>.</p>
+<p><code>bun run test:shifted [test files...]</code> (<code>scripts/test-shifted.ts</code>) runs tests 1 day ahead, 8 days ahead and from
+1 s before midnight UTC, and names each test that is red only then. With no file it runs every test file: that is
+the weekly run. <code>bun run check</code> runs <code>bun run test:shifted --added</code>, the test files the branch adds.
+Check: <code>bun test test/shifted-run.test.ts</code>.</p>
 <p>The preload <code>test/shifted-clock.ts</code> does this; the machine's clock is never set.</p>
 <ul>
 <li><code>Date.now()</code>, <code>new Date()</code> and <code>Date()</code> are ahead by that many days, in the tests and in the Bun processes they start.</li>
