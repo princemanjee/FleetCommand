@@ -341,7 +341,7 @@ describe("an order on every machine (P32.SS1.SH2.T13)", () => {
     }
   }
   const push = (dir: string) => {
-    expect(commitDecisions(dir).committed).toBe(true);
+    expect(commitDecisions(dir)).toMatchObject({ committed: true });
     git(dir, "push", "-q", "origin", "main");
   };
 
