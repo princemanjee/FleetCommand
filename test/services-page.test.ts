@@ -315,6 +315,21 @@ describe("what is picked", () => {
     expect(sv.whyNoOther(choice)).toEqual([]);
     expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
   });
+  it("never says there is no other machine when the fleet has another machine", () => {
+    const solo = {
+      name: "web",
+      primary: "sample-mac",
+      choices: [{ machine: "sample-mac", ok: true, why: "" }],
+    };
+    const two = [
+      { value: "local", label: "sample-mac", local: true, all: false },
+      { value: "sample-pc", label: "sample-pc", local: false, all: false },
+      { value: "all", label: "All fleets", local: false, all: true },
+    ];
+    expect(sv.alsoOn(solo, two)).toBe("no other now");
+    expect(sv.alsoOn(solo, [two[0], two[2]])).toBe("there is no other machine");
+    expect(sv.alsoOn(solo)).toBe("there is no other machine");
+  });
   it("shows who is in charge and why, two-machine notice, and one machine name everywhere", () => {
     expect(sv.canonicalHost("macos", "mac-studio")).toBe("mac-studio");
     expect(sv.canonicalHost("rog", "mac-studio")).toBe("rog");

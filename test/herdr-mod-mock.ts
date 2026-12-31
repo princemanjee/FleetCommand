@@ -566,6 +566,8 @@ export const hcThrough: string[][] = [];
 // The limits of the calls that started the `hc` program itself (task P30.SS2.SH5.T14): those are not stopped at the
 // app's own 30 s, as a call of its hc() is.
 export const hcByExec: number[] = [];
+// The same calls with their arguments: a test that runs behind other files picks out its own.
+export const hcByExecCalls: { args: string[]; timeout: number }[] = [];
 function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
   if (args[0] === "exec") {
     hcThrough.push(args);
@@ -650,6 +652,10 @@ mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) => {
     if (command !== "hc") return currentExecHandler(command, args, options);
     hcByExec.push(options?.timeout ?? 30000);
+    hcByExecCalls.push({
+      args: args ?? [],
+      timeout: options?.timeout ?? 30000,
+    });
     return throughCoreFakes(args ?? []) ?? currentHcHandler(args ?? []);
   },
   home: () => currentHome ?? homedir(),

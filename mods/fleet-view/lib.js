@@ -4583,7 +4583,7 @@ export function sentLineState(e, now = Date.now(), busy = true) {
   if (e?.failed) return { kind: "failed", text: e.input && !e.once ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   // Task P30.SS1.SH1.T96: nothing was typed, and it is not lost.
   const whose = e?.once ? String(e.to) : String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
-  if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : `Kept · ${whose} is not running; it gets this line when it is back` };
+  if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Not delivered yet · nothing typed: ${e.waitWhy}. It is kept, and goes in as soon as it can` : `Not delivered yet · ${whose} is not running. The line is kept, and it gets it when it is back` };
   if (e?.wait) {
     const age = now - new Date(e.ts).getTime();
     // Task P30.SS2.SH4.T7: the core holds a line while someone's own words stand unsent in that terminal. It is not sent a
@@ -5536,17 +5536,76 @@ export function firstMates(list = null, fleet = null, { empty = false } = {}) {
 // whatever its address was when the button was pressed (a restarted First Mate has a new terminal). null when none runs.
 export function liveFirstMate(fm, o = {}) {
   if (!fm) return null;
-  if (fm.role === ORCHESTRATOR) return orchestratorTerminal(o);
-  if (!fm.machine) return firstMateTerminal(o);
-  return firstMates(null, "local", o).find((x) => x.machine === fm.machine && !x.none) ?? null;
+  const role = fm.role === ORCHESTRATOR ? ORCHESTRATOR : FIRST_MATE_ROLE;
+  if (!fm.machine) return role === ORCHESTRATOR ? orchestratorTerminal(o) : firstMateTerminal(o);
+  return matesElsewhere(role, o).find((x) => machKey(x.machine) === machKey(fm.machine)) ?? null;
+}
+/**
+ * Task P31.SS1.SH1.T17: the First Mates (or Orchestrators) that run on the other machines: from fleetctl's fleet-wide list, and
+ * from the window's own core, which lists the terminals of the machines it is connected to.
+ */
+function matesElsewhere(role, { empty = false } = {}) {
+  const out = [];
+  const add = (address, name, machine) => {
+    if (!machine || (!empty && foundEmpty(address)) || out.some((x) => x.address === address)) return;
+    out.push({ address, name: role === ORCHESTRATOR ? ORCHESTRATOR : String(name || role), machine: String(machine), remote: true, label: `${role === ORCHESTRATOR ? "Orchestrator" : "First Mate"} · ${machine}` });
+  };
+  try {
+    for (const t of fleetTerminals() ?? []) {
+      if (!t || t.role !== role || t.launched !== "fleetcommand" || !t.machine || terminalGone(t)) continue;
+      add(String(t.address).includes("/") ? String(t.address) : `${t.machine}/${t.address}`, t.name, t.machine);
+    }
+  } catch {}
+  try {
+    for (const x of terminals() ?? []) {
+      const address = String(x?.address ?? "");
+      if (!address.includes("/") || x.labels?.["fleet.role"] !== role || noAgent(terminalState(x))) continue;
+      add(address, x.name, address.slice(0, address.indexOf("/")));
+    }
+  } catch {}
+  return out;
+}
+/** How long after this window last saw a First Mate run on this machine it is taken to be coming back (a restart, an upgrade). */
+const MATE_BACK_MS = 10 * 60 * 1000;
+const MATE_HERE = (globalThis.__fvMateHere ??= {});
+/** Notes that the First Mate (or the Orchestrator) runs on this machine now; the chat asks every 3 s. */
+export function noteMateHere(role = FIRST_MATE_ROLE, now = Date.now()) {
+  if (liveFirstMate({ role })) MATE_HERE[role] = now;
+}
+/**
+ * Task P31.SS1.SH1.T17: whether this machine is the one its First Mate comes back to: its terminal stands here though the
+ * agent in it has ended, or it ran here a moment ago. Only then is a line kept for it. On 30 Dec 2026 an approval pressed on a machine
+ * that never had one was kept there for a First Mate that could not come.
+ */
+export function mateComesBack(role = FIRST_MATE_ROLE, now = Date.now()) {
+  if (liveFirstMate({ role }, { empty: true }) || now - (MATE_HERE[role] ?? 0) < MATE_BACK_MS) return true;
+  // A bare shell in its place is no First Mate, but it is still its place.
+  try { return (terminals() ?? []).some((x) => x?.address && !String(x.address).includes("/") && !x.parent && x.labels?.["fleet.role"] === role); } catch { return false; }
+}
+/**
+ * Task P31.SS1.SH1.T17: who gets a line written to `fm` ({ role, machine }) now: { mate } as it runs, on this machine or, for a
+ * conversation of no named machine, on the one that has it; else { mate: null, why } in plain words. `unread`: the lists that
+ * would tell are not read yet, so nobody can say.
+ */
+export function reachMate(fm, o = {}) {
+  const role = fm?.role === ORCHESTRATOR ? ORCHESTRATOR : FIRST_MATE_ROLE, who = role === ORCHESTRATOR ? "Orchestrator" : "First Mate";
+  const machine = fm?.machine ?? null, here = machine ? null : liveFirstMate({ role }, o);
+  if (here) return { mate: { ...here, machine: null } };
+  const all = matesElsewhere(role, o).filter((x) => !machine || machKey(x.machine) === machKey(machine));
+  const ix = turnIndex(), off = (m) => isAway(m, ix), mate = all.find((x) => !off(x.machine));
+  if (mate) return { mate };
+  const cut = all[0]?.machine ?? (machine && off(machine) ? machine : null);
+  if (cut) return { mate: null, why: `${cut} is off or cannot be reached, and the ${who} runs there` };
+  const unread = !terminalsKnown() || !fleetAnswered();
+  return { mate: null, unread, why: unread ? `this window could not find out where the ${who} runs` : machine ? `no ${who} runs on ${machine}` : `no ${who} runs on this machine or on any other it can reach` };
 }
 /** Task P30.SS1.SH1.T96: the conversation with this machine's First Mate while none runs: what is written waits for it. */
 export const awayFirstMate = () => ({ address: null, name: FIRST_MATE, machine: null, label: "First Mate", context: screenContext(), at: 0 });
 /** Task P30.SS2.SH4.T7: the chat's writer to the Orchestrator, running or not: what is written waits for it. */
 export function orchestratorTalk() {
   let t = null;
-  try { t = orchestratorTerminal(); } catch {}
-  return { address: t?.address ?? null, name: ORCHESTRATOR, role: ORCHESTRATOR, machine: null, label: "Orchestrator", context: screenContext(), at: 0 };
+  try { t = reachMate({ role: ORCHESTRATOR }).mate; } catch {}
+  return { address: t?.address ?? null, name: ORCHESTRATOR, role: ORCHESTRATOR, machine: t?.machine ?? null, label: t?.label ?? "Orchestrator", context: screenContext(), at: 0 };
 }
 // Another machine's page whose First Mate is not running: said plainly, with no Start (that would start one here).
 function noFirstMateOn(machine) {
@@ -5614,6 +5673,19 @@ export function screenContext(v = view(), over = null) {
 // The message the First Mate receives: the screen line, then what the owner typed.
 export const firstMateMessage = (context, text) => `${context}
 ${text}`;
+/** How much of the message an answer is for goes along with it. */
+const ANSWERS_MAX = 300;
+/**
+ * Task P31.SS1.SH1.T17: the screen line with the message this line answers ("Approved" alone does not say what). It stands in the
+ * screen line, so the words after it are the owner's alone, as the First Mate's Stop hook reads them (src/chat-answer.ts).
+ */
+export function withAnswered(context, asked) {
+  const words = String(asked?.text ?? "").replace(/\s+/g, " ").replace(/ · /g, " - ").trim();
+  if (!words) return context;
+  const cut = words.length > ANSWERS_MAX ? `${words.slice(0, ANSWERS_MAX).trimEnd()}…` : words;
+  const at = Number.isFinite(Date.parse(asked.ts ?? "")) ? ` of ${new Date(asked.ts).toISOString().slice(0, 16)}Z` : "";
+  return withChatKept(context, ` · answers the message${asked.id ? ` ${String(asked.id).slice(0, 8)}` : ""}${asked.from ? ` from ${asked.from}` : ""}${at}: "${cut}"`);
+}
 // The First Mate's answer to one line sent from the chat, read from its terminal (`hc read`): the last thing it wrote
 // in words (not a tool call or its output) after the prompt that starts with `context`, the screen line the chat put
 // in front of the message. Claude Code marks what it writes with "●" (Windows) or "⏺" (macOS) and a prompt with "❯".
@@ -5627,9 +5699,19 @@ const COLLAPSED = /^ {2}(?:Ran|Read|Searched|Listed|Wrote|Updated|Edited|Fetched
 const RULE = /^─{10,}/;
 export function firstMateReply(screen, context) {
   const rows = String(screen ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+$/u, ""));
-  const ctx = String(context ?? "").trim();
+  const ctx = String(context ?? "").replace(/\s+/g, "");
   let at = -1;
-  for (let i = rows.length - 1; i >= 0; i--) if (/^[❯>] /.test(rows[i]) && rows[i].slice(2).trim() === ctx) { at = i; break; }
+  // A screen line longer than the terminal is wide stands on several rows (task P31.SS1.SH1.T17: it names the message answered).
+  const isPrompt = (i) => {
+    let said = "";
+    for (let k = i; k < rows.length && said.length < ctx.length; k++) {
+      const part = (k === i ? rows[k].slice(2) : rows[k]).replace(/\s+/g, "");
+      if (!part || !ctx.startsWith(said + part)) return false;
+      said += part;
+    }
+    return Boolean(ctx) && said === ctx;
+  };
+  for (let i = rows.length - 1; i >= 0; i--) if (/^[❯>] /.test(rows[i]) && isPrompt(i)) { at = i; break; }
   if (at < 0) return { text: null, done: false };
   let last = null, cur = null, done = false;
   const close = () => { if (cur) { while (cur.length && !cur[cur.length - 1].trim()) cur.pop(); if (cur.length) last = cur; } cur = null; };

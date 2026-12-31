@@ -9,7 +9,7 @@ import {
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
   isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, stopTree, stopTreeSaid, saidStopped, showAgentTerminal, fmRefresh,
-  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate, holdStatus, livePollNow,
+  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate, holdStatus, livePollNow, crewNow, shortAgentName,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -31,6 +31,14 @@ export function chatWith(slug, name) {
   if (!(shared("mp.view")?.kind === "project" && shared("mp.view")?.slug === slug)) selectProject(slug);
   center();
   setShared("mp.chatGo", { name: name ?? null, text: name ? `@${name} ` : "", at: Date.now() });
+}
+
+// The name the side list shows for an agent of a project: a running one's terminal name, short for a Commander
+// (task P31.SS1.SH1.T4). What is sent to the engine or the chat keeps the project's own name.
+export function sideName(p, name, crew = crewNow()) {
+  const r = [...crew.running, ...crew.asleep, ...crew.ended, ...crew.away.flatMap((m) => m.rows)]
+    .find((x) => x.p?.slug === p.slug && (x.name === name || (x.rows ?? [x.a]).some((a) => a?.name === name)));
+  return shortAgentName(r?.name ?? r?.a?.name ?? name);
 }
 
 // A short label for a ref (breadcrumb).
@@ -134,13 +142,14 @@ function otherProjectActions(p) {
 function otherAgentActions(p, a) {
   const slug = p.slug, name = a.name, live = liveAgent(p, name), fm = projectKind(p).startsWith("fm-");
   const where = live?.remote ? hcAddress(p, name, live) : "";
+  const shown = sideName(p, name);
   return {
-    title: name,
+    title: shown,
     items: [
       { id: "open", title: "Open", icon: "bot", go: () => { selectProject(slug, "agents"); setShared("mp.openAgent", { slug, name, at: Date.now() }); center(); } },
       ...(live ? [
         { id: "term", title: "Show its terminal", icon: "terminal", sub: where || "in this window", go: () => { if (showAgentTerminal(p, name, live) && !live.remote) showCenter("mp-terms"); } },
-        { id: "chat", title: "Message it", icon: "send", sub: `@${name}, typed into its terminal`, go: () => chatWith(slug, name) },
+        { id: "chat", title: "Message it", icon: "send", sub: `@${shown}, typed into its terminal`, go: () => chatWith(slug, name) },
         { id: "stop", title: "Stop", icon: "square", danger: true, sub: `ends its terminal${where ? ` ${where}` : ""}`, go: async () => {
           const err = await stopAgentTerminal(p, name, live);
           if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
@@ -207,11 +216,12 @@ async function agentActions({ slug, name }) {
   if (p.loose) return looseActions({ slug });
   const live = liveAgent(p, name);
   const risk = riskOf(a);
+  const shown = sideName(p, name);
   return {
-    title: name,
+    title: shown,
     items: [
       { id: "open", title: "Open", icon: "bot", go: () => { selectProject(slug, "agents"); setShared("mp.openAgent", { slug, name, at: Date.now() }); center(); } },
-      { id: "chat", title: "Chat with it", icon: "send", sub: `@${name}`, go: () => chatWith(slug, name) },
+      { id: "chat", title: "Chat with it", icon: "send", sub: `@${shown}`, go: () => chatWith(slug, name) },
       ...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) }] : []),
       live
         ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); stopTreeSaid(live.address, name, p); }) }

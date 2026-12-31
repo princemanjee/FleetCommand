@@ -25,12 +25,18 @@ export function canonicalHost(name, thisHost = null) {
   return name;
 }
 
-/** This computer's machine name: what `services list` calls it, but never the system's own word "macos" when the
- *  machine list has a name for it. Null when neither says. */
+// What `services list` says when its list knows no name for this computer.
+const systemWord = (name) => /^(macos|windows|linux)$/i.test(name);
+
+/** This computer's machine name: what `services list` calls it, but never the system's own word when the fleet has a
+ *  name for this computer: the one `services choices` uses, known from the first draw. Null when neither says. */
 export function thisComputer(json, machines) {
   const said = typeof json?.this_host === "string" ? json.this_host : "";
-  if (said && said.toLowerCase() !== "macos") return said;
-  return said ? arr(machines).find((m) => m.local)?.name ?? null : null;
+  if (!said || !systemWord(said)) return said || null;
+  const mine = arr(machines).find((m) => m.local);
+  if (mine?.label && !systemWord(mine.label)) return mine.label;
+  // "macos" is where the list puts a service by default; the machine's own name for itself stands in for it.
+  return said.toLowerCase() === "macos" ? mine?.name ?? null : said;
 }
 
 /** The services `fleetctl services list --json` printed, as the page's rows, in fleetctl's order. */
@@ -120,11 +126,14 @@ export function setArgs(choice, draft) {
     ...(draft.backup !== (choice.backup ?? null) ? ["--backup", draft.backup ?? "none"] : [])];
 }
 /** The "Can also run on" cell: the machines that can, or that none can now; "" until the machines have answered. */
-export function alsoOn(choice) {
+export function alsoOn(choice, machines = []) {
   if (!choice) return "";
   if (choice.primary === "every") return "every machine";
   const can = arr(choice.choices).filter((m) => m.ok && m.machine !== choice.primary).map((m) => m.machine);
-  return can.length ? can.join(", ") : arr(choice.choices).some((m) => m.machine !== choice.primary) ? "no other now" : "there is no other machine";
+  if (can.length) return can.join(", ");
+  if (arr(choice.choices).some((m) => m.machine !== choice.primary)) return "no other now";
+  const hasOther = arr(machines).filter((m) => !m?.all && !m?.hosted && !m?.via).length > 1;
+  return hasOther ? "no other now" : "there is no other machine";
 }
 /** What moves with a service, or "": the parts of a group, or two sites that one container serves. */
 export function movesWith(choice) {
@@ -364,7 +373,7 @@ function tableRow(t, row, cx) {
         .children(why.map((w, i) => lockLine(t, `mp-sv-r-${row.name}-${i}`, w, Boolean(row.locked)))))
       .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
       .child(hostCell(t, `mp-sv-b-${row.name}`, row.host === "every" ? "—" : row.backup ?? "none", Boolean(row.backup)))
-      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice) || (CH.err ? "not known" : "asking…")))
+      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice, fleetChoicesNow()) || (CH.err ? "not known" : "asking…")))
       .child(h_flex().w(COL.action).flex_none().when(row.host !== "every" && !open, (e) => e.child(button(t, `mp-sv-a-${row.name}`, "Change", (_e, cx2) => openEdit(row.name, cx2 ?? cx), { small: true })))))
     .when(open, (e) => e.child(editPanel(t, row, cx)));
 }

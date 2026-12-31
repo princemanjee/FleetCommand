@@ -213,7 +213,8 @@ export function buildRuns(items, p, liveOf) {
     r.title = tk ? `#${tk.id} ${tk.title}` : r.task ? `#${r.task}` : prompt ?? ask ?? (((m) => m?.txt ?? m?.l)(r.steps.find((x) => x.k === "message"))) ?? r.steps[0]?.l ?? "Run";
     r.taskObj = tk ?? null;
     const live = lastOf.get(String(r.a).toLowerCase()) === r ? r.names.reduce((f, n) => f ?? liveOf?.(n) ?? null, null) : null;
-    if (live?.status === "working" && Date.now() - r.last < 10 * 60 * 1000) running = true;
+    // However old its last line: a long command writes nothing while it runs (task P31.SS1.SH1.T12).
+    if (live?.status === "working") running = true;
     const lastStep = r.steps[r.steps.length - 1];
     Object.assign(r, { edits, cmds, errors, commits, test, files, live: running,
       lastMsg: ((m) => (m && !String(m).endsWith(r.title) ? m : ""))(lastMsg ?? lastStep?.l) });
