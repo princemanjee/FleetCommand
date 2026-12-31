@@ -28,8 +28,8 @@ let ran: string[][] = [];
 beforeEach(() => {
   ran = [];
   setHomes({ home: "/Users/made-up", appHome: "/Users/made-up/app" });
-  setExecHandler(async (cmd: string, args: string[]) => {
-    ran.push([cmd, ...args]);
+  setExecHandler(async (cmd: string, args?: string[]) => {
+    ran.push([cmd, ...(args ?? [])]);
     return { code: 0, stdout: "", stderr: "" };
   });
 });
