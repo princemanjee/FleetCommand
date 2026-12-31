@@ -499,7 +499,7 @@ describe("the made-up fleet's own figures", () => {
     const at = (h: number) =>
       madeFacts(new Date(2026, 11, 29, h, 30))["made:runsToday"];
     expect(at(12)).toBe(8);
-    expect(at(1)).toBe("range:1..8");
+    expect(at(1)).toBe(7);
   });
   test("only the sample's own plan brings them", () => {
     expect(planFacts(DOCS)["made:runs"]).toBeUndefined();
