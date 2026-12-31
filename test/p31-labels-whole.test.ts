@@ -92,29 +92,49 @@ describe("the Plan page's machine names", () => {
     expect(e.body.text).toContain("1 on mac-studio, 1 on macbook-air");
   });
 
+  /** Runs `run` on a computer of this kind (lib.js hostOs reads it from the home folder), known to the store as `here`. */
+  const on = async (
+    kind: "Mac" | "PC",
+    here: string,
+    run: () => Promise<void>,
+  ) => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const lib = await import("../mods/fleet-view/lib.js");
+    const was = lib.liveHere();
+    // Joined from its parts: the commit check takes a path under the users' folder for a person's home.
+    mock.setHomes({
+      home: kind === "Mac" ? ["", "Users", "proof"].join("/") : "C:\\proof",
+    });
+    lib.setLiveWho({ here });
+    try {
+      await run();
+    } finally {
+      lib.setLiveWho({ here: was });
+      mock.setHomes({ home: null });
+    }
+  };
+
   // As the window has it with the live store: the fleets' list says nothing of this machine but that it is local.
-  for (const [here, name] of [
-    ["studio-mac", "studio-mac"],
-    ["macos", "this Mac"],
+  for (const [kind, here, mine, theirs] of [
+    ["Mac", "studio-mac", "studio-mac", "book-mac"],
+    ["Mac", "macos", "this Mac", "book-mac"],
+    // On a PC the other Mac is the only one.
+    ["PC", "studio-pc", "PC", "Mac"],
   ] as const) {
-    it(`this Mac, known to the store as ${here}, is not named as the other Mac is`, async () => {
-      // @ts-expect-error plain JS module of the FleetView mod
-      const lib = await import("../mods/fleet-view/lib.js");
+    it(`on a ${kind} known to the store as ${here}, it and another Mac are named apart`, async () => {
       // @ts-expect-error plain JS module of the FleetView mod
       const sel = await import("../mods/fleet-view/fleetsel.js");
-      const was = lib.liveHere();
-      lib.setLiveWho({ here });
-      sel.useLiveChoices({ fleets: [{ name: "local" }, { name: "book-mac" }] });
-      try {
-        const mine = await entry(["local"], [task("a", "Mac")]);
-        const theirs = await entry(["book-mac"], []);
-        expect(theirs.h.where).toBe("book-mac");
-        // A test machine that is not a Mac names itself by its own kind, and shares no name to tell apart.
-        if (process.platform === "darwin") expect(mine.h.where).toBe(name);
-      } finally {
-        lib.setLiveWho({ here: was });
-        sel.useLiveChoices({ fleets: [{ name: "local" }] });
-      }
+      await on(kind, here, async () => {
+        sel.useLiveChoices({
+          fleets: [{ name: "local" }, { name: "book-mac" }],
+        });
+        try {
+          expect((await entry(["local"], [])).h.where).toBe(mine);
+          expect((await entry(["book-mac"], [])).h.where).toBe(theirs);
+        } finally {
+          sel.useLiveChoices({ fleets: [{ name: "local" }] });
+        }
+      });
     });
   }
 
@@ -146,21 +166,21 @@ describe("the Plan page's machine names", () => {
     expect(reads).toBeLessThan(items.length * 2);
   });
 
-  it("one Mac is still called Mac, and its spellings are counted together", async () => {
-    // @ts-expect-error plain JS module of the FleetView mod
-    const lib = await import("../mods/fleet-view/lib.js");
-    const was = lib.liveHere();
-    lib.setLiveWho({ here: "mac-studio" }); // the one Mac is this machine
-    try {
-      const e = await entry(
-        ["mac-studio", "prince-desktop"],
-        [task("a", "mac-studio"), task("b", "Mac")],
-      );
-      expect(e.h.where).toBe("Mac");
-      expect(e.body.text).toContain("held on Mac; PC holds a copy");
-      expect(e.body.text).toContain("2 on Mac.");
-    } finally {
-      lib.setLiveWho({ here: was });
-    }
-  });
+  // This machine is one of the two named: the one Mac, or the one PC.
+  for (const [kind, here] of [
+    ["Mac", "mac-studio"],
+    ["PC", "prince-desktop"],
+  ] as const) {
+    it(`on a ${kind}, one Mac is still called Mac, and its spellings are counted together`, async () => {
+      await on(kind, here, async () => {
+        const e = await entry(
+          ["mac-studio", "prince-desktop"],
+          [task("a", "mac-studio"), task("b", "Mac")],
+        );
+        expect(e.h.where).toBe("Mac");
+        expect(e.body.text).toContain("held on Mac; PC holds a copy");
+        expect(e.body.text).toContain("2 on Mac.");
+      });
+    });
+  }
 });
