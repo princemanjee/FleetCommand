@@ -27,9 +27,11 @@ import {
   PRIORITIES,
   type Priority,
   TITLE_MAX,
+  TRY_CHECKED_KEY,
   updatePlan,
 } from "./plan-store.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
+import { addRefusal } from "./try-it-steps.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 export const INTAKE_TITLE = "Intake";
@@ -166,6 +168,7 @@ function intakeDesc(ask: string, folder: string, alone: boolean): string {
     `1. ${folder}/grill.md: every question with its answer. Answer yourself what the ask, the code and the docs answer. Report each question that is left with fleetctl report needs-decision, never as a held round (fleetctl hold): it goes up one level at a time. With nothing open, write "no open questions" with your reasons and go straight on.`,
     `2. ${folder}/spec.md: the spec.`,
     `3. ${folder}/tickets.json: the tickets. Add them with fleetctl plan tickets <this Task's id> --file ${folder}/tickets.json (${stations}). With nothing to build: fleetctl plan tickets <this Task's id> --nothing "<why>".`,
+    'Each "try" step of a ticket names a command that reads or tests, in backticks, or says "by eye in the window".',
     "Build nothing here. The tickets wait for the owner's go.",
     "",
     `Files: ${folder}/`,
@@ -213,9 +216,9 @@ export function withIntake(
         at,
         model: "opus",
         try: [
-          `Read ${folder}/grill.md: every question has an answer, or it says "no open questions" with the reasons`,
-          `Read ${folder}/spec.md: it covers the whole ask`,
-          "Run fleetctl plan list: the tickets are Tasks of build Ships, in backlog",
+          `\`test -s ${folder}/grill.md\`: every question has an answer, or it says "no open questions" with the reasons`,
+          `\`test -s ${folder}/spec.md\`: it covers the whole ask`,
+          `\`ls ${folder}\`, then fleetctl plan list: the tickets are Tasks of build Ships, in backlog`,
         ],
       },
     },
@@ -223,6 +226,7 @@ export function withIntake(
   items[items.length - 1] = withDetail(task, {
     [ASK_KEYS.ask]: input.ask,
     [ASK_KEYS.folder]: folder,
+    [TRY_CHECKED_KEY]: "checked",
   });
   return {
     plan: { ...plan, items },
@@ -452,6 +456,8 @@ export function withTickets(
   };
   const tasks: string[] = [];
   const made: string[] = [];
+  // Each ticket's steps are held to the rule of `task add`; with one refused, nothing is written.
+  const refused: string[] = [];
   stations.forEach((s, n) => {
     // The Intake's own Space Station is the first of the build, so the Planet never holds more than its most.
     if (n === 0 && newGoal) put({ ...own, title: s.title });
@@ -468,12 +474,22 @@ export function withTickets(
           after: [intake.id, ...t.after.map((k) => tasks[k - 1] as string)],
           priority: t.priority,
         });
-        put(withDetail(task, { [GATE_KEYS.fromAsk]: intake.id }));
+        put(
+          withDetail(task, {
+            [GATE_KEYS.fromAsk]: intake.id,
+            [TRY_CHECKED_KEY]: "checked",
+          }),
+        );
         tasks.push(task.id);
+        const why = addRefusal(task.desc, task.id);
+        if (why !== undefined)
+          refused.push(`ticket ${tasks.length} "${t.title}": ${why}`);
         for (const x of t.items) add("item", task.id, x);
       }
     }
   });
+  if (refused.length > 0)
+    throw new AskError(`the tickets need work:\n${refused.join("\n")}`);
   put(withDetail(intake, { [ASK_KEYS.tickets]: at }));
   return { plan: { ...plan, items }, result: { tasks, stations: made } };
 }

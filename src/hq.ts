@@ -19,6 +19,7 @@ import {
   AdapterError,
   CLASS_LABEL,
   findShipClass,
+  isPromptShell,
   launchAgent,
 } from "./adapters.ts";
 import { onlyShellIn } from "./agent-here.ts";
@@ -153,6 +154,18 @@ export function firstMateLaunchOptions(
 
 /** What the First Mate of a machine holds, in place of `{task}` in its template's role. */
 export const FIRST_MATE_SUBJECT = "this machine";
+
+/**
+ * The program that runs in the First Mate's shell, once the core names it: a terminal that reports no status, whose own
+ * program is a shell, with something else in the foreground. The core names it a moment after the system does, and `hq`
+ * says the same before and after (task P32.SS1.SH2.T13).
+ */
+function namedInShell(t: Terminal): string | undefined {
+  const argv = t.foreground?.argv ?? undefined;
+  if (t.status || !isPromptShell(t.argv) || isPromptShell(argv))
+    return undefined;
+  return argv?.[0]?.split(/[\\/]/).at(-1);
+}
 
 /** A live First Mate terminal in the list, if any. */
 export function findFirstMate(terminals: Terminal[]): Terminal | undefined {
@@ -542,6 +555,10 @@ export async function runHqCommand(
         );
         return 1;
       } else mate = await listMate(); // the watcher was first
+    } else if (mate !== undefined) {
+      const program = namedInShell(mate);
+      if (program !== undefined)
+        inShell = `${program} runs in the shell in its terminal`;
     }
     if (mate === undefined) {
       // The First Mate's agent template (FleetCommand's own copy wins): its class and model

@@ -115,7 +115,7 @@ const ticket = (title: string, more: Record<string, unknown> = {}) => ({
   title,
   desc: `Make ${title}`,
   files: "src/a.ts",
-  try: ["Run it"],
+  try: ["By eye in the window: run it"],
   ...more,
 });
 function ticketsFile(root: string, stations: unknown[]): string {
@@ -299,7 +299,7 @@ test("the tickets of a grill become build Tasks no start takes before the owner'
   expect(built.map((i) => i.status)).toEqual(["backlog", "backlog", "backlog"]);
   expect(built[1]?.after).toEqual([intake.id, built[0]?.id as string]);
   expect(built[2]?.priority).toBe("high");
-  expect(built[0]?.desc).toContain("Try it:\n1. Run it");
+  expect(built[0]?.desc).toContain("Try it:\n1. By eye in the window: run it");
   expect(built[0]?.desc).toContain("Files: src/a.ts");
   expect(items(root, "item").map((i) => i.title)).toEqual(["Draw it"]);
   for (const t of built)

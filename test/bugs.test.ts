@@ -226,7 +226,11 @@ test("a bug closes when its fix Tasks are done, not when its Intake is", async (
   finish(intake, "2026-11-28T11:00:00.000Z");
   expect(await state()).toMatchObject({ state: "fixing", closed: null });
   const file = join(base, "tickets.json");
-  const ticket = { desc: "d", files: "src/a.ts", try: ["look"] };
+  const ticket = {
+    desc: "d",
+    files: "src/a.ts",
+    try: ["by eye in the window: look"],
+  };
   writeFileSync(
     file,
     JSON.stringify({
