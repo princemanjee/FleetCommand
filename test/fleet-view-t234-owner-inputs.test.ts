@@ -477,6 +477,33 @@ describe("drafts", () => {
     expect(d3.get("form:decision:P1.D1:text")).toBe("a newer draft");
   });
 
+  // Task P32.SS1.SH2.T14: flush() waited only for the save under way, not for the one that takes the later words.
+  it("one flush() during a slow save ends with a draft cleared meanwhile off the disk", async () => {
+    const file = join(base, `drafts${++n}.json`);
+    const writing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const d = drafts.makeDrafts({
+      file,
+      read: async (f: string) => readFile(f, "utf8").catch(() => null),
+      write: async (f: string, text: string) => {
+        writing.resolve();
+        await release.promise;
+        writeFileSync(f, text);
+      },
+      after: () => true,
+    });
+    await d.load();
+    d.set("chat:team", "typed, then sent");
+    const first = d.flush();
+    await writing.promise;
+    d.clear("chat:team", "typed, then sent");
+    const second = d.flush();
+    release.resolve();
+    await second;
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
+    await first;
+  });
+
   it("a box made again takes its draft (bindDraft)", async () => {
     const mem = drafts.makeDrafts({
       file: "x",
