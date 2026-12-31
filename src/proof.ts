@@ -68,6 +68,14 @@ export interface NotRun {
   why: string;
 }
 
+/** A picture of a step marked by eye (src/try-it-steps.ts), kept beside the proof. */
+export interface ProofPicture {
+  step: number;
+  /** From the isolated copy's top folder. */
+  file: string;
+  sha256: string;
+}
+
 export interface Proof {
   schema_version: 1;
   task: string;
@@ -76,6 +84,7 @@ export interface Proof {
   commit: string;
   commands: ProofCommand[];
   not_run: NotRun[];
+  pictures?: ProofPicture[];
 }
 
 /** The proof's place in the Task's isolated copy, as `report done --proof` takes it. */
@@ -303,7 +312,7 @@ export type Judged =
   | { desc: string; prepared?: { try: readonly string[] } };
 
 /** The try-it steps a Task is judged by. */
-function judgedSteps(by: Judged): { step: number; text: string }[] {
+export function judgedSteps(by: Judged): { step: number; text: string }[] {
   if (typeof by !== "string" && by.prepared !== undefined)
     return by.prepared.try.map((text, i) => ({ step: i + 1, text }));
   const section = tryItSection(typeof by === "string" ? by : by.desc);
@@ -1024,6 +1033,7 @@ export function writeProof(
   commands: ProofCommand[],
   notRun: NotRun[],
   now: Date = new Date(),
+  pictures: ProofPicture[] = [],
 ): { proof: Proof; sha256: string } {
   const proof: Proof = {
     schema_version: 1,
@@ -1032,6 +1042,7 @@ export function writeProof(
     commit: copyState(berth).head,
     commands,
     not_run: notRun,
+    ...(pictures.length === 0 ? {} : { pictures }),
   };
   const file = join(berth, proofFile(task));
   mkdirSync(dirname(file), { recursive: true });
