@@ -75,3 +75,34 @@ needs a change to the watcher and the store's values on every machine: named in 
 
 T13's window check was red on Artifacts and its Map ("Reading the whole plan…" after 10 s; a click on a plan not shown in
 time). To prove at the end: 5 clean runs of `bun src/cli.ts window check --page artifacts --page plan-map`.
+
+## What was built, and what it measured (30 Dec 2026, late)
+
+Built as planned above, at 93810606 and after.
+
+- Mac, the real plan, every level open, scrolled to the end, left for four minutes (all the window's program has
+  allocated): main 59.6 before, 123.4 at the peak, 90.0 after; this build 58.0, 70.5 and 66.0. The window held 466 live
+  values throughout, against 5117 on main.
+- Windows, the real plan (3161 rows), levels open, a change every 2 s, script memory, run by the First Mate at 93810606
+  (message 0009): opening 36, Breakdown 44, 46 at most with changes, 28 after leaving from a start of 29. Main: 153.
+- The window check, `--page artifacts,plan-tree,plan-map`, five runs one after another at 93810606: each 12 rows, 0 red,
+  68 controls pressed, 0 that did not do what is written; one "not proven" each (the text reader did not find a text of
+  the frame), which the known-faults file lists.
+- The check's own lines changed with the page: the breakdown's expected rows are its top level only, and "Collapse all"
+  is pressed after "Expand all". A hidden window reads and draws only while it is drawn, so that step looks at the
+  window four times before the next press (`looks`, as the Dashboard's steps already did).
+
+- `bun dev/p31-t37-breakdown-memory.ts` on the Mac, the made-up plan with six Tasks authorized and not started: main
+  70.3 before, 136.2 at the peak, 94.2 four minutes after (23.9 over the start: not within the goal). Its runs of this
+  copy were stopped on message 0010 (the whole window check needed the Mac), so the script has not printed this copy's
+  numbers in one run; those above are from the same steps run by hand with the real plan.
+
+Not done here:
+
+- The owner's 256 MiB was not rebuilt on either system (the First Mate's three Windows runs on main peak at 110 to 153).
+  What this build removes is what was measured: the plan held whole several times, and the plan file read again every
+  10 to 15 s.
+- Step 3 of the Task (T13's ten rounds on the project's Plan page climb 3.6 MiB a round) was not measured again and
+  nothing was changed for it: message 0009 closed the build with "No new features".
+- Seen on the made-up fleet's pictures on main and here alike, not looked into: the chat column's agent labels are cut at
+  the left ("md-P1."), and the Plan tab names two machines of the real plan both "Mac".
