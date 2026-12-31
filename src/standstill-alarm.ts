@@ -12,6 +12,8 @@
 //     again: only a move, or a Task given the go later, brings a new line.
 //   * A watcher that is stopped says nothing. When the one that should tell gave no beat for that long, stopped by hand
 //     too, the watcher of the next machine says so once, with the command that starts it.
+//   * When the live store does not answer for that long either, a watcher that still runs cannot know that: it says once
+//     that it can no longer see the other machines, and again only after the store answered and stopped anew.
 //
 // What was seen and said is kept in `<fleet home>/director/standstill.json`, so a new watcher does not say it again.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -179,19 +181,22 @@ export interface Beats {
 
 /**
  * The beats from the live store, where every joined machine's watcher puts its state every few seconds and a stopped one
- * puts nothing. Undefined when this machine has not joined or the store does not answer: then nothing is known.
+ * puts nothing. Null when the store does not answer. Undefined when there is nothing to know: this machine has not
+ * joined, or the store holds no beat of its own yet.
  */
 export async function readBeats(
   fleetHome: string,
   docks: readonly string[],
-): Promise<Beats | undefined> {
+  password: () => Promise<string> = () =>
+    readSecret(SECRET_FEED, { fleetHome }),
+): Promise<Beats | null | undefined> {
   const joined = readJoin(fleetHome);
   if (joined === null) return undefined;
   let c: NatsConn | undefined;
   try {
     c = await connectNats(tcpUrl(joined), {
       user: feedUser(joined.machine),
-      pass: await readSecret(SECRET_FEED, {}),
+      pass: await password(),
     });
     const names = new Set([joined.machine]);
     const prefix = "$KV.spacedocks.";
@@ -214,7 +219,7 @@ export async function readBeats(
       ? undefined
       : { self: joined.machine, now: mine.at, machines };
   } catch {
-    return undefined;
+    return null;
   } finally {
     c?.close();
   }
@@ -269,6 +274,8 @@ interface Book {
   started?: number;
   /** The last stopped watcher that was told of. */
   down?: string;
+  /** The live store does not answer: since when, and whether that was said. */
+  blind?: { since: number; told?: boolean };
 }
 
 const bookFile = (fleetHome: string): string =>
@@ -305,7 +312,9 @@ export interface StandstillOptions {
   now?: number;
   log?: (line: string) => void;
   /** The other machines' beats; default the live store's. */
-  beats?: (docks: readonly string[]) => Promise<Beats | undefined>;
+  beats?: (docks: readonly string[]) => Promise<Beats | null | undefined>;
+  /** The live store's password; default this fleet home's secret. */
+  password?: () => Promise<string>;
   /** The machine's test lock file; tests use their own. */
   lock?: string | null;
   /** The programs a shell runs; tests pass a stand-in. */
@@ -483,6 +492,43 @@ interface Waits {
   item: PlanItem;
 }
 
+/** Writes one line of the alarm in the team chat. */
+async function sayLine(
+  fleetHome: string,
+  line: string,
+  id: string,
+): Promise<void> {
+  const chat = chatRoot({ fleetHome });
+  await say(chat.path, SPEAKER, "all", line, {
+    mirrorDir: spacedockMirrorDir(chat.path, { fleetHome }),
+    input: id,
+  });
+}
+
+/** Says once that the store has not answered for `limit`: a stopped watcher elsewhere would go unseen. */
+async function tellOfBlind(
+  o: StandstillOptions,
+  book: Book,
+  waiting: Waits[],
+  teller: string,
+  limit: number,
+  now: number,
+): Promise<string | undefined> {
+  book.blind ??= { since: now };
+  // Across a gap (no watcher ran, or the machine slept) the store was not asked: that time does not count.
+  const since = Math.max(book.blind.since, book.clock);
+  if (book.blind.told === true || now - since < limit) return undefined;
+  const n = waiting.length;
+  const line = `This machine's watcher can no longer see the other machines: the live store has not answered for ${Math.floor((now - since) / 60_000)} min. If the watcher on ${teller} stops, nobody is told here of the ${n} ordered Task${n === 1 ? "" : "s"}: ${someOf(
+    waiting.map((w) => w.item.id),
+    5,
+  )}.`;
+  await sayLine(o.fleetHome, line, `store-unanswered-${since}`);
+  book.blind.told = true;
+  o.log?.(`standstill: ${line}`);
+  return line;
+}
+
 /** Says that the watcher that should tell of `waiting` does not run, when it is this machine's turn to. */
 async function tellOfStopped(
   rt: StandstillRuntime,
@@ -498,7 +544,11 @@ async function tellOfStopped(
   rt.asked = now;
   const { fleetHome } = o;
   const docks = [...new Set(waiting.map((w) => w.d.name))];
-  const b = await (o.beats ?? ((d) => readBeats(fleetHome, d)))(docks);
+  const b = await (o.beats ?? ((d) => readBeats(fleetHome, d, o.password)))(
+    docks,
+  );
+  if (b === null) return tellOfBlind(o, book, waiting, teller, limit, now);
+  delete book.blind;
   if (b === undefined) return undefined;
   const silent = silentBefore(b, teller, home, limit);
   const [first, ...more] = silent;
@@ -519,11 +569,7 @@ async function tellOfStopped(
     waiting.map((w) => w.item.id),
     5,
   )}.${others} To start it, run on ${first.name}: fleetctl watch --terminal`;
-  const chat = chatRoot({ fleetHome });
-  await say(chat.path, SPEAKER, "all", line, {
-    mirrorDir: spacedockMirrorDir(chat.path, { fleetHome }),
-    input: id,
-  });
+  await sayLine(fleetHome, line, id);
   book.down = id;
   const w = waiting[0] as Waits;
   await updatePlan(w.d.path, {}, (p) => ({
@@ -696,11 +742,7 @@ export async function standstillPass(
     line: `${what} Find out why and get it going: fleetctl bearings`,
     reason: STANDSTILL_REASON,
   });
-  const chat = chatRoot({ fleetHome });
-  await say(chat.path, SPEAKER, "all", line, {
-    mirrorDir: spacedockMirrorDir(chat.path, { fleetHome }),
-    input: id,
-  });
+  await sayLine(fleetHome, line, id);
   book.told = {
     at: now,
     tasks: [...(book.told?.tasks ?? []), ...fresh.map((w) => w.key)],

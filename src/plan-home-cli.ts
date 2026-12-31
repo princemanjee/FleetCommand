@@ -21,6 +21,7 @@ import {
   planHome,
   setPlanHome,
   syncWithHome,
+  throwawayHome,
 } from "./plan-home.ts";
 import { OLD_PLAN_REL } from "./plan-old.ts";
 import { SHARED_PLAN_REL } from "./plan-share.ts";
@@ -275,6 +276,11 @@ export async function runHomeSync(
     return 1;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));
+  const throwaway = throwawayHome(fo);
+  if (throwaway !== undefined) {
+    o.err(`not synced with the plan home ${home}: ${throwaway}`);
+    return 1;
+  }
   const said: string[] = [];
   let reached = false;
   const so: SyncOptions = {
