@@ -535,6 +535,37 @@ describe("planStarts", () => {
     ] as ReadyTask[];
     expect(byPriority(t).map((x) => x.id)).toEqual(["B", "D", "A", "C"]);
   });
+
+  test("Start work NOW goes before what is authorized: the latest press first, one press in the plan's order", () => {
+    const early = "2026-12-31T10:00:00.000Z";
+    const late = "2026-12-31T11:00:00.000Z";
+    const t = [
+      { ...tasks(1)[0], id: "A", priority: "urgent" },
+      { ...tasks(1)[0], id: "B", priority: "urgent", authorized: true },
+      {
+        ...tasks(1)[0],
+        id: "C",
+        priority: "urgent",
+        authorized: true,
+        first: { at: early, place: 1 },
+      },
+      {
+        ...tasks(1)[0],
+        id: "D",
+        priority: "urgent",
+        authorized: true,
+        first: { at: late, place: 9 },
+      },
+      {
+        ...tasks(1)[0],
+        id: "E",
+        priority: "low",
+        authorized: true,
+        first: { at: late, place: 8 },
+      },
+    ] as ReadyTask[];
+    expect(byPriority(t).map((x) => x.id)).toEqual(["E", "D", "C", "B", "A"]);
+  });
 });
 
 describe("a template's route ladder (task P29.SS4.SH1.T1)", () => {

@@ -16,6 +16,7 @@ import { CLASS_MODELS } from "./agent-templates.ts";
 import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
 import { ClashError, passClash, taskFiles, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
+import { closeNotNeeded } from "./hold.ts";
 import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
 import {
   autoLandOn,
@@ -33,6 +34,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import type { DirectorAnswer } from "./director-now.ts";
 import {
   runPlanDetail,
   runPlanMine,
@@ -68,6 +70,7 @@ import {
 import {
   ADHOC_TITLE,
   acceptItem,
+  activateItems,
   addItem,
   article,
   assignItem,
@@ -116,12 +119,13 @@ import {
   withdrawTask,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
+import { CLOSED_EXCEPTIONS, closedNext } from "./planet-closed.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
-import { closeNotNeeded } from "./hold.ts";
 import { waitingWords } from "./stuck.ts";
+import { addRefusal } from "./try-it-steps.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
@@ -166,6 +170,8 @@ export interface PlanCommandOptions {
    * Default: every registered spacedock on this machine that exists. Tests pass a stand-in.
    */
   spacedocks?: () => string[];
+  /** `task authorize --now` asks the supervisor's Director for a pass this way; default src/director-now.ts. Tests. */
+  directorNow?: (root: string) => Promise<DirectorAnswer>;
   /** What `plan swap` reads the new plan from; default: this process's standard input. */
   readStdin?: () => Uint8Array;
 }
@@ -373,6 +379,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "feature",
     "machine",
     "files",
+    "exception",
   ],
   set: [
     "title",
@@ -387,6 +394,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "machine",
     "no-items",
     "files",
+    "closed",
   ],
   move: ["above", "below"],
   next: [],
@@ -398,6 +406,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   note: ["by", "text", "at", "input"],
   comments: [],
   authorize: [],
+  activate: [],
   withdraw: [],
   accept: ["despite-clash", "retro-override"],
   reject: [],
@@ -451,18 +460,19 @@ const BOOL_FLAGS: Record<string, string[]> = {
   settle: ["json", "dry-run"],
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
-  authorize: ["off"],
+  authorize: ["off", "now"],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>] [--exception <crash|lost-message|owner-approval>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>] [--closed <next planet|none>]",
+  "         (--closed, Planets only, closes it for new Tasks and names the next Planet they go to; none opens it again; a crash, a lost message or an approval given in the owner's name still goes in, with task add --exception)",
   "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
@@ -474,7 +484,8 @@ export const PLAN_USAGE = [
   "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
-  "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
+  "       fleetctl task authorize <id> [--now | --off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --now also puts it before everything else authorized, asks the Director for a pass at once and says for each Task whether it started or what it waits for, and passes over no limit, clash or dependency; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
+  "       fleetctl task activate <id>   (puts a Backlog Task, or every Backlog Task in a Ship, Space Station or Planet, in To do, where the Director starts it in its turn; never from an agent's isolated copy or terminal)",
   '       fleetctl task withdraw <id> "<why>"   (close a Task that is not wanted: nothing is merged, its branch stays, and its open questions are closed; never from an agent\'s isolated copy or terminal)',
   "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -705,7 +716,7 @@ function priorityLine(plan: Plan, item: PlanItem): string {
  * backlog, which wait for someone to set them todo. `why` says what else stops a start.
  */
 async function nextTasks(root: string, plan: Plan) {
-  const { readyForDirector } = await import("./director.ts");
+  const { byPriority, readyForDirector } = await import("./director.ts");
   // As if every backlog Task were set todo: the same rules say which of them could start.
   const open: Plan = {
     ...plan,
@@ -715,12 +726,14 @@ async function nextTasks(root: string, plan: Plan) {
         : i,
     ),
   };
-  const rows = readyForDirector(
-    open,
-    "",
-    root,
-    () => false,
-    () => undefined,
+  const rows = byPriority(
+    readyForDirector(
+      open,
+      "",
+      root,
+      () => false,
+      () => undefined,
+    ),
   ).map((t) => {
     const item = findItem(plan, t.id);
     const why = startRefusal(root, plan, item, { kind: "build" });
@@ -774,6 +787,9 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
       `verification: windows=${item.verification.windows ?? "none"}, macos=${item.verification.macos ?? "none"}`,
     );
   }
+  const next = closedNext(item);
+  if (next !== undefined)
+    lines.push(`closed for new Tasks: they go to ${next}`);
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
   if (item.authorized !== undefined && isAuthorized(item))
@@ -1136,6 +1152,41 @@ function standingLines(
     });
 }
 
+/**
+ * Start work NOW (task P33.SS1.SH2.T2): one Director pass on the supervisor's machine at once, and one line for each of
+ * `tasks`. The press stands whatever comes of the asking: the Director looks again within a minute.
+ */
+async function startNow(
+  root: string,
+  tasks: readonly string[],
+  so: { platform: Platform; home?: string },
+  o: PlanCommandOptions,
+): Promise<void> {
+  let answer: DirectorAnswer;
+  try {
+    const { askDirectorNow } = await import("./director-now.ts");
+    answer = await (o.directorNow ?? ((r) => askDirectorNow(r)))(root);
+  } catch (e) {
+    answer = { words: [], problem: (e as Error).message };
+  }
+  const plan = requirePlan(root, so);
+  for (const id of tasks) {
+    const item = findItem(plan, id);
+    const said = answer.words.find((w) => w.id === id);
+    const line =
+      said?.state === "started"
+        ? `started ${said.words}`
+        : said?.state === "starting"
+          ? `its start is under way ${said.words}`
+          : `first in line: waits for ${said?.words ?? "the Director, which has not started it yet"}`;
+    o.out(`${id} "${item.title}": ${line}`);
+  }
+  if (answer.problem !== undefined)
+    o.err(
+      `fleetctl task: no word from the Director: ${answer.problem}. The press stands, and the Director looks at its Tasks each minute`,
+    );
+}
+
 /** Run one `plan` or `task` command; returns the exit code. */
 export async function runPlanCommand(
   group: Group,
@@ -1155,6 +1206,7 @@ export async function runPlanCommand(
     "lands-with",
     "prepare",
     "authorize",
+    "activate",
     "withdraw",
     "accept",
     "reject",
@@ -1769,6 +1821,14 @@ export async function runPlanCommand(
                 skills: skillsOf(p),
               })
             : undefined;
+        const desc =
+          str(p, "files") === undefined
+            ? str(p, "desc")
+            : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? "");
+        if (level === "task") {
+          const why = addRefusal(desc ?? "");
+          if (why !== undefined) throw new PlanError(why);
+        }
         const item = await addItem(
           root,
           {
@@ -1777,10 +1837,8 @@ export async function runPlanCommand(
             title,
             parent: str(p, "parent"),
             id: str(p, "id"),
-            desc:
-              str(p, "files") === undefined
-                ? str(p, "desc")
-                : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
+            desc,
+            tryChecked: level === "task",
             status: pick(p, "status", STATUSES),
             ref: int(p, "ref"),
             after: ids(p, "after"),
@@ -1789,6 +1847,7 @@ export async function runPlanCommand(
             skills: skillsOf(p),
             agent: named ?? suggestion?.slug,
             machine: machineOf(p),
+            exception: pick(p, "exception", CLOSED_EXCEPTIONS),
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
           // and a task without --parent goes into the default sprint.
@@ -1857,6 +1916,7 @@ export async function runPlanCommand(
           agent: agentOf(p, true),
           machine: machineOf(p, true),
           noItems: str(p, "no-items"),
+          closed: str(p, "closed") === "none" ? "" : str(p, "closed"),
         };
         if (changes.title !== undefined && changes.title.trim() === "")
           throw new PlanError("--title cannot be empty");
@@ -1983,7 +2043,13 @@ export async function runPlanCommand(
         await refuseAgent("authorizes work to start", { ...o, cwd, platform });
         const id = p.positional[0] as string;
         const off = p.flags.get("off") === true;
-        const { tasks, of } = await authorizeItems(root, id, !off, so);
+        const first = p.flags.get("now") === true;
+        if (off && first)
+          throw new PlanError("authorize takes --now or --off, not both");
+        const { tasks, of } = await authorizeItems(root, id, !off, {
+          ...so,
+          first,
+        });
         const n = `${tasks.length} Task${tasks.length === 1 ? "" : "s"}`;
         // A work item stands for its Task: the answer names that Task.
         const its = of && `${of.id} "${of.title}", the Task of ${id}`;
@@ -1998,6 +2064,22 @@ export async function runPlanCommand(
         // A second press changes nothing: it says what each Task waits for (task P30.SS2.SH1.T18).
         if (!off && tasks.length === 0)
           for (const line of standingLines(root, of?.id ?? id, so)) o.out(line);
+        if (first && tasks.length > 0) await startNow(root, tasks, so, o);
+        return 0;
+      }
+      case "activate": {
+        expectPositional(p, verb, 1);
+        await refuseAgent("puts work in To do", { ...o, cwd, platform });
+        const id = p.positional[0] as string;
+        const tasks = await activateItems(root, id, so);
+        const top = findItem(requirePlan(root, so), id);
+        o.out(
+          tasks.length > 0
+            ? `${tasks.length} Task${tasks.length === 1 ? "" : "s"} went to To do: ${tasks.join(", ")}`
+            : top.level === "task"
+              ? `no change: ${id} is already in To do`
+              : `no change: ${id} has no Task in Backlog`,
+        );
         return 0;
       }
       case "withdraw": {
@@ -2194,10 +2276,17 @@ export async function runPlanCommand(
           throw new PlanError(
             `${template.class}, which ${slug} runs on, has no model "${model}"`,
           );
+        // Held to the rule of `task add` before anything is written; prepareTask says what else is wrong.
+        const steps = [
+          ...new Set((p.lists.get("try") ?? []).map((s) => s.trim())),
+        ].filter((s) => s !== "");
+        const refused = addRefusal({ desc: "", prepared: { try: steps } }, id);
+        if (refused !== undefined) throw new PlanError(refused);
         const { item, added } = await prepareTask(
           root,
           id,
           {
+            tryChecked: true,
             agent: slug,
             ...(model === undefined ? {} : { model }),
             targets: p.lists.get("target") ?? [],

@@ -60,6 +60,7 @@ import {
   folderKind,
   markReady,
   readPlan,
+  TRY_CHECKED_KEY,
   updatePlan,
 } from "./plan-store.ts";
 import {
@@ -81,6 +82,7 @@ import {
   withProofRecord,
 } from "./proof-record.ts";
 import { withDue } from "./retro-record.ts";
+import { doneFaults } from "./try-it-steps.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -186,6 +188,8 @@ export interface ReportResult extends AppendResult {
   onMain?: string;
   /** Heredoc-written files a `done` report found in the agent's transcript, one warning each (task P10.SS1.SH1.T148). */
   heredocWrites?: string[];
+  /** Try-it steps with neither a command nor a picture, on a Task added before that was asked (task P32.SS1.SH2.T2). */
+  tryItWarnings?: string[];
   /** The decisions held from this report, so the Decisions page shows them (task P10.SS1.SH1.T121). */
   held?: string[];
   /** The decision a `resolved` report closed. */
@@ -491,6 +495,7 @@ async function requireProof(
   root: string,
   berth: string | undefined,
   o: ReportOptions,
+  warn: (line: string) => void,
 ): Promise<Record<string, unknown> | undefined> {
   if (input.state !== "done") return undefined;
   const task = berth?.startsWith(BERTH_PREFIX)
@@ -531,14 +536,20 @@ async function requireProof(
   try {
     const p = readProof(file, task);
     const plan = readPlan(root, popts);
+    const item = plan?.items.find((i) => i.id === task);
     const fault =
       proofFault(
         p,
-        plan?.items.find((i) => i.id === task) ?? "",
+        item ?? "",
         recordedProof(readLedger(ledgerPath(root, o)).records, task),
       ) ?? staleProof(p.proof, copyState(top));
     if (fault !== undefined)
       throw new ProofError(`${fault}: ${proofHelp(task)}`);
+    const steps = item === undefined ? [] : doneFaults(item, p.proof, top);
+    if (item?.detail?.[TRY_CHECKED_KEY] === undefined)
+      for (const l of steps)
+        warn(`${l} (not refused: ${task} was added before this was asked)`);
+    else if (steps.length > 0) throw new ProofError(steps.join("\n"));
     return proofSummary(p);
   } catch (e) {
     if (e instanceof ProofError) throw new ReportError(e.message);
@@ -765,7 +776,10 @@ export async function report(
   requireReaReport(input.state, root, berth, o);
   const onMain =
     input.state === "done" ? await refuseEmptyDone(root, berth, o) : undefined;
-  const proof = await requireProof(input, root, berth, o);
+  const tryItWarnings: string[] = [];
+  const proof = await requireProof(input, root, berth, o, (l) =>
+    tryItWarnings.push(l),
+  );
   if (proof !== undefined) data.proof = proof;
   const res = await appendEvent(
     root,
@@ -817,7 +831,12 @@ export async function report(
     | "closed"
     | "holdWarning"
     | "heredocWrites"
-  > = { ...decision, ...(onMain === undefined ? {} : { onMain }) };
+    | "tryItWarnings"
+  > = {
+    ...decision,
+    ...(onMain === undefined ? {} : { onMain }),
+    ...(tryItWarnings.length === 0 ? {} : { tryItWarnings }),
+  };
   if (berthTask !== undefined && o.push !== false) {
     try {
       const top = git(

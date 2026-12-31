@@ -327,6 +327,8 @@ async function runReport(
       err(`fleetctl report: warning: ${r.holdWarning}`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
+    for (const w of r.tryItWarnings ?? [])
+      err(`fleetctl report: warning: ${w}`);
     for (const w of r.heredocWrites ?? [])
       err(`fleetctl report: warning: ${w}`);
     if (r.onMain !== undefined)

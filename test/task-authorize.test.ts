@@ -10,6 +10,7 @@ import {
 } from "../scripts/director-standin.ts";
 import { CLASS_LABEL } from "../src/adapters.ts";
 import { runDirectorPass } from "../src/director.ts";
+import { askDirectorNow } from "../src/director-now.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
@@ -318,6 +319,252 @@ describe("fleetctl task authorize", () => {
     expect(b.code).toBe(1);
     expect(b.err).toContain("isolated copy");
     expect(item(f, "T1").authorized).toBeUndefined();
+  });
+});
+
+/** `task authorize --now` with the stand-in's own pass, as the command runs one where no watcher does. */
+async function pressNow(f: StandinFleet, ...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runPlanCommand(
+    "task",
+    ["authorize", ...args, "--now", "--root", f.repo],
+    {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      cwd: f.repo,
+      callerRole: async () => undefined,
+      env: {},
+      directorNow: (root) =>
+        askDirectorNow(root, {
+          fleetHome: f.fleetHome,
+          list: f.deps.list,
+          watched: () => false,
+          pass: f.pass,
+        }),
+    },
+  );
+  return { code, out, err };
+}
+
+describe("Start work NOW (P33.SS1.SH2.T2)", () => {
+  /** One place for a Sonnet agent, taken. */
+  async function full(n: number): Promise<StandinFleet> {
+    fleet = await makeStandinFleet({
+      tasks: n,
+      charter: OFF.replace(
+        "antigravity = 5\n",
+        'antigravity = 5\n[director.model_caps]\n"claude-code.sonnet" = 1\n',
+      ),
+      prepared: false,
+    });
+    const f = fleet;
+    for (let i = 1; i <= n; i++)
+      await setItem(f.repo, `T${i}`, {
+        desc: READY(`src/t${i}.ts`),
+        agent: "builder",
+      });
+    f.terminals.push({
+      address: "x1",
+      state: "live",
+      labels: {
+        [CLASS_LABEL]: "claude-code",
+        [LABEL_ROLE]: "commander",
+        [LABEL_SPACEDOCK]: "other",
+        [LABEL_TASK]: "X1",
+        "fleet.model": "sonnet",
+      },
+    } as unknown as Terminal);
+    return f;
+  }
+
+  test("starts at once and says where", async () => {
+    const f = await off(2);
+    await setItem(f.repo, "T1", { status: "backlog" });
+    const r = await pressNow(f, "T1");
+    expect(r).toEqual({
+      code: 0,
+      out: [
+        "authorized 1 Task to start: T1",
+        'T1 "Stand-in task 1": started on mac as claude-code',
+      ],
+      err: [],
+    });
+    expect(started(f)).toEqual(["T1"]);
+    expect(item(f, "T1").authorized?.first).toBe(true);
+  });
+
+  test("with the model cap full it waits and names the cap; with a place free it goes before a more urgent one authorized earlier", async () => {
+    const f = await full(3);
+    await setItem(f.repo, "T1", { priority: "urgent" });
+    await setItem(f.repo, "T3", { priority: "low" });
+    await authorizeItems(f.repo, "T1", true);
+    const r = await pressNow(f, "T3");
+    expect(r.code).toBe(0);
+    expect(r.out.at(-1)).toBe(
+      'T3 "Stand-in task 3": first in line: waits for room for another sonnet agent: claude-code.sonnet is at its model cap (1 of 1)',
+    );
+    expect(started(f)).toEqual([]);
+    // The Director's word on it keeps the mark.
+    expect(item(f, "T3").authorized).toMatchObject({
+      first: true,
+      waits: "room for another sonnet agent",
+    });
+    f.terminals.length = 0;
+    const plan = await runDirectorPass(f.runtime, f.deps, { dryRun: true });
+    expect(plan.started.map((s) => s.task.id)).toEqual(["T3"]);
+    const next = await command(f, ["authorize", "T3"]);
+    expect(next.out).toContain("no change");
+    await f.pass();
+    expect(started(f)).toEqual(["T3"]);
+  });
+
+  test("a dependency, a clash and a block are not passed over", async () => {
+    const f = await off(4);
+    await setItem(f.repo, "T2", { after: ["T1"] });
+    expect((await pressNow(f, "T2")).out.at(-1)).toBe(
+      'T2 "Stand-in task 2": first in line: waits for T1 "Stand-in task 1"',
+    );
+    await setItem(f.repo, "T3", { status: "doing" });
+    await setItem(f.repo, "T4", { desc: READY("src/t3.ts") });
+    expect((await pressNow(f, "T4")).out.at(-1)).toContain(
+      'waits for T3 "Stand-in task 3", which changes src/t3.ts too',
+    );
+    await setItem(f.repo, "T1", { status: "blocked" }, { byHand: true });
+    expect((await pressNow(f, "T1")).out.at(-1)).toContain(
+      "waits for unblocking",
+    );
+    expect(started(f)).toEqual([]);
+  });
+
+  test("on a Ship its Tasks go in the plan's order, those authorized already too", async () => {
+    const f = await full(3);
+    await setItem(f.repo, "T3", { priority: "urgent" });
+    await authorizeItems(f.repo, "T2", true);
+    const r = await pressNow(f, "SH1");
+    expect(r.out[0]).toBe("authorized 3 Tasks to start: T1, T2, T3");
+    expect(r.out).toHaveLength(4);
+    const marks = ["T1", "T2", "T3"].map((id) => item(f, id).authorized);
+    expect(new Set(marks.map((m) => m?.at)).size).toBe(1);
+    f.terminals.length = 0;
+    await f.pass();
+    expect(started(f)).toEqual(["T1"]);
+  });
+
+  test("the later press goes before the earlier one, and take back takes the mark off", async () => {
+    const f = await full(3);
+    await pressNow(f, "T1");
+    await pressNow(f, "T2");
+    const next = async () =>
+      (await runDirectorPass(f.runtime, f.deps, { dryRun: true })).started.map(
+        (s) => s.task.id,
+      );
+    f.terminals.length = 0;
+    expect(await next()).toEqual(["T2"]);
+    await authorizeItems(f.repo, "T2", false);
+    expect(item(f, "T2").authorized?.first).toBeUndefined();
+    expect(await next()).toEqual(["T1"]);
+  });
+
+  test("a start that failed is said, and a new press tries again without the wait", async () => {
+    const f = await off(1);
+    const start = f.deps.startTask;
+    f.deps.startTask = async () => ({ ok: false, error: "no berth" });
+    expect((await pressNow(f, "T1")).out.at(-1)).toContain(
+      "waits for another try: its start failed (no berth)",
+    );
+    f.deps.startTask = start;
+    await f.pass();
+    expect(started(f)).toEqual([]);
+    await Bun.sleep(5);
+    expect((await pressNow(f, "T1")).out.at(-1)).toContain("started on mac");
+  });
+
+  test("with no word from the Director the press stands, and it says so", async () => {
+    const f = await off(1);
+    f.deps.list = async () => {
+      throw new Error("no core");
+    };
+    const r = await pressNow(f, "T1");
+    expect(r.code).toBe(0);
+    expect(r.out.at(-1)).toContain(
+      "first in line: waits for the Director, which has not started it yet",
+    );
+    expect(r.err.join("\n")).toContain("no core");
+    expect(item(f, "T1").authorized?.first).toBe(true);
+  });
+
+  test("--now with --off is refused, and so is an agent", async () => {
+    const f = await off(1);
+    expect((await pressNow(f, "T1", "--off")).code).toBe(1);
+    const r = await command(f, ["authorize", "T1", "--now"], "commander");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("only the owner or the supervisor authorizes work");
+    expect(item(f, "T1").authorized).toBeUndefined();
+  });
+});
+
+describe("fleetctl task activate (P33.SS1.SH2.T2)", () => {
+  test("puts a Task, or every Backlog Task of a Ship, in To do and authorizes none", async () => {
+    const f = await off(4);
+    for (const id of ["T1", "T2", "T3"])
+      await setItem(f.repo, id, { status: "backlog" });
+    await setItem(f.repo, "T4", { status: "doing" });
+    expect((await command(f, ["activate", "T2"])).out).toBe(
+      "1 Task went to To do: T2",
+    );
+    expect((await command(f, ["activate", "SH1"])).out).toBe(
+      "2 Tasks went to To do: T1, T3",
+    );
+    expect(
+      ["T0", "T1", "T2", "T3", "T4"].map((i) => item(f, i).status),
+    ).toEqual(["done", "todo", "todo", "todo", "doing"]);
+    expect(item(f, "T1").authorized).toBeUndefined();
+    expect((await command(f, ["activate", "P1"])).out).toBe(
+      "no change: P1 has no Task in Backlog",
+    );
+    expect((await command(f, ["activate", "T1"])).out).toBe(
+      "no change: T1 is already in To do",
+    );
+  });
+
+  test("a done, running or blocked Task and a work item are refused with the reason", async () => {
+    const f = await off(2);
+    await addItem(f.repo, {
+      level: "item",
+      id: "TG1",
+      parent: "T1",
+      title: "step",
+    });
+    await setItem(f.repo, "T1", { status: "doing" });
+    await setItem(f.repo, "T2", { status: "blocked" }, { byHand: true });
+    for (const [id, why] of [
+      ["T0", "is done"],
+      ["T1", "already being worked"],
+      ["T2", "is blocked"],
+      ["TG1", "activate its Task T1"],
+    ] as const) {
+      const r = await command(f, ["activate", id]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(why);
+    }
+  });
+
+  test("an agent is refused, by its terminal and by its isolated copy", async () => {
+    const f = await off(1);
+    await setItem(f.repo, "T1", { status: "backlog" });
+    const r = await command(f, ["activate", "T1"], "commander");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("only the owner or the supervisor puts work");
+    const berth = join(f.base, "cmd-T9");
+    Bun.spawnSync(["git", "worktree", "add", "-q", berth, "-b", "x"], {
+      cwd: f.repo,
+      windowsHide: true,
+    });
+    const b = await command(f, ["activate", "T1"], undefined, berth);
+    expect(b.code).toBe(1);
+    expect(b.err).toContain("isolated copy");
+    expect(item(f, "T1").status).toBe("backlog");
   });
 });
 

@@ -657,17 +657,25 @@ function later(a?: string, b?: string): string | undefined {
 /**
  * Of two copies of an owner's authorization (task P30.SS1.SH1.T109) the later press or take back stands, whatever the
  * base says: a take back is a mark of its own, so a copy with none is an older copy. Of one press, the Director's later
- * word on it. A Task's preparation (task P28.SS4.SH1.T1) is never taken off either, and follows the same rule.
+ * word on it; the press itself was Start work NOW when either copy says so, for an older build's Director writes its
+ * word without that (task P33.SS1.SH2.T2). A Task's preparation (task P28.SS4.SH1.T1) is never taken off either, and
+ * follows the same rule.
  */
-export function laterMark<T extends Pick<Authorization, "at" | "checked">>(
-  a: T | undefined,
-  b: T | undefined,
-): T | undefined {
+export function laterMark<
+  T extends Pick<Authorization, "at" | "checked" | "off" | "first">,
+>(a: T | undefined, b: T | undefined): T | undefined {
   if (a === undefined || b === undefined) return a ?? b;
   const when = (x: T) => [x.at, x.checked ?? "", stable(x)];
   const [p, q] = [when(a), when(b)];
   const i = p.findIndex((x, n) => x !== q[n]);
-  return i < 0 || (p[i] as string) > (q[i] as string) ? a : b;
+  const [mark, other] =
+    i < 0 || (p[i] as string) > (q[i] as string) ? [a, b] : [b, a];
+  return mark.at === other.at &&
+    other.first === true &&
+    mark.first !== true &&
+    mark.off !== true
+    ? { ...mark, first: true }
+    : mark;
 }
 
 /**

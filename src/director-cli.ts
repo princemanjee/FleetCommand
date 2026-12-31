@@ -38,7 +38,7 @@ import {
 } from "./local-capacity.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director questions [--all] [--json] | director answer <id> <words> | director set cap|machine|order|primary|wait ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director now [--project <name>] [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director questions [--all] [--json] | director answer <id> <words> | director set cap|machine|order|primary|wait ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;
@@ -48,7 +48,9 @@ export interface DirectorCommandOptions {
   deps?: Partial<DirectorDeps>;
 }
 
-async function coreList(): Promise<Awaited<ReturnType<DirectorDeps["list"]>>> {
+export async function coreList(): Promise<
+  Awaited<ReturnType<DirectorDeps["list"]>>
+> {
   const session = await connectHc({ timeoutMs: 10_000 });
   try {
     const client = createHcClient(session);
@@ -230,6 +232,52 @@ async function runAnswer(
   }
 }
 
+/**
+ * `director now [--project <name>] [--json]` (task P33.SS1.SH2.T2): one pass at once, by this machine's watcher when one
+ * runs, and what it did with each authorized Task. `task authorize --now` on another machine runs it here and names the
+ * project it pressed in, whose plan is read from the plan home first.
+ */
+async function runNow(
+  rest: string[],
+  o: DirectorCommandOptions,
+): Promise<number> {
+  const json = rest.includes("--json");
+  const [flag, project, ...more] = rest.filter((a) => a !== "--json");
+  if (
+    flag !== undefined &&
+    (flag !== "--project" || project === undefined || more.length > 0)
+  ) {
+    o.err(DIRECTOR_USAGE);
+    return 1;
+  }
+  const { askHere, takePress } = await import("./director-now.ts");
+  try {
+    const fleetHome = o.fleetHome ?? getFleetHome();
+    if (project !== undefined) await takePress(project, fleetHome);
+    const { words, problem } = await askHere({ fleetHome });
+    if (json) {
+      // `words` first: the asking machine finds the answer by it.
+      o.out(JSON.stringify({ words, problem }));
+      return 0;
+    }
+    for (const w of words)
+      o.out(
+        `${w.id} (${w.spacedock}): ${w.state === "waits" ? "waits for" : w.state} ${w.words}`,
+      );
+    if (problem !== undefined) {
+      o.err(`fleetctl director now: ${problem}`);
+      return 1;
+    }
+    if (words.length === 0) o.out("no authorized Task waits");
+    return 0;
+  } catch (e) {
+    o.err(
+      `fleetctl director now: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return 1;
+  }
+}
+
 export async function runDirectorCommand(
   args: string[],
   o: DirectorCommandOptions,
@@ -253,6 +301,7 @@ export async function runDirectorCommand(
   if (sub === "route") return runDirectorRoute(rest, o);
   if (sub === "questions") return runQuestions(rest, o);
   if (sub === "answer") return runAnswer(rest, o);
+  if (sub === "now") return runNow(rest, o);
   const json = rest.includes("--json");
   const unknown = rest.find((a) => a !== "--json");
   if (unknown !== undefined) {
