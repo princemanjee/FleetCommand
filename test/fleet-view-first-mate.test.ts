@@ -473,7 +473,9 @@ describe("fleet-view: the terminal button with no agent picked", () => {
     const src = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
     const btn = src.slice(src.indexOf('id("mp-h-fm-terminal")'));
     const end = btn.indexOf("mp-h-first-mate");
-    expect(btn.slice(0, end)).toContain("icons/first-mate-terminal.png");
+    expect(btn.slice(0, end)).toContain(
+      'barPicture("first-mate-terminal.png")',
+    );
     expect(src.split("first-mate-terminal.png").length).toBe(2);
     const png = readFileSync(
       joinPath(p, modDir, "icons", "first-mate-terminal.png"),

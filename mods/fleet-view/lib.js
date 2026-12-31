@@ -38,6 +38,10 @@ export const seen = (part, value) => { seenParts()[part] = value; return value; 
 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
+// The pictures of the left bar, the logo and the First Mate's terminal button (task P31.SS1.SH1.T10). Herdr drops a picture and
+// draws nothing in its place when it hears that its file under mods/ was saved, also when it hears it late, of the install's
+// own copying. It does not listen in a folder whose name starts with a dot. Copies of the same files in icons/.
+export const barPicture = (file) => `mods/${MOD}/icons/.bar/${file}`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 // The disk the status bar measures: the one holding the fleet home, as this machine's watcher measures it for the others
 // (task P30.SS1.SH1.T27: the PC's window read C:, 84% full, and the Mac showed the PC's W:, 67%).

@@ -98,7 +98,6 @@ import {
   terminalOver,
   type UsageDay,
   waitingValues,
-  within,
 } from "../src/window-check.ts";
 import { PLAYS, type PlayId } from "../src/window-check-bad.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -107,6 +106,7 @@ import {
   type ButtonsRow,
   buttonFindings,
   type Control,
+  chatBacks,
   findAll,
   judgePress,
   lookedFor,
@@ -147,6 +147,7 @@ import {
 import {
   LOOK_AGAIN,
   pictureReader,
+  readLimitMs,
   readParts,
   takeParts,
 } from "./window-check-read.ts";
@@ -190,8 +191,6 @@ Estimated dollars wasted: $1.50
 const INNER = "FLEET_WINDOW_CHECK_TREE";
 const STORE = "FLEET_WINDOW_CHECK_STORE";
 const win = process.platform === "win32";
-/** The longest a reading of pictures may take before it is ended (a reader runs 180 s on a picture at most). */
-const READ_LIMIT_MS = 900_000;
 
 export interface CheckIo {
   out: (line: string) => void;
@@ -1815,6 +1814,18 @@ local_allowed = false
         sh(app, ["do", "fleet-view.chat-full"]);
         await sleep(1000);
       }
+      // The full-width chat is the team's: a press before may have left the First Mate's conversation or an agent's
+      // filter in it, which the page then rightly shows (task P31.SS1.SH1.T11). It is put back by its ×.
+      if (spec.full) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        for (const back of chatBacks(await words())) {
+          const a = await press(back);
+          note(
+            `${name}: the chat was not the team's before this page (${back.name}); put back${a.error ? `, but ${a.error}` : ""}`,
+          );
+          await sleep(1000);
+        }
+      }
       const before = cuts();
       sh(app, ["do", spec.go]);
       // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
@@ -3182,18 +3193,43 @@ local_allowed = false
       const last = visits.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
-      // A reading that does not end in READ_LIMIT_MS is ended and named; the run goes on with what has no reading.
-      const lastWord = last.at(-1)?.picture ?? "none";
-      const first = await within(
-        READ_LIMIT_MS,
-        reader.read(last.map((c) => join(out, c.picture))),
-        new Map<string, Read>(),
+      // A reading has a time for its pictures and readers (readLimitMs). One that does not end in it is ended and named;
+      // what it read is kept, and the run goes on with the rest unread (task P31.SS1.SH1.T11: the ROG's 900 s threw
+      // away every picture read).
+      const readers = reader.readers ?? 1;
+      const limited = (pictures: number) => {
+        const ms = readLimitMs(pictures, readers);
+        const stop = new AbortController();
+        const timer = setTimeout(() => stop.abort(), ms);
+        return {
+          ms,
+          stop: stop.signal,
+          /** Whether the reading was ended at its limit. */
+          ended: () => {
+            clearTimeout(timer);
+            return stop.signal.aborted;
+          },
+        };
+      };
+      note(
+        `the text reader reads ${readers} pictures at once, ${Math.round((reader.pictureMs ?? 0) / 1000)} s a picture at most`,
       );
-      if (first.timedOut)
+      const lastWord = last.at(-1)?.picture ?? "none";
+      const firstLimit = limited(last.length);
+      let n = 0;
+      const read = await reader.read(
+        last.map((c) => join(out, c.picture)),
+        1,
+        (f, ms, ok) =>
+          note(
+            `picture ${++n} of ${last.length}: ${f.split(/[\\/]/).pop()} ${ok ? "read" : "NOT read"} in ${Math.round(ms / 1000)} s`,
+          ),
+        firstLimit.stop,
+      );
+      if (firstLimit.ended())
         runFaults.push(
-          `the reading of ${last.length} pictures (the last: ${lastWord}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended and the pictures are not read`,
+          `the reading of ${last.length} pictures (the last: ${lastWord}) did not end in ${firstLimit.ms / 1000} s: it was ended, and the ${last.length - read.size} it had not read are not read`,
         );
-      const read = first.value;
       for (const c of last) {
         const r = read.get(join(out, c.picture));
         if (r) c.read = r;
@@ -3210,17 +3246,18 @@ local_allowed = false
             ),
       );
       const files = doubtful.map((c) => join(out, c.picture));
-      for (const scale of LOOK_AGAIN) {
-        const again = await within(
-          READ_LIMIT_MS,
-          reader.read(files, scale),
-          new Map<string, Read>(),
+      for (const scale of files.length > 0 ? LOOK_AGAIN : []) {
+        const againLimit = limited(files.length);
+        const more = await reader.read(
+          files,
+          scale,
+          undefined,
+          againLimit.stop,
         );
-        if (again.timedOut)
+        if (againLimit.ended())
           runFaults.push(
-            `the second reading at ${scale} times (${files.length} pictures, the last: ${doubtful.at(-1)?.picture ?? "none"}) did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+            `the second reading at ${scale} times (${files.length} pictures, the last: ${doubtful.at(-1)?.picture ?? "none"}) did not end in ${againLimit.ms / 1000} s: it was ended`,
           );
-        const more = again.value;
         for (const c of doubtful) {
           const r = more.get(join(out, c.picture));
           if (r) c.again = [...(c.again ?? []), r];
@@ -3242,16 +3279,20 @@ local_allowed = false
           })),
         ),
       );
-      const rest = await within(
-        READ_LIMIT_MS,
-        readParts(reader, (f) => join(out, f), parts, note),
-        [] as string[],
+      // Each part is read once, and a doubtful one at each size of LOOK_AGAIN too.
+      const restLimit = limited(parts.length * (1 + LOOK_AGAIN.length));
+      const unread = await readParts(
+        reader,
+        (f) => join(out, f),
+        parts,
+        note,
+        restLimit.stop,
       );
-      if (rest.timedOut)
+      if (restLimit.ended())
         runFaults.push(
-          `the reading of ${parts.length} further parts of long pages did not end in ${READ_LIMIT_MS / 1000} s: it was ended`,
+          `the reading of ${parts.length} further parts of long pages did not end in ${restLimit.ms / 1000} s: it was ended`,
         );
-      for (const p of rest.value) runFaults.push(`${p} could not be read`);
+      for (const p of unread) runFaults.push(`${p} could not be read`);
       note(`${parts.length} further parts of long pages were read`);
     }
     if (appPages === undefined)
