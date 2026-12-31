@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import type { GateCore } from "./dev-gate.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
 const out = resolve(process.argv[2] ?? "p31-t33-shots");
@@ -74,6 +75,16 @@ await appendEvent(proj, {
     text: `Here are two pictures. [attached] shot.png (${png.length} B): ${there} [attached] lost.png (900 B): ${gone}`,
   },
 });
+// Task P31.SS1.SH1.T36: full paths in a message's words, plain and in an answer with marks, are links.
+for (const text of [
+  "The report is at /srv/demo/report.md and the plan is not written yet.",
+  "**Done.**\n\n- the picture: `/srv/demo/a_b.png`\n- run `cat /srv/demo/x.txt` to read it\n\n| File | State |\n|---|---|\n| /srv/demo/c.png | new |",
+])
+  await appendEvent(proj, {
+    kind: "message.say",
+    actor: "first-mate",
+    data: { from: "first-mate", to: "admiral", text },
+  });
 
 const hc = resolveProgram("hc", {
   platform: process.platform as Platform,
@@ -81,7 +92,35 @@ const hc = resolveProgram("hc", {
   isFile: fsIsFile(process.platform as Platform),
 }) as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
+// On a Mac or Linux a second private core, named "far", stands for another machine: a file that is not here is asked of it.
+let far: GateCore | undefined;
+if (process.platform !== "win32") {
+  const program = join(tree, "fleetctl");
+  writeFileSync(
+    program,
+    `#!/bin/sh\nexec '${process.execPath}' '${resolve(import.meta.dir, "../src/cli.ts")}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  process.env.FLEETCTL_REMOTE_PROGRAM = program;
+  far = startCore(hc, join(tree, "far-home"));
+  await sleep(5); // a session's name has the time in it
+}
 const core = startCore(hc, home);
+if (far) {
+  const via = join(tree, "to-far");
+  writeFileSync(
+    via,
+    `#!/bin/sh\nunset HC_SOCKET HC_TERMINAL_SOCKET\nexport XDG_STATE_HOME='${far.env.XDG_STATE_HOME}' HC_SESSION='${far.env.HC_SESSION}'\nexec sh -c "$1"\n`,
+    { mode: 0o755 },
+  );
+  const session = far.env.HC_SESSION as string;
+  const added = spawnSync(
+    hc,
+    ["machine", "add", "--via", via, "--name", "far", "--session", session],
+    { env: core.env, encoding: "utf8", timeout: 60_000 },
+  );
+  if (added.status !== 0) console.log(`machine add: ${added.stderr}`);
+}
 const env: Record<string, string | undefined> = {
   ...core.env,
   HERDR_APP_HOME: appHome,
@@ -144,7 +183,7 @@ async function press(picture: string) {
   await sleep(3000);
   const line = (await words())
     .flatMap((p) => p.words)
-    .filter((w) => /^The picture /.test(w));
+    .filter((w) => w.startsWith(`${picture} `) || /^Fetching /.test(w));
   console.log(
     `pressed ${picture} (${name} on ${part.part}) ok=${how.ok} ${how.error ?? ""}`,
   );
@@ -227,6 +266,7 @@ try {
   await sleep(1500);
   pw?.close();
   core.stop();
+  far?.stop();
   rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
   console.log(`closed; tree removed: ${!existsSync(tree)}`);
 }
