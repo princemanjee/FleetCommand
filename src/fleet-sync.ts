@@ -27,7 +27,13 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import { type Platform, stripBom } from "./paths.ts";
-import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
+import {
+  homeAmong,
+  isPlanHome,
+  planHome,
+  syncWithHome,
+  throwawayHome,
+} from "./plan-home.ts";
 import { ensureMergeDriver, planTextHash } from "./plan-share.ts";
 import {
   clearUnreadable,
@@ -566,6 +572,16 @@ export async function runSyncCommand(
         if (visibility === "unknown" && hasGitHubOrigin(root))
           o.out(
             "plan and decisions not shared: GitHub did not say whether this repository is private",
+          );
+        else if (
+          visibility !== "private" &&
+          o.otherSide === undefined &&
+          throwawayHome(
+            o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome },
+          ) !== undefined
+        )
+          o.out(
+            "plan and decisions not shared: this is a throwaway fleet home, whose plan is never synced to a real machine",
           );
         else if (visibility !== "private") {
           keepOutOfGit(root, { untrack: visibility === "public" });

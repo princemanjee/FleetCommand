@@ -43,6 +43,7 @@ import { mergeTask } from "../src/ship-merge.ts";
 import { PAGE_LINES } from "../src/window-check-list.ts";
 import {
   ANY_PAGE,
+  branchChange,
   fleetViewPages,
   gatedFiles,
   notOwner,
@@ -245,6 +246,51 @@ describe("this machine's main is behind origin's", () => {
 });
 
 // Task P30.SS1.SH1.T13: a proof was recorded from a run whose window log said a step had been cut off.
+describe("a branch with two merge bases", () => {
+  /**
+   * T1 changes `own`, takes main's later work, and holds a branch that main merged by itself. main and T1 then
+   * have two merge bases: a diff from either one lists what came in with the other.
+   */
+  async function twoBases(own: Record<string, string>): Promise<string> {
+    const repo = await repoWithBranch(own);
+    git(repo, "checkout", "-q", "-b", "other", "main");
+    commitFiles(repo, { "src/plan-command.ts": "o\n" });
+    git(repo, "checkout", "-q", "main");
+    commitFiles(repo, { "src/plan-store.ts": "m\n" });
+    const mainBefore = git(repo, "rev-parse", "main");
+    git(repo, "checkout", "-q", "fleet/cmd/T1");
+    git(repo, "merge", "-q", "--no-edit", mainBefore);
+    git(repo, "merge", "-q", "--no-edit", "other");
+    git(repo, "checkout", "-q", "main");
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "other");
+    const bases = git(repo, "merge-base", "--all", "main", "fleet/cmd/T1");
+    expect(bases.split("\n")).toHaveLength(2);
+    return repo;
+  }
+
+  test("is asked for the files it changed and no others", async () => {
+    const repo = await twoBases({ "notes.txt": "n\n" });
+    expect(branchChange(repo, "T1").files).toEqual(["notes.txt"]);
+    expect(windowGate(repo, "T1").state).toBe("not-gated");
+  });
+
+  test("a file it did change is still asked for", async () => {
+    const repo = await twoBases(BUGS);
+    expect(branchChange(repo, "T1").files).toEqual(Object.keys(BUGS));
+    const g = windowGate(repo, "T1");
+    expect(g.state === "refused" && g.gated.map((x) => x.file)).toEqual(
+      Object.keys(BUGS),
+    );
+  });
+
+  test("that does not merge cleanly is counted from where it left main", async () => {
+    const repo = await repoWithBranch(BUGS);
+    commitFiles(repo, { "mods/fleet-view/bugsview.js": "main's own\n" });
+    expect(branchChange(repo, "T1").files).toEqual(Object.keys(BUGS));
+    expect(windowGate(repo, "T1").state).toBe("refused");
+  });
+});
+
 describe("a window whose own log says a step was cut off", () => {
   test("is no proof, whatever its pictures show; the same pictures with a clean log are", async () => {
     const repo = await repoWithBranch({
