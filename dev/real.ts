@@ -105,6 +105,7 @@ const PAGES: Record<string, string> = {
   machines: "go:machines",
   spend: "go:spend",
   breakdown: "go:artifacts@tree",
+  bottom: "page:bottom", // the page as it stands, scrolled to its end
   terminal: "toggle-terminals", // from a page to the terminals, and back
 };
 const TRIALS = (
@@ -148,7 +149,11 @@ const REMOTE = process.argv.includes("--remote");
 const BIG = REMOTE
   ? { machine: AWAY[0] as string, spacedock: "Bridge" }
   : { machine: HERE, spacedock: DOCK };
+// --plan <file>: the big plan's items are those of that plan file (a real one is private: keep it out of the repo).
+const PLAN_FILE = flag("plan");
 const plan = madeUpPlan(BIG.spacedock, Number(flag("tasks") ?? 900));
+if (PLAN_FILE)
+  plan.items = JSON.parse(readFileSync(PLAN_FILE, "utf8")).items as never;
 // --text <characters>: the details of each Task of the big plan are that long (1700 with --tasks 1900 is the owner's plan:
 // about 3,000 values and 3.3 MB of long texts).
 const TEXT = Number(flag("text") ?? 0);
@@ -751,6 +756,30 @@ try {
   if (COUNT) countCalls(join(mod, "lib.js"));
   if (NO_EVENTS_EXEC) noEventsExec(join(mod, "lib.js"));
   if (process.argv.includes("--sweep")) forceSweeps(mod);
+  // --expand: every level of a breakdown stands open, as after "Expand all".
+  if (process.argv.includes("--expand")) {
+    const f = join(mod, "artifacts.js");
+    const a = 'open[x.id] ?? (x.level === "epic")';
+    const js = readFileSync(f, "utf8");
+    if (js.split(a).length !== 2)
+      throw new Error(`artifacts.js has not one: ${a}`);
+    writeFileSync(
+      f,
+      js.replace(a, () => "open[x.id] ?? true"),
+    );
+  }
+  // --all-rows: every row is drawn, as after each "N more rows" was pressed.
+  if (process.argv.includes("--all-rows")) {
+    const f = join(mod, "artifacts.js");
+    const a = "A.most?.[ns] ?? ROWS";
+    const js = readFileSync(f, "utf8");
+    if (js.split(a).length !== 2)
+      throw new Error(`artifacts.js has not one: ${a}`);
+    writeFileSync(
+      f,
+      js.replace(a, () => "A.most?.[ns] ?? 100000"),
+    );
+  }
   const standIn = join(tree, "fleetctl.ts");
   writeFileSync(
     standIn,
