@@ -15,6 +15,9 @@
 // home's value winning a tie. The first time a machine meets the home there is no such text: its copy is folded in
 // (src/plan-fold.ts), so the work both made joins and the rest is added, each move recorded.
 //
+// A throwaway fleet home (a test's or a trial's, in a temporary folder) never syncs its plan to a real machine (task
+// P32.SS1.SH2.T12): only a side the caller hands in is reached.
+//
 // A test container (a Linux box reached through the Mac) has no plan home set, so its copy never syncs into the one
 // plan, and the plans page never lists a hosted container's copy.
 import { spawn } from "node:child_process";
@@ -58,6 +61,7 @@ import {
   SwapUnavailable,
 } from "./private-share.ts";
 import { writeAtomic } from "./rename-over.ts";
+import { isTestFleet } from "./secret-store.ts";
 import { isSectorName } from "./sector-names.ts";
 
 /** The plan home named in the fleet settings, or undefined when none is set. */
@@ -68,6 +72,13 @@ export function planHome(o: FleetHomeOptions = {}): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Why this fleet home may not reach another machine with its plan; undefined for a real one. */
+export function throwawayHome(o: FleetHomeOptions = {}): string | undefined {
+  return isTestFleet(getFleetHome(o))
+    ? "this is a throwaway fleet home, whose plan is never synced to a real machine"
+    : undefined;
 }
 
 /** Set (or with undefined, clear) the plan home in this machine's fleet settings. */
@@ -437,6 +448,7 @@ export function syncHomeSoon(root: string, o: FleetHomeOptions = {}): boolean {
     return false;
   const home = planHome(o);
   if (home === undefined || isPlanHome(home, {}, o)) return false;
+  if (throwawayHome(o) !== undefined) return false;
   const mark = join(root, ".fleet", "home-sync-pending");
   try {
     const at = Number(readFileSync(mark, "utf8"));
@@ -578,6 +590,8 @@ export async function pullFromHome(
   if (home === undefined) return skip("no plan home set");
   if (isPlanHome(home, {}, fo)) return skip("this machine is the plan home");
   if (!existsSync(join(root, ".fleet"))) return skip("not a fleetctl project");
+  const throwaway = o.run === undefined ? throwawayHome(fo) : undefined;
+  if (throwaway !== undefined) return skip(throwaway);
   const now = o.now ?? Date.now;
   const mark = homePullMarkPath(root);
   const using = () =>
