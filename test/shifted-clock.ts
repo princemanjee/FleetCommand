@@ -91,7 +91,8 @@ const shared = globalThis as unknown as Record<symbol, boolean>;
 
 if (days && !shared[marker]) {
   shared[marker] = true;
-  const shift = days * 86_400_000;
+  // Whole milliseconds: a part of a day (scripts/test-shifted.ts) must still work for file times.
+  const shift = Math.round(days * 86_400_000);
   const RealDate = Date;
   const realNow = RealDate.now;
   const now = (): number => {

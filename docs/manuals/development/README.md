@@ -259,6 +259,11 @@ FLEET_TEST_CLOCK_DAYS=60 bun run check
 
 In PowerShell: `$env:FLEET_TEST_CLOCK_DAYS=60; bun run check`.
 
+`bun run test:shifted [test files...]` (`scripts/test-shifted.ts`) runs tests 1 day ahead, 8 days ahead and from
+1 s before midnight UTC, and names each test that is red only then. With no file it runs every test file: that is
+the weekly run. `bun run check` runs `bun run test:shifted --added`, the test files the branch adds.
+Check: `bun test test/shifted-run.test.ts`.
+
 The preload `test/shifted-clock.ts` does this; the machine's clock is never set.
 
 - `Date.now()`, `new Date()` and `Date()` are ahead by that many days, in the tests and in the Bun processes they start.

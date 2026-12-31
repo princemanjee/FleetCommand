@@ -82,6 +82,7 @@ export const REMOTE_STAGES: readonly string[][] = [
     "bun run lint",
     "bun run format:check",
     "bun run typecheck",
+    "bun run test:shifted --added",
     "bun run fleetctl --version",
   ],
   ...Array.from({ length: TEST_SLICES }, (_, i) => [
