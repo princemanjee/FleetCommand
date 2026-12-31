@@ -18,6 +18,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { listInbox } from "../src/inbox.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { failedTestFiles, onlyTheFiles } from "../src/merge-guard.ts";
 import {
   acceptItem,
   addItem,
@@ -445,5 +446,72 @@ describe("ship merge of changelog lines", () => {
     expect(text).toContain("- t2 line");
     expect(text).toContain("- base");
     expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+});
+
+// Task P31.SS1.SH1.T32: the target branch is tried with the failed test files alone, only where the output
+// accounts for every failure.
+describe("reading the failed test files of a failed check", () => {
+  const bun = (fails: number, body: string) =>
+    `bun test v1.4.2\n\n${body}\n 3 pass\n ${fails} fail\nRan 4 tests across 2 files.\n`;
+  const one = "test/a.test.ts:\n(fail) a holds [1.20ms]\n";
+
+  test("one `bun test` run, with its list at the end", () => {
+    expect(
+      failedTestFiles(`${bun(1, one)}\n1 tests failed:\n(fail) a holds\n`),
+    ).toEqual(["test/a.test.ts"]);
+  });
+
+  test("the runner's groups: a file that passed after is not one that failed", () => {
+    const out = [
+      "=== group 1 of 2: 1 files ===",
+      bun(1, "test\\c.test.ts:\n(fail) c [2ms]"),
+      "=== group 2 of 2: 1 files ===",
+      bun(1, one),
+      "NOTE: ./test/c.test.ts failed first and passed after (c): it ran again",
+      "FAILED: ./test/a.test.ts failed again, run alone (a holds)",
+      "FAILED: group 2 of 2 (1 files: ./test/a.test.ts) failed (exit code 1, 1 failing tests)",
+    ].join("\n");
+    expect(failedTestFiles(out)).toEqual(["test/a.test.ts"]);
+  });
+
+  test("unreadable: no totals, a failure with no file or name, or a failure of no file", () => {
+    for (const out of [
+      "error: lint found 3 problems",
+      "test/a.test.ts:\n(fail) a holds [1ms]\n",
+      bun(1, "(fail) a holds [1ms]"),
+      bun(1, "test/a.test.ts:\n(fail) (unnamed) [1ms]"),
+      bun(2, one),
+      `${bun(1, one)}FAILED: group 2 of 2 (1 files: ./test/b.test.ts) ran past its time limit and was ended`,
+      `${bun(1, one)}FAILED: group 2 of 2 (1 files: ./test/b.test.ts) failed (exit code 1, 0 failing tests)`,
+    ])
+      expect(failedTestFiles(out)).toBeUndefined();
+  });
+
+  test("only a test run that takes file names is narrowed, to the files the target branch has", async () => {
+    const repo = await repoWithTask();
+    mkdirSync(join(repo, "test"));
+    writeFileSync(join(repo, "test", "a.test.ts"), "\n");
+    writeFileSync(
+      join(repo, "package.json"),
+      `${JSON.stringify({ scripts: { check: "bun run lint && bun run test", lint: "biome lint .", test: "bun scripts/test-all.ts", two: "bun test && bun e2e.ts" } })}\n`,
+    );
+    git(repo, "add", "package.json", "test/a.test.ts");
+    git(repo, "commit", "-q", "-m", "check");
+    const files = ["test/a.test.ts", "test/new.test.ts"];
+    const narrow = (step: string, check?: string, f = files) =>
+      onlyTheFiles(repo, "main", check, step, f);
+    expect(narrow("bun run test")).toEqual({
+      script: "bun run lint && bun run test ./test/a.test.ts",
+      step: "bun run test ./test/a.test.ts",
+      files: ["test/a.test.ts"],
+    });
+    expect(
+      narrow("bun test --timeout 5000", "bun test --timeout 5000"),
+    ).toEqual(expect.objectContaining({ files: ["test/a.test.ts"] }));
+    expect(narrow("bun run lint")).toBeUndefined();
+    expect(narrow("bun run two", "bun run two")).toBeUndefined();
+    expect(narrow("bun test test/unit", "bun test test/unit")).toBeUndefined();
+    expect(narrow("bun run test", undefined, files.slice(1))).toBeUndefined();
   });
 });
