@@ -19,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import type { PlanItem } from "../src/plan-store.ts";
 import type { Capture } from "../src/window-check.ts";
 import { unwritten } from "../src/window-check-buttons.ts";
@@ -100,9 +101,13 @@ const say = (ok: boolean, what: string, more = "") => {
 const found = pictureReader(root);
 if ("none" in found) throw new Error(found.none);
 const reader = found;
-const hc = spawnSync("sh", ["-c", "command -v hc"], {
-  encoding: "utf8",
-}).stdout.trim();
+const program = resolveProgram("hc", {
+  platform: process.platform as Platform,
+  pathEnv: process.env.PATH ?? "",
+  isFile: fsIsFile(process.platform as Platform),
+});
+if (!program) throw new Error("hc is not on the PATH");
+const hc: string = program;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, home);
 const env: Record<string, string | undefined> = {
