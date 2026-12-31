@@ -489,12 +489,7 @@ async function levels() {
 
   // A Ship: its row is there once its Space Station is opened.
   await look("");
-  const cabins = spot("Cabins");
-  const [line] = all("Cabins").filter((l) => Math.abs(mid(l).y - cabins.y) < 4);
-  await click({
-    x: Math.min(328, Math.round((line as ReadLine).x)),
-    y: cabins.y,
-  });
+  await click({ x: 328, y: spot("Cabins").y }); // the arrow before it, which the reader does not see
   await until("First shore", 8, "its-ships");
   await openDialog("First shore", "a-ship");
   say(
