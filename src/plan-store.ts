@@ -61,6 +61,12 @@ import {
   writeShared,
 } from "./plan-share.ts";
 import { noteUnreadable } from "./plan-unreadable.ts";
+import {
+  type ClosedException,
+  closedRefusal,
+  EXCEPTION_KEY,
+  setClosed,
+} from "./planet-closed.ts";
 import { fromPortable } from "./portable-path.ts";
 import { writeAtomic } from "./rename-over.ts";
 import { verdictMark } from "./route-ladder.ts";
@@ -1418,6 +1424,9 @@ export async function updatePlan<T>(
         writeShared(r, current, []);
     }
     if (plan !== undefined) {
+      // A closed Planet takes no new Task, by whatever route it was made (task P32.SS1.SH2.T6).
+      const closed = current && closedRefusal(current, plan);
+      if (closed) throw new PlanError(closed);
       const problems = validatePlan(plan);
       if (problems.length > 0)
         throw new PlanError(
@@ -1773,6 +1782,8 @@ export interface NewItem {
   findings?: string;
   /** Its try-it steps were held to the rule of src/try-it-steps.ts as it was added. */
   tryChecked?: boolean;
+  /** Why it goes into a closed Planet all the same (src/planet-closed.ts). */
+  exception?: ClosedException;
 }
 
 /** The `detail` key of a Task added under that rule; one without it was added before and is only warned. */
@@ -2007,6 +2018,13 @@ export async function addItem(
         item.detail = { [TRY_CHECKED_KEY]: "checked" };
         item.detail_sources = { [TRY_CHECKED_KEY]: "recorded" };
       }
+      if (input.exception !== undefined) {
+        item.detail = { ...item.detail, [EXCEPTION_KEY]: input.exception };
+        item.detail_sources = {
+          ...item.detail_sources,
+          [EXCEPTION_KEY]: "recorded",
+        };
+      }
       if (input.kind === "rea") {
         item.kind = "rea";
         if (input.program) item.program = input.program;
@@ -2053,6 +2071,8 @@ export interface ItemChanges {
   machine?: string;
   /** Why the Task needs no work item (task P30.SS1.SH1.T40), kept in its detail; "" takes it off. */
   noItems?: string;
+  /** Planets only: closed for new Tasks, the next Planet's id; "" opens it again (task P32.SS1.SH2.T6). */
+  closed?: string;
 }
 
 /** The `detail` key of why a Task needs no work item: `GATE_KEYS.noItems` of the plan gate (src/plan-gate.ts). */
@@ -2130,6 +2150,18 @@ export async function setItem(
       throw new PlanError("the machine must be a single line");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
+      if (k === "closed") {
+        const set = setClosed(current, next, v as string);
+        if ("problem" in set) throw new PlanError(set.problem);
+        if (set.item.detail?.closed_next === before.detail?.closed_next)
+          continue;
+        next.detail = set.item.detail;
+        next.detail_sources = set.item.detail_sources;
+        if (set.item.detail === undefined) delete next.detail;
+        if (set.item.detail_sources === undefined) delete next.detail_sources;
+        changed.push("closed");
+        continue;
+      }
       if (k === "noItems") {
         if (before.level !== "task")
           throw new PlanError("--no-items belongs to tasks only");
@@ -2560,6 +2592,8 @@ export interface PrepareInput {
   targets?: readonly string[];
   read?: readonly string[];
   try: readonly string[];
+  /** The steps were held to the rule of src/try-it-steps.ts, so a done report is held to them too. */
+  tryChecked?: boolean;
 }
 
 /** Why `i` cannot be prepared, or undefined when it can. */
@@ -2614,6 +2648,13 @@ export async function prepareTask(
         try: steps,
       },
     };
+    if (input.tryChecked) {
+      item.detail = { ...before.detail, [TRY_CHECKED_KEY]: "checked" };
+      item.detail_sources = {
+        ...before.detail_sources,
+        [TRY_CHECKED_KEY]: "recorded",
+      };
+    }
     const plan: Plan = {
       ...current,
       items: current.items.map((i) => (i.id === id ? item : i)),

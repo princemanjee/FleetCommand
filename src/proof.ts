@@ -320,6 +320,28 @@ export function judgedSteps(by: Judged): { step: number; text: string }[] {
   return section === undefined || section.trim() === "" ? [] : stepsOf(section);
 }
 
+/**
+ * A step that is nothing but a test command, written without backticks, as in `1. bun test test/x.test.ts 2. ...`.
+ * Only a test runner counts, and every word after its verb looks like an option or a path, so a sentence that starts
+ * like a command is not run.
+ */
+function bareCommand(text: string): string | undefined {
+  const line = (text.split(/\n[ \t]*\n|\n(?=Files:)/)[0] ?? "")
+    .trim()
+    .replace(/(?<=[^\s.])\.$/, "");
+  if (line.includes("\n")) return undefined;
+  const words = line.split(/\s+/);
+  if (words[0] === "!") words.shift();
+  const runner =
+    /^(?:bun|bunx|npm|npx|pnpm|yarn|node|python3?|cargo|go|deno|dotnet|swift|make)$/;
+  if (!runner.test(words[0] ?? "")) return undefined;
+  const rest = words.slice(/^(?:run|-m)$/.test(words[1] ?? "") ? 3 : 2);
+  if (!rest.every((w) => /^-|[./:=]/.test(w))) return undefined;
+  return isTestCommand(line) && whyNotRun(line) === undefined
+    ? line
+    : undefined;
+}
+
 /** The commands in a Task's try-it steps, and what of them is not run and why. */
 export function tryItCommands(
   by: Judged,
@@ -335,7 +357,11 @@ export function tryItCommands(
         ? [m[2] as string]
         : m[1].split("\n").filter((l) => l.trim() !== ""),
     );
-    if (spans.length === 0) notRun.push({ step, why: "it names no command" });
+    if (spans.length === 0) {
+      const bare = bareCommand(text.replace(/<(?:task|id)>/gi, task));
+      if (bare === undefined) notRun.push({ step, why: "it names no command" });
+      else commands.push({ step, command: bare });
+    }
     for (const span of spans) {
       const command = span.trim().replace(/<(?:task|id)>/gi, task);
       const why = whyNotRun(command);

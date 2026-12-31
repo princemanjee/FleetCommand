@@ -6,6 +6,10 @@ What changed in each FleetCommand release. The newest release comes first.
 
 - `fleetctl window check` looks first at the pages that show the changed files, and starts the whole check only when those are green (P32.SS1.SH2.T5).
 - Two `fleetctl waste add` at once both stand, and one warns of an older entry that may hold the same minutes. An order recorded with `fleetctl report order` counts on every machine, and no agent of a Task records one. `fleetctl hq` says the same of a program in the First Mate's shell however busy the machine is. A changed `src/` file a page reads gets the short window run too (P32.SS1.SH2.T13).
+- Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
+- A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
+- New and changed test files run once on every machine that is on before a long check (P32.SS1.SH2.T3).
+- A done report warns when the branch holds more than its Task (P32.SS1.SH2.T7).
 - A landing whose check fails names the failed step and tests at once, in `fleetctl land status` and one line to the supervisor, and tries only the failed test files on main instead of the whole step (P31.SS1.SH1.T32).
 - A test that fails only in the whole run is no longer blamed on the branch: when the failed test files pass alone on main, the whole step runs there before the branch is blamed (P31.SS1.SH1.T44).
 - The side list draws its mode icons apart.
