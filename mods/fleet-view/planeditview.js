@@ -6,7 +6,7 @@
 // `ctx` is where the plan is written (planedit.planCtx), or null with `why`, the plain reason it cannot be changed here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
-import { openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
+import { closeOverlay, openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
 import { T } from "./tokens.js";
 import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
@@ -531,11 +531,13 @@ function closeLine(o, item) {
  * own, so what it needs goes with it as plain values.
  */
 function openSplit(o, item) {
+  // Never one on another: the one still open, of either kind, is closed first. Its words are kept as its draft.
+  if (globalThis.__fvSplitId) { try { closeOverlay(globalThis.__fvSplitId); } catch {} }
   const task = item.level === "task", role = task ? "ticketsplit" : "planetsplit";
   const ctx = { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root };
   const names = task ? {} : { names: Object.fromEntries(["epic", "feature", "sprint"].map((l) => [l, String(o.names(l))])) };
   rememberFocus(role);
-  openOverlay({ mod: "fleet-view", props: { role, ctx, id: item.id, title: item.title, ...names }, kind: "dialog", modal: true, ...(task ? { width: 860, height: 0.88 } : { width: 0.9, height: 0.9 }) });
+  globalThis.__fvSplitId = openOverlay({ mod: "fleet-view", props: { role, ctx, id: item.id, title: item.title, ...names }, kind: "dialog", modal: true, ...(task ? { width: 860, height: 0.88 } : { width: 0.9, height: 0.9 }) });
 }
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {

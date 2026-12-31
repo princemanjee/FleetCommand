@@ -1,8 +1,8 @@
 // Task P33.SS1.SH2.T6 proof: the dialog that splits a Planet, in the real Herdr window, never shown, on a throwaway fleet with one
 // made-up project. The drags, clicks and keys are real events for that one window (openPointerWindow of dev/p33-menu-window.ts),
 // and the window runs the real fleetctl.
-//   bun dev/p33-split-planet-window.ts <out folder> [drag|draft|agent]
-// "drag": try-it steps 1 to 9. "draft": 10 and 11. "agent": 12 and 13. With none named one runs after the other, each with a window
+//   bun dev/p33-split-planet-window.ts <out folder> [drag|draft|agent|levels]
+// "drag": try-it steps 1 to 9. "draft": 10 and 11. "agent": 12 and 13. "levels": a Space Station and a Ship. With none named one runs after the other, each with a window
 // and a fleet of its own, at most two minutes each: never are two windows open. The made-up titles have no p, g or q, which the picture
 // reader takes for other letters. It says "ok" or "FAILED" for each thing it looked at, keeps a picture of each step in the out folder
 // and ends with 1 when something failed. Mac only, as the pointer.
@@ -30,7 +30,7 @@ const WIDE = 1500;
 const HIGH = 1000;
 const LIMIT_MS = 115_000;
 const began = Date.now();
-const PARTS = ["drag", "draft", "agent"];
+const PARTS = ["drag", "draft", "agent", "levels"];
 const part = process.argv[3];
 if (part === undefined) {
   let bad = 0;
@@ -304,13 +304,15 @@ async function openDialog(planet: string, name: string) {
   await until("Undo all", 10, name);
 }
 /** Adds a Planet with that title; its column is the second. */
-async function addPlanet(title: string, name = "") {
-  await click(spot("Add a Planet"));
+async function addPlanet(title: string, name = "", what = "Planet") {
+  await click(spot(`Add a ${what}`));
   await look("");
   await type(title);
   await send("key enter");
   await look(name);
-  second = (all("New Planet 1")[0] as ReadLine).x;
+  const [head] = all(`New ${what} 1`);
+  if (!head) throw new Error(`no column "New ${what} 1"`);
+  second = head.x;
 }
 let asked = 0;
 /** Every control on the screen has its line in the button check. */
@@ -458,6 +460,83 @@ async function dragging() {
     ) && items().filter((x) => x.level === "task").length === 9,
     "9. every moved ticket has the id it had, in the new Planet",
     moved.map((x) => `${idOf(x)} in ${placeIn(idOf(x))}`).join("; "),
+  );
+}
+
+/** Split… on a Space Station and on a Ship, a whole Space Station dragged, and the message after Save. */
+async function levels() {
+  await openWindow();
+  const empty = () => ({ x: Math.round(second + 200), y: 700 });
+
+  // A Space Station: its Ships are moved to a new one beside it.
+  await openDialog("Cabins", "a-space-station");
+  say(
+    shows("Split P1.SS1") && inCol(0, "First shore") && inCol(0, "Coil"),
+    "Split… on a Space Station shows its Ships and tickets",
+  );
+  await addPlanet("annex", "", "Space Station");
+  await drag(rowOf(0, "Second shore"), empty());
+  await look("a-ship-to-a-new-space-station");
+  say(
+    inCol(1, "Second shore") && inCol(1, "Mend the nets"),
+    "a Ship goes to the new Space Station with its tickets",
+  );
+  await written("the dialog of a Space Station");
+  await click(spot("Undo all"));
+  await look("");
+  await click(spot("Cancel"));
+  await sleep(500);
+
+  // A Ship: its row is there once its Space Station is opened.
+  await look("");
+  const cabins = spot("Cabins");
+  const [line] = all("Cabins").filter((l) => Math.abs(mid(l).y - cabins.y) < 4);
+  await click({
+    x: Math.min(328, Math.round((line as ReadLine).x)),
+    y: cabins.y,
+  });
+  await until("First shore", 8, "its-ships");
+  await openDialog("First shore", "a-ship");
+  say(
+    shows("Split P1.SS1.SH1") &&
+      column(0).some((l) => /Clean the/.test(l.text)),
+    "Split… on a Ship shows its tickets",
+  );
+  await addPlanet("cove", "", "Ship");
+  await drag(rowOf(0, "Clean the rail"), empty());
+  await look("a-ticket-to-a-new-ship");
+  say(inCol(1, "Clean the rail"), "a ticket goes to the new Ship");
+  await written("the dialog of a Ship");
+  await click(spot("Undo all"));
+  await look("");
+  await click(spot("Cancel"));
+  await sleep(500);
+
+  // A whole Space Station to a new Planet, saved.
+  await look("");
+  await openDialog("Harbour walls", "");
+  await addPlanet("tower");
+  await drag(rowOf(0, "Cabins"), empty(), "a-space-station-on-its-way");
+  await look("a-space-station-moved");
+  say(
+    ["Cabins", "First shore", "Coil the chain"].every(
+      (x) => inCol(1, x) && !inCol(0, x),
+    ),
+    "a Space Station goes to the new Planet with all in it",
+  );
+  await click(spot(/^Save$/));
+  await until("Split saved", 15, "the-message-after-save");
+  say(
+    shows("Split saved") && shows(/1 Space Station and 1 new Planet .P3/),
+    "the message after Save is whole",
+    all(/Split saved|new Planet/)
+      .map((l) => l.text)
+      .join(" / "),
+  );
+  say(
+    placeIn("P1.SS1") === "tower" &&
+      placeIn(`${FIRST}.T1`) === "tower / Cabins / First shore",
+    "the Space Station has its id, in the new Planet",
   );
 }
 
@@ -638,7 +717,9 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, WIDE, HIGH] }),
   );
-  await { drag: dragging, draft: drafts, agent: agents }[part as "drag"]();
+  await { drag: dragging, draft: drafts, agent: agents, levels }[
+    part as "drag"
+  ]();
   for (let i = 1; i <= logs; i++) {
     const f = join(out, `window-${part}-${i}.log`);
     const cut = (existsSync(f) ? readFileSync(f, "utf8") : "")

@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  closeOverlayCalls,
   openOverlayCalls,
   type RecordedElement,
   type RecordedOp,
@@ -772,6 +773,29 @@ describe("Split…", () => {
     expect(said(linesOf(bare, "P1")).split).toBe(
       "Split… (It has nothing inside)",
     );
+  });
+
+  test("a second Split…, of a ticket or a Planet, closes the dialog that is open: there is never one on another", () => {
+    openOverlayCalls.length = 0;
+    const split = (id: string) => {
+      const pg: Any = o(plan(), { ns: "card" });
+      const it = pg.view.byId.get(id);
+      const draw = () => view.planCard(pg, plain(), it, () => {});
+      down(draw(), "right")[0](
+        { button: "right", local_position: { x: 3, y: 4 } },
+        cx,
+      );
+      click(byId(draw(), "mp-pe-card-ctx-split"));
+    };
+    split(T1);
+    closeOverlayCalls.length = 0;
+    split("P1");
+    expect(closeOverlayCalls).toEqual(["overlay-1"]);
+    split("P1.SS1");
+    expect(closeOverlayCalls).toEqual(["overlay-1", "overlay-2"]);
+    split(T1);
+    expect(closeOverlayCalls).toEqual(["overlay-1", "overlay-2", "overlay-3"]);
+    expect(openOverlayCalls).toHaveLength(4);
   });
 
   test("once the dialog has saved, the page behind it reads its plan again, once; another plan's page does not", async () => {
