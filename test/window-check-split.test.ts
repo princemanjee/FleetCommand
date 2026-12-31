@@ -134,6 +134,7 @@ describe("window check --split: windows side by side", () => {
         name: "wc",
         platform: "darwin",
         spawnSync: run as unknown as typeof spawnSync,
+        helper: { file: "/x/helper.dylib", isIn: () => true },
       });
     };
     expect(open(true).pid).toBe(42);

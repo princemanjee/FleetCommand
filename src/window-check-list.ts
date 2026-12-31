@@ -13,6 +13,7 @@ import {
   type ButtonRule,
   RULES,
   SETTLE,
+  WINDOW,
 } from "./window-check-buttons.ts";
 import { pagesFor } from "./window-check-pages.ts";
 
@@ -328,7 +329,9 @@ export const BUTTON_LINES: ButtonLine[] = RULES.map((r) => ({
   part: r.part,
   name: r.name,
   do: [
-    ...(r.first ?? []).map((s) => `press "${s.name}"`),
+    ...(r.first ?? []).map(
+      (s) => `${s.part === WINDOW ? "run" : "press"} "${s.name}"`,
+    ),
     `${r.key ? `press the key ${r.key} on` : r.text ? `type "${r.text}" in` : "press"} ${r.what}`,
   ].join(", then "),
   see: r.see,

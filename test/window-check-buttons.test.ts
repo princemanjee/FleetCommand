@@ -17,6 +17,7 @@ import {
   RULES,
   ruleFor,
   unwritten,
+  wordsOn,
 } from "../src/window-check-buttons.ts";
 import {
   notifyCalls,
@@ -624,6 +625,25 @@ describe("the written lines themselves", () => {
     expect(badRules()).toEqual([]);
   });
 
+  it("the lines of an agent that ended first open what they look for", () => {
+    const of = (name: string) => {
+      const r = RULES.find((x) => x.page === "frame" && x.name === name);
+      return r?.first?.map((s) => s.name);
+    };
+    // Its box is on the strip only while it is on show: its own page puts it there.
+    const box = "fleet-view.go-agent:sample-shop|cmd-p1.ss1.sh1.t1";
+    expect(of("mp-cs-cmd-p1.ss1.sh1.t1")).toEqual([box]);
+    expect(of("mp-cr-cmd-p1.ss1.sh1.t1")).toEqual([box, "mp-chat-collapse"]);
+    // The one that ended with its Task open is of sample-docs (dev/window-check.ts), whose agents are folded.
+    expect(of("mp-tr-p:*/agents/ended")).toEqual([
+      "mp-tr-p:local:sample-docs",
+      "mp-tr-chev-p:local:sample-docs/agents",
+    ]);
+    expect(of("lcars-ended-label")).toEqual(["mp-tr-p:local:sample-docs"]);
+    // That project's agent at work is named by its Task alone.
+    expect(of("mp-cs-P*")).toEqual(["mp-tr-p:local:sample-docs"]);
+  });
+
   it("a choice of the new template's form is pressed after another one was chosen", () => {
     // The first of each is the one a new form has: a press on it changes nothing, and passed only by a late draw.
     for (const [name, other] of [
@@ -653,5 +673,33 @@ describe("the written lines themselves", () => {
     expect(badRules([rule({ after: {} })])).toHaveLength(1);
     const skipped = rule({ after: undefined, skip: "a system window" });
     expect(badRules([skipped])).toEqual([]);
+  });
+});
+
+describe("the written words of this computer, by the system the check runs on", () => {
+  it("names it as the app does, and writes the key the bottom line shows", async () => {
+    const at = pathToFileURL(join(modDir, "lib.js")).href;
+    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+    const lib: any = await import(at);
+    expect(wordsOn("win32")).toEqual({
+      computer: lib.thisMachineShort("windows"),
+      paletteKey: "CTRL",
+    });
+    expect(wordsOn("darwin")).toEqual({
+      computer: lib.thisMachineShort("macos"),
+      paletteKey: "⌘",
+    });
+    expect(wordsOn("linux")).toEqual({
+      computer: lib.thisMachineShort("linux"),
+      paletteKey: "CTRL",
+    });
+  });
+
+  it("the Spend page and the bottom line are written with this computer's words", () => {
+    const here = wordsOn(process.platform);
+    const second = RULES.find((r) => r.name === "mp-sp-fleet-sample-pc");
+    expect(second?.after?.shows).toEqual([`${here.computer} not counted`]);
+    const palette = RULES.find((r) => r.name === "lcars-palette");
+    expect(palette?.what).toContain(`"${here.paletteKey} SHIFT P"`);
   });
 });
