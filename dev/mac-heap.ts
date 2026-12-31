@@ -17,29 +17,40 @@ export function allocatedIn(text: string): number {
   return m ? Number(m[1]) * (UNITS[m[2] ?? ""] ?? 1) : Number.NaN;
 }
 
+/** One look: the bytes, or NaN and why. */
+export async function macHeapOnce(
+  pid: number,
+): Promise<{ bytes: number; why: string }> {
+  const p = Bun.spawn(["vmmap", "--summary", String(pid)], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 20_000,
+  });
+  const [text, err] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+  ]);
+  const bytes = allocatedIn(text);
+  return {
+    bytes,
+    why: Number.isNaN(bytes)
+      ? err.split("\n")[0] || "vmmap gave no number"
+      : "",
+  };
+}
+
 /**
- * The newest look. vmmap runs beside the caller, never in its way: a proof's own program is also the store its window reads.
+ * The newest look, one every `everyMs`. vmmap runs beside the caller, never in its way: a proof's own program is also the
+ * store its window reads.
  */
-export function openMacHeap(pid: number): HeapReader {
+export function openMacHeap(pid: number, everyMs = EVERY_MS): HeapReader {
   let last = Number.NaN;
   let why = "not looked yet";
   let open = true;
   void (async () => {
     while (open) {
-      const p = Bun.spawn(["vmmap", "--summary", String(pid)], {
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 20_000,
-      });
-      const [text, err] = await Promise.all([
-        new Response(p.stdout).text(),
-        new Response(p.stderr).text(),
-      ]);
-      last = allocatedIn(text);
-      why = Number.isNaN(last)
-        ? err.split("\n")[0] || "vmmap gave no number"
-        : "";
-      await Bun.sleep(EVERY_MS);
+      ({ bytes: last, why } = await macHeapOnce(pid));
+      await Bun.sleep(everyMs);
     }
   })();
   return {

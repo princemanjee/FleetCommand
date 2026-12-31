@@ -41,7 +41,7 @@ import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { startCore } from "./dev-gate.ts";
-import { openMacHeap } from "./mac-heap.ts";
+import { macHeapOnce, openMacHeap } from "./mac-heap.ts";
 import {
   madeUpPlan,
   madeUpRecords,
@@ -163,6 +163,17 @@ if (TEXT)
       const s = `${x.detail} `;
       x.detail = s.repeat(Math.ceil(TEXT / s.length)).slice(0, TEXT);
     }
+// --waiting <n>: so many Tasks of the big plan are authorized and not started, as six of the owner's were on 30 Dec 2026:
+// while one is, the page looks at the plan again every 10 s (task P31.SS1.SH1.T37).
+const WAITING = Number(flag("waiting") ?? 0);
+if (WAITING) {
+  const tasks = plan.items.filter((x) => x.level === "task");
+  for (const x of tasks.slice(-WAITING)) {
+    x.status = "todo";
+    delete x.started;
+    x.authorized = { at: new Date().toISOString(), waits: [], since: null };
+  }
+}
 const localPlan = REMOTE ? madeUpPlan(DOCK, FAR) : plan;
 const vals = new Map<string, unknown>();
 const store = new FakeStore();
@@ -598,6 +609,10 @@ function sayTrace(): void {
 
 // --full <n>: a visit of the plan page counts from when the window holds that many live values.
 const FULL = Number(flag("full") ?? 0);
+// A reader that holds the window still can itself stall a plan's read (task P31.SS1.SH1.T37). --heap-every <ms>: so long
+// between two looks (on a Mac 3000 if not given). --heap-off: no look while a trial stands, one after it.
+const HEAP_EVERY = Number(flag("heap-every") ?? 0);
+const HEAP_OFF = process.argv.includes("--heap-off");
 // --blocks: after each trial off the plan page, macOS's own list of the window's memory blocks by size, in <out>/blocks-NN.txt.
 const BLOCKS = process.argv.includes("--blocks");
 let blocks = 0;
@@ -639,6 +654,7 @@ async function trial(name: string, seconds: number) {
   let last = Number.NaN;
   let nextWork = Date.now();
   let nextFrame = Date.now();
+  let nextHeap = 0;
   // The plan page's seconds count from when its plan is in: until then they measure a window without it.
   const asked = Date.now();
   let coming = page === "plan";
@@ -663,15 +679,32 @@ async function trial(name: string, seconds: number) {
       void run(["shot", join(appHome, "f.png")]);
       nextFrame += platform === "darwin" ? 3000 : 1000;
     }
-    heap ??= (platform === "darwin" ? openMacHeap : openHeap)(
-      win?.pid as number,
-    );
-    last = heap?.bytes() ?? Number.NaN;
-    if (!Number.isNaN(last)) {
-      if (last < least) least = last;
-      if (last > most) most = last;
+    if (!HEAP_OFF) {
+      heap ??=
+        platform === "darwin"
+          ? openMacHeap(win?.pid as number, HEAP_EVERY || undefined)
+          : openHeap(win?.pid as number);
+      if (Date.now() >= nextHeap) {
+        last = heap?.bytes() ?? Number.NaN;
+        nextHeap = Date.now() + (platform === "darwin" ? 0 : HEAP_EVERY);
+      }
+      if (!Number.isNaN(last)) {
+        if (last < least) least = last;
+        if (last > most) most = last;
+      }
     }
     await sleep(20);
+  }
+  // --heap-off: one look, after the trial; nothing read the window's memory while it stood.
+  if (HEAP_OFF && alive()) {
+    if (platform === "darwin")
+      last = (await macHeapOnce(win?.pid as number)).bytes;
+    else {
+      const h = openHeap(win?.pid as number);
+      last = h.bytes();
+      h.close();
+    }
+    if (!Number.isNaN(last)) least = most = last;
   }
   const told = Number.isFinite(least);
   note(
@@ -759,14 +792,21 @@ try {
   // --expand: every level of a breakdown stands open, as after "Expand all".
   if (process.argv.includes("--expand")) {
     const f = join(mod, "artifacts.js");
-    const a = 'open[x.id] ?? (x.level === "epic")';
-    const js = readFileSync(f, "utf8");
-    if (js.split(a).length !== 2)
-      throw new Error(`artifacts.js has not one: ${a}`);
-    writeFileSync(
-      f,
-      js.replace(a, () => "open[x.id] ?? true"),
-    );
+    let js = readFileSync(f, "utf8");
+    // Before task P31.SS1.SH1.T37 the epics began open and the page held every row; since, a level's rows are read when it
+    // is opened, so the window's copy also asks for them all.
+    const swaps: [string, string][] = js.includes("edit.closed ? () => false")
+      ? [
+          ["edit.closed ? () => false", "edit.closed ? () => true"],
+          ['all: A.tab === "map", pick }', "all: true, pick }"],
+        ]
+      : [['open[x.id] ?? (x.level === "epic")', "open[x.id] ?? true"]];
+    for (const [a, b] of swaps) {
+      if (js.split(a).length !== 2)
+        throw new Error(`artifacts.js has not one: ${a}`);
+      js = js.replace(a, () => b);
+    }
+    writeFileSync(f, js);
   }
   // --all-rows: every row is drawn, as after each "N more rows" was pressed.
   if (process.argv.includes("--all-rows")) {
