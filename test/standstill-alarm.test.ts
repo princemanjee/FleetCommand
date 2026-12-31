@@ -13,6 +13,7 @@ import {
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { createHcClient } from "../src/herdr/client.ts";
+import { addHold } from "../src/hold.ts";
 import { firstMateLabels } from "../src/hq.ts";
 import {
   appendEvent,
@@ -24,6 +25,7 @@ import { SAY_KIND } from "../src/mailbox.ts";
 import {
   type Authorization,
   authorizeItems,
+  type Plan,
   setItem,
   updatePlan,
 } from "../src/plan-store.ts";
@@ -398,6 +400,163 @@ describe("the supervisor", () => {
     });
     expect(await s.until(0, 35)).toHaveLength(1);
     expect(s.starts).toEqual([30]);
+  });
+});
+
+describe("a Task the First Mate dispatched, with no press of Start", () => {
+  const HOUR = 60 * MIN;
+  /** T1 without the go, at work since `hours` before minute 0. */
+  async function dispatched(status: "doing" | "review", hours = 1) {
+    const s = await setup();
+    await setItem(s.f.repo, "T1", { status }, { byHand: true });
+    await updatePlan(s.f.repo, {}, (p) => ({
+      plan: p && {
+        ...p,
+        items: p.items.map((i) => {
+          if (i.id !== "T1") return i;
+          const { authorized: _, ...rest } = i;
+          const at = new Date(s.T0 - hours * HOUR).toISOString();
+          return { ...rest, started: at };
+        }),
+      },
+      result: undefined,
+    }));
+    return s;
+  }
+  /** A decision under T1, held for the owner or for the level named. */
+  const hold = (s: Awaited<ReturnType<typeof setup>>, level?: "captain") =>
+    updatePlan(s.f.repo, {}, (p) => {
+      const { plan } = addHold(p as Plan, {
+        origin: "T1",
+        prompt: "Which colour?",
+        options: ["Red", "Blue"],
+        reasons: "taste",
+      });
+      return {
+        plan: {
+          ...plan,
+          items: plan.items.map((i) =>
+            i.hold === undefined
+              ? i
+              : { ...i, hold: { ...i.hold, with: level ?? "owner" } },
+          ),
+        },
+        result: plan.items.find((i) => i.id === "T1")?.status,
+      };
+    });
+
+  test("counts in doing and in review", async () => {
+    for (const status of ["doing", "review"] as const) {
+      const s = await dispatched(status);
+      const lines = await s.until(0, 31);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("T1");
+      s.f.cleanup();
+    }
+  });
+
+  test("does not count before it is dispatched", async () => {
+    const s = await dispatched("doing");
+    await setItem(s.f.repo, "T1", { status: "todo" }, { byHand: true });
+    expect(await s.until(0, 40)).toEqual([]);
+  });
+
+  test("does not count while a decision under it is held for the owner", async () => {
+    const s = await dispatched("doing");
+    expect(await hold(s)).toBe("doing");
+    expect(await s.until(0, 40)).toEqual([]);
+  });
+
+  test("counts while a level below the owner holds the decision", async () => {
+    const s = await dispatched("doing");
+    expect(await hold(s, "captain")).toBe("doing");
+    expect(await s.until(0, 31)).toHaveLength(1);
+  });
+
+  test("does not count when nothing of it moved for 24 hours before", async () => {
+    const s = await dispatched("review", 25);
+    expect(await s.until(0, 40)).toEqual([]);
+  });
+
+  test("counts when it began long ago and moved within the 24 hours, by the ledger", async () => {
+    const s = await dispatched("doing", 90);
+    await appendEvent(s.f.repo, {
+      kind: "berth.push",
+      actor: "cmd-T1",
+      data: { task: "T1" },
+    });
+    expect(await s.until(0, 31)).toHaveLength(1);
+  });
+});
+
+describe("the watcher of the machine that should tell", () => {
+  /** This machine is `me`; the First Mate is on the Mac and the plan home is the PC. */
+  async function away(me: string, ages: Record<string, number | null>) {
+    let minute = 0;
+    const s = await setup(1, {
+      beats: async () => ({
+        self: me,
+        now: minute * MIN,
+        // An age that is null is a watcher that runs.
+        machines: Object.entries(ages).map(([name, stopped]) => ({
+          name,
+          at: (stopped === null ? minute : Math.min(minute, stopped)) * MIN,
+        })),
+      }),
+    });
+    s.set({ plan_home_sector: "pc" });
+    s.terminals.push(mate({ address: "mac/t9" }));
+    return {
+      ...s,
+      run: async (from: number, to: number) => {
+        for (minute = from; minute <= to; minute++) await s.look(minute);
+        return s.said();
+      },
+    };
+  }
+
+  test("runs: the others say nothing", async () => {
+    const s = await away("pc", { mac: null, pc: null, rog: null });
+    expect(await s.run(0, 90)).toEqual([]);
+  });
+
+  test("gave no beat for the limit: the next machine says so once, with the command", async () => {
+    const s = await away("pc", { mac: 10, pc: null, rog: null });
+    expect(await s.run(0, 39)).toEqual([]);
+    const lines = await s.run(40, 120);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("on mac");
+    expect(lines[0]).toContain("fleetctl watch --terminal");
+    expect(lines[0]).toContain("T1");
+    // Another machine whose turn comes later finds it said, in the shared plan.
+    rmSync(join(s.f.fleetHome, "director"), { recursive: true });
+    s.restart();
+    expect(await s.run(121, 160)).toHaveLength(1);
+  });
+
+  test("gave no beat: a machine that is not the next one says nothing", async () => {
+    const s = await away("rog", { mac: 10, pc: null, rog: null });
+    expect(await s.run(0, 90)).toEqual([]);
+  });
+
+  test("and the next one both gave none: the third says so, and names both", async () => {
+    const s = await away("rog", { mac: 10, pc: 5, rog: null });
+    const lines = await s.run(0, 90);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("on mac");
+    expect(lines[0]).toContain("pc");
+  });
+
+  test("gave no beat, and no ordered work waits: nothing is said", async () => {
+    const s = await away("pc", { mac: 0, pc: null });
+    await s.f.finish("T1");
+    expect(await s.run(0, 90)).toEqual([]);
+  });
+
+  test("a store that does not answer says nothing of any watcher", async () => {
+    const s = await setup(1, { beats: async () => undefined });
+    s.terminals.push(mate({ address: "mac/t9" }));
+    expect(await s.until(0, 90)).toEqual([]);
   });
 });
 

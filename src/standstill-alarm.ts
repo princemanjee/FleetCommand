@@ -1,7 +1,8 @@
 // An alarm when ordered work stands still, even when the First Mate is gone (task P32.SS1.SH2.T1). The watcher runs it: it
 // needs neither the First Mate nor the Orchestrator, and no model.
 //
-//   * Ordered work is a Task with the owner's go that is not done.
+//   * Ordered work is a Task with the owner's go that is not done, and one in doing or review that was dispatched without
+//     it: not while a decision under it waits for the owner, nor when nothing of it moved for 24 hours before.
 //   * A move is something an agent, a check or a merge did: a turn, a report, a push, a step of a landing. A line the
 //     program wrote by itself is none.
 //   * A step that runs (an agent's turn, a test run, a landing) is no standstill until it passes its limit: half as long
@@ -9,6 +10,8 @@
 //   * After `standstill_minutes` (30) with no move and no such step, one line in the team chat names the Tasks and what
 //     each waits for; the First Mate is woken, or started again when it does not run. The same standstill is not said
 //     again: only a move, or a Task given the go later, brings a new line.
+//   * A watcher that is stopped says nothing. When the one that should tell gave no beat for that long, stopped by hand
+//     too, the watcher of the next machine says so once, with the command that starts it.
 //
 // What was seen and said is kept in `<fleet home>/director/standstill.json`, so a new watcher does not say it again.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -18,6 +21,7 @@ import { onlyShellIn } from "./agent-here.ts";
 import { firstMateIsRemote } from "./change-check.ts";
 import { isStandingTask } from "./director.ts";
 import { LABEL_ROLE, LABEL_TASK } from "./dispatch.ts";
+import { sameMachine } from "./dispatch-template.ts";
 import { ROLE_FIGHTER } from "./fighter.ts";
 import {
   listSpacedocks,
@@ -27,6 +31,7 @@ import {
 } from "./fleet-home.ts";
 import { cleanWords } from "./fleet-news.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { waitsForOwner } from "./hold-fields.ts";
 import {
   LAND_CATCHUP_EVENT,
   LAND_LANDED_EVENT,
@@ -36,6 +41,20 @@ import {
   type Waiting,
 } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import {
+  FLEET_BUCKET,
+  feedUser,
+  readJoin,
+  SECRET_FEED,
+  tcpUrl,
+} from "./livestore-health.ts";
+import { nameToken } from "./livestore-keys.ts";
+import {
+  connectNats,
+  kvGet,
+  type NatsConn,
+  streamSubjects,
+} from "./livestore-nats.ts";
 import { say } from "./mailbox.ts";
 import { chatRoot } from "./orchestrator.ts";
 import { heldReason, type Standing, someOf } from "./orchestrator-tell.ts";
@@ -44,9 +63,11 @@ import {
   type Plan,
   type PlanItem,
   readPlan,
+  updatePlan,
 } from "./plan-store.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
+import { readSecret } from "./secret-store.ts";
 import { SHIP_MERGE_EVENT } from "./ship-merge.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -70,6 +91,10 @@ const GAP_MS = 5 * 60_000;
 const OF_LAST_RUN = 1.5;
 /** A step whose kind has no last run may take this many standstill limits. */
 const UNKNOWN_LIMITS = 3;
+/** A Task without the owner's go that had not moved for this long before was left, not stopped. */
+const DAY_MS = 24 * 60 * 60_000;
+/** How often the other machines' beats are asked for, at most. */
+const ASK_MS = 5 * 60_000;
 /** Who writes the line: the main chat shows the Director's. */
 const SPEAKER = "director";
 
@@ -104,11 +129,17 @@ export interface StandstillRuntime {
   moved: number;
   /** The same for each Task, by its id in small letters. */
   tasks: Map<string, number>;
+  /** The projects whose ledger was read once for the moves of before this watcher. */
+  read: Set<string>;
+  /** When the beats of the other watchers were last asked for (ms). */
+  asked: number;
 }
 
 export const createStandstillRuntime = (): StandstillRuntime => ({
   moved: 0,
   tasks: new Map(),
+  read: new Set(),
+  asked: 0,
 });
 
 /** The watcher hands every ledger record over once: the ledgers are not read again for this. */
@@ -116,8 +147,104 @@ export function noteMove(rt: StandstillRuntime, r: LedgerRecord): void {
   const at = Date.parse(r.ts);
   if (!isMove(r) || !Number.isFinite(at)) return;
   rt.moved = Math.max(rt.moved, at);
-  const task = String(r.data?.task ?? "").toLowerCase();
+  noteTask(rt, r, at);
+}
+
+function noteTask(rt: StandstillRuntime, r: LedgerRecord, at: number): void {
+  // A report names its Task by who made it.
+  const task = String(
+    r.data?.task ?? String(r.actor ?? "").replace(/^cmd-/, ""),
+  ).toLowerCase();
   if (task !== "") rt.tasks.set(task, Math.max(rt.tasks.get(task) ?? 0, at));
+}
+
+/** The moves of each Task from before this watcher started, once for each project. */
+function readMoves(rt: StandstillRuntime, root: string): void {
+  if (rt.read.has(root)) return;
+  for (const r of readLedger(ledgerPath(root)).records) {
+    const at = Date.parse(r.ts);
+    if (isMove(r) && Number.isFinite(at)) noteTask(rt, r, at);
+  }
+  rt.read.add(root);
+}
+
+/** The last sign of life of each machine's watcher, all by the live store's clock (ms). */
+export interface Beats {
+  /** This machine's name in the store. */
+  self: string;
+  now: number;
+  /** The machines that have a project with ordered work. */
+  machines: { name: string; at: number }[];
+}
+
+/**
+ * The beats from the live store, where every joined machine's watcher puts its state every few seconds and a stopped one
+ * puts nothing. Undefined when this machine has not joined or the store does not answer: then nothing is known.
+ */
+export async function readBeats(
+  fleetHome: string,
+  docks: readonly string[],
+): Promise<Beats | undefined> {
+  const joined = readJoin(fleetHome);
+  if (joined === null) return undefined;
+  let c: NatsConn | undefined;
+  try {
+    c = await connectNats(tcpUrl(joined), {
+      user: feedUser(joined.machine),
+      pass: await readSecret(SECRET_FEED, {}),
+    });
+    const names = new Set([joined.machine]);
+    const prefix = "$KV.spacedocks.";
+    for (const d of docks)
+      for (const s of await streamSubjects(
+        c,
+        "KV_spacedocks",
+        `${prefix}*.${nameToken(d)}.listing`,
+      ))
+        names.add(s.slice(prefix.length).split(".")[0] as string);
+    const machines: Beats["machines"] = [];
+    for (const name of names) {
+      const v = await kvGet(c, FLEET_BUCKET, `${name}._.machine`);
+      // A name that was taken off has an empty value.
+      if (v !== null && v.value !== "")
+        machines.push({ name, at: Date.parse(v.time) });
+    }
+    const mine = machines.find((m) => m.name === joined.machine);
+    return mine === undefined
+      ? undefined
+      : { self: joined.machine, now: mine.at, machines };
+  } catch {
+    return undefined;
+  } finally {
+    c?.close();
+  }
+}
+
+/**
+ * The watchers that gave no beat for `limit`, the one that should tell (`teller`) first, when it is this machine's turn to
+ * say so: every machine before it in the order (the teller, the plan home, then by name) gave none either.
+ */
+function silentBefore(
+  b: Beats,
+  teller: string,
+  home: string | undefined,
+  limit: number,
+): Beats["machines"] {
+  const is = (m: string, name: string | undefined) =>
+    name !== undefined && (m === nameToken(name) || sameMachine(m, name));
+  const rank = (m: string) => (is(m, teller) ? 0 : is(m, home) ? 1 : 2);
+  const order = [...b.machines].sort(
+    (x, y) => rank(x.name) - rank(y.name) || x.name.localeCompare(y.name),
+  );
+  const before = order.slice(
+    0,
+    order.findIndex((m) => m.name === b.self),
+  );
+  return before[0] !== undefined &&
+    rank(before[0].name) === 0 &&
+    before.every((m) => b.now - m.at >= limit)
+    ? before
+    : [];
 }
 
 /** A step that runs now. */
@@ -140,6 +267,8 @@ interface Book {
   told?: { at: number; tasks: string[] };
   /** The last try to start the First Mate. */
   started?: number;
+  /** The last stopped watcher that was told of. */
+  down?: string;
 }
 
 const bookFile = (fleetHome: string): string =>
@@ -175,6 +304,8 @@ export interface StandstillOptions {
   startMate: () => Promise<string | undefined>;
   now?: number;
   log?: (line: string) => void;
+  /** The other machines' beats; default the live store's. */
+  beats?: (docks: readonly string[]) => Promise<Beats | undefined>;
   /** The machine's test lock file; tests use their own. */
   lock?: string | null;
   /** The programs a shell runs; tests pass a stand-in. */
@@ -288,10 +419,11 @@ function reasonOf(d: Dock, item: PlanItem, fleetHome: string): string {
   return "its agent, which does nothing";
 }
 
+const clip = (s: string, most: number): string =>
+  s.length > most ? `${s.slice(0, most - 3).trimEnd()}...` : s;
+
 /** One line of at most `max` characters that names as many Tasks as fit. */
 function alarmLine(waiting: Standing[], quietMs: number, max: number): string {
-  const clip = (s: string, most: number) =>
-    s.length > most ? `${s.slice(0, most - 3).trimEnd()}...` : s;
   // An @name in a chat line wakes that agent.
   const each = waiting.map(
     (t) =>
@@ -302,6 +434,111 @@ function alarmLine(waiting: Standing[], quietMs: number, max: number): string {
   let n = each.length;
   while (n > 1 && line(n).length > max) n--;
   return clip(line(n), max);
+}
+
+/** Whether a decision of this Task, or of a Target under it, waits for the owner. */
+function heldForOwner(plan: Plan, item: PlanItem): boolean {
+  const under = new Set([
+    item.id,
+    ...plan.items.filter((i) => i.parent === item.id).map((i) => i.id),
+  ]);
+  return plan.items.some(
+    (q) =>
+      q.hold !== undefined &&
+      q.hold.state !== "answered" &&
+      waitsForOwner(q.hold) &&
+      under.has(q.hold.origin),
+  );
+}
+
+/** Whether a Task is ordered work that waits, `quietFrom` being when the last thing moved. */
+function isOrdered(
+  rt: StandstillRuntime,
+  plan: Plan,
+  i: PlanItem,
+  quietFrom: number,
+  agents: readonly Terminal[],
+): boolean {
+  if (i.level !== "task" || i.hold !== undefined || i.status === "done")
+    return false;
+  if (isStandingTask(i, plan)) return false;
+  if (isAuthorized(i)) return true;
+  if (i.status !== "doing" && i.status !== "review") return false;
+  if (heldForOwner(plan, i)) return false;
+  const id = i.id.toLowerCase();
+  const moved = Math.max(
+    rt.tasks.get(id) ?? 0,
+    Date.parse(i.started ?? "") || 0,
+    // Another machine's report is in the shared plan only.
+    ...(i.unhandled ?? []).map((u) => Date.parse(u.at) || 0),
+    ...agents
+      .filter((t) => t.labels[LABEL_TASK]?.toLowerCase() === id)
+      .map((t) => t.status_ms ?? 0),
+  );
+  return moved >= quietFrom - DAY_MS;
+}
+
+interface Waits {
+  d: Dock;
+  item: PlanItem;
+}
+
+/** Says that the watcher that should tell of `waiting` does not run, when it is this machine's turn to. */
+async function tellOfStopped(
+  rt: StandstillRuntime,
+  o: StandstillOptions,
+  book: Book,
+  waiting: Waits[],
+  teller: string,
+  home: string | undefined,
+  limit: number,
+  now: number,
+): Promise<string | undefined> {
+  if (now - rt.asked < Math.min(limit / 6, ASK_MS)) return undefined;
+  rt.asked = now;
+  const { fleetHome } = o;
+  const docks = [...new Set(waiting.map((w) => w.d.name))];
+  const b = await (o.beats ?? ((d) => readBeats(fleetHome, d)))(docks);
+  if (b === undefined) return undefined;
+  const silent = silentBefore(b, teller, home, limit);
+  const [first, ...more] = silent;
+  if (first === undefined) return undefined;
+  // The same on every machine. The mark is in the shared plan, so the next one in turn does not say it again.
+  const id = `watcher-down-${first.name}-${first.at}`;
+  const marked = waiting.some((w) =>
+    w.d.plan.items.some((i) => i.news?.includes(id)),
+  );
+  if (book.down === id || marked) return undefined;
+  const min = Math.floor((b.now - first.at) / 60_000);
+  const others =
+    more.length === 0
+      ? ""
+      : ` None runs on ${clip(more.map((m) => m.name).join(", "), 100)} either.`;
+  const n = waiting.length;
+  const line = `The fleet watcher on ${first.name} has not run for ${min} min, and ${n} ordered Task${n === 1 ? " waits" : "s wait"}: ${someOf(
+    waiting.map((w) => w.item.id),
+    5,
+  )}.${others} To start it, run on ${first.name}: fleetctl watch --terminal`;
+  const chat = chatRoot({ fleetHome });
+  await say(chat.path, SPEAKER, "all", line, {
+    mirrorDir: spacedockMirrorDir(chat.path, { fleetHome }),
+    input: id,
+  });
+  book.down = id;
+  const w = waiting[0] as Waits;
+  await updatePlan(w.d.path, {}, (p) => ({
+    plan: p && {
+      ...p,
+      items: p.items.map((i) =>
+        i.id === w.item.id
+          ? { ...i, news: [...(i.news ?? []).slice(-6), id] }
+          : i,
+      ),
+    },
+    result: undefined,
+  })).catch((e) => o.log?.(`standstill: not marked in the plan: ${words(e)}`));
+  o.log?.(`standstill: ${line}`);
+  return line;
 }
 
 /** One look. Resolves with the line it said, when it said one. */
@@ -330,6 +567,7 @@ export async function standstillPass(
     try {
       const plan = readPlan(s.path);
       if (plan === undefined) continue;
+      readMoves(rt, s.path);
       docks.push({
         name: s.name,
         path: s.path,
@@ -357,22 +595,16 @@ export async function standstillPass(
     now,
   );
 
+  const quietFrom = Math.max(book.clock, book.moved);
   const waiting = docks
     .flatMap((d) =>
       d.plan.items
-        .filter(
-          (i) =>
-            i.level === "task" &&
-            i.hold === undefined &&
-            i.status !== "done" &&
-            isAuthorized(i) &&
-            !isStandingTask(i, d.plan),
-        )
+        .filter((i) => isOrdered(rt, d.plan, i, quietFrom, agents))
         .map((item) => ({
           d,
           item,
           key: `${d.name}#${item.id}`,
-          since: Date.parse(item.authorized?.at ?? "") || 0,
+          since: Date.parse(item.authorized?.at ?? item.started ?? "") || 0,
         })),
     )
     .sort((a, b) => a.since - b.since);
@@ -398,7 +630,24 @@ export async function standstillPass(
     (!firstMateIsRemote(mates) &&
       (home === undefined || home === thisSector({ fleetHome })));
 
-  const quietFrom = Math.max(book.clock, book.moved);
+  if (!ours && waiting.length > 0) {
+    // The First Mate's machine should tell, or the plan home.
+    const at = mates.find((t) => t.address.includes("/"))?.address;
+    const teller = at?.slice(0, at.indexOf("/")) ?? (home as string);
+    const line = await tellOfStopped(
+      rt,
+      o,
+      book,
+      waiting,
+      teller,
+      home,
+      limit,
+      now,
+    );
+    writeBook(fleetHome, book);
+    return line;
+  }
+
   const fresh = waiting.filter(
     (w) => book.told?.tasks.includes(w.key) !== true,
   );
