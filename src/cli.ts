@@ -26,6 +26,7 @@ import {
   charterWarnings,
   loadCharter,
 } from "./charter.ts";
+import { runChatFetch } from "./chat-fetch.ts";
 import { runChatCommand } from "./chat-files.ts";
 import { runClashesCommand } from "./clashes-cli.ts";
 import {
@@ -785,6 +786,12 @@ export function main(
     return runImportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "chat" && (args[1] === "fetch" || args[1] === "give"))
+    return runChatFetch(args.slice(1), {
+      out,
+      err,
+      keptVersions: fileKeptVersions(getFleetHome()),
+    });
   if (args[0] === "chat") return runChatCommand(args.slice(1), { out, err });
   // Every owner input kept three times (task P10.SS1.SH1.T234).
   if (args[0] === "owner-inputs")

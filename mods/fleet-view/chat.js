@@ -6,7 +6,7 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, run, shared, setShared, exec, layout, settings, appHome } from "herdr";
+import { theme, run, shared, setShared, exec, layout, settings, appHome, home } from "herdr";
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
   currentSlug, startAgent, loadProject, watchData, liveAgent, crewOfProject, agentsText, terminalsKnown, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
-  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, hostOs, planHolds,
+  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, openerFor, hostOs, planHolds,
 } from "./lib.js";
 import { modOf } from "./modreg.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
@@ -30,7 +30,7 @@ import * as fs from "./safefs.js";
 import { loadConversation, loadFirstMateConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { decisionsNow } from "./decisions.js";
 import { asksForYes, routeSlug } from "./onechat.js";
-import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
+import { stageFiles, stagePaste, deliverFiles, fetchFile, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, windowWidth, openChat, toggleFullChat } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
@@ -41,7 +41,8 @@ import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyAsks, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { isPlain, LETTER_PX } from "./answershape.js";
-import { answerView } from "./selectable.js";
+import { answerView, filesText } from "./selectable.js";
+import { fileOfRef, onlyShows, openArgs } from "./textrefs.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
@@ -1841,14 +1842,53 @@ export class Chat {
   }
   // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
   fileThere(path) { return fs.exists(path); }
-  // Task P31.SS1.SH1.T33: a click on a picture opens the original in the computer's own viewer; a file that is gone or on
-  // another machine is said so in a line over the list. Only a file shown to be missing gets that line (T35).
-  async openPicture(f, cx) {
-    this.picNote = null;
-    let there;
-    try { there = Boolean(await this.fileThere(f.path)); } catch { there = await systemSeesFile(f.path); }
-    if (there === false) { this.picNote = `The picture ${f.name} is gone or lies on another machine (${f.path}), so it cannot be opened here.`; cx.notify(); return; }
-    try { await openPath(picturePath(f.path)); } catch (e) { this.picNote = `The picture ${f.name} could not be opened in this computer's viewer: ${String(e?.message ?? e)}`; cx.notify(); }
+  // The machine the line came from, as `--from` takes it; null: this one, or not known (saved lines do not say).
+  lineFleet(e) {
+    const fleet = e?.src ? parseSpacedockSlug(e.src).fleet : null;
+    return isLocalFleet(fleet) ? null : fleet;
+  }
+  // A click on a picture, a file or a full path in a message (tasks P31.SS1.SH1.T33 and T36): it opens in the computer's own
+  // viewer. A file shown to be not on this machine is fetched first from the machine it lies on (`from`: the line's); the line
+  // over the list says so, and why when it cannot be. A file that may run as a program is never started: its folder is shown.
+  async openFile(f, cx, from = null) {
+    const busy = (this.openBusy ??= new Set());
+    if (busy.has(f.path)) return; // the second press of a double click
+    busy.add(f.path);
+    try { await this.openFileNow(f, cx, from); } finally { busy.delete(f.path); }
+  }
+  async openFileNow(f, cx, from) {
+    const click = (this.fileClick = (this.fileClick ?? 0) + 1);
+    const say = (words) => { if (this.fileClick === click) { this.picNote = words; cx.notify(); } };
+    const os = hostOs();
+    // Only asking for a network path would sign this computer in to the one it names.
+    if (/^[\\/]{2}/.test(f.path)) return say(`${f.name} is on a network path, which is not opened from the chat.`);
+    let path = /^~[\\/]/.test(f.path) ? `${home()}/${f.path.slice(2)}` : f.path, asked = "";
+    say(null);
+    let there = false;
+    if (/^[A-Za-z]:[\\/]/.test(path) === (os === "windows")) {
+      try { there = Boolean(await this.fileThere(path)); } catch { there = await systemSeesFile(path); }
+    }
+    if (there === false) {
+      say(from ? `Fetching ${f.name} from ${from}…` : `Fetching ${f.name} from the machine it lies on…`);
+      const got = await fetchFile(f.path, from);
+      if (got.error) return say(got.error);
+      path = got.path;
+      if (got.from && got.from !== from) asked = `${f.name} was fetched from ${got.from}.`;
+      say(asked || null);
+    }
+    const target = { action: onlyShows(path) ? "open" : "reveal", path: picturePath(path, os) };
+    if (target.action === "reveal") say([asked, `${f.name} is no picture or document, so it was not started: its folder is shown.`].filter(Boolean).join(" "));
+    try {
+      if (target.action === "open") return void (await openPath(target.path));
+      const r = await exec(openerFor(os), openArgs(target, os));
+      // Windows Explorer exits 1 even when it showed the folder.
+      if (r?.code && os !== "windows") throw new Error(String(r.stderr || `exit ${r.code}`));
+    } catch (e) { say(`${f.name} could not be opened on this computer: ${String(e?.message ?? e)}`); }
+  }
+  // A full path in a message's words, as the text names it.
+  openNamed(text, cx, from) {
+    const path = fileOfRef(text);
+    return this.openFile({ name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path }, cx, from);
   }
   // Task P31.SS1.SH1.T34: the ticket number in a line's head. A click opens the ticket and does nothing else to the line.
   ticketChip(t, id, e) {
@@ -1908,12 +1948,12 @@ export class Chat {
     }
     cx.notify();
   }
-  fileChip(t, id, f, onRemove = null) {
+  fileChip(t, id, f, onRemove = null, from = null) {
     const pic = this.thumbOf(f);
     const size = typeof f.size === "number" ? fmtSize(f.size) : f.size;
     return v_flex().id(id).flex_none().max_w(200).gap(2).p(4).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background)
       .tooltip(f.path)
-      .when(Boolean(f.image), (el) => el.cursor_pointer().on_click((_e, cx) => { this.openPicture(f, cx); }))
+      .cursor_pointer().on_click((_e, cx) => { this.openFile(f, cx, from); })
       .when(Boolean(pic), (el) => el.child(div().w(160).h(100).rounded(T.r.ctrl).overflow_hidden().bg(t.raised).child(image(pic).size_full())))
       .child(h_flex().gap(6).items_center().min_w(0)
         .child(iconEl(f.image ? "eye" : "file-text", t.dim, 12))
@@ -2096,6 +2136,7 @@ export class Chat {
     const att = splitAttachments(e.text);
     const mine = e.from === "ty";
     const plain = mine || isPlain(att.text);
+    const onFile = (path, cx) => { this.openNamed(path, cx, this.lineFleet(e)); };
     const direct = e.to && e.to !== "all";
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
@@ -2153,11 +2194,11 @@ export class Chat {
           .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })))))
         // An agent's words with lines, lists, bold, code or a table: drawn as in its terminal (task P30.SS2.SH4.T10).
         .when(Boolean(att.text) && !plain, (el) => el.child(answerView(t, `mp-c-md-${e.id ?? e.ts}`, att.text, {
-          cols: answerCols(this.w, this.fullOn), size: T.text.xs, line: T.lh.sm, root: p?.path ?? p?.dir ?? "", fleet: p?.fleet ?? "local" })))
-        .when(Boolean(att.text) && plain, (el) => el.child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(att.text)))
+          cols: answerCols(this.w, this.fullOn), size: T.text.xs, line: T.lh.sm, root: p?.path ?? p?.dir ?? "", fleet: p?.fleet ?? "local", onFile })))
+        .when(Boolean(att.text) && plain, (el) => el.child(filesText(t, `mp-c-md-${e.id ?? e.ts}`, att.text, { size: T.text.xs, line: T.lh.sm, onFile }) ?? wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(att.text)))
         // Attached files: a thumbnail for a picture this machine has, else name and size (task P4.SS1.SH1.T21).
         .when(att.files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2)
-          .children(att.files.map((f, k) => this.fileChip(t, `mp-c-f-${i}-${k}`, f)))))
+          .children(att.files.map((f, k) => this.fileChip(t, `mp-c-f-${i}-${k}`, f, null, this.lineFleet(e))))))
         // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
