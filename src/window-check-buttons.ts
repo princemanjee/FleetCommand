@@ -3992,10 +3992,11 @@ const planMenu = (
 ): ButtonRule[] => {
   const item = (key: string) => `mp-pe-${ns}-ctx-${key}`;
   const roll = (key: string) => [...task, at("view", item(key))];
-  // Up and To top are greyed on the first of its own, and a greyed line is no control: it is moved down first.
+  // Up and To top are greyed on the first of its own, and a greyed line is no control: it is moved down first. A hidden
+  // window draws only when it is looked at: with too few looks the next press goes to the old menu, still on the picture.
   const lower = [
     ...roll("move"),
-    at("view", item("move-down"), { maybe: true, wait: 3 }),
+    at("view", item("move-down"), { maybe: true, wait: 3, looks: 4 }),
     ...roll("move"),
   ];
   return [
