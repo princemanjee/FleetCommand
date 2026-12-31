@@ -44,7 +44,13 @@ const now = () => new Date(2026, 11, 31, 14, 5);
 
 async function add(
   minutes: string,
-  more: { date?: string; project?: string; what?: string } = {},
+  more: {
+    date?: string;
+    project?: string;
+    what?: string;
+    cause?: string | null;
+    change?: string;
+  } = {},
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -59,6 +65,10 @@ async function add(
       minutes,
       "--what",
       more.what ?? "The window stayed shut. He had to ask.",
+      ...(more.cause === null
+        ? []
+        : ["--cause", more.cause ?? "nobody looked."]),
+      ...(more.change === undefined ? [] : ["--change", more.change]),
       "--file",
       file,
     ],
@@ -119,6 +129,37 @@ describe("fleetctl waste add (P32.SS1.SH2.T9)", () => {
     expect((await add("19:50-19:55", { date: "2026-12-30" })).code).toBe(1);
     expect((await add("00:10-00:20", { date: "2026-12-31" })).code).toBe(1);
     expect((await add("19:50-19:55", { date: "2026-12-29" })).code).toBe(0);
+  });
+
+  it("writes the real cause, which it needs, and what changes when given", async () => {
+    expect((await add("13:10-13:20", { cause: null })).code).toBe(1);
+    expect((await add("13:10-13:20", { cause: " " })).code).toBe(1);
+    expect(read()).toBe(LOG);
+    await add("13:10-13:20");
+    expect(read()).toContain(
+      "had to ask.\n- Real cause: nobody looked.\n- Minutes counted:",
+    );
+    expect(read()).not.toContain("What changes");
+    await add("13:20-13:30", { change: "someone looks." });
+    expect(read()).toContain(
+      "- Real cause: nobody looked.\n- What changes: someone looks.\n",
+    );
+    expect(parseWaste(read()).entries.at(-1)?.cause).toBe("nobody looked.");
+  });
+
+  it("counts the span an older entry gives in its heading", async () => {
+    writeFileSync(
+      file,
+      LOG.replace(
+        MARK,
+        `### 2026-12-31, FleetCommand: it stood still from 06:41 to 11:53\n\n- Est. cost: $780.00, 5 hours 12 minutes at $150 an hour.\n\n${MARK}`,
+      ),
+    );
+    const before = read();
+    const r = await add("07:00-07:30");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("already counted");
+    expect(read()).toBe(before);
   });
 
   it("is a write, so no screen check runs it and no remote call repeats it", () => {

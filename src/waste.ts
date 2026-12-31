@@ -394,7 +394,7 @@ export function failureLogPath(
 export const WASTE_USAGE = [
   "Usage: fleetctl waste [--json] [--file <path>]",
   "       fleetctl waste show <id> [--json] [--file <path>]",
-  "       fleetctl waste add --date <YYYY-MM-DD> --project <name> --minutes <HH:MM-HH:MM> --what <text> [--file <path>]",
+  "       fleetctl waste add --date <YYYY-MM-DD> --project <name> --minutes <HH:MM-HH:MM> --what <text> --cause <text> [--change <text>] [--file <path>]",
 ].join("\n");
 
 export interface WasteCommandOptions extends FleetHomeOptions {
@@ -404,11 +404,11 @@ export interface WasteCommandOptions extends FleetHomeOptions {
   now?: () => Date;
 }
 
-const ADD_FLAGS = ["date", "project", "minutes", "what"] as const;
+const ADD_FLAGS = ["date", "project", "minutes", "what", "cause"] as const;
 
 function runWasteAdd(args: string[], o: WasteCommandOptions): number {
-  const a = parseArgs(args, ["file", ...ADD_FLAGS], []);
-  const [date, project, minutes, what] = ADD_FLAGS.map((n) =>
+  const a = parseArgs(args, ["file", "change", ...ADD_FLAGS], []);
+  const [date, project, minutes, what, cause] = ADD_FLAGS.map((n) =>
     flagString(a.flags, n),
   );
   if (
@@ -417,7 +417,8 @@ function runWasteAdd(args: string[], o: WasteCommandOptions): number {
     date === undefined ||
     project === undefined ||
     minutes === undefined ||
-    what === undefined
+    what === undefined ||
+    cause === undefined
   ) {
     o.err(a.error ?? WASTE_USAGE);
     return 1;
@@ -433,7 +434,14 @@ function runWasteAdd(args: string[], o: WasteCommandOptions): number {
   try {
     r = addToLog(
       file,
-      { date, project, minutes, what },
+      {
+        date,
+        project,
+        minutes,
+        what,
+        cause,
+        change: flagString(a.flags, "change"),
+      },
       o.now?.() ?? new Date(),
     );
   } catch (e) {

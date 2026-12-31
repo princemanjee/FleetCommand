@@ -20,6 +20,8 @@ export interface NewFailure {
   /** "HH:MM-HH:MM"; an end before the start is on the next day. */
   minutes: string;
   what: string;
+  cause: string;
+  change?: string;
 }
 
 /** Start and end, in minutes since 1970, of each clock span in the text, on the given day. */
@@ -40,16 +42,17 @@ function spans(date: string, text: string): [number, number][] {
   });
 }
 
-/** The minutes an entry counts: the spans on its "Minutes counted" and "Est. cost" lines. */
-function counted(e: WasteEntry): [number, number][] {
+/** The minutes an entry counts: the spans in its heading and on its "Minutes counted" and "Est. cost" lines. */
+function counted(e: WasteEntry, heading: string): [number, number][] {
   if (e.date === null) return [];
-  return e.body.split("\n").flatMap((line) => {
+  const body = e.body.split("\n").flatMap((line) => {
     const own = /^\s*-\s*Minutes counted:\s*(\d{4}-\d{2}-\d{2}),(.*)$/.exec(
       line,
     );
     if (own) return spans(own[1] as string, own[2] as string);
     return /Est\.\s*cost/i.test(line) ? spans(e.date as string, line) : [];
   });
+  return [...spans(e.date, heading), ...body];
 }
 
 const money = (cents: number) =>
@@ -65,8 +68,12 @@ export function addFailure(
 ): { text: string; cost: string; total: string } | { error: string } {
   const what = f.what.replace(/\s+/g, " ").trim();
   const project = f.project.trim();
-  if (what === "" || project === "")
-    return { error: "the project and what happened must not be empty" };
+  const cause = f.cause.replace(/\s+/g, " ").trim();
+  const change = f.change?.replace(/\s+/g, " ").trim();
+  if (what === "" || project === "" || cause === "")
+    return {
+      error: "the project, what happened and the cause must not be empty",
+    };
   if (/[,:\n]/.test(project))
     return { error: `the project name takes no comma or colon: ${project}` };
   const at = Date.parse(`${f.date}T00:00:00Z`);
@@ -87,14 +94,18 @@ export function addFailure(
       error: `the minutes must be the clock times they ran, as HH:MM-HH:MM: ${f.minutes}`,
     };
 
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
   for (const e of parseWaste(text).entries)
-    if (counted(e).some(([a, b]) => span[0] < b && a < span[1]))
+    if (
+      counted(e, lines[e.line - 1] ?? "").some(
+        ([a, b]) => span[0] < b && a < span[1],
+      )
+    )
       return {
         error: `those minutes are already counted by "${e.project}: ${e.title}" (${e.date}, line ${e.line})`,
       };
 
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
   const mark = lines.findIndex((l) => MARK.test(l));
   if (mark === -1)
     return { error: "the log has no APPEND NEW ENTRIES ABOVE THIS LINE mark" };
@@ -129,6 +140,8 @@ export function addFailure(
     `### ${f.date}, ${project}: ${title}`,
     "",
     `- What happened: ${what}`,
+    `- Real cause: ${cause}`,
+    ...(change ? [`- What changes: ${change}`] : []),
     `- Minutes counted: ${f.date}, ${clock(span[0])} to ${clock(span[1])}.`,
     `- Est. cost: ${money(cost)}, ${minutes} minute${minutes === 1 ? "" : "s"} at $${OWNER_RATE_PER_HOUR} an hour.`,
     "",
