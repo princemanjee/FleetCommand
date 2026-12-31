@@ -331,6 +331,28 @@ describe("the machines", () => {
     expect(r?.lines.join("\n")).toContain("pc: has no copy of this project");
   });
 
+  test("a detached checkout: a PC that was off at the done report takes the commit from origin's branches", async () => {
+    const w = await world();
+    const sha = commit(w.berth, { "test/good.test.ts": GOOD });
+    await done(
+      w.berth,
+      fleetOf(w.pc, { pc: { away: "it is away (unreachable)" } }).open,
+    );
+    const loose = join(w.mac, "..", "loose");
+    git(w.mac, "worktree", "add", "-q", "--detach", loose, sha);
+    const f = fleetOf(w.pc);
+    expect(await longCheckRefusal(loose, { open: f.open })).toBeUndefined();
+    expect(resultsOf(w.mac, sha).map((r) => [r.machine, r.state])).toEqual([
+      ["mac", "passed"],
+      ["pc", "passed"],
+    ]);
+    // A commit that is on no branch of origin still refuses.
+    commit(loose, { "test/more.test.ts": GOOD });
+    expect(await longCheckRefusal(loose, { open: f.open })).toContain(
+      "pc could not run them: the commit is not on origin",
+    );
+  });
+
   test("a new commit is run again; a long check runs what has not run yet", async () => {
     const w = await world();
     commit(w.berth, { "test/good.test.ts": GOOD });

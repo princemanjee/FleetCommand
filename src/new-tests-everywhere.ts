@@ -211,12 +211,14 @@ function there(s: Step, mark: string): void {
         .slice(0, 3);
       return { ok: false, said: fails.join("; ") || tail(r.text) };
     }
-    if (!has() && s.branch !== "") {
-      const f = run(["git", "fetch", "--quiet", "origin", s.branch], s.root);
-      if (!f.ok)
+    if (!has()) {
+      // A detached checkout, as a long check's often is, names no branch: then any of origin's may hold the commit.
+      const what = s.branch || "+refs/heads/*:refs/remotes/origin/*";
+      const f = run(["git", "fetch", "--quiet", "origin", what], s.root);
+      if (!f.ok && !has())
         return {
           ok: false,
-          said: `it could not fetch the branch: ${tail(f.text)}`,
+          said: `it could not fetch from origin: ${tail(f.text)}`,
         };
     }
     if (!has())
