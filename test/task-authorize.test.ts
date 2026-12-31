@@ -22,6 +22,7 @@ import {
   type PlanItem,
   readPlan,
   requirePlan,
+  sayWaits,
   setItem,
   validatePlan,
 } from "../src/plan-store.ts";
@@ -257,6 +258,36 @@ describe("fleetctl task authorize", () => {
       `no change: T1 is already authorized\n${UNSTARTED}`,
     );
     expect((await command(f, ["show", "T1"])).out).toContain("authorized: ");
+  });
+
+  test("show prints authorized.waits only for backlog, todo or blocked Tasks (P31.SS1.SH1.T24)", async () => {
+    const f = await off(1);
+    await authorizeItems(f.repo, "T1", true);
+    const since = new Date(Date.now() - 71 * 60_000).toISOString();
+    await sayWaits(
+      f.repo,
+      new Map([["T1", { waits: "P31.SS1.SH1.T13", since }]]),
+    );
+
+    const showAuthLine = async () =>
+      (await command(f, ["show", "T1"])).out
+        .split("\n")
+        .find((l) => l.startsWith("authorized: "));
+
+    for (const status of ["backlog", "todo", "blocked"] as const) {
+      await setItem(f.repo, "T1", { status }, { byHand: true });
+      const line = await showAuthLine();
+      expect(line).toContain("waits for P31.SS1.SH1.T13");
+      expect(line).toContain("waiting 1 h 11 min");
+    }
+
+    for (const status of ["doing", "review", "done"] as const) {
+      if (status === "done") await f.finish("T1");
+      else await setItem(f.repo, "T1", { status }, { byHand: true });
+      expect(item(f, "T1").authorized?.waits).toBe("P31.SS1.SH1.T13");
+      const line = await showAuthLine();
+      expect(line).toBe(`authorized: ${item(f, "T1").authorized?.at}`);
+    }
   });
 
   test("of a work item it says which Task it authorized", async () => {
