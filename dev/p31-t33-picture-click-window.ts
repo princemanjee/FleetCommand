@@ -1,10 +1,13 @@
-// Task P31.SS1.SH1.T33 proof (Windows): the real Herdr window, SHOWN, with this checkout's FleetView, on a throwaway fleet with a
-// private core, a Herdr home and a fleet home of its own. One chat line carries two pictures: one whose file is there, one
-// whose file is gone. All names and files are made up. The window is driven by a command file, so a reader can look at a
-// frame before each real click:
+// Task P31.SS1.SH1.T33 and T35 proof: the real Herdr window with this checkout's FleetView, on a throwaway fleet with a
+// private core, a Herdr home and a fleet home of its own. One chat line carries two pictures, both outside every folder
+// the mod was granted: one whose file is there, one whose file is gone. All names and files are made up. The window is
+// driven by a command file, so a reader can look at a frame before each step:
 //   bun dev/p31-t33-picture-click-window.ts <out folder>
-// then write one line at a time to <out>/cmd.txt:  shot <name> | quit
-// The real clicks are made by dev/p31-t33-click.ps1 (it reads the idle time first and refuses when someone is at the machine).
+// then write one line at a time to <out>/cmd.txt:  shot <name> | press <file name> | remove | quit
+// `press` presses the picture by command, as `fleetctl window check` presses a button (mods/fleet-view/press.js): the
+// page's own click handler runs. On Windows the window is SHOWN and a real click is made by dev/p31-t33-click.ps1. On a
+// Mac the window is hidden, but pressing a picture that is there brings up the real viewer (the app finds `open` by its
+// own path, so no stand-in reaches it): say so before running, and close the viewer afterwards.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -51,14 +54,14 @@ spawnSync("git", [
 ]);
 commission(proj);
 
-// A picture (a 64 x 64 red square) in the fleet home's chat-files, as staging keeps it; and the path of one that is not there.
+// A picture (a 64 x 64 red square) in a folder the mod was not granted; and the path of one that is not there.
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQ0AAAgEIPcvfRoYwwOa6Hr9JkA0JSEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISHhA/wA7Twm6g6mS4wAAAAASUVORK5CYII=",
   "base64",
 );
-const there = join(home, "chat-files", "20261230-120000-abcdef01", "shot.png");
-const gone = join(home, "chat-files", "20261230-120001-abcdef02", "lost.png");
-mkdirSync(join(home, "chat-files", "20261230-120000-abcdef01"), {
+const there = join(tree, "outside", "shot.png");
+const gone = join(tree, "outside", "lost.png");
+mkdirSync(join(tree, "outside"), {
   recursive: true,
 });
 writeFileSync(there, png);
@@ -79,7 +82,12 @@ const hc = resolveProgram("hc", {
 }) as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, home);
-const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
+const env: Record<string, string | undefined> = {
+  ...core.env,
+  HERDR_APP_HOME: appHome,
+  HERDR_APP_PATH: app,
+};
+const win = process.platform === "win32";
 const run = (a: string[]) =>
   spawnSync(app, a, {
     env,
@@ -87,6 +95,70 @@ const run = (a: string[]) =>
     timeout: 30_000,
     windowsHide: true,
   });
+interface Said {
+  tag: string;
+  ok?: boolean;
+  error?: string;
+  parts?: {
+    part: string;
+    words: string[];
+    controls?: { name: string; label?: string }[];
+  }[];
+}
+// What the window answered to the command tagged `tag`, from the file it writes in its own Herdr home.
+async function answer(file: string, tag: string): Promise<Said> {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const got = JSON.parse(
+        readFileSync(join(appHome, "mods", "fleet-view", ".gen", file), "utf8"),
+      ) as Said;
+      if (got.tag === tag) return got;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`no answer in ${file} for ${tag}`);
+}
+let asked = 0;
+async function words() {
+  // As the check does: a picture asked for first makes a hidden window run its waiting draws.
+  run(["shot", join(out, "drawn.png")]);
+  await sleep(1000);
+  const tag = `w${++asked}`;
+  run(["do", `fleet-view.words:${tag}`]);
+  return (await answer("window-words.json", tag)).parts ?? [];
+}
+async function press(picture: string) {
+  const parts = await words();
+  // The picture's own box: its words begin with the file's name (a page's row that quotes the message does not).
+  const box = (c: { label?: string }) => c.label?.startsWith(picture);
+  const part = parts.find((p) => p.controls?.some(box));
+  const name = part?.controls?.find(box)?.name;
+  if (!part || !name)
+    throw new Error(
+      `no control for ${picture} among ${JSON.stringify(parts.map((p) => [p.part, p.controls?.map((c) => c.name)]))}`,
+    );
+  const tag = `p${++asked}`;
+  const job = { tag, part: part.part, name };
+  run(["do", `fleet-view.words:press:${JSON.stringify(job)}`]);
+  const how = await answer("window-press.json", tag);
+  await sleep(3000);
+  const line = (await words())
+    .flatMap((p) => p.words)
+    .filter((w) => /^The picture /.test(w));
+  console.log(
+    `pressed ${picture} (${name} on ${part.part}) ok=${how.ok} ${how.error ?? ""}`,
+  );
+  // The files of this run that the Mac's viewer holds open: the path the system's opener was given.
+  if (!win) {
+    const held = spawnSync("lsof", ["-c", "Preview"], { encoding: "utf8" })
+      .stdout.split("\n")
+      .filter((l) => l.includes(tree))
+      .map((l) => l.slice(l.indexOf(tree)));
+    console.log(`viewer holds: ${JSON.stringify(held)}`);
+  }
+  console.log(`line: ${JSON.stringify(line)}`);
+}
+
 let pw: ProofWindow | undefined;
 try {
   const il: string[] = [];
@@ -102,7 +174,8 @@ try {
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
   writeFileSync(
     join(appHome, "shared.json"),
-    JSON.stringify({ "frame.welcomed": "finished" }),
+    // mp.windowCheck: the window takes the check's own commands, which say its words and press a control.
+    JSON.stringify({ "frame.welcomed": "finished", "mp.windowCheck": true }),
   );
   writeFileSync(
     join(appHome, "window.json"),
@@ -113,7 +186,7 @@ try {
     env,
     appHome,
     name: `fc-proof-t33-${process.pid}`,
-    show: true,
+    show: win,
   });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
@@ -134,8 +207,13 @@ try {
     await sleep(500);
     const lines = readFileSync(cmdFile, "utf8").split(/\r?\n/).filter(Boolean);
     while (done < lines.length) {
-      const [verb, arg] = (lines[done++] as string).split(" ");
+      const [verb, arg, ...rest] = (lines[done++] as string).split(" ");
       if (verb === "quit") throw new Error("quit");
+      if (verb === "remove") {
+        rmSync(there);
+        console.log("removed the picture");
+      }
+      if (verb === "press") await press(arg as string);
       if (verb === "shot") {
         run(["shot", join(out, `${arg}.png`)]);
         console.log(`frame ${arg}`);

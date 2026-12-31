@@ -49,6 +49,26 @@ import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } fro
 const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD, "Rejected. Do not do it; tell me the alternative."], ["w", "Wait", null, "Wait. I will get back to you."]];
 // The path a picture is opened by: on Windows with backslashes (the Windows file window opens a folder when given "/").
 export const picturePath = (path, os = hostOs()) => (os === "windows" ? String(path).replace(/\//g, "\\") : String(path));
+// Task P31.SS1.SH1.T35: the app's fs refuses (throws) any path outside the mod's granted folders, and a refusal says
+// nothing about the file. The system is asked then, without a shell: the path comes from a message. true: the file is
+// there; false: it is not; null: the question could not be asked.
+export async function systemSeesFile(path, os = hostOs()) {
+  let program = "test";
+  let args = ["-f", String(path)];
+  if (os === "windows") {
+    const full = picturePath(path, os);
+    const cut = full.lastIndexOf("\\");
+    const folder = full.slice(0, cut), name = full.slice(cut + 1);
+    if (/[*?]/.test(name)) return false; // no Windows file has such a name, and where.exe would take it as a pattern
+    if (cut < 0 || folder.includes(";") || folder.startsWith("$")) return null; // where.exe would read it as something else
+    program = "where.exe";
+    args = ["/Q", `${folder.endsWith(":") ? `${folder}\\` : folder}:${name}`];
+  }
+  try {
+    const { code } = await exec(program, args, { timeout: 10000 });
+    return code === 0 ? true : code === 1 ? false : null;
+  } catch { return null; }
+}
 // Focus handle of the message list (kept outside the instance: Herdr's in-place reload keeps instance fields only).
 const KCM = new WeakMap();
 const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; };
@@ -1822,12 +1842,12 @@ export class Chat {
   // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
   fileThere(path) { return fs.exists(path); }
   // Task P31.SS1.SH1.T33: a click on a picture opens the original in the computer's own viewer; a file that is gone or on
-  // another machine is said so in a line over the list.
+  // another machine is said so in a line over the list. Only a file shown to be missing gets that line (T35).
   async openPicture(f, cx) {
     this.picNote = null;
-    let there = false;
-    try { there = Boolean(await this.fileThere(f.path)); } catch {}
-    if (!there) { this.picNote = `The picture ${f.name} is gone or lies on another machine (${f.path}), so it cannot be opened here.`; cx.notify(); return; }
+    let there;
+    try { there = Boolean(await this.fileThere(f.path)); } catch { there = await systemSeesFile(f.path); }
+    if (there === false) { this.picNote = `The picture ${f.name} is gone or lies on another machine (${f.path}), so it cannot be opened here.`; cx.notify(); return; }
     try { await openPath(picturePath(f.path)); } catch (e) { this.picNote = `The picture ${f.name} could not be opened in this computer's viewer: ${String(e?.message ?? e)}`; cx.notify(); }
   }
   // Task P31.SS1.SH1.T34: the ticket number in a line's head. A click opens the ticket and does nothing else to the line.
