@@ -1874,6 +1874,17 @@ The check is `bun test test/watch.test.ts test/t44-watcher-ends.test.ts test/t44
 
 The check is `bun test --timeout 120000 test/p30-sh5-t1-unhandled.test.ts test/p30-sh5-t1-dashboard.test.ts`.
 
+### Ordered work that stands still (task P32.SS1.SH2.T1)
+
+`src/standstill-alarm.ts`, looked at by the watcher every 30 seconds (`standstillMs`), with no supervisor, no Orchestrator and no model needed. When a Task with the owner's go is not done and no agent, check or merge has moved for `standstill_minutes` (fleet setting, 30; 0 turns it off; fractions work), one line in the team chat names the Tasks and what each waits for (the Director's `authorized.waits`, the landing's reason, or the agent's last report). The supervisor gets a wake, or is started as `fleetctl hq` does it, without taking the window to the front. A start that failed is named in the line and tried again after the same time.
+
+- **A move** is a ledger record of something an agent, a check or a merge did (`isMove`), or a change of an agent's status. What the program writes by itself is none.
+- **A step that runs** (an agent's turn, a test run in the machine's test queue, a landing) is no standstill until it has taken 1.5 times its kind's last run, at least the limit itself, and 3 times the limit when no last run is known.
+- **Once.** `<fleet home>/director/standstill.json` keeps what was told. Only a move, or a Task given the go later, brings another line. After 5 minutes with no look (no watcher, or a sleeping machine) the count starts again.
+- **One machine tells:** the supervisor's own; with none in sight, the plan home.
+
+The check is `bun test test/standstill-alarm.test.ts`.
+
 ### The team chat's news (task P30.SS2.SH5.T7)
 
 `src/fleet-news.ts` posts the team chat's news from the records, called from the watcher. Each machine tells what its own ledger and landing queue hold; the plan home tells stage ends, the evening summary and waiting decisions. `news.json` in the fleet home keeps since when; a line is found again by its `input`, so it is said once. `cleanWords` takes paths, commit ids, quotes and `@` out of every title a line carries (an `@name` would wake that agent).
