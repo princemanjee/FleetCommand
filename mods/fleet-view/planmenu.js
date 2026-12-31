@@ -8,8 +8,8 @@ import { h_flex, v_flex, Popup } from "gpui-base";
 import { T } from "./tokens.js";
 import { iconEl } from "./lib.js";
 
-export const MENU_W = 250;
-export const ROLL_W = 230;
+export const MENU_W = 270;
+export const ROLL_W = 290;
 /** How long the pointer rests on a line before a roll-out opens or closes: on its way into one it crosses the lines between. */
 export const REST_MS = 150;
 const SEP_H = 1 + 2 * T.sp.xs;

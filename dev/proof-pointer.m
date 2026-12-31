@@ -4,7 +4,7 @@
 //
 //   move x y | down x y [cmd] | drag x y | up x y | rdown x y | rup x y | key <name> [shift]
 //
-// `rdown` and `rup` are the right button; a drag is `down`, some `drag`, `up`. Keys: up down left right enter escape f10 menu
+// `rdown` and `rup` are the right button; a drag is `down`, some `drag`, `up`. Keys: up down left right enter escape f10 home end
 // and the letters and digits. What was given to which view is added to the file named by HERDR_PROOF_SAID, if there is one.
 //
 // The events take the path the system's own take from the view on: hit test, handlers, click. The step before it, in which
@@ -97,7 +97,8 @@ static void key(NSWindow *w, NSString *name, BOOL shift) {
     @"enter" : @[ @36, @13 ],
     @"escape" : @[ @53, @27 ],
     @"f10" : @[ @109, @(NSF10FunctionKey) ],
-    @"menu" : @[ @110, @(NSMenuFunctionKey) ],
+    @"home" : @[ @115, @(NSHomeFunctionKey) ],
+    @"end" : @[ @119, @(NSEndFunctionKey) ],
   };
   NSArray *k = named[name];
   if (!k && name.length != 1) {

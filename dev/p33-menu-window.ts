@@ -138,7 +138,8 @@ const LABELS = {
   item: "Target",
 };
 
-async function main(): Promise<number> {
+/** One half of the steps in a window of its own: "pointer" (steps 1 to 5 and 7) or "keys" (the rest, 6 and 8). */
+async function half(part: string): Promise<number> {
   const out = resolve(process.argv[2] ?? "p33-menu-shots");
   mkdirSync(out, { recursive: true });
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-p33-")));
@@ -223,11 +224,14 @@ async function main(): Promise<number> {
   /** The window as it is once it stood still: its picture under `name`, and every line of text in it, in the window's points. */
   let shots = 0;
   const look = async (name: string): Promise<ReadLine[]> => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       win?.draw();
-      await sleep(250);
+      await sleep(150);
     }
-    const f = join(out, `${String(++shots).padStart(2, "0")}-${name}.png`);
+    const f = join(
+      out,
+      `${part}-${String(++shots).padStart(2, "0")}-${name}.png`,
+    );
     const r = run("shot", f);
     if (r.status !== 0) throw new Error(`no picture: ${r.stderr}`);
     const got = (await reader.read([f])).get(f);
@@ -260,9 +264,9 @@ async function main(): Promise<number> {
   const shows = (lines: ReadLine[], text: string | RegExp) =>
     all(lines, text).length > 0;
   const right = (p: Spot) =>
-    send(`move ${p.x} ${p.y}`, `rdown ${p.x} ${p.y}`, `rup ${p.x} ${p.y}`);
+    send(`move ${p.x} ${p.y}`, `rdown ${p.x} ${p.y}\nrup ${p.x} ${p.y}`);
   const click = (p: Spot) =>
-    send(`move ${p.x} ${p.y}`, `down ${p.x} ${p.y}`, `up ${p.x} ${p.y}`);
+    send(`move ${p.x} ${p.y}`, `down ${p.x} ${p.y}\nup ${p.x} ${p.y}`);
   /** The pointer comes to a line and rests on it, as a hand does. */
   const rest = async (p: Spot, ms = 500) => {
     await send(`move ${p.x - 4} ${p.y}`, `move ${p.x} ${p.y}`);
@@ -321,8 +325,8 @@ async function main(): Promise<number> {
         app,
         env,
         appHome,
-        name: `fc-proof-p33-${process.pid}`,
-        log: join(out, "window.log"),
+        name: `fc-proof-p33-${part}-${process.pid}`,
+        log: join(out, `window-${part}.log`),
       },
       root,
     );
@@ -340,229 +344,248 @@ async function main(): Promise<number> {
       if (!shows(now, TITLES.P1 as string)) shots--;
     }
 
-    // The tree is opened down to the Tasks: a click on a closed row opens it.
-    for (const id of ["P1", "P1.SS1", SHIP]) {
-      if (shows(now, TITLES[`${SHIP}.T1`] as string)) break;
-      await click(spot(now, TITLES[id] as string));
+    // The first Planet is open already; the two levels under it are opened by the arrows before them. (A click on the row
+    // itself opens its panel, which covers the rows in a window this wide.)
+    for (const [i, id] of ["P1.SS1", SHIP].entries()) {
+      await click({ x: 328 + 16 * i, y: spot(now, TITLES[id] as string).y });
       now = await look("opened");
       shots--;
     }
-    // The panel that opened with them is closed again, so the rows have the page.
-    await send("key escape");
     now = await look("tree-open");
-    const row = (id: string, by?: Spot) => spot(now, TITLES[id] as string, by);
+    // Where each row stands, noted while no menu covers one: a menu moves nothing.
+    let places: Record<string, Spot> = {};
+    const note = (ids = Object.keys(TITLES)) => {
+      places = Object.fromEntries(
+        ids.map((id) => [id, spot(now, TITLES[id] as string)]),
+      );
+    };
+    const row = (id: string) => places[id] as Spot;
+    note();
 
-    // 1. The right button on a ticket.
-    const draw1 = row(`${SHIP}.T1`);
-    await right(draw1);
-    now = await look("1-menu");
-    const names = [
-      "Open",
-      "Start work",
-      "Take back",
-      MENU,
-      "Change status",
-      "Move",
-      "Edit",
-    ];
-    const missing = names.filter((x) => !shows(now, x));
-    say(
-      !missing.length,
-      "1. a ticket's menu has its lines",
-      missing.join(", "),
-    );
-    const open = spot(now, /^.{0,3}Open$/, draw1);
-    say(
-      Math.abs(open.x - draw1.x) < 80 &&
-        open.y > draw1.y &&
-        open.y < draw1.y + 40,
-      "1. it stands at the pointer",
-      `pointer ${draw1.x},${draw1.y}; Open ${open.x},${open.y}`,
-    );
-    await written("project-plan", "the Plan tab with its menu open");
-
-    // 2. The roll-out of priorities.
-    const prio = spot(now, MENU, draw1);
-    await rest(prio);
-    now = await look("2-priorities");
-    say(
-      ["Urgent", "High", "Low", "Same as"].every((x) => shows(now, x)),
-      "2. the priorities open beside it",
-    );
-    const high = spot(now, /^.{0,3}High$/, { x: prio.x + 200, y: prio.y });
-    say(high.x > prio.x + 90, "2. they stand on the right of the menu");
-    await written("project-plan", "the menu with its roll-out open");
-
-    // 3. High.
-    await rest(high, 200);
-    await click(high);
-    now = await look("3-high");
-    say(!shows(now, MENU), "3. the menu closed");
-    say(inPlan(`${SHIP}.T1`).priority === "high", "3. the plan has High");
-    const near = (id: string, text: string) =>
-      all(now, text).some((l) => Math.abs(l.y + l.h / 2 - row(id).y) < 14);
-    say(near(`${SHIP}.T1`, "High"), "3. the row's chip says High");
-    say(near(`${SHIP}.T1`, "Saved"), "3. the row says Saved");
-
-    // 4. A ticket that is done.
-    await right(row(`${SHIP}.T2`));
-    now = await look("4-done");
-    const start = spot(now, "Start work", row(`${SHIP}.T2`));
-    await rest(start, 1500);
-    now = await look("4-done-why");
-    say(shows(now, "It is done"), "4. pointing at Start work says why not");
-    await click(start);
-    now = await look("4-done-pressed");
-    say(
-      shows(now, MENU) && inPlan(`${SHIP}.T2`).authorized === undefined,
-      "4. a press on the greyed line does nothing",
-    );
-
-    // 7. Esc, and a press beside the menu.
-    await send("key escape");
-    now = await look("7-escape");
-    say(!shows(now, MENU), "7. Esc closes it");
-    const before = JSON.stringify(Object.keys(TITLES).map(inPlan));
-    await right(row("P2"));
-    now = await look("7-planet-with-nothing");
-    say(shows(now, MENU), "7. it opens again");
-    await click(row(`${SHIP}.T4`));
-    now = await look("7-beside");
-    say(!shows(now, MENU), "7. a click beside it closes it");
-    say(
-      !shows(now, "Details") &&
-        JSON.stringify(Object.keys(TITLES).map(inPlan)) === before,
-      "7. and changes nothing: no row was opened, the plan is as it was",
-    );
-
-    // 5. A Planet.
-    await right(row("P1"));
-    now = await look("5-planet");
-    say(shows(now, "Start work on 3 Tasks"), "5. a Planet starts its 3 Tasks");
-    say(!shows(now, "Change status"), "5. it has no Change status");
-    // Over to another item with the right button: the first menu goes, the other comes.
-    await right(row("P3"));
-    now = await look("5-another");
-    say(
-      all(now, MENU).length === 1 && !shows(now, "Start work on"),
-      "5. the right button on another row moves the menu there",
-    );
-    await send("key escape");
-
-    // The owner's word, given and taken back.
-    now = await look("start-0");
-    shots--;
-    await right(row(`${SHIP}.T3`));
-    now = await look("start-1");
-    shots--;
-    await click(spot(now, "Start work", row(`${SHIP}.T3`)));
-    now = await look("started");
-    say(
-      Boolean((inPlan(`${SHIP}.T3`).authorized as { at?: string })?.at),
-      "Start work writes the owner's word",
-    );
-    await right(row(`${SHIP}.T3`));
-    now = await look("authorized");
-    say(shows(now, "Authorized"), "the line then says Authorized, and when");
-    await click(spot(now, "Take back", row(`${SHIP}.T3`)));
-    now = await look("taken-back");
-    say(
-      (inPlan(`${SHIP}.T3`).authorized as { off?: boolean })?.off === true,
-      "Take back takes it back",
-    );
-
-    // Move and status, by the pointer.
-    for (const [line, pick, holds] of [
-      ["Change status", "To Do", () => inPlan(`${SHIP}.T4`).status === "todo"],
-      [
+    if (part === "pointer") {
+      // 1. The right button on a ticket.
+      const draw1 = row(`${SHIP}.T1`);
+      await right(draw1);
+      now = await look("1-menu");
+      const names = [
+        "Open",
+        "Start work",
+        "Take back",
+        MENU,
+        "Change status",
         "Move",
-        "To top",
-        () =>
-          Number(inPlan(`${SHIP}.T4`).order) <
-          Number(inPlan(`${SHIP}.T1`).order ?? Number.POSITIVE_INFINITY),
-      ],
-    ] as [string, string, () => boolean][]) {
-      const at = row(`${SHIP}.T4`);
-      await right(at);
-      now = await look("roll");
+        "Edit",
+      ];
+      const missing = names.filter((x) => !shows(now, x));
+      say(
+        !missing.length,
+        "1. a ticket's menu has its lines",
+        missing.join(", "),
+      );
+      const open = spot(now, /^.{0,3}Open$/, draw1);
+      say(
+        Math.abs(open.x - draw1.x) < 80 &&
+          open.y > draw1.y &&
+          open.y < draw1.y + 40,
+        "1. it stands at the pointer",
+        `pointer ${draw1.x},${draw1.y}; Open ${open.x},${open.y}`,
+      );
+      await written("project-plan", "the Plan tab with its menu open");
+
+      // 2. The roll-out of priorities.
+      const prio = spot(now, MENU, draw1);
+      await rest(prio);
+      now = await look("2-priorities");
+      say(
+        ["Urgent", "High", "Low", "Same as"].every((x) => shows(now, x)),
+        "2. the priorities open beside it",
+      );
+      const high = spot(now, /^.{0,3}High$/, { x: prio.x + 200, y: prio.y });
+      say(high.x > prio.x + 90, "2. they stand on the right of the menu");
+      await written("project-plan", "the menu with its roll-out open");
+
+      // 3. High.
+      await rest(high, 200);
+      await click(high);
+      now = await look("3-high");
+      say(!shows(now, MENU), "3. the menu closed");
+      say(inPlan(`${SHIP}.T1`).priority === "high", "3. the plan has High");
+      const near = (id: string, text: string) =>
+        all(now, text).some((l) => Math.abs(l.y + l.h / 2 - row(id).y) < 14);
+      say(near(`${SHIP}.T1`, "High"), "3. the row's chip says High");
+      say(near(`${SHIP}.T1`, "Saved"), "3. the row says Saved");
+
+      // 4. A ticket that is done.
+      await right(row(`${SHIP}.T2`));
+      now = await look("4-done");
+      const start = spot(now, "Start work", row(`${SHIP}.T2`));
+      await rest(start, 1500);
+      now = await look("4-done-why");
+      say(shows(now, "It is done"), "4. pointing at Start work says why not");
+      await click(start);
+      now = await look("4-done-pressed");
+      say(
+        shows(now, MENU) && inPlan(`${SHIP}.T2`).authorized === undefined,
+        "4. a press on the greyed line does nothing",
+      );
+
+      // 7. Esc, and a press beside the menu.
+      await send("key escape");
+      now = await look("7-escape");
+      say(!shows(now, MENU), "7. Esc closes it");
+      const before = JSON.stringify(Object.keys(TITLES).map(inPlan));
+      await right(row("P2"));
+      now = await look("7-planet-with-nothing");
+      say(shows(now, MENU), "7. it opens again");
+      await click(row(`${SHIP}.T4`));
+      now = await look("7-beside");
+      say(!shows(now, MENU), "7. a click beside it closes it");
+      say(
+        !shows(now, "Details") &&
+          JSON.stringify(Object.keys(TITLES).map(inPlan)) === before,
+        "7. and changes nothing: no row was opened, the plan is as it was",
+      );
+
+      // 5. A Planet.
+      await right(row("P1"));
+      now = await look("5-planet");
+      say(
+        shows(now, "Start work on 3 Tasks"),
+        "5. a Planet starts its 3 Tasks",
+      );
+      say(!shows(now, "Change status"), "5. it has no Change status");
+      // Over to another item with the right button: the first menu goes, the other comes.
+      await right(row("P3"));
+      now = await look("5-another");
+      say(
+        all(now, MENU).length === 1 && !shows(now, "Start work on"),
+        "5. the right button on another row moves the menu there",
+      );
+      await send("key escape");
+
+      // The owner's word, given and taken back.
+      await right(row(`${SHIP}.T3`));
+      now = await look("start-1");
       shots--;
-      const l = spot(now, new RegExp(`^.{0,3}${line}`), at);
-      await rest(l);
-      now = await look(`rolled-${line.replace(" ", "-").toLowerCase()}`);
-      const p = spot(now, new RegExp(`^.{0,3}${pick}$`), {
-        x: l.x + 200,
-        y: l.y,
-      });
-      await rest(p, 200);
-      await click(p);
-      now = await look(`picked-${pick.replace(" ", "-").toLowerCase()}`);
-      say(holds(), `${line}, ${pick}: the plan has it`);
-    }
+      await click(spot(now, "Start work", row(`${SHIP}.T3`)));
+      now = await look("started");
+      say(
+        Boolean((inPlan(`${SHIP}.T3`).authorized as { at?: string })?.at),
+        "Start work writes the owner's word",
+      );
+      await right(row(`${SHIP}.T3`));
+      now = await look("authorized");
+      say(shows(now, "Authorized"), "the line then says Authorized, and when");
+      await click(spot(now, "Take back", row(`${SHIP}.T3`)));
+      now = await look("taken-back");
+      say(
+        (inPlan(`${SHIP}.T3`).authorized as { off?: boolean })?.off === true,
+        "Take back takes it back",
+      );
+    } else {
+      // A press beside a menu, on the row that is moved next: nothing of it may be left when that row has gone elsewhere.
+      await right(row("P2"));
+      await click(row(`${SHIP}.T4`));
+      // Move and status, by the pointer.
+      for (const [line, pick, holds] of [
+        [
+          "Change status",
+          "To Do",
+          () => inPlan(`${SHIP}.T4`).status === "todo",
+        ],
+        [
+          "Move",
+          "To top",
+          () =>
+            Number(inPlan(`${SHIP}.T4`).order) <
+            Number(inPlan(`${SHIP}.T1`).order ?? Number.POSITIVE_INFINITY),
+        ],
+      ] as [string, string, () => boolean][]) {
+        const at = row(`${SHIP}.T4`);
+        await right(at);
+        now = await look("roll");
+        shots--;
+        const l = spot(now, new RegExp(`^.{0,3}${line}`), at);
+        await rest(l);
+        now = await look(`rolled-${line.replace(" ", "-").toLowerCase()}`);
+        const p = spot(now, new RegExp(`^.{0,3}${pick}$`), {
+          x: l.x + 200,
+          y: l.y,
+        });
+        await rest(p, 200);
+        await click(p);
+        now = await look(`picked-${pick.replace(" ", "-").toLowerCase()}`);
+        say(holds(), `${line}, ${pick}: the plan has it`);
+        note();
+      }
 
-    // 8. The keyboard: a press puts it on a row, then the menu and a priority without the pointer.
-    await click(row(`${SHIP}.T3`));
-    await send("key escape", "move 5 5", "key f10 shift");
-    now = await look("8-shift-f10");
-    say(shows(now, MENU), "8. Shift+F10 opens it on the keyboard's row");
-    await send("key down", "key down", "key down", "key right");
-    now = await look("8-right");
-    say(shows(now, "Same as"), "8. Right opens the priorities");
-    await send("key enter");
-    now = await look("8-enter");
-    say(
-      inPlan(`${SHIP}.T3`).priority === "urgent" && !shows(now, MENU),
-      "8. Enter picks the first, Urgent",
-    );
-    await send("key menu");
-    now = await look("8-menu-key");
-    say(shows(now, MENU), "8. the Menu key opens it too");
-    await send("key end", "key enter");
-    now = await look("8-edit");
-    say(shows(now, "Save") && shows(now, "Cancel"), "8. Edit… opens the form");
-    run("do", "fleet-view.go:project:Harbour@overview");
-    await sleep(1500);
-    run("do", "fleet-view.go:project:Harbour@plan");
-    await sleep(2500);
+      // 8. The keyboard: a press puts it on a row, then the menu and a priority without the pointer. The rows have just moved:
+      // the press must reach the ticket that stands there now.
+      await click(row(`${SHIP}.T3`));
+      now = await look("8-pressed");
+      say(
+        shows(now, TITLES[`${SHIP}.T3`] as string) && shows(now, "Details"),
+        "8. after a move a press opens the ticket that stands there",
+      );
+      await send("key escape", "move 5 5", "key f10 shift");
+      now = await look("8-shift-f10");
+      say(shows(now, MENU), "8. Shift+F10 opens it on the keyboard's row");
+      await send("key down", "key down", "key down", "key right");
+      now = await look("8-right");
+      say(shows(now, "Same as"), "8. Right opens the priorities");
+      await send("key enter");
+      now = await look("8-enter");
+      say(
+        inPlan(`${SHIP}.T3`).priority === "urgent" && !shows(now, MENU),
+        "8. Enter picks the first, Urgent",
+      );
+      // A Mac has no Menu key, and macOS gives Herdr none: test/plan-menu.test.ts holds that one.
+      await send("key f10 shift");
+      await send("key end", "key enter");
+      now = await look("8-edit");
+      say(
+        shows(now, "Save") && shows(now, "Cancel"),
+        "8. Edit… opens the form",
+      );
+      // Esc drops the edit, and once more closes the panel over the plan.
+      await send("key escape", "key escape");
 
-    // 6. A card of the board, and a row under Artifacts.
-    for (let i = 0; i < 2; i++) {
-      run("do", "fleet-view.page:bottom");
-      await sleep(1200);
+      // 6. A card of the board, and a row under Artifacts.
       now = await look("6-board");
-      if (i === 0) shots--;
-    }
-    // The lowest of the title's places is the card: the tree stands over the board.
-    const card = all(now, TITLES[`${SHIP}.T4`] as string)
-      .map((l) => ({ x: Math.round(l.x + l.w / 2), y: Math.round(l.y + 6) }))
-      .sort((a, b) => b.y - a.y)[0];
-    if (!card) throw new Error("no card on the screen");
-    await right(card);
-    now = await look("6-card");
-    say(shows(now, "Change status"), "6. a card opens the same menu");
-    await written("project-plan", "the board with its menu open");
-    await rest(spot(now, MENU, card));
-    now = await look("6-card-priorities");
-    say(shows(now, "Same as"), "6. and its priorities");
-    await send("key escape");
+      // The lowest of the title's places is the card: the tree stands over the board.
+      const card = all(now, TITLES[`${SHIP}.T4`] as string)
+        .map((l) => ({ x: Math.round(l.x + l.w / 2), y: Math.round(l.y + 6) }))
+        .sort((a, b) => b.y - a.y)[0];
+      if (!card) throw new Error("no card on the screen");
+      await right(card);
+      now = await look("6-card");
+      say(shows(now, "Change status"), "6. a card opens the same menu");
+      await written("project-plan", "the board with its menu open");
+      await rest(spot(now, MENU, card));
+      now = await look("6-card-priorities");
+      say(shows(now, "Same as"), "6. and its priorities");
+      await send("key escape");
 
-    run("do", `fleet-view.plan-open:${SHIP}`);
-    for (let i = 0; i < 8; i++) {
-      await sleep(1500);
-      now = await look("6-artifacts");
-      if (shows(now, TITLES[`${SHIP}.T1`] as string)) break;
-      shots--;
+      run("do", `fleet-view.plan-open:${SHIP}`);
+      for (let i = 0; i < 8; i++) {
+        await sleep(1500);
+        now = await look("6-artifacts");
+        if (shows(now, TITLES[`${SHIP}.T1`] as string)) break;
+        shots--;
+      }
+      note([`${SHIP}.T1`]);
+      await right(row(`${SHIP}.T1`));
+      now = await look("6-artifacts-menu");
+      say(shows(now, "Change status"), "6. a row under Artifacts opens it");
+      await written("plan-tree", "Artifacts with its menu open");
+      await rest(spot(now, MENU, row(`${SHIP}.T1`)));
+      now = await look("6-artifacts-priorities");
+      say(shows(now, "Same as"), "6. and its priorities");
+      await send("key escape");
     }
-    await right(row(`${SHIP}.T1`));
-    now = await look("6-artifacts-menu");
-    say(shows(now, "Change status"), "6. a row under Artifacts opens it");
-    await written("plan-tree", "Artifacts with its menu open");
-    await rest(spot(now, MENU, row(`${SHIP}.T1`)));
-    now = await look("6-artifacts-priorities");
-    say(shows(now, "Same as"), "6. and its priorities");
-    await send("key escape");
 
-    const log = existsSync(join(out, "window.log"))
-      ? readFileSync(join(out, "window.log"), "utf8")
+    const log = existsSync(join(out, `window-${part}.log`))
+      ? readFileSync(join(out, `window-${part}.log`), "utf8")
       : "";
     const cut = log
       .split("\n")
@@ -582,13 +605,37 @@ async function main(): Promise<number> {
   } finally {
     const sent = join(root, "events-sent.txt");
     if (existsSync(sent))
-      writeFileSync(join(out, "events-sent.txt"), readFileSync(sent));
+      writeFileSync(join(out, `events-sent-${part}.txt`), readFileSync(sent));
     win?.close();
     core.stop();
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
-  console.log(failed ? `${failed} FAILED` : "no failure");
-  return failed ? 1 : 0;
+  return failed;
+}
+
+/** Both halves at once, each in a process, with a window and a fleet of its own. */
+async function main(): Promise<number> {
+  const at = process.argv.indexOf("--half");
+  if (at > 0) return (await half(process.argv[at + 1] as string)) ? 1 : 0;
+  const parts = ["pointer", "keys"].map((part) =>
+    Bun.spawn(
+      [
+        process.execPath,
+        import.meta.path,
+        process.argv[2] ?? "p33-menu-shots",
+        "--half",
+        part,
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    ),
+  );
+  let bad = 0;
+  for (const p of parts) {
+    process.stdout.write(await new Response(p.stdout).text());
+    if ((await p.exited) !== 0) bad++;
+  }
+  console.log(bad ? "FAILED" : "no failure");
+  return bad ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(await main());
