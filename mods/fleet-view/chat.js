@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
-  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath,
+  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, hostOs,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -46,14 +46,8 @@ import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } fro
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
 const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD, "Rejected. Do not do it; tell me the alternative."], ["w", "Wait", null, "Wait. I will get back to you."]];
-// The picture's path relative to the app's folder when the engine can draw that original (Herdr draws a picture only from
-// its own folder), else null. `home` is the app's folder.
-const DRAWN_RX = /\.(png|jpe?g|gif|webp|bmp)$/i;
-export function picUnderApp(path, home) {
-  const a = String(path ?? "").replace(/\\/g, "/"), h = String(home ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-  if (!h || !DRAWN_RX.test(a) || a.slice(0, h.length + 1).toLowerCase() !== `${h}/`.toLowerCase()) return null;
-  return a.slice(h.length + 1);
-}
+// The path a picture is opened by: on Windows with backslashes (explorer.exe opens a folder when given "/").
+export const picturePath = (path, os = hostOs()) => (os === "windows" ? String(path).replace(/\//g, "\\") : String(path));
 // Focus handle of the message list (kept outside the instance: Herdr's in-place reload keeps instance fields only).
 const KCM = new WeakMap();
 const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; };
@@ -1826,29 +1820,14 @@ export class Chat {
   }
   // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
   fileThere(path) { return fs.exists(path); }
-  // Task P31.SS1.SH1.T33: a click on a picture opens it whole: in the window when the engine can draw the original, else in
-  // the computer's own viewer; a file that is gone or on another machine is said so in a line over the list.
+  // Task P31.SS1.SH1.T33: a click on a picture opens the original in the computer's own viewer; a file that is gone or on
+  // another machine is said so in a line over the list.
   async openPicture(f, cx) {
     this.picNote = null;
     let there = false;
     try { there = Boolean(await this.fileThere(f.path)); } catch {}
     if (!there) { this.picNote = `The picture ${f.name} is gone or lies on another machine (${f.path}), so it cannot be opened here.`; cx.notify(); return; }
-    let home = null;
-    try { home = appHome(); } catch {}
-    const rel = picUnderApp(f.path, home);
-    if (rel) {
-      this.big = { rel, name: f.name };
-      try { KC(this).bigFh = cx.focus_handle(); KC(this).bigFh.focus(); } catch {}
-      cx.notify();
-      return;
-    }
-    try { await openPath(f.path); } catch (e) { this.picNote = `The picture ${f.name} could not be opened in this computer's viewer: ${String(e?.message ?? e)}`; cx.notify(); }
-  }
-  closePicture(cx) { this.big = null; this.picNote = null; try { this.input?.focus(); } catch {} cx.notify(); }
-  picKey(e, cx) {
-    if (e.key !== "escape") return;
-    this.closePicture(cx);
-    cx.stop_propagation();
+    try { await openPath(picturePath(f.path)); } catch (e) { this.picNote = `The picture ${f.name} could not be opened in this computer's viewer: ${String(e?.message ?? e)}`; cx.notify(); }
   }
   fileChip(t, id, f, onRemove = null) {
     const pic = this.thumbOf(f);
@@ -1861,7 +1840,7 @@ export class Chat {
         .child(iconEl(f.image ? "eye" : "file-text", t.dim, 12))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(f.name))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(size))
-        .when(Boolean(onRemove), (el) => el.child(iconButton(t, `${id}-x`, "x", onRemove, `Remove ${f.name}`, { size: 18 }))));
+        .when(Boolean(onRemove), (el) => el.child(iconButton(t, `${id}-x`, "x", (e, cx) => { cx.stop_propagation(); onRemove(e, cx); }, `Remove ${f.name}`, { size: 18 }))));
   }
 
   // `scripted` (the palette's chat-say command): that text is sent as the composer sends it, and the owner's draft
@@ -2489,16 +2468,7 @@ export class Chat {
       .on_drop((ev, cx) => this.attachPaths(cx, ev?.paths))
       .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
       .when(strip, (el) => el.child(this.agentStrip(t)))
-      .when(this.firstMateHome() && this.hasOrchestrator(), (el) => el.child(this.mateStrip(t)))
-      .when(Boolean(this.big), (el) => el.child(this.bigPicture(t)));
-  }
-  // The whole picture over the chat; a click or Escape closes it.
-  bigPicture(t) {
-    return v_flex().id("mp-chat-big").absolute().top(0).left(0).size_full().p(16).gap(8).bg("#000000ee").items_center().cursor_pointer()
-      .when(Boolean(KC(this).bigFh), (el) => el.track_focus(KC(this).bigFh)).key_context("HvChatPic").on_key_down((e, cx) => this.picKey(e, cx))
-      .on_click((_e, cx) => this.closePicture(cx))
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${this.big.name} · click or press Escape to close`))
-      .child(div().flex_1().min_h(0).w_full().child(image(this.big.rel).size_full()));
+      .when(this.firstMateHome() && this.hasOrchestrator(), (el) => el.child(this.mateStrip(t)));
   }
   // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
   pager(t) {

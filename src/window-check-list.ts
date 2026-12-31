@@ -1043,8 +1043,8 @@ export const OPEN_ITEMS: OpenItem[] = [
   ),
   open(
     "a click on a picture in a chat line (P31.SS1.SH1.T33)",
-    "In the chat column and in the full-width chat, click anywhere on the box of a picture in a chat line with a real mouse click; then press Escape; then click a picture whose file was removed.",
-    "The whole picture opens, large, over the chat (or in the computer's own picture viewer); a click or Escape closes it and the chat is as before; the picture whose file is gone gets a line saying it is gone or lies on another machine. The hand pointer shows on it.",
+    "In the chat column and in the full-width chat, click anywhere on the box of a picture in a chat line with a real mouse click; then close the viewer; then click a picture whose file was removed.",
+    "The original opens in the computer's own picture viewer, and closing the viewer leaves the chat as before; the picture whose file is gone gets a line saying it is gone or lies on another machine. The hand pointer shows on it.",
     "P31.SS1.SH1.T33",
     {
       notYet:

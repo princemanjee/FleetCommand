@@ -20,7 +20,7 @@ const load = (f: string): Promise<Any> =>
     pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", f))
       .href
   );
-const { Chat, picUnderApp } = await load("chat.js");
+const { Chat, picturePath } = await load("chat.js");
 const putBack = keepModState();
 afterAll(() => putBack());
 
@@ -43,7 +43,7 @@ const pic = (path: string) => ({
 });
 function panel(there: boolean) {
   const c: Any = Object.create(Chat.prototype);
-  Object.assign(c, { thumbs: new Map(), big: null, picNote: null });
+  Object.assign(c, { thumbs: new Map(), picNote: null });
   c.fileThere = async () => there;
   const cx: Any = { notify() {}, focus_handle: () => ({ focus() {} }) };
   return { c, cx };
@@ -66,15 +66,22 @@ describe("a picture's box in the chat", () => {
     expect(ops).toContain("cursor_pointer");
   });
 
-  it("leaves the remove cross of a staged file its own press", () => {
+  it("a press on a staged picture's x only removes it: the click is stopped there", () => {
     const { c } = panel(true);
     const gone: string[] = [];
     const el = chip(c, pic("/x/shot.png"), () => gone.push("x"));
-    const cross = walk(el).filter((e) =>
-      opsOf(e as Any).includes("tooltip") &&
-      JSON.stringify((e as Any).__ops).includes("Remove shot.png"),
-    );
-    expect(cross.length).toBeGreaterThan(0);
+    const cross = walk(el).find((e) =>
+      (e as Any).__ops.some(
+        ([n, a]: [string, Any[]]) => n === "tooltip" && a[0] === "Remove shot.png",
+      ),
+    ) as Any;
+    expect(cross).toBeDefined();
+    const press = cross.__ops.find(([n]: [string]) => n === "on_click")[1][0];
+    const stopped: string[] = [];
+    press({}, { stop_propagation: () => stopped.push("stop"), notify() {} });
+    expect(gone).toEqual(["x"]);
+    expect(stopped).toEqual(["stop"]);
+    expect(ran).toEqual([]);
   });
 
   it("a file kind that is no picture is not made clickable", () => {
@@ -85,35 +92,35 @@ describe("a picture's box in the chat", () => {
 });
 
 describe("pressing a picture", () => {
-  it("opens it inside the window when the engine can draw the original, and Escape closes it", async () => {
-    const { c, cx } = panel(true);
-    await c.openPicture(pic("/Users/made-up/app/chat-files/a/shot.png"), cx);
-    expect(c.big).toMatchObject({ rel: "chat-files/a/shot.png" });
-    expect(ran).toEqual([]);
-    c.picKey({ key: "escape", modifiers: {} }, { stop_propagation() {}, notify() {} });
-    expect(c.big).toBeNull();
+  it("every picture opens in the computer's own viewer, one in the app's folder too", async () => {
+    for (const path of [
+      "/elsewhere/shot.png",
+      "/Users/made-up/app/chat-files/a/shot.png",
+    ]) {
+      ran = [];
+      const { c, cx } = panel(true);
+      await c.openPicture(pic(path), cx);
+      expect(c.big).toBeUndefined();
+      expect(ran.length).toBe(1);
+      expect(ran[0]?.at(-1)).toBe(picturePath(path));
+    }
   });
 
-  it("opens it in the computer's own viewer when the window cannot draw the original", async () => {
-    const { c, cx } = panel(true);
-    await c.openPicture(pic("/elsewhere/shot.png"), cx);
-    expect(c.big).toBeNull();
-    expect(ran.length).toBe(1);
-    expect(ran[0]?.at(-1)).toBe("/elsewhere/shot.png");
+  it("on Windows the viewer gets the path with backslashes, elsewhere as it is", () => {
+    expect(picturePath("C:/Users/x/chat-files/a/shot.png", "windows")).toBe(
+      "C:\\Users\\x\\chat-files\\a\\shot.png",
+    );
+    expect(picturePath("/Users/x/a/shot.png", "macos")).toBe(
+      "/Users/x/a/shot.png",
+    );
   });
 
   it("says in plain words that the file is gone or on another machine, and opens nothing", async () => {
     const { c, cx } = panel(false);
     await c.openPicture(pic("/elsewhere/shot.png"), cx);
-    expect(c.big).toBeNull();
     expect(ran).toEqual([]);
     expect(c.picNote).toContain("shot.png");
     expect(c.picNote).toContain("gone or lies on another machine");
   });
 
-  it("picUnderApp finds only pictures under the app's folder", () => {
-    expect(picUnderApp("C:\\Users\\x\\app\\chat-files\\a\\b.png", "C:/Users/x/app")).toBe("chat-files/a/b.png");
-    expect(picUnderApp("/other/b.png", "/Users/x/app")).toBeNull();
-    expect(picUnderApp("/Users/x/app/b.svg", "/Users/x/app")).toBeNull();
-  });
 });
