@@ -64,6 +64,19 @@ export const orderOf = (show, name) => { const m = machineOfName(show, name); re
 
 // ---- fleet caps: one row per class, its models under it
 export const splitKey = (key) => { const i = String(key).indexOf("."); return i < 0 ? { cls: String(key), model: "" } : { cls: String(key).slice(0, i), model: String(key).slice(i + 1) }; };
+// The models a service offers, by the names the Director's caps count them under (src/director.ts modelCapKey), so that each
+// can be given a limit (task P31.SS1.SH1.T26). A service with no fixed list shows only the models its charter names.
+export const OFFERED = { "claude-code": ["fable", "opus", "sonnet", "haiku"], antigravity: ["carbon", "neon", "hydrogen"] };
+// One row per model: the offered ones in their order, then any other the charter names. No cap is undefined.
+function modelRows(show, running, cls) {
+  const held = Object.keys(show.modelCaps ?? {}).filter((k) => splitKey(k).cls === cls);
+  const offered = (OFFERED[cls] ?? []).map((m) => held.find((k) => same(splitKey(k).model, m)) ?? `${cls}.${m}`);
+  return [...new Set([...offered, ...held])].map((key) => {
+    const cap = num(show.modelCaps?.[key]);
+    // The Director counts only the models that have a limit.
+    return { key, model: splitKey(key).model, cap, running: running?.byModel && cap !== undefined ? (running.byModel[key] ?? 0) : undefined };
+  });
+}
 export function capRows(show, running) {
   const classes = [...new Set([...Object.keys(show?.caps ?? {}), ...Object.keys(show?.modelCaps ?? {}).map((k) => splitKey(k).cls)])];
   return classes.map((cls) => ({
@@ -71,7 +84,7 @@ export function capRows(show, running) {
     cap: num(show.caps?.[cls]),
     // Not read yet is undefined, never 0 (task P30.SS1.SH1.T13, message 28).
     running: running?.byClass ? (running.byClass[cls] ?? 0) : undefined,
-    models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel ? (running.byModel[key] ?? 0) : undefined })),
+    models: modelRows(show, running, cls),
   }));
 }
 // What a limit may be told to a person: "none" is no limit.
@@ -118,6 +131,7 @@ const whole = (v) => /^\d+$/.test(String(v ?? "").trim());
 // The charter's number boxes hold text: a whole number or nothing. Returns the number, or null when it is not one.
 export const wholeOf = (v) => (whole(v) ? Number(String(v).trim()) : null);
 
+// `n`: a whole number, or "none", which takes a model's limit away.
 export const capCall = (key, n) => ({ positional: ["director", "set", "cap", String(key), String(n)], options: {} });
 // `changes`: only the keys that changed, in the page's words.
 export function machineCall(name, changes) {
