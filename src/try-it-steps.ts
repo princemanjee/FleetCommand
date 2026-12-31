@@ -55,10 +55,12 @@ export function unprovableSteps(
 const WRITE =
   'Write the command in backticks, as in `bun test test/x.test.ts` (only commands that read or test are run; a step that shows a refusal is `! <command>`), or, for a step only a person can see, write "by eye in the window" in it: it then needs a picture of that step';
 
-/** Why `task add` does not take this description, or undefined. */
-export function addRefusal(desc: string): string | undefined {
-  // The Task has no id yet; any id stands in for `<task>` in a command.
-  const bad = unprovableSteps(desc, "T1");
+/**
+ * Why `task add` does not take this description, or `task prepare` and `plan tickets` these steps; or undefined.
+ * With no `task` yet, any id stands in for `<task>` in a command.
+ */
+export function addRefusal(by: Judged, task = "T1"): string | undefined {
+  const bad = unprovableSteps(by, task);
   if (bad.length === 0) return undefined;
   return [
     ...bad.map(

@@ -92,7 +92,7 @@ describe("fleetctl task prepare", () => {
       ...["prepare", "T1", "--agent", "builder", "--model", "sonnet"],
       ...["--target", "the store", "--target", "the page"],
       ...["--read", "docs/a.md", "--read", "src/b.ts"],
-      ...["--try", "bun test", "--try", "open the page"],
+      ...["--try", "bun test", "--try", "by eye in the window: open the page"],
     ]);
     expect(r).toMatchObject({ code: 0, err: "" });
     const plan = requirePlan(f.repo);
@@ -102,7 +102,7 @@ describe("fleetctl task prepare", () => {
       prepared: {
         model: "sonnet",
         read: ["docs/a.md", "src/b.ts"],
-        try: ["bun test", "open the page"],
+        try: ["bun test", "by eye in the window: open the page"],
       },
     });
     expect(childrenOf(plan, "T1").map((i) => i.title)).toEqual([
@@ -111,7 +111,7 @@ describe("fleetctl task prepare", () => {
     ]);
     const shown = (await command(f, ["show", "T1"])).out;
     expect(shown).toContain("read first: docs/a.md");
-    expect(shown).toContain("try: open the page");
+    expect(shown).toContain("try: by eye in the window: open the page");
   });
 
   test("again it replaces the rest and adds only new work items", async () => {
