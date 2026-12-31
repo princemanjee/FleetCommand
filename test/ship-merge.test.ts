@@ -515,3 +515,58 @@ describe("reading the failed test files of a failed check", () => {
     expect(narrow("bun run test", undefined, files.slice(1))).toBeUndefined();
   });
 });
+
+// Task P31.SS1.SH1.T44: a test that fails only after another one passes when the target branch runs it alone, so the
+// whole step runs there before the Task's branch is blamed.
+describe("a test that fails only in the whole step", () => {
+  // Bun does not run files in name order, so each of the two fails only when the other ran first.
+  const SECOND_FAILS = `import { expect, test } from "bun:test";\ntest("runs first", () => { const g = globalThis as { ran?: boolean }; const ran = g.ran; g.ran = true; expect(ran).toBeUndefined(); });\n`;
+  const HARMLESS = `import { test } from "bun:test";\ntest("holds", () => {});\n`;
+
+  async function checked(tests: Record<string, string>) {
+    const repo = await repoWithTask();
+    mkdirSync(join(repo, "test"));
+    onMain(
+      repo,
+      "package.json",
+      `${JSON.stringify({ scripts: { check: "bun run test", test: "bun test" } })}\n`,
+    );
+    for (const [f, text] of Object.entries(tests)) onMain(repo, f, text);
+    return repo;
+  }
+
+  const merge = async (repo: string) => {
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    return r.err.join("\n");
+  };
+
+  test("when the target branch has it too, the target branch is at fault", async () => {
+    const repo = await checked({
+      "test/a.test.ts": SECOND_FAILS,
+      "test/b.test.ts": SECOND_FAILS,
+    });
+    work(repo, "t1", { "one.txt": "1\n" });
+    const err = await merge(repo);
+    expect(err).toContain("main itself");
+    expect(err).toContain("pass there alone");
+    expect(err).toContain("not the branch");
+  });
+
+  test("when only the branch has it, the branch is at fault", async () => {
+    const repo = await checked({
+      "test/a.test.ts": HARMLESS,
+      "test/b.test.ts": HARMLESS,
+    });
+    mkdirSync(join(getBerth(repo, "t1", { ship: "s1" }).berth.path, "test"), {
+      recursive: true,
+    });
+    work(repo, "t1", {
+      "test/a.test.ts": SECOND_FAILS,
+      "test/b.test.ts": SECOND_FAILS,
+    });
+    const err = await merge(repo);
+    expect(err).toContain("the merged tree fails");
+    expect(err).not.toContain("main itself");
+  });
+});

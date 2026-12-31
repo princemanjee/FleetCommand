@@ -444,19 +444,24 @@ async function guardCheck(
       true,
     );
   if (c.cancelled !== true) {
-    const until = narrow?.step ?? c.step;
-    const plain = await runRepoCheck(
-      root,
-      base,
-      data.task,
-      narrow?.script ?? charterCheck,
-      { timeoutMs: checkTimeoutMs, until },
-    );
+    const tryBase = (script: string | undefined, until: string) =>
+      runRepoCheck(root, base, data.task, script, {
+        timeoutMs: checkTimeoutMs,
+        until,
+      });
+    let until = narrow?.step ?? c.step;
+    let plain = await tryBase(narrow?.script ?? charterCheck, until);
+    // Files that pass alone can still fail after the others, so the whole step is tried before the branch is blamed.
+    const alone = narrow !== undefined && plain.ran && plain.ok;
+    if (alone) {
+      until = c.step;
+      plain = await tryBase(charterCheck, until);
+    }
     if (plain.ran && !plain.ok && (plain.step === until || plain.machine))
       await refuse(
         root,
         data,
-        `${data.branch} itself (${base.slice(0, 12)}, without this branch) fails the check at the same step \`${c.step}\` (exit ${plain.code}), so ${data.branch} or this machine is at fault, not the branch; fix that, then merge again:\n${plain.output}`,
+        `${data.branch} itself (${base.slice(0, 12)}, without this branch) fails the check at the same step \`${c.step}\` (exit ${plain.code})${alone ? ", though the failed test files pass there alone" : ""}, so ${data.branch} or this machine is at fault, not the branch; fix that, then merge again:\n${plain.output}`,
         popts,
         true,
       );
