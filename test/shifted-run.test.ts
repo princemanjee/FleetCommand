@@ -103,7 +103,8 @@ test("is fine", () => {});
     expect(r.out).toMatch(
       /test\/night\.test\.ts > stays on one day {2}\(red: across midnight UTC\)/,
     );
-    expect(r.out).not.toContain("is fine");
+    // Bun may print "(pass) is fine" above; only the list of red tests counts.
+    expect(r.out).not.toMatch(/is fine {2}\(red:/);
     expect(r.code).toBe(1);
   }, 60_000);
 
