@@ -413,6 +413,7 @@ export function pagesFor(o: {
       ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
+      ...(ABOVE[p.id] === undefined ? {} : { above: ABOVE[p.id] }),
       ...(view === undefined ? {} : { view }),
       ...(head === undefined ? {} : { head }),
       ...(app === undefined ? {} : { app }),
@@ -424,6 +425,19 @@ export function pagesFor(o: {
  * Texts of the made-up fleet that must be on a page (dev/window-check.ts writes them: the sample plan's titles, the
  * projects, the machines, the clipboard entries, the services). A page without one of them is red.
  */
+/**
+ * Rows that must stand in this order (task P31.SS1.SH1.T27). The driver adds a Space Station to the sample plan, first
+ * in the file, whose Tasks are all done while its own status is open: the plan shows it as done, below the open ones.
+ */
+export const DONE_PARENT = "Earlier groundwork";
+const AT_THE_FOOT = new Set(["P1.SS2.SH1.T2", "P1.SS2.SH1.T3"]);
+const ABOVE: Record<string, [string, string][]> = {
+  "project-plan": [
+    ["Checkout", DONE_PARENT],
+    ["Operations", DONE_PARENT],
+  ],
+};
+
 const MUST: Record<string, string[]> = {
   tasks: [
     "Show the delivery date on the order page",
@@ -890,6 +904,8 @@ const FIXED_ON: Record<string, RegExp[]> = {
   "project-agents": [/^1-9$/],
   // the note on how text-only chats are counted
   spend: [/characters ÷ 4 for tokens/],
+  // a decision's short key: its Task's number and its own
+  decisions: [/^T\d+·D\d+$/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
   services: LIVE_STORE_WORDS,
@@ -1055,8 +1071,17 @@ const LINES: Record<string, string[][]> = {
     projectDone("sample-docs"),
     projectDone("sample-site"),
     ["Checkout sprint 1", "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}"],
-    ["Waiting on you: {decisionsShop} decisions"],
-    ["Waiting on you: {decisionsSite} decision"],
+    // Each with its card's Ship before it: both say "decisions", and a row is compared wherever it is found.
+    [
+      "Checkout sprint 1",
+      "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}",
+      "Waiting on you: {decisionsShop} decisions",
+    ],
+    [
+      "Intake",
+      "{done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}",
+      "Waiting on you: {decisionsSite} decisions",
+    ],
   ],
   "project-overview": [
     SINCE,
@@ -1079,6 +1104,8 @@ const LINES: Record<string, string[][]> = {
     ["Activity", "{made:runsToday} runs today"],
     // "Today" says what the tile says, and the agent that asks apart from it.
     ["{blockedShop} asks a question", "{needYouShop} needs you"],
+    // The question about a refused step is one line more than "Today" lists (task P31.SS1.SH1.T27).
+    ["+1 more"],
     ASKS_RUN,
   ],
   "project-machines": [
@@ -1104,6 +1131,11 @@ const LINES: Record<string, string[][]> = {
     ["{plan:item:done}/{plan:item}", "Targets done"],
     ["{made:locked}", "Targets locked"],
     ["{ready:sprint}/{plan:sprint}", "Ships ready"],
+    [
+      "P1.SS0.SH1",
+      "Groundwork sprint",
+      "0/day · {done:P1.SS0.SH1}/{tasks:P1.SS0.SH1} Tasks",
+    ],
     ["P2", "Bugs"],
     ...BUG_STATIONS,
     ...[
@@ -1138,6 +1170,7 @@ const LINES: Record<string, string[][]> = {
     ["Sample Shop: launch the new checkout", "{done:P1}/{tasks:P1}"],
     ["Checkout", "{done:P1.SS1}/{tasks:P1.SS1}"],
     ["Operations", "{done:P1.SS2}/{tasks:P1.SS2}"],
+    [DONE_PARENT, "{done:P1.SS0}/{tasks:P1.SS0}"],
     ["Planet", "Bugs", "{done:P2}/{tasks:P2}"],
     ...BUG_STATIONS.map(([id, title]) => [
       "Space Station",
@@ -1273,13 +1306,19 @@ const LINES: Record<string, string[][]> = {
       "6 columns, scroll sideways for all: Backlog {status:backlog} · To Do {status:todo} · In Progress {status:doing} · Review {status:review} · Blocked {status:blocked} · Done {status:done}",
     ],
     // Between a card's number and its comments stand its priority and, on an open Task's, "Delegate".
+    // The third card of a column stands at the foot of the window since the tree has the row of the finished Space
+    // Station: it is built in one run and not in another, so its row may be missing ("?").
     ...SAMPLE_TASKS.map(([id, title], i) => [
+      ...(AT_THE_FOOT.has(id) ? ["?"] : []),
       title,
       `#{ref:${id}}`,
       "*",
       ...(i < 2 ? [] : ["Delegate"]),
       `Comments ({made:comments:${id}})`,
     ]),
+    // The finished Space Station's own Task, third in "Done" (dev/window-check.ts).
+    ["?", "Set up the shop's repository", "#{ref:P1.SS0.SH1.T1}"],
+    ["P1.SS0", DONE_PARENT, "*", doneOf("P1.SS0")],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],
@@ -1307,6 +1346,11 @@ const LINES: Record<string, string[][]> = {
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
+    [
+      "Set up the shop's repository",
+      "↳ #P1 Sample Shop: launch the new checkout",
+      "#{ref:P1.SS0.SH1.T1}",
+    ],
     // A card of a Task in progress ends with how far it is.
     ...SAMPLE_TASKS.map(([id, title], i) => [
       title,

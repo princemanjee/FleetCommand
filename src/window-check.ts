@@ -146,6 +146,8 @@ export interface PageSpec {
   head?: string;
   /** Texts of the made-up fleet that must be on the page. */
   must?: string[];
+  /** Pairs of texts of the view: the first is drawn before the second (what is open stands above what is done). */
+  above?: [string, string][];
   /** Another look of the window than the LCARS one: the plain look, or the plain look in the dark mode. */
   look?: { id: string; name: string };
   /** Texts this page hands over and does not draw (the choices of a list that is closed): not looked for in the picture. */
@@ -1508,6 +1510,29 @@ export function provePage(
         "view",
         "the check holds nothing of the made-up fleet against this page: its content was not proven",
       );
+    // The order of the rows, by the first place each text is drawn.
+    for (const [upper, lower] of spec.above ?? []) {
+      const words = page?.words ?? [];
+      const place = (t: string) => words.findIndex((w) => w.includes(t));
+      const absent = [upper, lower].find((t) => place(t) < 0);
+      if (absent !== undefined)
+        add(
+          "content",
+          c,
+          "view",
+          `"${absent}" is not on the page, so the order of the rows was not seen`,
+          `above ${upper} ${lower}`,
+        );
+      else if (place(upper) > place(lower))
+        add(
+          "content",
+          c,
+          "view",
+          `"${upper}" does not stand above "${lower}"`,
+          `above ${upper} ${lower}`,
+        );
+      else proven.push(`"${upper}" stands above "${lower}"`);
+    }
     // The picture itself.
     if (c.withheld === undefined && spec.head !== undefined) {
       const held = {

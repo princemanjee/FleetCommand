@@ -1335,7 +1335,9 @@ describe("on this machine, with real programs", () => {
     const itself = noteProcess(agent.pid as number);
     processEnd(agent.pid as number, { alone: true });
     expect(await until(() => !stillRuns(itself))).toBe(true);
-    // (On Windows the runtime takes its ordinary children with it; the one started apart stays.)
+    // (On Windows the runtime takes its ordinary children with it, up to 60 ms later; the one started apart stays.
+    // Without this wait a child that is just ending counts as one that `endTree` had to end.)
+    await new Promise((r) => setTimeout(r, 500));
     const left = runningIn(mine);
     expect(left.length).toBeGreaterThanOrEqual(1);
 

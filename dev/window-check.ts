@@ -112,6 +112,7 @@ import {
   lookedFor,
   named,
   type Pressed,
+  REFUSED_STEP,
   RULES,
   ruleFor,
   SETTLE,
@@ -129,6 +130,7 @@ import {
 } from "../src/window-check-faults.ts";
 import {
   type AppPages,
+  DONE_PARENT,
   type PlanRow,
   pagesFor,
   planFacts,
@@ -1050,7 +1052,12 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
     const say = (state: string) =>
       `process.stdout.write("\\x1b]7501;state=${state}\\x07");`;
     const WORK = `${say("working")} let n = 0; setInterval(() => { ${say("working")} console.log(\`step \${++n}: running the tests\`); }, 400);`;
-    const WAIT = `console.log("Deploy to staging on every merge, or once an hour?"); ${say("blocked")} setInterval(() => { ${say("blocked")} }, 2000);`;
+    /** The screen of an agent whose step the safety check refused (task P31.SS1.SH1.T27). */
+    const refusedScreen = (step: string) =>
+      `console.log(${JSON.stringify(`Bash(${step})\n${REFUSED_STEP.said}`)}); `;
+    // It prints nothing more, so the refused lines stay on screen.
+    const REFUSED_AWAY = `${refusedScreen(REFUSED_STEP.away)}${say("working")} setInterval(() => { ${say("working")} }, 2000);`;
+    const WAIT = `${refusedScreen(REFUSED_STEP.here)}console.log("Deploy to staging on every merge, or once an hour?"); ${say("blocked")} setInterval(() => { ${say("blocked")} }, 2000);`;
     const IDLE = `console.log("Ready for orders."); ${say("idle")} setInterval(() => { ${say("idle")} }, 2000);`;
     const agent = (
       env: Env,
@@ -1111,6 +1118,37 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
         hold?: Record<string, unknown>;
       })[];
     };
+    // Task P31.SS1.SH1.T27: a Space Station whose Tasks are all done while its own status is open, first in the file:
+    // the plan shows it as done, so below the open ones. Its Task stands last, so no other Task's number changes.
+    plan.items.splice(
+      plan.items.findIndex((i) => i.id === "P1") + 1,
+      0,
+      {
+        id: "P1.SS0",
+        level: "feature",
+        parent: "P1",
+        title: DONE_PARENT,
+        status: "doing",
+        desc: "",
+      },
+      {
+        id: "P1.SS0.SH1",
+        level: "sprint",
+        parent: "P1.SS0",
+        title: "Groundwork sprint",
+        // Done itself: the app calls a Ship ready only when its own status is done (src/vice-admiral.ts).
+        status: "done",
+        desc: "",
+      },
+    );
+    plan.items.push({
+      id: "P1.SS0.SH1.T1",
+      level: "task",
+      parent: "P1.SS0.SH1",
+      title: "Set up the shop's repository",
+      status: "done",
+      desc: "",
+    });
     let ref = 0;
     let askedPr = false;
     for (const it of plan.items) {
@@ -1401,8 +1439,9 @@ local_allowed = false
     const t = firstTask(site, env2);
     if (t) hold(t, "Keep the old home page for a week?", site, env2);
     core(env2, AWAY);
-    if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
-    note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
+    if (t)
+      agent(env2, SITE, site, "cmd-site-1", t, "claude-code", REFUSED_AWAY);
+    note(`${AWAY}: ${SITE}, 2 open decisions, 1 working agent`);
 
     // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
     // sleeps and two have finished (the plan and its records say so)
@@ -1448,6 +1487,60 @@ local_allowed = false
     if (!second)
       throw new Error(`${DOCS} has no second Task for the agent that ended`);
     agent(env1, DOCS, docs, ENDED, second, "claude-code", "process.exit(0);\n");
+    // Task P31.SS1.SH1.T27: the supervisor's own question about a refused step, on both machines, worded and marked as
+    // src/supervisor.ts writes it (its terminal is named as the machine's own core names it).
+    const refusedHold = (
+      name: string,
+      task: string,
+      step: string,
+      cwd: string,
+      env: Env,
+    ) => {
+      const listed = JSON.parse(sh(hc, ["ls", "--json"], env).stdout) as {
+        terminals: { name?: string; address: string }[];
+      };
+      const at = listed.terminals.find((x) => x.name === name)?.address;
+      if (at === undefined) throw new Error(`no terminal of ${name}`);
+      const prompt = `The safety check refused the last step of ${name} on ${task}, so nothing is typed to it automatically.`;
+      must(
+        [
+          "hold",
+          task,
+          "--prompt",
+          prompt,
+          "--option",
+          "I will look at its terminal and tell it what to do",
+          "--reason",
+          "It may need your leave.",
+          "--option",
+          "Leave it waiting",
+          "--reason",
+          "Nothing is lost by waiting.",
+          "--recommend",
+          "1",
+          "--no-suggest",
+          "--no-auto",
+        ],
+        cwd,
+        env,
+      );
+      const held = JSON.parse(readFileSync(planPath(cwd), "utf8")) as {
+        items: { hold?: Record<string, unknown> }[];
+      };
+      const own = held.items.find((i) => i.hold?.prompt === prompt)?.hold;
+      if (own === undefined) throw new Error(`no question about ${name}`);
+      own.source = `held-back:${name}:${at}:abcd1234abcd1234`;
+      own.reasons = `A typed line would look like your own words and could be taken as leave to go on.\nWanted: Bash(${step})\nIt says: Bash(${step}) ${REFUSED_STEP.said}`;
+      writeFileSync(planPath(cwd), JSON.stringify(held, null, 1));
+    };
+    refusedHold(
+      "cmd-p1.ss2.sh1.t1",
+      "P1.SS2.SH1.T1",
+      REFUSED_STEP.here,
+      shop,
+      env1,
+    );
+    if (t) refusedHold("cmd-site-1", t, REFUSED_STEP.away, site, env2);
     const theirs = Object.fromEntries(
       [
         "HOME",
@@ -2430,7 +2523,10 @@ local_allowed = false
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
       // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.
-      ended: allTasks.filter((t) => t.status === "done").length,
+      // The finished Space Station's Task had none (task P31.SS1.SH1.T27).
+      ended: allTasks.filter(
+        (t) => t.status === "done" && t.id !== "P1.SS0.SH1.T1",
+      ).length,
       tasksOpen: allTasks.filter((t) => t.status !== "done").length,
       tasksShop: shopTasks.length,
       tasksShopDone: shopTasks.filter((t) => t.status === "done").length,

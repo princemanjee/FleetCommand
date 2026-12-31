@@ -3,12 +3,6 @@
     "page": "frame",
     "part": "reader",
     "text": "the text reader did not find one or two texts of a part in the picture, so cut text is not checked for those",
-    "task": "P31.SS1.SH1.T30"
-  },
-  {
-    "page": "frame",
-    "part": "draws",
-    "text": "Herdr stopped a draw at its limit of about 50 ms, and it was drawn again",
-    "task": "P31.SS1.SH1.T30"
+    "task": "P32.SS1.SH1.T1"
   }
 ]

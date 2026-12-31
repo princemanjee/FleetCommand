@@ -94,4 +94,21 @@ describe("refused step question", () => {
     const [g] = m.bearingsToRaw(bearings(older, auto("pc/12")));
     expect(g.items.length).toBe(2);
   });
+
+  // Task P31.SS1.SH1.T27: the other machine's watcher writes its own bare terminal id.
+  test("a question of another machine opens the terminal on that machine", async () => {
+    const m = await load();
+    const [g] = m.bearingsToRaw({
+      decisions: [
+        {
+          spacedock: "demo",
+          path: "/x",
+          fleet: "sample-pc",
+          holds: [auto("term-7")],
+        },
+      ],
+    });
+    expect(g.items[0].refused.address).toBe("sample-pc/term-7");
+    expect(g.items[0].refused.remote).toBe(true);
+  });
 });

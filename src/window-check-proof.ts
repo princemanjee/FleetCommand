@@ -303,7 +303,8 @@ export function proveNumbers(
     /**
      * Rows of the page: words that follow each other, with `{name}` where a true value stands
      * (`["P1", "Checkout", "{done:P1}/{total:P1} done"]`). Where the words that are no values are found, each value
-     * is compared; a row that is not on the page is not proven.
+     * is compared; a row that is not on the page is not proven. A row that begins with "?" may be missing: it is a card
+     * at the foot of the window, which is built in one run and not in another.
      */
     lines?: string[][];
   },
@@ -343,7 +344,9 @@ export function proveNumbers(
   };
   // The rows first: a word that is part of a row found is accounted for.
   const inRow = new Set<number>();
-  for (const line of o.lines ?? []) {
+  for (const row of o.lines ?? []) {
+    const optional = row[0] === "?";
+    const line = optional ? row.slice(1) : row;
     const keys: string[][] = [];
     const finds = line.map((el) => {
       const ks: string[] = [];
@@ -385,7 +388,7 @@ export function proveNumbers(
         });
       });
     }
-    if (found === 0)
+    if (found === 0 && !optional)
       out.open.push(
         `the row "${line.join(" · ")}" is not on the page as written`,
       );
