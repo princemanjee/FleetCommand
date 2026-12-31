@@ -619,7 +619,8 @@ function ctxMenuKeys(o) {
   o.host.navEsc = closeCtx;
 }
 
-const NOW_W = 340;
+/** How wide the words of a Task pressed Start work NOW may be on its row; a page under 780, as the LCARS layout's, has less room. */
+const nowWide = (o) => (pageW(o) < 780 ? 250 : 340);
 /** What a row says of its last change: being saved, not saved (with why), or an edit not yet saved. */
 export function rowMark(o, t, item) {
   if (!o.ctx) return null;
@@ -633,8 +634,8 @@ export function rowMark(o, t, item) {
   const a = authOf(o.view, item), into = splitInto(item);
   if (into.length) return mark("git-branch", `Split into ${into.map((id, i) => (i ? id.slice(id.lastIndexOf(".") + 1) : id)).join(", ")}`, t.muted, `Closed: split into ${into.join(", ")}`);
   if (a?.words === "Started") return mark("check", "Started", OK, `${authorizedAt(a.at)}. An agent has started on it`);
-  // Pressed Start work NOW: what it waits for stands on the row, not only under the pointer.
-  if (a?.now && !a.started && !tight(o)) return h_flex().id(`mp-pe-${o.ns}-now-mark-${item.id}`).flex_none().max_w(NOW_W).gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(a.state === "waiting" ? WARN : OK)
+  // Pressed Start work NOW: what it waits for stands on the row, not only under the pointer. Beside an open panel the title needs the room.
+  if (a?.now && !a.started && !o.sel && !cramped(o)) return h_flex().id(`mp-pe-${o.ns}-now-mark-${item.id}`).flex_none().max_w(nowWide(o)).gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(a.state === "waiting" ? WARN : OK)
     .tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(div().flex_none().child(iconEl("play", a.state === "waiting" ? WARN : OK, 11))).child(div().min_w(0).truncate().child(a.words));
   if (a && !a.started) return h_flex().id(`mp-pe-${o.ns}-auth-mark-${item.id}`).flex_none().items_center().tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(iconEl("play", a.state === "waiting" ? WARN : OK, 11));
   return null;
@@ -796,7 +797,7 @@ function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
 export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   const part = drawnPart(o.host), els = [];
   let gap = 0;
-  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
+  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), nowWide(o),Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
   if (inBlocks) o.blockNames = new Set();
   const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
   const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]) || Boolean(ctxOn(o, rows[i], "row"));

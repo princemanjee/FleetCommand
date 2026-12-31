@@ -1,12 +1,13 @@
 // Task P33.SS1.SH2.T9 proof: Start work NOW, Close for new Tasks and the dialog that splits a ticket, in the real Herdr window,
 // never shown, on a throwaway fleet with one made-up project. The clicks and keys are real events for that one window
 // (openPointerWindow of dev/p33-menu-window.ts), and the window runs the real fleetctl.
-//   bun dev/p33-split-ticket-window.ts <out folder> now|split
-// "now": try-it steps 1, 2 and 8, and what a press soon after a Move opens. "split": steps 3 to 7. One window at a time, each part
+//   bun dev/p33-split-ticket-window.ts <out folder> now|split|press
+// "now": try-it steps 1, 2 and 8. "split": steps 3 to 7. "press": what a press soon after a Move opens. One window at a time, each part
 // under two minutes. The Director is the real one, asked as the watcher is asked, with stand-ins for what it would start
 // and for what it reads of this machine: no agent is ever started. Mac only, as the pointer.
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -49,7 +50,8 @@ const ITEMS: [string, string, object?][] = [
 const LEVEL = ["epic", "feature", "sprint", "task"];
 
 const part = process.argv[3] ?? "";
-if (!["now", "split"].includes(part)) throw new Error("say: now or split");
+if (!["now", "split", "press"].includes(part))
+  throw new Error("say: now, split or press");
 const out = resolve(process.argv[2] as string);
 mkdirSync(out, { recursive: true });
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-p33-")));
@@ -68,7 +70,9 @@ const { answerOf, passAsked, writeAnswer } = await import(
   "../src/director-now.ts"
 );
 const { watcherPaths } = await import("../src/watcher.ts");
-const { setItem, updatePlan } = await import("../src/plan-store.ts");
+const { acceptItem, setItem, updatePlan } = await import(
+  "../src/plan-store.ts"
+);
 const { CLASS_LABEL } = await import("../src/adapters.ts");
 const { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } = await import(
   "../src/dispatch.ts"
@@ -140,7 +144,7 @@ writeFileSync(
         parent: id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null,
         title,
         status: "backlog",
-        desc: `${title}.\nFiles: src/${id.toLowerCase()}.ts`,
+        desc: `${title}.\nTry it:\n1. Look at it (by eye in the window).\nFiles: src/${id.toLowerCase()}.ts`,
         ...(level === "task" ? { ref: ++ref, after: [] } : {}),
         ...more,
       };
@@ -376,6 +380,9 @@ async function written(what: string) {
 
 /** Steps 1, 2 and 8, and a press soon after a Move. */
 async function startNow() {
+  // A project with accepted work, as a running one has: a new one starts nothing before its spec is approved.
+  await acceptItem(proj, T(2), "stand-in: accepted");
+  await setItem(proj, T(2), { status: "done" });
   // One agent has the only place, and T3 was authorized before.
   agent(T(4));
   await setItem(proj, T(4), { status: "doing" });
@@ -405,6 +412,7 @@ async function startNow() {
   );
 
   agents.length = 0;
+  await acceptItem(proj, T(4), "stand-in: accepted");
   await setItem(proj, T(4), { status: "done" });
   await pass();
   say(
@@ -412,8 +420,10 @@ async function startNow() {
     "2. with a place free it starts, and not the one authorized before it",
     `started: ${started.join(", ")}; T3 is ${inPlan(T(3)).status}`,
   );
-  run("do", "fleet-view.refresh");
-  await until("In Progress", 12, "2-started-before-the-other");
+  // With no live store, as here, the page reads its plan again when it is told to.
+  await click(spot("Refresh"));
+  await until("Done 2", 12, "2-started-before-the-other");
+  say(!shows(now, "First in line"), "2. the row no longer says it waits");
 
   // With a place free the press starts it at once, and the row says so.
   agents.length = 0;
@@ -425,10 +435,12 @@ async function startNow() {
 
   // 8.
   const p1 = await menuOn("Harbour lights");
-  await rest(spot("Close for new", p1));
+  const line = spot("Close for new", p1);
+  await rest(line);
   await look("8-planets");
   await written("the Planet's menu");
-  await click(spot("P2 Boat house", p1));
+  // Beside the menu, not the Planet's own row.
+  await click(spot("P2 Boat house", { x: line.x + 250, y: line.y }));
   await sleep(1500);
   await look("");
   say(
@@ -444,57 +456,51 @@ async function startNow() {
   await click(spot("Harbour lights"));
   await until("they go to P2", 8, "8-panel");
   say(shows(now, "they go to P2"), "8. its panel says where new Tasks go");
-  await send("key escape");
+}
 
-  // What T1's proof saw: a press soon after a Move opened another ticket. The place that is pressed is where each title stood in
-  // the last picture before the press; nothing is drawn between the two.
-  await look("");
-  let old = 0;
-  let right1 = 0;
-  const tries = 4;
+/**
+ * What T1's proof saw: a press soon after a Move opened another ticket than the one that had moved there. The upper of the two last
+ * Planets is moved down and 0.2 s later its place is pressed, with the window drawn once in between or not at all. Drawn, the
+ * press must open the one that moved there; not drawn, the window still has the old rows, and their presses.
+ */
+async function pressAfterMove() {
+  await openWindow();
+  const names = ["Boat house", "Tea room"];
+  /** Gives the window events and asks for no picture: a hidden window draws only when it is asked. */
+  const quiet = (...lines: string[]) =>
+    appendFileSync(join(root, "events.txt"), `${lines.join("\n")}\n`);
+  const press = (p: Spot) =>
+    quiet(`move ${p.x} ${p.y}`, `down ${p.x} ${p.y}`, `up ${p.x} ${p.y}`);
+  const opened: Record<string, string[]> = { drawn: [], "not drawn": [] };
+  const tries = 6;
   for (let i = 0; i < tries; i++) {
-    const last = i % 2 ? "Tea room" : "Boat house";
-    const from = spot(last);
+    const how = i % 2 ? "not drawn" : "drawn";
+    const [upper = "", lower = ""] = [...names].sort(
+      (a, b) => spot(a).y - spot(b).y,
+    );
+    const from = spot(upper);
     await right(from);
     await look("");
     await rest(spot(/^.{0,3}Move/, from));
     await look("");
-    const down = i % 2 ? /^.{0,3}Up$/ : /^.{0,3}Down$/;
-    const p = spot(down, from);
-    await send(`move ${p.x} ${p.y}\ndown ${p.x} ${p.y}\nup ${p.x} ${p.y}`);
-    const seen = await shot(join(root, "before.png"));
-    const names = ["Boat house", "Tea room"];
-    const [upper] = names
-      .map((n) => ({ n, l: all(seen, n)[0] }))
-      .filter((x) => x.l)
-      .sort((a, b) => (a.l?.y ?? 0) - (b.l?.y ?? 0));
-    if (!upper?.l) throw new Error("the Planets are not on the screen");
-    const at = { x: Math.round(upper.l.x + 20), y: Math.round(upper.l.y + 6) };
-    if (upper.n === "Boat house") old += i % 2 ? 0 : 1;
-    await send(
-      `move ${at.x} ${at.y}\ndown ${at.x} ${at.y}\nup ${at.x} ${at.y}`,
-    );
+    press(spot(/^.{0,3}Down$/, from));
+    await sleep(200);
+    if (how === "drawn") win?.draw();
+    // Left of where the menu stood.
+    press({ x: from.x - 60, y: from.y });
+    await sleep(250);
     await look(`move-${i + 1}`);
-    // The panel names what was opened, over the rows.
-    const opened = all(
-      now,
-      /P[23]\b.*(Boat house|Tea room)|(Boat house|Tea room)/,
-    )
-      .filter((l) => l.x > 700)
-      .map((l) => l.text)
-      .join(" | ");
-    const ok = opened.includes(upper.n);
-    if (ok) right1++;
-    console.log(
-      `        press ${i + 1}: the picture before it had "${upper.n}" there; opened: ${opened}`,
-    );
+    // The open item's title stands at the top of its panel.
+    const got = names.find((n) => all(now, n).some((l) => l.y < 115));
+    opened[how]?.push(got === lower ? "new" : got === upper ? "old" : "none");
     await send("key escape");
     await look("");
   }
+  const [drawn, not] = [opened.drawn ?? [], opened["not drawn"] ?? []];
   say(
-    right1 === tries,
-    "a press soon after a Move opens the row the last picture had there",
-    `${right1} of ${tries}; ${old} of them with the old order still in the picture`,
+    drawn.every((x) => x === "new"),
+    "0.2 s after a Move, once the window was drawn, a press opens the row that moved there",
+    `${drawn.join(", ")}; with nothing drawn since the Move: ${not.join(", ")}`,
   );
 }
 
@@ -616,7 +622,9 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, WIDE, HIGH] }),
   );
-  await (part === "now" ? startNow() : splitOne());
+  if (part === "now") await startNow();
+  else if (part === "split") await splitOne();
+  else await pressAfterMove();
   for (let i = 1; i <= logs; i++) {
     const f = join(out, `window-${part}-${i}.log`);
     const cut = (existsSync(f) ? readFileSync(f, "utf8") : "")
