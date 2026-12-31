@@ -1567,6 +1567,13 @@ The parts around the pages (`mods/fleet-view/main.js` roles) and the overlays.
 | Total, count, newest | `WasteEntry.amount`, `WasteEntry.date` | |
 | Rows and one entry's detail | `WasteEntry.date`, `WasteEntry.project`, `WasteEntry.title`, `WasteEntry.amount`, `WasteEntry.basis`, `WasteEntry.cause`, `WasteEntry.whatHappened`, `WasteEntry.body` | |
 
+### Page: Split a ticket (`role:ticketsplit`)
+
+| Value shown | Entity.field | Note |
+| --- | --- | --- |
+| The ticket: title, state, details, files, try-it steps | `Task.id`, `Task.title`, `Task.status`, `Task.desc` | files and steps are read out of the details |
+| The new tickets | `ViewState.form` | kept on this computer as a draft until Split is pressed |
+
 ### Page: Notification (`role:toast`)
 
 | Value shown | Entity.field | Note |

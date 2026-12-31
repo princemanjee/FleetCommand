@@ -314,6 +314,11 @@ async function runReport(
       ...(category === undefined ? {} : { category }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
+    const task = r.record.actor?.replace(/^cmd-/, "");
+    if (task !== undefined && task !== r.record.actor) {
+      const { followShip } = await import("./plan-regroup.ts");
+      await followShip(r.root, task);
+    }
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);

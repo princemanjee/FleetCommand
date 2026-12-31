@@ -712,7 +712,15 @@ export function logRank(raw) {
 }
 const LOG_LABEL = { "fleet-admiral": "Fleet Admiral", "first-mate": "First Mate", captain: "Captain", commander: "Commander", fighter: "Fighter", agent: "Agent" };
 const LOG_ORDER = ["fleet-admiral", "first-mate", "captain", "commander", "fighter", "agent"];
-const shipOfTask = (t) => t.split(".").slice(0, -1).join(".");
+/**
+ * The Ship of a Task, or of a work item's Task, where the plan of its copy has it: one that was moved keeps its id (task
+ * P33.SS1.SH2.T5). "" when its value is not here (a finished one of a project not in view).
+ */
+function plannedShip(values, machine, sd, id) {
+  const at = (x) => obj(values.get("tasks", key(machine, sd, x)));
+  const v = at(id);
+  return str(v.level === "item" ? at(str(v.parent)).parent : v.parent);
+}
 
 // What the chat file of a copy holds too (src/chat-log.ts): messages, approvals and reports.
 const CHAT_KINDS = new Set(["message.say", "approval.ask", "approval.decide", "ship.report"]);
@@ -820,11 +828,12 @@ export function liveShipsLog(values, { here } = {}) {
   for (const { machine, sd, lines } of groups.values()) {
     const captains = new Set();
     for (const v of lines) for (const x of [v.from, v.to, v.task]) if (x && logName(x).startsWith("captain-")) captains.add(logName(x).slice(8));
+    const shipOf = (t) => plannedShip(values, machine, sd, t) || t.split(".").slice(0, -1).join(".");
     const parentOf = (name) => {
       switch (logRank(name)) {
         case "fleet-admiral": return null;
         case "first-mate": return "admiral";
-        case "commander": return captains.has(shipOfTask(name)) ? `captain-${shipOfTask(name)}` : "first-mate";
+        case "commander": return captains.has(shipOf(name)) ? `captain-${shipOf(name)}` : "first-mate";
         case "fighter": return name.split(".").slice(0, -1).join(".");
         default: return "first-mate";
       }
@@ -833,7 +842,7 @@ export function liveShipsLog(values, { here } = {}) {
     const names = new Set(["admiral"]);
     for (const e of entries) { names.add(e.from); names.add(e.to); }
     for (const n of [...names]) {
-      if (logRank(n) === "commander" && captains.has(shipOfTask(n))) names.add(`captain-${shipOfTask(n)}`);
+      if (logRank(n) === "commander" && captains.has(shipOf(n))) names.add(`captain-${shipOf(n)}`);
       if (logRank(n) !== "fleet-admiral" && parentOf(n) === "first-mate") names.add("first-mate");
       if (logRank(n) === "captain") names.add("first-mate");
     }
@@ -888,7 +897,9 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
       const a = topologyAgent(raw);
       if (!a) continue;
       if (a.rank === "first-mate" && !a.name.includes("@")) { f.first_mate ??= a; continue; }
-      const g = `${p.spacedock}\u0000${str(raw.ship)}`;
+      // The Ship it was sent out for, unless its Task was moved since.
+      const now = (a.rank === "commander" || a.rank === "fighter") && a.task ? plannedShip(values, m, p.spacedock, a.task) : "";
+      const g = `${p.spacedock}\u0000${now || str(raw.ship)}`;
       (byShip.get(g) ?? byShip.set(g, []).get(g)).push(a);
     }
     for (const k of values.keys("spacedocks").sort()) {

@@ -338,6 +338,43 @@ describe("liveShipsLog", () => {
     ).toMatchObject({ rank: "commander", parent: "first-mate", count: 3 });
     expect(logs.find((l: any) => l.spacedock === "Other")).toBeTruthy();
   });
+
+  // Task P33.SS1.SH2.T5: a moved ticket keeps its id, so the id does not say whose Captain its agent answers to.
+  test("the Commander of a moved ticket reports to the Captain of the Ship it is in now", () => {
+    const v = filled();
+    const put = (bucket: string, id: string, value: object) =>
+      v.set(bucket, `mac.FleetCommand.${id}`, value, 1);
+    const say = (id: string, from: string) =>
+      put("log", id, {
+        id,
+        ts: "2026-12-31T10:00:00Z",
+        kind: "ship.report",
+        from,
+        text: "on it",
+      });
+    put("tasks", "P1.SS1.SH1.T8", {
+      id: "P1.SS1.SH1.T8",
+      level: "task",
+      parent: "P2.SS1.SH1",
+    });
+    for (const [i, from] of [
+      "captain-P1.SS1.SH1",
+      "captain-P2.SS1.SH1",
+      "cmd-P1.SS1.SH1.T8",
+      "cmd-P1.SS1.SH1.T9", // no value of it here: its id says it
+    ].entries())
+      say(`m${i}`, from);
+    const fc = pages
+      .liveShipsLog(v, { here: "mac" })
+      .find((l: any) => l.spacedock === "FleetCommand");
+    const parent = (id: string) =>
+      fc.log.nodes.find((x: any) => x.id === id).parent;
+    expect(parent("P1.SS1.SH1.T8")).toBe("captain-P2.SS1.SH1");
+    expect(parent("P1.SS1.SH1.T9")).toBe("captain-P1.SS1.SH1");
+    expect(fc.log.entries.find((e: any) => e.id === "m2").to).toBe(
+      "captain-P2.SS1.SH1",
+    );
+  });
 });
 
 describe("liveTopology", () => {
@@ -426,6 +463,48 @@ describe("liveTopology", () => {
     expect(fleets.find((f: any) => f.name === "pc")).toMatchObject({
       reachable: false,
     });
+  });
+
+  test("the agents of a moved ticket are under the Ship it is in now", () => {
+    const v = filled();
+    const put = (bucket: string, id: string, value: object) =>
+      v.set(bucket, `mac.FleetCommand.${id}`, value, 1);
+    const ship = (id: string) => ({ id, status: "doing", branch: "b" });
+    put("spacedocks", "listing", {
+      name: "FleetCommand",
+      path: "/x/fc",
+      ships: [ship("P1.SS1.SH1"), ship("P2.SS1.SH1")],
+    });
+    const task = "P1.SS1.SH1.T8";
+    put("tasks", task, { id: task, level: "task", parent: "P2.SS1.SH1" });
+    put("tasks", `${task}.TG1`, {
+      id: `${task}.TG1`,
+      level: "item",
+      parent: task,
+    });
+    for (const [id, rank, terminal] of [
+      [task, "commander", "t8"],
+      [`${task}.TG1`, "fighter", "t9"],
+    ] as const)
+      put("agents", id, {
+        task: id,
+        rank,
+        ship: "P1.SS1.SH1",
+        terminal,
+        live: { status: "working" },
+      });
+    const local = pages
+      .liveTopology(v, { here: "mac" })
+      .find((f: any) => f.name === "local");
+    expect(
+      local.spacedocks[0].ships.map((s: any) => [
+        s.id,
+        [...s.commanders, ...s.fighters].map((a: any) => a.address),
+      ]),
+    ).toEqual([
+      ["P1.SS1.SH1", []],
+      ["P2.SS1.SH1", ["t8", "t9"]],
+    ]);
   });
 });
 
