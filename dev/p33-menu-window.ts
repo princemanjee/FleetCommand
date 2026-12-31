@@ -23,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fsIsFile, resolveProgram } from "../src/paths.ts";
 import type { Capture, Part } from "../src/window-check.ts";
 import { unwritten } from "../src/window-check-buttons.ts";
 import type { ReadLine } from "../src/window-check-proof.ts";
@@ -166,9 +167,12 @@ async function half(part: string): Promise<number> {
   };
   const reader = pictureReader(root);
   if ("none" in reader) throw new Error(reader.none);
-  const hc = spawnSync("sh", ["-c", "command -v hc"], {
-    encoding: "utf8",
-  }).stdout.trim();
+  const hc = resolveProgram("hc", {
+    platform: "darwin",
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile("darwin"),
+  });
+  if (hc === undefined) throw new Error("no hc on PATH");
   const app = findHerdrApp({ includeDefault: true }) as string;
   const core = startCore(hc, home);
   const env: Record<string, string | undefined> = {
