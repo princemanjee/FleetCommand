@@ -1,6 +1,7 @@
 // `fleetctl report daily`, `fleetctl usage` and `fleetctl stats` (plan task 70).
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { recordOrder } from "./branch-scope.ts";
 import {
   buildDailyReport,
   type DailyReport,
@@ -23,11 +24,15 @@ export const DAILY_USAGE =
 export const USAGE_USAGE =
   "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]\n       fleetctl usage --task <id> [--repo <path>] [--json]\n       fleetctl usage backfill [--repo <path>] [--json]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
+export const ORDER_USAGE =
+  "Usage: fleetctl report order <task> <the Task whose branch it may hold> <the order, one line> [--repo <path>]";
 
 interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
+  /** The folder `report order` runs in (tests). Default: the current folder. */
+  cwd?: string;
 }
 
 function parse(args: string[], values: string[]) {
@@ -57,12 +62,26 @@ function checkDay(v: string | true | undefined): string | undefined {
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
 
 export async function runReportQuery(
-  cmd: "daily" | "usage" | "stats",
+  cmd: "daily" | "usage" | "stats" | "order",
   args: string[],
   io: Io,
 ): Promise<number> {
   const home = io.home ?? homedir();
   try {
+    // Task P32.SS1.SH2.T7: the order that lets a Task's branch hold another's, so its done report says nothing of it.
+    if (cmd === "order") {
+      const at = args.indexOf("--repo");
+      const repo = at < 0 ? undefined : args[at + 1];
+      const rest = args.filter((_, i) => at < 0 || (i !== at && i !== at + 1));
+      const [task, branch, words] = rest;
+      if (rest.length !== 3 || !task || !branch || !words?.trim())
+        throw new Error("give the Task, the other Task and the order");
+      if (at >= 0 && !repo) throw new Error("--repo needs a value");
+      const from = io.cwd ?? process.cwd();
+      await recordOrder(repo ?? from, task, branch, words.trim(), from);
+      io.out(`recorded: ${task}'s branch may hold ${branch}'s`);
+      return 0;
+    }
     if (cmd === "stats") {
       const f = parse(args, ["path"]);
       const s = await collectStats({
@@ -193,8 +212,10 @@ export async function runReportQuery(
         ? DAILY_USAGE
         : cmd === "usage"
           ? USAGE_USAGE
-          : STATS_USAGE;
-    const label = cmd === "daily" ? "report daily" : cmd;
+          : cmd === "order"
+            ? ORDER_USAGE
+            : STATS_USAGE;
+    const label = cmd === "daily" || cmd === "order" ? `report ${cmd}` : cmd;
     io.err(`fleetctl ${label}: ${(e as Error).message}`);
     io.err(usage);
     return 1;

@@ -118,6 +118,27 @@ test("is fine", () => {});
     expect(r.code).toBe(1);
   }, 30_000);
 
+  test("does not hand a landing's two words on to the tests (P32.SS1.SH2.T5)", () => {
+    const root = repo({
+      "words.test.ts": `test("has neither", () =>
+  expect([process.env.FLEET_TEST_RECORD, process.env.FLEET_TEST_SKIP_PASSED]).toEqual([undefined, undefined]));
+`,
+    });
+    const names = ["FLEET_TEST_RECORD", "FLEET_TEST_SKIP_PASSED"];
+    const before = names.map((n) => process.env[n]);
+    for (const n of names) process.env[n] = "1";
+    try {
+      const r = run(root, "test/words.test.ts");
+      expect(r.out).toContain("no test is red only with the date moved");
+      expect(r.code).toBe(0);
+    } finally {
+      names.forEach((n, i) => {
+        if (before[i] === undefined) delete process.env[n];
+        else process.env[n] = before[i];
+      });
+    }
+  }, 30_000);
+
   test("names a file that cannot run with the date moved", () => {
     const root = repo({
       "boom.test.ts": `if (process.env.FLEET_TEST_CLOCK_DAYS) throw new Error("boom");
