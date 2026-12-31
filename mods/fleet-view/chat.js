@@ -16,8 +16,9 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
-  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle,
+  pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, hostOs, planHolds,
 } from "./lib.js";
+import { modOf } from "./modreg.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
 import { keepMateLine, mateLines, giveMateLines, laneOf, laneMate, refuseMateLine, refusedMateLines } from "./mateline.js";
@@ -46,6 +47,8 @@ import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } fro
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
 const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD, "Rejected. Do not do it; tell me the alternative."], ["w", "Wait", null, "Wait. I will get back to you."]];
+// The path a picture is opened by: on Windows with backslashes (the Windows file window opens a folder when given "/").
+export const picturePath = (path, os = hostOs()) => (os === "windows" ? String(path).replace(/\//g, "\\") : String(path));
 // Focus handle of the message list (kept outside the instance: Herdr's in-place reload keeps instance fields only).
 const KCM = new WeakMap();
 const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; };
@@ -1817,17 +1820,86 @@ export class Chat {
     return ok ? rel : null;
   }
   // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
+  fileThere(path) { return fs.exists(path); }
+  // Task P31.SS1.SH1.T33: a click on a picture opens the original in the computer's own viewer; a file that is gone or on
+  // another machine is said so in a line over the list.
+  async openPicture(f, cx) {
+    this.picNote = null;
+    let there = false;
+    try { there = Boolean(await this.fileThere(f.path)); } catch {}
+    if (!there) { this.picNote = `The picture ${f.name} is gone or lies on another machine (${f.path}), so it cannot be opened here.`; cx.notify(); return; }
+    try { await openPath(picturePath(f.path)); } catch (e) { this.picNote = `The picture ${f.name} could not be opened in this computer's viewer: ${String(e?.message ?? e)}`; cx.notify(); }
+  }
+  // Task P31.SS1.SH1.T34: the ticket number in a line's head. A click opens the ticket and does nothing else to the line.
+  ticketChip(t, id, e) {
+    return div().id(id).flex_shrink_1().min_w(0).truncate().cursor_pointer().text_size(T.text.xs).text_color(t.dim)
+      .hover((s) => s.text_color(t.accent)).tooltip("Open ticket")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.openTicket(e, cx)); })
+      .child(`#${e.task}`);
+  }
+  async ticketProjects() { return (await listProjects()).filter((p) => !p.loose); }
+  // The items of a plan read whole, when the rows held are not all of it (finished Tasks of a project not opened yet);
+  // null when there is nothing more to read, false when a plan that is here could not be read.
+  async ticketPlan(p) {
+    if (demo() || !p.path || (p.planItems && planHolds(p) === "all")) return null;
+    const r = await fleetctlFor(p.fleet, ["plan", "ls"], { json: true, root: p.path }, 20000).catch(() => null);
+    if (r?.ok && Array.isArray(r.json)) return r.json;
+    return p.planItems?.length ? false : null;
+  }
+  // { p, level } of the Ship, Station or Task `id`: the plan of the line's own project first, then every other one.
+  async findTicket(e) {
+    const id = String(e.task).toLowerCase();
+    const hit = (p, items) => {
+      const x = (items || []).find((y) => String(y?.id).toLowerCase() === id);
+      const level = x ? x.level ?? (x.kind === "epic" ? "epic" : "task") : null;
+      return ["task", "sprint", "feature"].includes(level) ? { p, level, id: x.id } : null;
+    };
+    const all = await this.ticketProjects();
+    const own = [this.homeLines() ? null : this.project, all.find((p) => p.slug === e.src)].filter(Boolean);
+    const rest = all.filter((p) => !own.some((o) => o.slug === p.slug)).sort((a, b) => Number(isLocalFleet(b.fleet)) - Number(isLocalFleet(a.fleet)));
+    let unread = false;
+    const whole = async (p) => { const items = await this.ticketPlan(p); if (items === false) unread = true; return hit(p, items); };
+    const held = (p) => hit(p, p.planItems) ?? hit(p, p.tasks);
+    for (const p of own) { const found = held(p) ?? await whole(p); if (found) return found; }
+    for (const p of rest) { const found = held(p); if (found) return found; }
+    for (const p of rest) { const found = await whole(p); if (found) return found; }
+    return { unread };
+  }
+  // A Task opens in its project's Tasks page with the panel on it. A Station or Ship has no such panel: it opens in the
+  // project's Plan. The full-width chat covers the page, so it goes back to the column.
+  async openTicket(e, cx) {
+    this.picNote = null; // the one line over the list
+    const found = await this.findTicket(e);
+    if (!found.p) {
+      this.picNote = `Ticket #${e.task} was not found in any plan here.${found.unread ? " One plan could not be read." : ""}`;
+      cx.notify();
+      return;
+    }
+    const { p, level, id } = found;
+    setShared(FULL, false);
+    if (level === "task") {
+      selectProject(p.slug, "tasks");
+      openTaskPanel(p.slug, id);
+      showCenter("mp-view");
+    } else {
+      closeTaskPanel();
+      (await modOf("planview", () => import("./planview.js"))).openInPlan(p.slug, id);
+    }
+    cx.notify();
+  }
   fileChip(t, id, f, onRemove = null) {
     const pic = this.thumbOf(f);
     const size = typeof f.size === "number" ? fmtSize(f.size) : f.size;
     return v_flex().id(id).flex_none().max_w(200).gap(2).p(4).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background)
       .tooltip(f.path)
+      .when(Boolean(f.image), (el) => el.cursor_pointer().on_click((_e, cx) => { this.openPicture(f, cx); }))
       .when(Boolean(pic), (el) => el.child(div().w(160).h(100).rounded(T.r.ctrl).overflow_hidden().bg(t.raised).child(image(pic).size_full())))
       .child(h_flex().gap(6).items_center().min_w(0)
         .child(iconEl(f.image ? "eye" : "file-text", t.dim, 12))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(f.name))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(size))
-        .when(Boolean(onRemove), (el) => el.child(iconButton(t, `${id}-x`, "x", onRemove, `Remove ${f.name}`, { size: 18 }))));
+        .when(Boolean(onRemove), (el) => el.child(iconButton(t, `${id}-x`, "x", (e, cx) => { cx.stop_propagation(); onRemove(e, cx); }, `Remove ${f.name}`, { size: 18 }))));
   }
 
   // `scripted` (the palette's chat-say command): that text is sent as the composer sends it, and the owner's draft
@@ -2057,7 +2129,7 @@ export class Chat {
             .tooltip(`To ${e.to === "ty" ? "you" : e.to}. Click to show only this conversation`)
             .child(`→ ${e.to === "ty" ? "you" : shortAgentName(e.to)}`)))
           // The Task is named once: an agent's own name has it already, and said twice it ran under the agents' strip.
-          .when(Boolean(e.task) && ![e.from, e.to].some((n) => sameName(String(n ?? "").replace(/@.*$/, ""), `cmd-${e.task}`)), (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
+          .when(Boolean(e.task) && ![e.from, e.to].some((n) => sameName(String(n ?? "").replace(/@.*$/, ""), `cmd-${e.task}`)), (el) => el.child(this.ticketChip(t, `mp-c-task-${i}`, e)))
           .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })))))
         // An agent's words with lines, lists, bold, code or a table: drawn as in its terminal (task P30.SS2.SH4.T10).
         .when(Boolean(att.text) && !plain, (el) => el.child(answerView(t, `mp-c-md-${e.id ?? e.ts}`, att.text, {
@@ -2447,7 +2519,7 @@ export class Chat {
     // The side strip stays beside the conversation, open or full width (task P10.SS1.SH1.T133).
     // Not over the First Mate conversation (task P30.SS1.SH1.T91): its lines name FleetCommand's agents, not this space's.
     const strip = Boolean(p) && !p.loose && !this.firstMateHome();
-    return h_flex().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
+    return h_flex().id("mp-chat").relative().size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
       .on_size_change((size, cx) => { measure("chat")(size); if (Math.abs((this.w ?? 0) - size.width) > 6) { this.w = size.width; cx.notify(); } })
       // A click anywhere in the panel makes "chat" the last keyboard zone (an overlay closing gives it back).
       .on_mouse_down("left", () => { globalThis.__fvZone = "chat"; })
@@ -2514,6 +2586,9 @@ export class Chat {
         // The First Mate's conversation is no agent's box: its own pill stands alone, for two of them ran on under the strip's
         // top icon (task P30.SS1.SH1.T63).
         .when(Boolean(p) && !home && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
+      .when(Boolean(this.picNote), (el) => el.child(h_flex().id("mp-chat-picnote").flex_none().w_full().px(16).py(6).gap(8).items_center().border_b_1().border_color(t.border)
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.picNote))
+        .child(iconButton(t, "mp-chat-picnote-x", "x", (_e, cx) => { this.picNote = null; cx.notify(); }, "Close this line", { size: 20 }))))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(h_flex().id("mp-chat-note").flex_none().w_full().justify_center().border_b_1().border_color(t.border)
