@@ -3965,6 +3965,126 @@ const planPanel = (
     },
   ),
 ];
+/**
+ * The menu a right press opens on a line or a card of a plan (planmenu.js, task P33.SS1.SH2.T1): `on` are its lines as
+ * [name, what it is], `task` opens it on a Task that has another after it.
+ */
+const planMenu = (
+  page: string,
+  ns: string,
+  lines: [string, string][],
+  task: Step[],
+): ButtonRule[] => {
+  const item = (key: string) => `mp-pe-${ns}-ctx-${key}`;
+  const roll = (key: string) => [...task, at("view", item(key))];
+  // Up and To top are greyed on the first of its own, and a greyed line is no control: it is moved down first.
+  const lower = [
+    ...roll("move"),
+    at("view", item("move-down"), { maybe: true, wait: 3 }),
+    ...roll("move"),
+  ];
+  return [
+    ...many(page, "view", [
+      ...lines.map(
+        ([name, what]): Short => [
+          `right:${name}`,
+          `${what}, pressed with the right button`,
+          "The menu of what can be done with it.",
+          undefined,
+          { at: "view", changes: "view", shows: ["Change priority"] },
+        ],
+      ),
+      [
+        item("open"),
+        '"Open" in the menu of a line',
+        "It opens beside the plan.",
+        task,
+        { at: "view", changes: "view", shows: ["Details"] },
+      ],
+      [
+        item("prio"),
+        '"Change priority" in the menu of a line',
+        "The priorities beside it, with the one of the line above.",
+        task,
+        { at: "view", changes: "view", shows: ["Urgent", "Same as"] },
+      ],
+      [
+        item("prio-*"),
+        "A priority beside the menu",
+        "The menu closes and it stands on the line.",
+        roll("prio"),
+      ],
+      [
+        item("status"),
+        '"Change status" in the menu of a Task',
+        "The states beside it.",
+        task,
+        { at: "view", changes: "view", shows: ["In Progress", "Blocked"] },
+      ],
+      [
+        item("move"),
+        '"Move" in the menu of a line',
+        "Up, Down and To top beside it.",
+        task,
+        { at: "view", changes: "view", shows: ["To top"] },
+      ],
+      [
+        item("move-down"),
+        '"Down" beside the menu',
+        "The menu closes and the line moves one place down.",
+        roll("move"),
+      ],
+      [
+        item("move-up"),
+        '"Up" beside the menu',
+        "The menu closes and the line moves one place up.",
+        lower,
+      ],
+      [
+        item("move-top"),
+        '"To top" beside the menu',
+        "The menu closes and the line is the first of its own.",
+        lower,
+      ],
+      [
+        item("edit"),
+        '"Edit…" in the menu of a line',
+        "The title and the details can be written.",
+        task,
+        { at: "view", shows: ["Save"] },
+      ],
+    ]),
+    on(page)(
+      "view",
+      item("status-*"),
+      "A state beside the menu",
+      "The menu closes and the Task has that state.",
+      {},
+      {
+        skip: "it changes the state of a Task that the other pages' numbers are held against; dev/p33-menu-window.ts picks one, on a made-up fleet",
+      },
+    ),
+    on(page)(
+      "view",
+      item("start"),
+      '"Start work" in the menu of a line',
+      "Agents start on what is under it.",
+      {},
+      { skip: AGENT },
+    ),
+    on(page)(
+      "view",
+      item("back"),
+      '"Take back" in the menu of a line',
+      "The owner's word to start is taken back.",
+      {},
+      {
+        skip: "it is greyed, and so no control, where no Task was started by hand, and none of the made-up fleet was; dev/p33-menu-window.ts presses it",
+        notDrawn: true,
+      },
+    ),
+  ];
+};
 const CARD = at("view", "mp-plan-card-P2.SS1.SH1.T1");
 const MORE_OF_PAGES: ButtonRule[] = [
   on("project-plan")(
@@ -3986,6 +4106,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
     }),
     at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),
+  ...planMenu(
+    "project-plan",
+    "plan",
+    [
+      ["mp-plan-P*", "A line of the plan"],
+      ["mp-plan-card-*", "A Task's card"],
+    ],
+    [at("view", "right:mp-plan-card-P1.SS2.SH1.T1")],
+  ),
   on("project-plan")(
     "view",
     "field:Comment on this card…",
@@ -4134,6 +4263,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
       at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
     ],
   ),
+  ...planMenu(
+    "project-epics",
+    "p:local:sample-shop",
+    [["mp-pt-p:local:sample-shop-P*", "A line of the plan"]],
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "right:mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
+    ],
+  ),
   ...many("project-epics", "view", [
     [
       "mp-pt-p:local:sample-shop-P*",
@@ -4146,6 +4284,12 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "a:*",
     [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
     [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
+  ),
+  ...planMenu(
+    "plan-tree",
+    "a:*",
+    [["mp-pt-a:*-P*", "A line of the plan"]],
+    [at("view", "mp-pt-a:*-exp"), at("view", "right:mp-pt-a:*-P1.SS2.SH1.T1")],
   ),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],

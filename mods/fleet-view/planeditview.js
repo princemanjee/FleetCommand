@@ -6,7 +6,7 @@
 // `ctx` is where the plan is written (planedit.planCtx), or null with `why`, the plain reason it cannot be changed here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
-import { shared, setShared } from "herdr";
+import { shared, setShared, settings, theme } from "herdr";
 import { T } from "./tokens.js";
 import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
@@ -17,10 +17,12 @@ import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX, startable, authOf, authorizedIn, saveAuthorized,
 } from "./planedit.js";
+import { isDecision } from "./counts.js";
+import { MENU_KEYS, MENU_W, ROLL_W, menuEl, menuKey, menuLines, menuSign, newMenu } from "./planmenu.js";
 import { newParts, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
 
 // What is open on screen; no plan data. It outlives a redraw, a page change and a reload of the page's code.
-const U = (globalThis.__fvPlanEditUi ??= { forms: new Map(), dropped: new Map(), menu: null, drag: null, dragged: 0, draftsAsked: false });
+const U = (globalThis.__fvPlanEditUi ??= { forms: new Map(), dropped: new Map(), menu: null, ctx: null, drag: null, dragged: 0, draftsAsked: false });
 const formKey = (o, id) => draftKey(o.ctx?.key ?? "", id);
 const stop = (_e, cx) => cx.stop_propagation();
 const send = (ctx) => (argv) => (demo() ? Promise.resolve({ ok: true }) : fleetctlUrgent(ctx.fleet, argv, { timeout: 60000 }));
@@ -60,15 +62,21 @@ export function sortSwitch(t, ns) {
 const SORT_KEY = "plan-sort"; // the sort chosen last, kept with the drafts: the same after a restart
 /** What stands over the plan of a machine that is offline: since when, and that nothing can be saved there now; else null. */
 export function offlineLine(t, o) {
-  const fleet = o.ctx?.fleet;
-  if (!fleet || isLocalFleet(fleet) || demo()) return null;
-  // The live store away says nothing of the machine itself: its own banner stands over the page then.
-  const since = liveDown() ? "" : silentText(fleet);
-  if (!since && !fleetUnreachable(fleet)) return null;
+  const words = offlineWords(o);
+  if (!words) return null;
   return h_flex().id(`mp-pe-${o.ns}-offline`).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.sm).rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
     .child(div().flex_none().child(iconEl("alert", WARN, T.icon.row)))
     .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
-      .child(`${placeOf(o.ctx)} is offline${since ? `: ${since}` : ""}. Changes to this plan cannot be saved now. What you type is kept.`));
+      .child(`${words} What you type is kept.`));
+}
+/** That the plan's machine is offline, in words; "" when it is not. */
+function offlineWords(o) {
+  const fleet = o.ctx?.fleet;
+  if (!fleet || isLocalFleet(fleet) || demo()) return "";
+  // The live store away says nothing of the machine itself: its own banner stands over the page then.
+  const since = liveDown() ? "" : silentText(fleet);
+  if (!since && !fleetUnreachable(fleet)) return "";
+  return `${placeOf(o.ctx)} is offline${since ? `: ${since}` : ""}. Changes to this plan cannot be saved now.`;
 }
 
 // ---------------------------------------------------------------- the drafts
@@ -429,6 +437,7 @@ function statusChip(o, t, item, [word, color]) {
 // An open list takes the keyboard when it is drawn; the page gets it back at once, so the page's list keys pick from it.
 function openMenu(id, cx) {
   U.menu = id;
+  closeCtx();
   cx.notify();
   if (id) cx.timer?.after?.(60, () => { if (U.menu === id) toView(); });
 }
@@ -441,6 +450,101 @@ function menuKeys(o) {
   o.host.navKeys = Object.fromEntries(rows.map(([v], i) => [String(i + 1), (cx) => set(o, item, v, cx)]));
   o.host.navEsc = () => { U.menu = null; };
 }
+// ---------------------------------------------------------------- the menu of a right press (task P33.SS1.SH2.T1)
+// One is open at a time, in U.ctx: which row or card (`where`) of which page's plan it is on, and what planmenu.js keeps of it.
+const ctxOn = (o, item, where) => (U.ctx && U.ctx.id === item.id && U.ctx.where === where && U.ctx.ns === o.ns && U.ctx.plan === o.ctx?.key ? U.ctx : null);
+function closeCtx() { if (U.ctx) U.ctx.gone = true; U.ctx = null; }
+/** Why Start work can do nothing for a Task that is not authorized; "" when it can. `it`: "It", or whose Task it is. */
+function notToStart(x, it) {
+  if (x.status === "done") return `${it} is done`;
+  if (isDecision(x)) return `${it} is a decision: it is answered, not started`;
+  if (x.kind === "rea") return `${it} is a REA task: no agent is started for it`;
+  if (x.status === "review") return it === "It" ? "Its work is finished and waits for a look" : `The work of ${it[0].toLowerCase()}${it.slice(1)} is finished and waits for a look`;
+  return x.status === "doing" ? `${it} is being worked on` : "";
+}
+/** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
+export function menuOf(o, item) {
+  const task = o.names("task"), fresh = startable(o.view, item), all = authorizedIn(o.view, item), back = all.filter((x) => !x.started);
+  const start = { label: "Start work", off: "" }, take = { label: "Take back", off: "" };
+  if (item.level === "task" || item.level === "item") {
+    const x = item.level === "task" ? item : o.view.byId.get(item.parent), a = all[0];
+    const it = item.level === "task" ? "It" : `Its ${task}`;
+    start.off = item.status === "done" ? "It is done" : x ? notToStart(x, it) : `It has no ${task}`;
+    if (a && !start.off) { start.label = `${authorizedAt(a.at)} · ${a.words}`; start.off = `${authorizedAt(a.at)}. ${a.words}`; }
+    if (!back.length) take.off = a ? "An agent has started" : "It is not authorized";
+  } else {
+    const some = (n) => `${n} ${plural(task, n)}`;
+    if (fresh.length) start.label = `Start work on ${some(fresh.length)}`;
+    else start.off = back.length ? `Every ${task} inside that is still to start is authorized` : `No ${task} inside is still to start`;
+    if (back.length) take.label = `Take back for ${some(back.length)}`; else take.off = `No ${task} inside is authorized and still to start`;
+  }
+  const ids = siblingsOf(o, item), i = ids.indexOf(item.id), first = i > 0 ? "" : "It is the first";
+  return menuLines({
+    level: item.level, why: o.ctx ? offlineWords(o) : o.why || "This plan cannot be changed from here", start, back: take,
+    saving: Boolean(o.ctx) && saveNote(o.ctx.key, item.id)?.state === "saving",
+    prio: { rows: choices(o, item), now: String(item.priority ?? "") }, status: { rows: statusRows, now: item.status },
+    move: { off: o.sort === "priority" ? "Rows move only when the sort is My order" : "", up: first, down: i < ids.length - 1 ? "" : "It is the last", top: first },
+    editOff: o.ctx && withDetails(o, item).desc === undefined ? "Its details are still being read" : "",
+  });
+}
+/** Opens the menu on an item's row or card, at `x`, `y` in it; `byKey` with its first line marked. */
+export function openMenuOn(o, item, where, more, cx) {
+  closeCtx();
+  U.menu = null;
+  U.ctx = newMenu({ id: item.id, where, ns: o.ns, plan: o.ctx?.key, ...more, ...(more.byKey ? { at: 0 } : {}) });
+  if (o.ctx && withDetails(o, item).desc === undefined) wantFull(o.ctx, cx); // Edit needs them
+  toView(); // Esc and the arrows are the menu's from here
+  cx.notify();
+}
+function pickInMenu(o, item, line, row, cx) {
+  closeCtx();
+  if (line.key === "open") showRow(o, item, cx);
+  if (line.key === "start") authorize(o, item, startable(o.view, item), true, cx);
+  if (line.key === "back") authorize(o, item, authorizedIn(o.view, item).filter((x) => !x.started).map((x) => x.task), false, cx);
+  if (line.key === "prio") setPriority(o, item, row.value, cx);
+  if (line.key === "status") setStatus(o, item, row.value, cx);
+  if (line.key === "move") moveStep(o, item, row.value, cx);
+  if (line.key === "edit") startEdit(o, item.id, cx);
+  cx.notify();
+}
+const ZOOM = () => { try { return Number(settings()?.zoom) || 1; } catch { return 1; } };
+/** The right button on a row or card `el`, and the menu on it while it is open there. */
+function withMenu(o, t, el, item, where) {
+  el = el.on_mouse_down("right", (e, own) => {
+    own.stop_propagation(); // the frame around the page has a menu of its own
+    // The pointer is given in the window's pixels, and what is drawn is scaled by the zoom.
+    const zoom = ZOOM(), at = e?.local_position ?? { x: 0, y: 0 }, wide = globalThis.window?.viewport_size?.()?.width;
+    openMenuOn(o, item, where, { x: at.x / zoom, y: at.y / zoom, left: Boolean(wide) && (e?.position?.x ?? 0) + (MENU_W + ROLL_W) * zoom > wide }, pageCx(o, own));
+  });
+  const m = ctxOn(o, item, where);
+  if (!m) return el;
+  t ??= theme();
+  return el.relative().border_color(t.accent).child(menuEl(t, `mp-pe-${o.ns}-ctx`, m, menuOf(o, item), {
+    pick: (line, row, cx) => pickInMenu(o, item, line, row, pageCx(o, cx)),
+    close: (cx) => { if (U.ctx === m) closeCtx(); pageCx(o, cx).notify(); },
+    redraw: (cx) => pageCx(o, cx).notify(),
+  }));
+}
+/** What an open menu shows, as text, for the block its row or card stands in; null when it is not open there. */
+const ctxSign = (o, item, where) => { const m = ctxOn(o, item, where); return m && menuSign(m, menuOf(o, item)); };
+/** The keys of a row or card that open its menu, hung `y` down from its top. While one is open the keys are the menu's. */
+const ctxKeys = (o, item, where, y) => {
+  const open = (cx) => openMenuOn(o, item, where, { x: T.sp.xxl, y, byKey: true }, cx);
+  return { menu: open, f10: open }; // Shift+F10: the page's keys come here with no word of Shift
+};
+/** While the menu is open the arrows, Enter and Esc are its own, whichever row the keyboard is on. */
+function ctxMenuKeys(o) {
+  const m = o.host && U.ctx?.ns === o.ns ? U.ctx : null;
+  if (!m) return;
+  const item = m.plan === o.ctx?.key ? o.view.byId.get(m.id) : null;
+  if (!item) { closeCtx(); return; } // it was taken out of the plan, or this is another plan
+  o.host.navKeys = Object.fromEntries(MENU_KEYS.map((k) => [k, (cx) => {
+    const got = U.ctx === m ? menuKey(m, menuOf(o, item), k) : null;
+    if (got?.pick) pickInMenu(o, item, ...got.pick, cx);
+  }]));
+  o.host.navEsc = closeCtx;
+}
+
 /** What a row says of its last change: being saved, not saved (with why), or an edit not yet saved. */
 export function rowMark(o, t, item) {
   if (!o.ctx) return null;
@@ -484,8 +588,10 @@ function rowNav(o, item, { toggle = null, open = false } = {}) {
       openMenu(U.menu === id ? null : id, cx);
     },
     ...(toggle && !open ? { right: toggle } : {}), ...(toggle && open ? { left: toggle } : {}),
+    ...ctxKeys(o, item, "row", T.h.rowTall),
   };
-  return { key: `${o.ns}:${item.id}`, open: () => showRow(o, item, { notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
+  // The open menu has the keys: a row's own come before the page's (workspace.js onKey), so it has none then.
+  return { key: `${o.ns}:${item.id}`, open: () => showRow(o, item, { notify() {} }), keys: U.ctx?.ns === o.ns ? {} : keys, move: (way, cx) => moveStep(o, item, way, cx), down };
 }
 /** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
 export function planRow(o, t, el, item, how = {}) {
@@ -499,6 +605,7 @@ export function planRow(o, t, el, item, how = {}) {
   // The open one has an outline, as an open Task's card has: the row under the mouse is shaded too.
   el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click);
   if (U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id) el = el.opacity(0.45);
+  el = withMenu(o, t, el, item, "row");
   const nav = rowNav(o, item, how);
   if (o.blocks && host?.navShow) return host.navShow(el, nav);
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", nav.down);
@@ -509,9 +616,10 @@ export function planRow(o, t, el, item, how = {}) {
  */
 export const rowTitle = (id, title) => div().id(id).flex_1().min_w(0).max_h(T.h.rowTall).overflow_hidden().whitespace_normal()
   .text_size(T.text.sm).tooltip(title).child(title);
-const cardNav = (o, item, open) => ({ key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } });
+const cardNav = (o, item, open) => ({ key: `${o.ns}:card:${item.id}`, open, keys: U.ctx?.ns === o.ns ? {} : { e: (cx) => startEdit(o, item.id, cx), ...ctxKeys(o, item, "card", T.sp.xxl) } });
 /** A Task's card on the board: the keyboard can land on it, Enter opens it and E edits it, as on its row. */
 export function planCard(o, el, item, open) {
+  el = withMenu(o, null, el, item, "card");
   if (o.blocks && o.host?.navShow) return o.host.navShow(el, cardNav(o, item, open), true); // the page's draw has told the keyboard of it
   return o.host?.navMark ? o.host.navMark(el, cardNav(o, item, open), true) : el;
 }
@@ -579,14 +687,14 @@ export function rowSign(o, item) {
   const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);
   return [item.id, item.title, item.level, item.status, item.machine, item.priority, p.value, p.from?.id, p.from?.title, o.sel === item.id, o.host?.navSelKey?.() === `${o.ns}:${item.id}`,
     Boolean(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id), n && [n.state, n.why, n.state === "saved" && Date.now() - n.at < SAVED_MS && savedWords(o, n)], o.ctx ? unsaved(o, item.id) : false,
-    a && [a.at, a.state, a.words, a.started], menu && choices(o, item)];
+    a && [a.at, a.state, a.words, a.started], menu && choices(o, item), ctxSign(o, item, "row")];
 }
 /** How many cards of a column one block has: about 360 calls. */
 export const CARD_BLOCK = 4;
 /** One block of a column's cards: `sign(x)` is all that a card shows, as text; `room` how high they are together. */
 export function cardBlock(o, t, name, list, card, sign, room, stay) {
-  partIs(o.blocks, name, JSON.stringify([t, o.ns, o.ctx?.key, list.map((x) => [sign(x), o.host.navSelKey() === `${o.ns}:card:${x.id}`])]),
-    () => v_flex().gap(T.sp.sm).children(list.map(card)), { room, stay });
+  partIs(o.blocks, name, JSON.stringify([t, o.ns, o.ctx?.key, list.map((x) => [sign(x), o.host.navSelKey() === `${o.ns}:card:${x.id}`, ctxSign(o, x, "card")])]),
+    () => v_flex().gap(T.sp.sm).children(list.map(card)), { room, stay: stay || list.some((x) => ctxOn(o, x, "card")) });
   (o.cardNames ??= new Set()).add(name);
   return partAt(o.blocks, name, room);
 }
@@ -595,7 +703,7 @@ function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
   const some = rows.slice(i, i + BLOCK), name = `rows${i}`;
   for (const r of some) o.host.navPush(rowNav(o, r.item, r));
   partIs(o.blocks, name, JSON.stringify([look, some.map((r) => [rowSign(o, r.item), sign(r)])]), () => v_flex().children(some.map((r, k) => draw(r, i + k))), { room: some.length * rowH,
-    stay: some.some((r) => U.menu === rowMenu(o, r)) }); // an open list stays in the picture it was opened in
+    stay: some.some((r) => U.menu === rowMenu(o, r) || ctxOn(o, r, "row")) }); // an open list stays in the picture it was opened in
   o.blockNames.add(name);
   return partAt(o.blocks, name, some.length * rowH);
 }
@@ -611,7 +719,7 @@ export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
   if (inBlocks) o.blockNames = new Set();
   const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
-  const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]);
+  const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]) || Boolean(ctxOn(o, rows[i], "row"));
   if (inBlocks) {
     for (let i = 0; i < rows.length; i += BLOCK) {
       const n = Math.min(BLOCK, rows.length - i);
@@ -623,7 +731,7 @@ export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   } else rows.forEach((r, i) => {
     const y = top + i * rowH;
     // The row whose list of priorities is open keeps it, wherever it is.
-    if (!part || (y + rowH >= part.top && y <= part.bottom) || U.menu === rowMenu(o, r)) { room(); els.push(draw(r, i)); return; }
+    if (!part || (y + rowH >= part.top && y <= part.bottom) || U.menu === rowMenu(o, r) || ctxOn(o, r, "row")) { room(); els.push(draw(r, i)); return; }
     gap++;
     o.host.navPush?.(rowNav(o, r.item, r));
   });
@@ -632,6 +740,7 @@ export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   // Esc closes an open list of priorities (menuKeys), else the panel (its unsaved words are kept), else what it did before.
   if (o.host && o.sel && rows.length) o.host.navEsc = () => o.close({ notify() {} });
   menuKeys(o);
+  ctxMenuKeys(o);
   const d = U.drag?.ns === o.ns ? U.drag : null;
   const line = d?.on && d.drop ? div().absolute().left(0).right(0).top(Math.max(0, d.drop.line * rowH - 1)).h(2).rounded_full().bg(t.accent) : null;
   return box
