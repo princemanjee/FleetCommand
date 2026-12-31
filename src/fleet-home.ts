@@ -322,6 +322,11 @@ export interface FleetSettings {
   unhandled_tell_minutes?: number;
   unhandled_raise_minutes?: number;
   /**
+   * Minutes in which no agent, check or merge moves, while work with the owner's go waits, before the owner is told once
+   * and the First Mate is woken or started again (unset 30; 0 never). Task P32.SS1.SH2.T1, src/standstill-alarm.ts.
+   */
+  standstill_minutes?: number;
+  /**
    * The lines the watcher posts in the team chat about what is going on (task P30.SS2.SH5.T7; src/fleet-news.ts).
    * Unset: on.
    */
@@ -541,6 +546,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.unhandled_raise_minutes) &&
       parsed.unhandled_raise_minutes > 0
         ? { unhandled_raise_minutes: parsed.unhandled_raise_minutes }
+        : {}),
+      ...(typeof parsed.standstill_minutes === "number" &&
+      Number.isFinite(parsed.standstill_minutes) &&
+      parsed.standstill_minutes >= 0
+        ? { standstill_minutes: parsed.standstill_minutes }
         : {}),
       ...(parsed.team_news === "on" || parsed.team_news === "off"
         ? { team_news: parsed.team_news }
