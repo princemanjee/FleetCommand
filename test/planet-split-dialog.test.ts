@@ -294,7 +294,11 @@ describe("the dialog", () => {
     p.carry(T(1), 0, 3.5);
     expect(last(p.root(), "cursor_no_drop")).toBeDefined();
     expect(p.says("fps-flying")).toBe("Draw A ticket goes into a Ship");
+    // No tooltip of the row under the pointer covers it.
+    const tip = () => last(byId(p.root(), `fps-title-${T(2)}`), "tooltip");
+    expect(tip()).toBeUndefined();
     p.up();
+    expect(tip()).toEqual(["Paint"]);
     expect(p.says("fps-count")).toBe("No changes");
     // Between two it lands.
     p.drag(T(1), 0, 3.9);
@@ -305,7 +309,10 @@ describe("the dialog", () => {
     const p = await open();
     p.choose(T(1));
     expect(p.says("fps-chosen")).toStartWith("1 chosen");
+    // Again: it stays chosen, as in a list of files. Cmd takes it out.
     p.choose(T(1));
+    expect(p.says("fps-chosen")).toStartWith("1 chosen");
+    p.choose(T(1), { platform: true });
     expect(p.has("fps-chosen")).toBe(false);
     p.choose(T(1));
     p.choose(T(3), { shift: true });

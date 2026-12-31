@@ -484,7 +484,7 @@ describe("the save", () => {
     ]);
     expect(r.moved.map((x) => x.id)).toEqual([T(1), T(2), "P1.SS2.SH1"]);
     expect(m.savedWords(p.s, r)).toBe(
-      "Saved: 2 tickets, 1 Ship and 1 new Planet (P4)",
+      "2 tickets, 1 Ship and 1 new Planet (P4)",
     );
   });
 

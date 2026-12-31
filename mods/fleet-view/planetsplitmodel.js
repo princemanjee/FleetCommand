@@ -247,7 +247,7 @@ export function changeWords(s) {
 export function savedWords(s, r) {
   const { moved, added } = changesIn(s), id = (x) => r?.made?.find((y) => y.key === x.id)?.id;
   const fresh = added.length ? [`${added.length} new ${plural(s.names[s.root.level], added.length)}${added.every(id) ? ` (${added.map(id).join(", ")})` : ""}`] : [];
-  return `Saved: ${listed([...[...LEVELS].reverse().map((l) => [l, moved.filter((x) => x.level === l).length]).filter(([, n]) => n).map(([l, n]) => count(s, l, n)), ...fresh])}`;
+  return `${listed([...[...LEVELS].reverse().map((l) => [l, moved.filter((x) => x.level === l).length]).filter(([, n]) => n).map(([l, n]) => count(s, l, n)), ...fresh])}`;
 }
 /** Whether it, or what it stands in, is somewhere else than in the plan. */
 export const isMoved = (s, id) => s.placed.has(id) || (s.base.byId.has(id) && (s.base.byId.get(id).parent ?? null) !== (s.byId.get(id)?.parent ?? null));

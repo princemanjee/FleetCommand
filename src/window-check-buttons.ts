@@ -4224,6 +4224,119 @@ const SPLIT_DIALOG: ButtonRule[] = [
     "it is greyed, and so no control, until all is filled in, and it would change the plan the other pages are held against; dev/p33-split-ticket-window.ts presses it, on a made-up fleet",
   ),
 ];
+// ---- the dialog that splits a Planet, a Space Station or a Ship (planetsplit.js, task P33.SS1.SH2.T6), opened on a Planet. What
+// leaves a change in it is not pressed: the draft would stand in the dialog at every press after it.
+const PLANET = [
+  at("view", "right:mp-plan-P1"),
+  at("view", "mp-pe-plan-ctx-split"),
+];
+const PLANET_ADD = [...PLANET, at("planetsplit", "fps-add")];
+const PLANET_BRING = [...PLANET, at("planetsplit", "fps-bring")];
+const PLANET_DIALOG: ButtonRule[] = [
+  ...many("project-plan", "planetsplit", [
+    [
+      "fps-fold-*",
+      "The arrow before a Space Station or a Ship",
+      "What is in it is hidden.",
+      PLANET,
+    ],
+    [
+      "fps-row-*",
+      "A row of a column",
+      "It is chosen, and the foot says so.",
+      PLANET,
+      { at: "planetsplit", shows: ["1 chosen"] },
+    ],
+    [
+      "fps-add",
+      '"Add a Planet"',
+      "A field for its title.",
+      PLANET,
+      { at: "planetsplit", shows: ["Add"], changes: "planetsplit" },
+    ],
+    [
+      "fps-name-no",
+      '"Cancel" under that field',
+      "The button is back in its place.",
+      PLANET_ADD,
+      { at: "planetsplit", shows: ["Add a Planet"] },
+    ],
+    ["fps-bring", '"Bring in a Planet…"', "The plan's other Planets.", PLANET],
+    [
+      "fps-bring-*",
+      "A Planet in that list",
+      "It stands beside the first as a column.",
+      PLANET_BRING,
+    ],
+    [
+      "fps-away-*",
+      "The cross on a Planet brought in",
+      "Its column is gone.",
+      [...PLANET_BRING, at("planetsplit", "fps-bring-P2")],
+    ],
+    [
+      "fps-cancel",
+      '"Cancel" with nothing changed',
+      "Only the page is there.",
+      PLANET,
+      { closes: "planetsplit" },
+    ],
+    [
+      "fps-close",
+      "The cross at the top",
+      "Only the page is there.",
+      PLANET,
+      { closes: "planetsplit" },
+    ],
+  ]),
+  on("project-plan")(
+    "planetsplit",
+    "field:Title of the new Planet",
+    "The title of a new Planet",
+    "The words stand in the field.",
+    { opens: "planetsplit" },
+    { first: PLANET_ADD, text: "Lighthouse" },
+  ),
+  on("project-plan")(
+    "planetsplit",
+    "keys:FvPlanetSplit",
+    "The keys of the dialog: Down",
+    "The first row has the outline.",
+    { changes: "planetsplit" },
+    { first: PLANET, key: "down" },
+  ),
+  ...(
+    [
+      ["fps", "The dialog itself: a press gives it the keyboard"],
+      ["fps-name-ok", '"Add" under the title of a new Planet'],
+      ["fps-name-*", "The pencil on a new Planet"],
+      ["fps-here-*", '"Move here" on a column, a Space Station or a Ship'],
+      ["fps-open-*", '"Move the open ones only" on a Ship'],
+      ["fps-undo", '"Undo"'],
+      ["fps-redo", '"Redo"'],
+      ["fps-undo-all", '"Undo all"'],
+      ["fps-save", '"Save"'],
+      ["fps-drop", '"Drop them" when Cancel asks'],
+      ["fps-stay", '"Go on" when Cancel asks'],
+      ["fps-go-on", '"Go on" at changes from before'],
+      ["fps-drop-old", '"Drop" at changes from before'],
+      ["fps-read-again", '"Read the plan again and keep my other changes"'],
+      ["fps-again", '"Try again" when the plan could not be read'],
+    ] as const
+  ).map(([name, what]) =>
+    on("project-plan")(
+      "planetsplit",
+      name,
+      what,
+      "The columns stand as it says.",
+      {},
+      {
+        skip: "it is there, or live, only with changes in the dialog, which would stand in it at every press after; dev/p33-split-planet-window.ts and test/planet-split-dialog.test.ts press it, on a made-up plan",
+        notDrawn: true,
+      },
+    ),
+  ),
+];
 const MORE_OF_PAGES: ButtonRule[] = [
   on("project-plan")(
     "view",
@@ -4255,6 +4368,7 @@ const MORE_OF_PAGES: ButtonRule[] = [
     SPLIT_MENU,
   ),
   ...SPLIT_DIALOG,
+  ...PLANET_DIALOG,
   on("project-plan")(
     "view",
     "field:Comment on this card…",

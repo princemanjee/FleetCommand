@@ -122,8 +122,8 @@ export class PlanetSplit {
       this.chosen.add(id);
       this.anchor = id;
     }
-    // Let go where it was pressed: one that was chosen already is taken out, or is the only one left.
-    this.drag = { ids: null, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0, on: false, click: !had || m.shift ? null : () => { if (more || this.chosen.size === 1) this.chosen.delete(id); else this.chosen = new Set([id]); } };
+    // Let go where it was pressed: one that was chosen already is the only one left, or with Cmd is taken out.
+    this.drag = { ids: null, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0, on: false, click: !had || m.shift ? null : () => { if (more) this.chosen.delete(id); else this.chosen = new Set([id]); } };
     cx.notify();
   }
   /** The rows from the one pressed last to this one, those of its level: a Ship between two tickets is not taken with them. */
@@ -296,7 +296,7 @@ export class PlanetSplit {
     }
     let got = null;
     try { got = JSON.parse(ran.out); } catch {}
-    toast(savedWords(this.s, got), (got?.warnings ?? []).join(" "), got?.warnings?.length ? "info" : "success");
+    toast("Split saved", [`${savedWords(this.s, got)}.`, ...(got?.warnings ?? [])].join(" "), got?.warnings?.length ? "info" : "success");
     planSaved(this.ctx, cx);
     splitSaved(this.ctx);
     this.done();
@@ -370,7 +370,7 @@ export class PlanetSplit {
     const { s, d } = this, x = s.byId.get(col), fresh = s.made.has(col), closed = closedWords(s, col), o = this.over?.col === col ? this.over : null, whole = o && o.row === null && o.line === null;
     const lit = whole && this.drag?.on ? (o.why ? BAD : t.accent) : null, here = this.byKey && this.cur.col === col && this.cur.id === null, nth = [...s.made].filter(([, m]) => m.added).findIndex(([id]) => id === col) + 1;
     const named = this.naming?.id === col, takes = picked.length > 0 && !refusal(s, picked, col, "in");
-    const head = v_flex().id(`fps-head-${i}`).flex_none().p(T.sp.lg).gap(T.sp.xs).border_b_1().border_color(t.border).rounded(T.r.panel).when(here, (el) => el.bg(t.hover))
+    const head = v_flex().id(`fps-head-${i}`).flex_none().p(T.sp.lg).gap(T.sp.xs).border_b_1().border_color(t.border).rounded_tl(T.r.panel).rounded_tr(T.r.panel).when(here, (el) => el.bg(t.hover))
       .on_window_mouse_move((e, cx) => this.track(col, e, true, cx))
       .child(h_flex().gap(T.sp.sm).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(fresh ? `New ${this.name()} ${nth}` : col))
@@ -408,7 +408,7 @@ export class PlanetSplit {
     el = el.child(task ? div().w(0) : r.n ? h_flex().id(`fps-fold-${id}`).flex_none().size(16).items_center().justify_center().on_mouse_down("left", stop).on_click((_e, cx) => this.fold(id, cx)).child(iconEl(r.open ? "chevron-down" : "chevron-right", t.dim, 12)) : div().flex_none().w(16))
       .child(task ? div().id(`fps-dot-${id}`).flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[x.status] ?? t.dim).tooltip(TASK_EN[x.status] ?? x.status) : iconEl(x.level === "sprint" ? "rocket" : "layers", isMoved(s, id) || fresh ? t.accent : t.dim, 12))
       .child(div().flex_none().text_size(T.text.xs).text_color(isMoved(s, id) ? t.accent : t.dim).child(fresh ? "new" : id))
-      .child(div().id(`fps-title-${id}`).flex_1().min_w(0).truncate().text_color(done ? t.muted : t.foreground).when(!task, (e) => e.font_medium()).tooltip(x.title).child(x.title));
+      .child(div().id(`fps-title-${id}`).flex_1().min_w(0).truncate().text_color(done ? t.muted : t.foreground).when(!task, (e) => e.font_medium()).when(!this.drag?.on, (e) => e.tooltip(x.title)).child(x.title)); // in a drag it would cover what flies along
     if (why) el = el.child(mark("why", "alert", BAD, `Changed meanwhile: ${why}`));
     if (task && this.agents.has(id.toLowerCase())) el = el.child(mark("agent", "bot", OK, "An agent works on it. It goes on wherever the ticket is moved"));
     if (this.launched.has(id)) el = el.child(mark("launched", "send", t.muted, "It is launched; it keeps its branch"));
