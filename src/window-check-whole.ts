@@ -2,6 +2,7 @@
 // long page's first screen only, and every text further down was "not shown": not proven. The page is scrolled
 // (`page:bottom`), a picture is taken of each part, and a text is judged in the part that shows it. A text that stands
 // in no part, of a page read from its top to its bottom, is covered, crushed or off its side: a fault of the page.
+import { join } from "node:path";
 import type { EverywhereOptions } from "./new-tests-everywhere.ts";
 import {
   type PictureProof,
@@ -22,6 +23,74 @@ export async function refuseWindowStart(
 ): Promise<string | undefined> {
   const { longCheckRefusal } = await import("./new-tests-everywhere.ts");
   return longCheckRefusal(checkout, o);
+}
+
+/**
+ * The short run before a whole one (task P32.SS1.SH2.T5): only the pages that show the files the branch of `checkout`
+ * changed, with their own buttons, in the looks and windows the whole run was asked for. Its exit code when the whole
+ * one may not start; undefined when it may, also when no page could be picked. It is not recorded: the landing gate
+ * asks for a whole run.
+ */
+export async function shortRunFirst(
+  checkout: string,
+  args: string[],
+  out: string,
+  run: (args: string[]) => Promise<number>,
+  io: { out: (line: string) => void; err: (line: string) => void },
+): Promise<number | undefined> {
+  if (["--page", "--button", "--bad-days"].some((a) => args.includes(a)))
+    return undefined;
+  const { changedFiles, namesOf, PAGE_IDS, pickPages } = await import(
+    "./window-check-pick.ts"
+  );
+  let picked: ReturnType<typeof pickPages>;
+  try {
+    picked = pickPages(checkout, changedFiles(checkout));
+  } catch (e) {
+    io.out(
+      `No short run first: the changed files could not be read (${e instanceof Error ? e.message : String(e)})`,
+    );
+    return undefined;
+  }
+  const { pages, files, everywhere } = picked;
+  if (pages.length === 0) {
+    io.out(
+      files.length + everywhere.length === 0
+        ? "No short run first: no page is known to show a file this branch changes"
+        : "No short run first: more than half of the pages show what this branch changes",
+    );
+    return undefined;
+  }
+  io.out(
+    `A short run first, of the pages that show what this branch changes: ${namesOf(pages)} (${pages.length} of ${PAGE_IDS.length} pages)`,
+  );
+  // The frame's buttons are on every page: the whole run presses them.
+  const at = args.indexOf("--press");
+  const press =
+    at < 0 || ["page", "all"].includes(args[at + 1] ?? "") ? "page" : "none";
+  const rest = args.filter(
+    (a, i) =>
+      !["--press", "--out"].includes(a) &&
+      !["--press", "--out"].includes(args[i - 1] ?? ""),
+  );
+  const ids = pages.join(",");
+  const code = await run([
+    ...rest,
+    "--page",
+    ids,
+    "--press",
+    press,
+    "--out",
+    join(out, "short-run"),
+  ]);
+  if (code === 0) {
+    io.out("The short run is green: the whole check starts");
+    return undefined;
+  }
+  io.err(
+    `fleetctl window check: the short run ended with ${code}, so the whole check does not start. Mend it, and look at those pages again with --page ${ids}`,
+  );
+  return code;
 }
 
 /** A further picture of one page, scrolled down from the one before it. */

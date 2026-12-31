@@ -1407,6 +1407,76 @@ const IDENT: Record<string, [string, string, string?]> = {
   chat: ["chat", "Chat"],
 };
 
+/** The pages by the words of their header; an agent's page shows the agent's name there. */
+export const pageNames: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(IDENT).map(([id, [, head]]) => [id, head]),
+  ),
+  agent: "An agent's page",
+};
+
+/**
+ * What draws each page (task P32.SS1.SH2.T5): its file in mods/fleet-view, or its method of workspace.js, in the order
+ * the pages are visited. src/window-check-pick.ts reads from there which files a page loads.
+ */
+export const DRAWN_BY: Record<string, string> = {
+  dashboard: "dashboard.js",
+  tasks: "tasksview.js",
+  projects: "projectsview.js",
+  "project-overview": "workspace.js#overviewTab",
+  "project-plan": "planview.js",
+  "project-board": "boardview.js",
+  "project-tasks": "workspace.js#tasksTab",
+  "project-agents": "agentsview.js",
+  "project-epics": "workspace.js#epicsPage",
+  agent: "workspace.js#agentPage",
+  "project-activity": "projectactivity.js",
+  "project-prs": "prs.js",
+  "project-machines": "workspace.js#machinesCard",
+  "project-settings": "workspace.js#settingsTab",
+  artifacts: "artifacts.js",
+  "plan-tree": "artifacts.js",
+  "plan-map": "artifacts.js",
+  templates: "templatesview.js",
+  limits: "limitsview.js",
+  map: "mapview.js",
+  topology: "topologyview.js",
+  mailbox: "mailbox.js",
+  shipslog: "shipslog.js",
+  decisions: "decisions.js",
+  clipboard: "clipboard.js",
+  bugs: "bugsview.js",
+  assimilations: "assimilationsview.js",
+  machines: "vmview.js",
+  machine: "vmview.js",
+  "machine-services": "vmview.js",
+  "machine-access": "vmview.js",
+  "machine-settings": "vmview.js",
+  services: "servicesview.js",
+  spend: "spendview.js",
+  tokens: "secrets.js",
+  settings: "secrets.js",
+  chat: "chat.js",
+};
+
+/** The files the made-up fleet is written from: its plan, and the driver that adds to it. */
+export const MADE_UP_FILES = [
+  "assets/demo/sample-fleet.json",
+  "dev/window-check.ts",
+];
+/**
+ * The pages that count or list the made-up fleet's plan. No import says it: these are the pages that were red in the
+ * whole run of 31 Dec 2026 (commit 3bdbcec3) after a finished Space Station was added to that plan.
+ */
+export const MADE_UP_PAGES = [
+  "projects",
+  "project-overview",
+  "project-board",
+  "project-tasks",
+  "project-epics",
+  "map",
+];
+
 /** The app's own list of pages, as the window says it (mods/fleet-view/palette.js, with its words). */
 export interface AppPages {
   views?: { cmd: string; title?: string }[];
