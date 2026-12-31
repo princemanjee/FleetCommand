@@ -10,14 +10,19 @@ import { normalizeOptions } from "../src/decision-options.ts";
 import { spacedockNameOf } from "../src/dispatch.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { answerHold } from "../src/hold.ts";
-import { listLocalLessons } from "../src/lessons.ts";
+import {
+  addLesson,
+  DROPPED_RULES,
+  listLocalLessons,
+  SHORT_RULES,
+} from "../src/lessons.ts";
 import {
   addItem,
   planPath,
   requirePlan,
   updatePlan,
 } from "../src/plan-store.ts";
-import { offerRetroLessons } from "../src/retro.ts";
+import { offerRetroLessons, runRetro } from "../src/retro.ts";
 import { runRetroCommand } from "../src/retro-cli.ts";
 import { epicWakePass, finishedPlanets } from "../src/retro-epic.ts";
 import { PROPOSALS_REASON } from "../src/retro-proposals.ts";
@@ -33,7 +38,7 @@ import {
 import { standingQueuePaths } from "../src/standing-orchestrators.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
-import { base, fleetHome, sample } from "./retro-repo.ts";
+import { base, done, fleetHome, reply, sample, standIn } from "./retro-repo.ts";
 
 setDefaultTimeout(120_000);
 afterAll(() => {
@@ -248,6 +253,135 @@ describe("fleetctl retro epic", () => {
       MAX_RECORD,
     );
     expect((r.more ?? 0) + r.mistakes.length).toBe(60);
+  });
+});
+
+describe("the short list", () => {
+  test("holds ten rules or fewer, and names what was dropped", () => {
+    expect(SHORT_RULES.length).toBeGreaterThan(0);
+    expect(SHORT_RULES.length).toBeLessThanOrEqual(10);
+    expect(DROPPED_RULES.length).toBeGreaterThan(0);
+  });
+
+  test("an epic retro names a mistake told in different words, and asks no rule for it", async () => {
+    const { repo } = await sample();
+    const wrong = [
+      "The three try-it steps were not run on a real Mac.",
+      "The proof ran neither Try-it step because they name no command.",
+      "Try it 2 was not done.",
+    ];
+    await threeRetros(repo);
+    await updatePlan(repo, {}, (plan) => ({
+      plan: {
+        ...plan!,
+        items: plan!.items.map((i) =>
+          i.level !== "task"
+            ? i
+            : withRetro(i, {
+                ...retroOf(i)!,
+                wrong: [wrong.pop()!],
+                fixes: [
+                  { tag: "template", text: `Name a command in try-it ${i.id}` },
+                ],
+              }),
+        ),
+      },
+      result: undefined,
+    }));
+    expect((await cli(repo, "epic", "P1")).code).toBe(0);
+    const [m, ...more] = epicOf(repo).mistakes;
+    expect(more).toEqual([]);
+    expect(m!.count).toBe(3);
+    expect(m!.text).toBe(SHORT_RULES[0]!.mistake);
+    expect(m!.done).toStartWith("a rule for it exists: ");
+    expect(holds(repo)).toEqual([]);
+    const md = readFileSync(join(repo, ".fleet/retros/P1.md"), "utf8");
+    expect(md).toContain(`1. ${SHORT_RULES[0]!.mistake}`);
+  });
+
+  test("a fix that is only a Task's id is no mistake in words", async () => {
+    const { repo } = await sample();
+    await threeRetros(repo, [{ tag: "task", text: "P30.SS2.SH3.T1" }]);
+    await cli(repo, "epic", "P1");
+    expect(epicOf(repo).mistakes.map((m) => m.text)).not.toContain(
+      "P30.SS2.SH3.T1",
+    );
+  });
+
+  test("an epic retro proposes at most three things", async () => {
+    const { repo } = await sample();
+    await threeRetros(repo, [
+      { tag: "task", text: "Sort the invoices by date" },
+      { tag: "task", text: "Rename the billing module" },
+      { tag: "task", text: "Cache the avatar images" },
+    ]);
+    await cli(repo, "epic", "P1");
+    const { mistakes, proposals } = epicOf(repo);
+    const asked = mistakes.filter((m) => m.rule !== undefined).length;
+    expect(asked + openProposals(proposals).length).toBe(3);
+    expect(mistakes).toHaveLength(5);
+    expect(mistakes.filter((m) => m.done?.includes("at most 3"))).toHaveLength(
+      2,
+    );
+  });
+});
+
+describe("a Task's retro", () => {
+  test("proposes at most three things, the repair of a defect among them", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    const texts = [
+      "Sort the invoices by date",
+      "Rename the billing module",
+      "Cache the avatar images",
+      "Translate the footer links",
+    ];
+    await runRetro(repo, "T1", {
+      fleetHome,
+      ask: standIn(
+        reply({
+          fixes: texts.map((text) => ({ tag: "task", text })),
+          defects: [{ text: "The footer is in English.", fix: 4 }],
+        }),
+      ),
+    });
+    const retro = retroOf(requirePlan(repo).items.find((i) => i.id === "T1")!)!;
+    expect(openProposals(retro.proposals).map((p) => p.text)).toEqual([
+      texts[0]!,
+      texts[1]!,
+      texts[3]!,
+    ]);
+    expect(retro.fixes[2]!.done).toContain("at most 3");
+    expect(retro.defects[0]!.proposal).toBeDefined();
+  });
+
+  test("looks whether a rule exists before it proposes one", async () => {
+    const { repo, berth } = await sample();
+    await done(berth);
+    await addLesson(
+      { scope: "project", words: "Name the files you read." },
+      { root: repo, fleetHome, syncHindsight: false, syncMemPalace: false },
+    );
+    const seen: string[] = [];
+    await runRetro(repo, "T1", {
+      fleetHome,
+      ask: standIn(
+        reply({
+          fixes: [
+            { tag: "lesson", text: "Name the files you read." },
+            { tag: "template", text: "Never edit with a shell heredoc." },
+            { tag: "lesson", text: "Say which folder was searched.", rule: 1 },
+          ],
+        }),
+        seen,
+      ),
+    });
+    expect(seen[0]).toContain("Name the files you read.");
+    expect(seen[0]).toContain(SHORT_RULES[0]!.rule);
+    const retro = retroOf(requirePlan(repo).items.find((i) => i.id === "T1")!)!;
+    for (const f of retro.fixes)
+      expect(f.done).toStartWith("a rule for it exists: ");
+    expect(holds(repo)).toEqual([]);
   });
 });
 

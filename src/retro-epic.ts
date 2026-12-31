@@ -18,6 +18,7 @@ import { listSpacedocks } from "./fleet-home.ts";
 import type { ConnectOptions } from "./herdr/transport.ts";
 import { appendEvent } from "./ledger.ts";
 import { sameLesson } from "./lesson-scan.ts";
+import { shortRulesFor } from "./lessons.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
 import {
@@ -28,11 +29,16 @@ import {
 } from "./plan-store.ts";
 import {
   clean,
+  knownRules,
+  MAX_THINGS,
+  OVER,
   offerRetroLessons,
   proposalText,
   RetroError,
   type RetroOptions,
+  RULE_EXISTS,
   recordEpic,
+  ruleFor,
   suspect,
   tellOfProposals,
   trialTemplate,
@@ -62,8 +68,8 @@ import {
 export const EPIC_EVERY_MS = 30_000;
 export const EPIC_REASON = "epic-retro";
 export const RETRO_EPIC_EVENT = "retro.epic";
-/** An epic retro proposes at most so many follow-ups at once, so its record keeps them all. */
-const MAX_PROPOSED = 12;
+/** A fix whose text is a plan id and nothing else says no mistake. */
+const ONLY_AN_ID = /^P\d+(?:\.[A-Z]+\d+)*\.?$/;
 
 const OWNER_RULES =
   /\b(?:rule[- ]?pack|(?:my|his|the owner'?s) (?:own )?(?:rules?|library|charter)|PRMLLMLibrary|CLAUDE\.md|decision charter|voice card)\b/i;
@@ -83,7 +89,10 @@ function under(plan: Plan, planet: string): PlanItem[] {
   });
 }
 
-/** The fixes that two or more retros name, most repeated first. Pure. */
+/**
+ * The mistakes that two or more retros name, most repeated first. One that a short rule covers is told in that rule's
+ * words, whatever each retro wrote; any other fix by its own words. Pure.
+ */
 export function repeatedMistakes(items: readonly PlanItem[]): {
   retros: number;
   mistakes: EpicMistake[];
@@ -94,9 +103,27 @@ export function repeatedMistakes(items: readonly PlanItem[]): {
     const retro = retroOf(item);
     if (retro === undefined || retro.state === "failed") continue;
     retros++;
+    /** Counted under each short rule the line is about; false when it is about none. */
+    const covered = (line: string): boolean => {
+      const rules = shortRulesFor(line);
+      for (const r of rules) {
+        let g = groups.find((x) => x.text === r.mistake);
+        if (g === undefined) {
+          const done = `${RULE_EXISTS}${r.rule}`;
+          g = { tag: "lesson", text: r.mistake, items: [], done };
+          groups.push(g);
+        }
+        if (!g.items.includes(item.id)) g.items.push(item.id);
+      }
+      return rules.length > 0;
+    };
+    for (const line of retro.wrong) covered(clean(line));
     for (const f of retro.fixes) {
       const text = clean(f.text);
-      if (text === "" || suspect(text)) continue;
+      if (text === "" || suspect(text) || ONLY_AN_ID.test(text)) continue;
+      // A task fix is work to do, which no rule does.
+      if (f.tag !== "task" && !OWNER_RULES.test(text) && covered(text))
+        continue;
       let g = groups.find(
         (x) => x.tag === f.tag && (x.text === text || sameLesson(x.text, text)),
       );
@@ -147,24 +174,36 @@ export async function runEpicRetro(
       (m) => m.rule !== undefined && m.rule !== "waiting",
     ),
   );
+  const rules = knownRules(root, o);
+  let left = MAX_THINGS;
+  const tasks: EpicMistake[] = [];
   for (const m of found.mistakes) {
-    if (m.tag === "lesson" || OWNER_RULES.test(m.text)) {
-      m.rule = asked.find((a) => sameLesson(a.text, m.text))?.rule ?? "waiting";
-      continue;
-    }
-    if (m.done !== undefined || m.tag === "task") continue;
-    const first = itemIn(read(), m.items[0] as string) as PlanItem;
-    try {
-      m.done = await trialTemplate(root, first, [m.text], o);
-    } catch (e) {
-      m.done = `not done: ${clean((e as Error).message)}`;
+    if (m.done?.startsWith(RULE_EXISTS)) continue;
+    const ruled = m.tag === "lesson" || OWNER_RULES.test(m.text);
+    if (ruled) {
+      const before = asked.find((a) => sameLesson(a.text, m.text))?.rule;
+      if (before !== undefined) {
+        m.rule = before;
+        continue;
+      }
+    } else if (m.done !== undefined) continue;
+    const rule = m.tag === "task" ? undefined : ruleFor(m.text, rules);
+    if (rule !== undefined) m.done = `${RULE_EXISTS}${clean(rule, 160)}`;
+    else if (left === 0) m.done = OVER;
+    else {
+      left--;
+      if (ruled) m.rule = "waiting";
+      else if (m.tag === "task") tasks.push(m);
+      else {
+        const first = itemIn(read(), m.items[0] as string) as PlanItem;
+        try {
+          m.done = await trialTemplate(root, first, [m.text], o);
+        } catch (e) {
+          m.done = `not done: ${clean((e as Error).message)}`;
+        }
+      }
     }
   }
-  const tasks = found.mistakes.filter(
-    (m) => m.tag === "task" && m.rule === undefined && m.done === undefined,
-  );
-  for (const m of tasks.splice(MAX_PROPOSED))
-    m.done = `not proposed: more than ${MAX_PROPOSED} at once`;
   // Rule changes first: what does not fit the record is cut from the end.
   found.mistakes.sort((a, b) => Number(!a.rule) - Number(!b.rule));
   await recordEpic(

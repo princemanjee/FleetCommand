@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
 - Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
 - A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
 - New and changed test files run once on every machine that is on before a long check (P32.SS1.SH2.T3).
