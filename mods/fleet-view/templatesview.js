@@ -229,8 +229,13 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
   const label = (text) => div().w(110).flex_none().pt(T.sp.sm).text_size(T.text.sm).text_color(t.muted).child(text);
   const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text))
     .child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
-  const inputEl = (k, w) => (liveHandle(S.inputs[k]) ?Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
-    .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
+  // Stop the press before workspace.js mp-view steals the keyboard (task P31.SS1.SH1.T29).
+  const inputEl = (k, w) => {
+    if (!liveHandle(S.inputs[k])) return div();
+    const sized = (e) => (w ? e.w(w).flex_none() : e.w_full().min_w(0));
+    return sized(h_flex()).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(sized(Input.new(S.inputs[k])).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground));
+  };
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .when(Boolean(tip), (e) => e.tooltip(tip))

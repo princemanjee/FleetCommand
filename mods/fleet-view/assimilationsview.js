@@ -314,7 +314,9 @@ export function roundEl(t, key, a, round, { where = "page" } = {}) {
         .when(open, (e) => e
           .child(optionDropdown(t, `${where}-${k}`, opts, qq.recommended, cur, (o) => { S.picks[k] = o; }))
           .child(liveHandle(S.inputs[k])
-            ? Input.new(S.inputs[k]).w(320).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
+            // Stop the press before workspace.js mp-view steals the keyboard (task P31.SS1.SH1.T29).
+            ? h_flex().w(320).flex_none().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .child(Input.new(S.inputs[k]).w_full().min_w(0).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground))
             : div().text_size(T.text.xs).text_color(t.dim).child("…")))
         .when(!open, (e) => e.child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK)
           .child(iconEl("check-circle", OK, T.icon.row)).child(div().flex_1().min_w(0).child(sel("answer", String(qq.answer ?? "answered"), { color: OK }))))))
@@ -447,7 +449,9 @@ function ticketsTab(t, key, a, cx) {
       .child(div().flex_none().w(120).text_size(T.text.sm).font_medium().text_color(t.dim).child(String(tk.task)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
         .child(editing && liveHandle(S.editInput)
-          ? Input.new(S.editInput).w_full().h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.accent).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
+          // Stop the press before workspace.js mp-view steals the keyboard (task P31.SS1.SH1.T29).
+          ? h_flex().w_full().min_w(0).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .child(Input.new(S.editInput).w_full().min_w(0).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.accent).bg(t.background).text_size(T.text.sm).text_color(t.foreground))
           : div().text_size(T.text.base).font_medium().whitespace_normal().child(String(tk.title ?? "")))
         .when(Boolean(M.afterText(tk.after)), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`after ${M.afterText(tk.after)}`))))
       .child(pill(t, String(tk.state ?? "backlog"), t.muted))
