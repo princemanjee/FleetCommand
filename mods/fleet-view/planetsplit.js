@@ -158,23 +158,23 @@ export class PlanetSplit {
   }
   /** A drag held at the top or the foot of a column scrolls it on, with the pointer still. */
   nearEdge(cx) {
-    if (this.rolling) return;
-    const way = () => { const o = this.over; return !this.drag?.on || !o || o.head ? 0 : o.y < NEAR ? -1 : o.y > this.high - NEAR ? 1 : 0; };
-    const turn = (cx) => {
-      this.rolling = false;
-      const by = way(), o = this.over;
-      if (this.dead || !by) return;
-      const was = this.top.get(o.col) ?? 0;
-      this.scroll(o.col, by * ROW / 2);
-      if (this.top.get(o.col) === was) return;
-      this.over = { ...o, ...dropAt(this.s, this.drag.ids, this.rows.get(o.col) ?? [], o.col, (o.y + this.top.get(o.col)) / ROW) };
-      cx.notify();
-      this.rolling = true;
-      cx.timer.after(SCROLL_MS, turn);
-    };
-    if (!way()) return;
+    if (this.rolling || !this.rollWay()) return;
     this.rolling = true;
-    cx.timer.after(4 * SCROLL_MS, turn); // on its way through it does not scroll
+    cx.timer.after(4 * SCROLL_MS, (cx) => this.roll(cx)); // on its way through it does not scroll
+  }
+  /** -1 with a drag held at the top of a column, 1 at its foot, else 0. */
+  rollWay() { const o = this.over; return !this.drag?.on || !o || o.head ? 0 : o.y < NEAR ? -1 : o.y > this.high - NEAR ? 1 : 0; }
+  roll(cx) {
+    this.rolling = false;
+    const by = this.rollWay(), o = this.over;
+    if (this.dead || !by) return;
+    const was = this.top.get(o.col) ?? 0;
+    this.scroll(o.col, by * ROW / 2);
+    if (this.top.get(o.col) === was) return;
+    this.over = { ...o, ...dropAt(this.s, this.drag.ids, this.rows.get(o.col) ?? [], o.col, (o.y + this.top.get(o.col)) / ROW) };
+    cx.notify();
+    this.rolling = true;
+    cx.timer.after(SCROLL_MS, (cx) => this.roll(cx));
   }
   endDrag() { this.drag = null; this.over = null; }
   release(cx) {

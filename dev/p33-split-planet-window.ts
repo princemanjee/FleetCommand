@@ -578,6 +578,7 @@ async function agents() {
   await click(spot("Fix the lantern"));
   await sleep(1500);
   await look("12-its-ticket-from-the-map");
+  say(shows("P3 tower"), "12. opened from the Map, it is in the new Planet");
   run("do", "fleet-view.go:project:Harbour@plan");
   await until("Tea room", 10, "");
 
