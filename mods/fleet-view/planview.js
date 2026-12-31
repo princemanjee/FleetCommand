@@ -6,7 +6,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
 import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
-import { noteLater, partsGone } from "./drawpace.js";
+import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
 import { rolledUp, tallied, treeOf } from "./planmodel.js";
@@ -23,7 +23,7 @@ import {
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -44,7 +44,7 @@ export function letPlansGo(shown = null, trees = [`tree plan ${shown}`, `tree p:
       Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null, p: liveNewest(s.p) });
       for (const k of Object.keys(s.o ?? {})) delete s.o[k]; // what its rows and cards work on: the next draw fills it
     }
-    if (host.treeParts && !trees.includes(host.treeParts.name)) { partsGone(host.treeParts); host.treeParts = null; } // its rows' draws hold the plan
+    if (host.treeParts?.name && !trees.includes(host.treeParts.name)) restBlocks(host.treeParts); // its rows' draws hold the plan
     host.project = liveNewest(host.project);
     if (Array.isArray(host.projects)) host.projects = host.projects.map(liveNewest);
   }
