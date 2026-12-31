@@ -50,6 +50,7 @@ import {
   skippedWords,
   treeOfFolder,
 } from "../src/test-passed.ts";
+import { outcomeOf, startWholeRun } from "../src/whole-test-result.ts";
 
 /**
  * More groups than run at once, so a free place takes the next group and the time evens out. The
@@ -824,6 +825,9 @@ if (import.meta.main) {
       release();
       process.exit(130);
     });
+  // The result of a run of every file is kept for its commit (src/whole-test-result.ts). Not a landing's own: it is
+  // of the merged tree, not of a branch's commit, and writing it would change what `ignoredMark` sees.
+  const keep = whole && settings === "" ? startWholeRun(".") : undefined;
   const groups = splitGroups(files, GROUP_COUNT);
   const untrackedBefore = untrackedFiles();
   const parallel = parallelFrom(process.env);
@@ -902,6 +906,8 @@ if (import.meta.main) {
   for (const n of s.notes) console.log(`NOTE: ${n}`);
   for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
   const ok = s.ok && strays.length === 0;
+  if (keep !== undefined)
+    console.log(`NOTE: ${await keep(outcomeOf(results, strays))}`);
   if (
     ok &&
     lockFile !== null &&

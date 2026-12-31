@@ -690,7 +690,8 @@ function mergeKeys(b: unknown, o: unknown, t: unknown): unknown {
       k === "retro" ||
       k === "retro_due" ||
       k === "proof" ||
-      k === "window_check"
+      k === "window_check" ||
+      k === "whole_test"
     )
       v = when(vt) > when(vo) ? vt : vo;
     else v = vo ?? vt;
