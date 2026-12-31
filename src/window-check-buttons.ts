@@ -112,6 +112,18 @@ export interface ButtonRule {
 /** The part of a step that runs a command of the window. */
 export const WINDOW = "window";
 
+/** The app's dialogs (OVERLAY_ROLES in mods/fleet-view/views.js): the check closes them before each press. */
+export const DIALOGS = [
+  "form",
+  "palette",
+  "pmenu",
+  "termpeek",
+  "termshell",
+  "waste",
+  "tour",
+  "ticketsplit",
+];
+
 /** Seconds after a press at which the window is recorded. */
 export const SETTLE = 1;
 

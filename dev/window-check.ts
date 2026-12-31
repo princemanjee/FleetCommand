@@ -107,6 +107,7 @@ import {
   buttonFindings,
   type Control,
   chatBacks,
+  DIALOGS,
   findAll,
   judgePress,
   lookedFor,
@@ -2922,15 +2923,6 @@ local_allowed = false
           if (found.length > 0 || Date.now() > until) return found;
         }
       };
-      const OVER = [
-        "form",
-        "palette",
-        "pmenu",
-        "termpeek",
-        "termshell",
-        "waste",
-        "tour",
-      ];
       /** Pressed before a press, where they are on the screen: each puts one part back as a project's page has it. */
       const AS_OPENED: {
         part: string;
@@ -2986,7 +2978,7 @@ local_allowed = false
             continue;
           }
           const over =
-            parts.some((p) => OVER.includes(p.part)) ||
+            parts.some((p) => DIALOGS.includes(p.part)) ||
             overlaysNow().some((o) => o !== "fleet-view");
           if (!over) break;
           sh(app, ["do", "overlay.close"]);

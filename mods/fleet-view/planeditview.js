@@ -6,7 +6,7 @@
 // `ctx` is where the plan is written (planedit.planCtx), or null with `why`, the plain reason it cannot be changed here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
-import { openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
+import { closeOverlay, openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
 import { T } from "./tokens.js";
 import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
@@ -526,8 +526,10 @@ function closeLine(o, item) {
 }
 /** Opens the dialog that splits a Task (ticketsplit.js). It is a view of its own, so what it needs goes with it as plain values. */
 function openSplit(o, item) {
+  // Never one on another: the one still open is closed first. Its words are kept as its draft.
+  if (globalThis.__fvSplitId) { try { closeOverlay(globalThis.__fvSplitId); } catch {} }
   rememberFocus("ticketsplit");
-  openOverlay({ mod: "fleet-view", props: { role: "ticketsplit", ctx: { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root }, id: item.id, title: item.title }, kind: "dialog", modal: true, width: 860, height: 0.88 });
+  globalThis.__fvSplitId = openOverlay({ mod: "fleet-view", props: { role: "ticketsplit", ctx: { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root }, id: item.id, title: item.title }, kind: "dialog", modal: true, width: 860, height: 0.88 });
 }
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {
