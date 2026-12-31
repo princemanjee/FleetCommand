@@ -125,7 +125,10 @@ test("x", () => {});
 `,
     });
     const r = run(root, "test/boom.test.ts");
-    expect(r.out).toContain("test/boom.test.ts > (unhandled error)  (red:");
+    // On Windows Bun writes no failure for it in its report, so the file itself is named.
+    expect(r.out).toMatch(
+      /test\/boom\.test\.ts (> \(unhandled error\)|\(the file itself\)) {2}\(red:/,
+    );
     expect(r.code).toBe(1);
   }, 30_000);
 });
