@@ -130,10 +130,19 @@ describe("the whole-test gate", () => {
     commit(root, { "b.test.ts": RED("breaks here") });
     expect(wholeTest(root)).toBe(1);
     expect(refusal(root)).toContain("b.test.ts > breaks here");
+    // Refused before it started (task P32.SS1.SH2.T3): the record says so, and nothing on main excuses it.
+    expect(refusal(root)).toContain("the whole test did not start");
   });
 
   test("failures the default branch has too, on this machine, are named and do not refuse", async () => {
-    const root = await repo({ main: { "old.test.ts": RED("old fault") } });
+    // The new fault is one that only the whole test finds: the source changes, its test does not.
+    const root = await repo({
+      main: {
+        "old.test.ts": RED("old fault"),
+        "lib.ts": "export const one = 1;\n",
+        "b.test.ts": `import { expect, test } from "bun:test";\nimport { one } from "./lib.ts";\ntest("new fault", () => expect(one).toBe(1));\n`,
+      },
+    });
     expect(wholeTest(root)).toBe(1);
     expect(refusal(root)).toContain("old.test.ts > old fault");
     git(root, "checkout", "-q", "main");
@@ -142,7 +151,7 @@ describe("the whole-test gate", () => {
     const g = wholeTestGate(root, "T1");
     expect(g.refused).toBeUndefined();
     expect(g.lines.join(" ")).toContain("old.test.ts > old fault");
-    commit(root, { "b.test.ts": RED("new fault") });
+    commit(root, { "lib.ts": "export const one = 2;\n" });
     expect(wholeTest(root)).toBe(1);
     expect(refusal(root)).toContain("b.test.ts > new fault");
     expect(refusal(root)).toContain(

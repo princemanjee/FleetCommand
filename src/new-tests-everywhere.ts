@@ -45,7 +45,8 @@ export interface MachineResult {
   platform: string;
   state: "passed" | "failed";
   files: string[];
-  failed: { file: string; said: string }[];
+  /** `tests`: the names of its failing tests, when it said them. */
+  failed: { file: string; said: string; tests?: string[] }[];
 }
 
 export interface EverywhereOptions {
@@ -65,6 +66,10 @@ export interface Everywhere {
   lines: string[];
   /** Why no long check may start; undefined when one may. */
   refusal?: string;
+  /** What failed, as `file > test (on machine)`: what the whole test keeps on record when it does not start. */
+  failures: string[];
+  /** The machines that are on and could not run them, and why. */
+  unrun: string[];
 }
 
 function git(cwd: string, args: string[]): string | undefined {
@@ -154,6 +159,7 @@ interface Step {
 interface Answer {
   ok: boolean;
   said: string;
+  tests?: string[];
   platform: string;
 }
 const MARK = "@@new-tests@@";
@@ -191,7 +197,7 @@ function there(s: Step, mark: string): void {
   const tail = (text: string) => text.trim().split(/\r?\n/).slice(-3).join(" ");
   const has = () =>
     run(["git", "cat-file", "-e", `${s.commit}^{commit}`], s.root).ok;
-  const work = (): { ok: boolean; said: string } => {
+  const work = (): { ok: boolean; said: string; tests?: string[] } => {
     if (s.step === "remove") {
       run(["git", "worktree", "remove", "--force", s.dir], s.root);
       rmSync(s.dir, { recursive: true, force: true, maxRetries: 5 });
@@ -205,11 +211,14 @@ function there(s: Step, mark: string): void {
       );
       if (r.ok) return { ok: true, said: "" };
       if (r.late) return { ok: false, said: "it did not end in time" };
-      const fails = r.text
-        .split(/\r?\n/)
-        .filter((l) => l.startsWith("(fail)"))
-        .slice(0, 3);
-      return { ok: false, said: fails.join("; ") || tail(r.text) };
+      const fails = r.text.split(/\r?\n/).filter((l) => l.startsWith("(fail)"));
+      return {
+        ok: false,
+        said: fails.slice(0, 3).join("; ") || tail(r.text),
+        tests: fails.map((l) =>
+          l.replace(/^\(fail\) /, "").replace(/ \[[\d.]+m?s\]$/, ""),
+        ),
+      };
     }
     if (!has()) {
       // A detached checkout, as a long check's often is, names no branch: then any of origin's may hold the commit.
@@ -239,7 +248,7 @@ function there(s: Step, mark: string): void {
     }
     return { ok: true, said: "" };
   };
-  let a: { ok: boolean; said: string };
+  let a: { ok: boolean; said: string; tests?: string[] };
   try {
     a = work();
   } catch (e) {
@@ -319,7 +328,7 @@ async function runOn(
     const failed: MachineResult["failed"] = [];
     for (const file of o.files) {
       const a = await step("test", file);
-      if (!a.ok) failed.push({ file, said: a.said });
+      if (!a.ok) failed.push({ file, said: a.said, tests: a.tests ?? [] });
     }
     return {
       at: new Date().toISOString(),
@@ -341,6 +350,13 @@ const failLines = (r: MachineResult): string[] =>
   r.failed.map(
     (f) =>
       `${f.file} fails on ${r.machine} (${SYSTEMS[r.platform] ?? r.platform}): ${f.said}`,
+  );
+
+const failedTests = (r: MachineResult): string[] =>
+  r.failed.flatMap((f) =>
+    (f.tests?.length ? f.tests : [f.said]).map(
+      (t) => `${f.file} > ${t} (on ${r.machine})`,
+    ),
   );
 
 /**
@@ -368,11 +384,14 @@ export async function newTestsEverywhere(
     files,
     passed: kept.filter((r) => r.state === "passed").map((r) => r.machine),
     lines: [],
+    failures: [],
+    unrun: [],
   };
   const problems: string[] = [];
-  if (bad.length > 0 && o.again !== true)
+  if (bad.length > 0 && o.again !== true) {
     problems.push(...bad.flatMap(failLines));
-  else {
+    all.failures = bad.flatMap(failedTests);
+  } else {
     const { openFleet } = await import("./services-fleet.ts");
     const { sameFolder } = await import("./clones.ts");
     const fleet = await (o.open ?? (() => openFleet(getFleetHome())))();
@@ -418,11 +437,14 @@ export async function newTestsEverywhere(
             });
             keep(root, r);
             if (r.state === "passed") all.passed.push(m.name);
-            else problems.push(...failLines(r));
+            else {
+              problems.push(...failLines(r));
+              all.failures.push(...failedTests(r));
+            }
           } catch (e) {
             const why = e instanceof Error ? e.message : String(e);
             if (e instanceof NotReached) skip(why);
-            else problems.push(`${m.name} could not run them: ${why}`);
+            else all.unrun.push(`${m.name} could not run them: ${why}`);
           }
         }),
       );
@@ -432,6 +454,7 @@ export async function newTestsEverywhere(
   }
   all.passed.sort();
   all.lines.sort();
+  problems.push(...all.unrun);
   if (problems.length > 0)
     all.refusal = [
       `the branch's new and changed test files do not pass on every machine (commit ${commit.slice(0, 7)}):`,
@@ -441,13 +464,34 @@ export async function newTestsEverywhere(
   return all;
 }
 
-/** Why a long check of `checkout` may not start; undefined when it may. What has not run for the commit runs now. */
-export async function longCheckRefusal(
+/**
+ * Why a long check of `checkout` may not start; undefined when it may. What has not run for the commit runs now.
+ * `outcome` is what the whole test keeps on record in place of a run: the red tests by name, and always a line that it
+ * did not start, which no failure of the default branch excuses.
+ */
+export async function longCheck(
   checkout: string,
   o: EverywhereOptions = {},
-): Promise<string | undefined> {
+): Promise<
+  | { refusal: string; outcome: { failures: string[]; unnamed: string[] } }
+  | undefined
+> {
   const r = await newTestsEverywhere(checkout, o);
-  return r?.refusal === undefined
-    ? undefined
-    : `the long check does not start: ${r.refusal}\nMend it and commit, or run them again: bun run test:targeted --everywhere`;
+  if (r?.refusal === undefined) return undefined;
+  return {
+    refusal: `the long check does not start: ${r.refusal}\nMend it and commit, or run them again: bun run test:targeted --everywhere`,
+    outcome: {
+      failures: r.failures.sort(),
+      unnamed: [
+        "the whole test did not start: its new and changed test files do not pass on every machine",
+        ...r.unrun,
+      ],
+    },
+  };
 }
+
+/** The words of `longCheck` alone. */
+export const longCheckRefusal = async (
+  checkout: string,
+  o: EverywhereOptions = {},
+): Promise<string | undefined> => (await longCheck(checkout, o))?.refusal;

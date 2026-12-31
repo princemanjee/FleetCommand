@@ -811,10 +811,14 @@ if (import.meta.main) {
   // The branch's new and changed test files pass on every machine first (task P32.SS1.SH2.T3). Not asked of a landing:
   // it runs the merged tree, whose commit is on this machine alone, and its branch was asked when it reported done.
   if (whole && settings === "") {
-    const { longCheckRefusal } = await import("../src/new-tests-everywhere.ts");
-    const no = await longCheckRefusal(".");
+    const { longCheck } = await import("../src/new-tests-everywhere.ts");
+    const keepRefusal = startWholeRun(".");
+    const no = await longCheck(".");
     if (no !== undefined) {
-      console.error(`FAILED: ${no}`);
+      console.error(`FAILED: ${no.refusal}`);
+      // On record as a red whole test, so that the landing gate names the red tests.
+      if (keepRefusal !== undefined)
+        console.log(`NOTE: ${await keepRefusal(no.outcome)}`);
       process.exit(1);
     }
   }
