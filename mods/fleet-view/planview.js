@@ -33,12 +33,14 @@ const HOSTS = (globalThis.__fvPlanHosts ??= []); // the pages that hold such sta
 /**
  * Task P30.SS2.SH2.T9: what was built of the plans that no page shows goes (`shown`: the slug of the project whose page is open,
  * or null; `trees`: the names of the row blocks a page may show now), and with it the project as it was before its values went. What was opened, picked and
- * typed stays.
+ * typed stays. `kept`: the slug of the plan left a moment ago, whose one build stays too (livestart.js createKeeper, task P31.SS1.SH1.T15).
  */
-export function letPlansGo(shown = null, trees = [`tree plan ${shown}`, `tree p:${shown}`]) {
+export function letPlansGo(shown = null, trees = [`tree plan ${shown}`, `tree p:${shown}`], kept = null) {
   if (demo()) return;
+  if (kept) trees = [...trees, `tree plan ${kept}`, `tree p:${kept}`];
   for (const host of HOSTS) {
-    for (const [slug, s] of Object.entries(host.planStates)) if (slug !== shown) {
+    for (const [slug, s] of Object.entries(host.planStates)) if (slug === kept) s.p = liveNewest(s.p);
+    else if (slug !== shown) {
       Object.assign(s, { model: null, rows: null, view: null, viewOf: null, cols: null, colsOf: null, keptOf: null, p: liveNewest(s.p) });
       for (const k of Object.keys(s.o ?? {})) delete s.o[k]; // what its rows and cards work on: the next draw fills it
     }

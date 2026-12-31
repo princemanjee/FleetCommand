@@ -161,6 +161,72 @@ export function pathTarget(text, { root = "", os = "windows", home = "", fleet =
   return { action: ext && OPENABLE.has(ext) ? "open" : "reveal", path: p };
 }
 
+// ------------------------------------------------------------ files in the chat's words (task P31.SS1.SH1.T36)
+// Office files (none that can hold macros), sound, film and archives: opened by the viewer the computer has, as OPENABLE.
+const VIEWED = new Set("tif tiff heic avif ico doc docx xls xlsx ppt pptx odt ods odp rtf epub ipynb mp4 mov mkv webm mp3 wav m4a flac ogg zip".split(" "));
+/** Whether a click may open a file of this name; any other may be a program, and its folder is shown instead. */
+export function onlyShows(name) {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(String(name ?? ""))?.[1]?.toLowerCase();
+  return Boolean(ext) && (OPENABLE.has(ext) || VIEWED.has(ext));
+}
+
+/** A path from the root of a disk or from the home folder: it says where the file is without a folder to start from. */
+export const isFullPath = (s) => /^(?:[A-Za-z]:[\\/]|~[\\/]|\/(?!\/))/.test(String(s ?? ""));
+/** The file a full path in words names: without the line number or heading after it. */
+export const fileOfRef = (s) => String(s).replace(/(?<=[^:\\/])(?::\d+(?::\d+)?|(?<=\.\w+)#[\w-]+)$/, "");
+const fileRefs = (s) => findRefs(s).filter((r) => r.kind === "path" && isFullPath(r.text));
+
+const plainFiles = new Map();
+/** As `markdownOf`, with only the full paths clickable; null when `text` has none. */
+export function filesMarkdown(text) {
+  const raw = String(text ?? "");
+  if (!/[\\/]/.test(raw)) return null;
+  return remember(plainFiles, raw, () => {
+    const refs = fileRefs(raw);
+    return refs.length ? { refs, md: toMarkdown(raw, refs) } : null;
+  });
+}
+
+// What is no plain word of an answer: a code span, a link that is written as one.
+const TAKEN = /`+[^`\n]*`+|!?\[[^\]\n]*\]\([^)\n]*\)/g;
+const HELD = /\uE000(\d+)\uE001/g;
+const heldFiles = new Map();
+/**
+ * An answer with a mark in the place of each full path in its words, as long as the path, so the answer's shape (its tables)
+ * is worked out as if the path stood there: { text, paths }, or null when there is none. A code span that is a path and
+ * nothing else counts; one with more in it (a command) and a code block do not. `fileLinks` puts the links in.
+ */
+export function holdFiles(text) {
+  const raw = String(text ?? "");
+  if (!/[\\/]/.test(raw) || /[\uE000\uE001]/.test(raw)) return null;
+  return remember(heldFiles, raw, () => {
+    const paths = [];
+    const mark = (path, length) => `\uE000${String(paths.push(path) - 1).padStart(Math.max(1, length - 2), "0")}\uE001`;
+    const words = (s) => {
+      let out = "", at = 0;
+      for (const r of fileRefs(s)) { out += s.slice(at, r.start) + mark(r.text, r.text.length); at = r.end; }
+      return out + s.slice(at);
+    };
+    let fence = null;
+    const lines = raw.split("\n").map((line) => {
+      const open = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fence) { if (open?.startsWith(fence)) fence = null; return line; }
+      if (open) { fence = open; return line; }
+      let out = "", at = 0;
+      for (const m of line.matchAll(TAKEN)) {
+        const code = /^`([^`]+)`$/.exec(m[0])?.[1]?.trim();
+        const whole = code && fileRefs(`"${code}"`)[0]?.text === code;
+        out += words(line.slice(at, m.index)) + (whole ? mark(code, m[0].length) : m[0]);
+        at = m.index + m[0].length;
+      }
+      return out + words(line.slice(at));
+    });
+    return paths.length ? { text: lines.join("\n"), paths } : null;
+  });
+}
+/** The Markdown of an answer from `holdFiles` with a link for each mark: "fc:<n>", the n-th of `paths`. */
+export const fileLinks = (md, paths) => md.replace(HELD, (_m, n) => `[${escape(paths[Number(n)] ?? "")}](fc:${Number(n)})`);
+
 /** The arguments the system's opener (lib.js `openerFor`) takes to carry out a `pathTarget`. */
 export function openArgs({ action, path }, os) {
   if (action === "open") return [path];

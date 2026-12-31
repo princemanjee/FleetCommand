@@ -35,6 +35,11 @@ export interface Step {
   key?: string;
   /** Seconds before the next press. */
   wait?: number;
+  /**
+   * The window is looked at so many times before the next press: a hidden window reads and draws what this press asked
+   * for only while it is drawn (the rows of a level that was opened, task P31.SS1.SH1.T37).
+   */
+  looks?: number;
   /** Passed over where it is not there: the page may stand that way already. */
   maybe?: boolean;
   /** The pointer is put on it and nothing is pressed: some buttons are there only under the pointer. */
@@ -3310,6 +3315,11 @@ const treeOf = (
     '"Collapse all"',
     "Only the Planets are listed.",
     { at: "view", lacks: ["Space Station Checkout"] },
+    // Under Artifacts the plan opens with its Planets only (task P31.SS1.SH1.T37): there it is opened first, and the rows
+    // of the opened levels are read from the store before they are listed.
+    page === "plan-tree"
+      ? { first: [at("view", `mp-pt-${ns}-exp`, { looks: 4 })] }
+      : {},
   ),
   choice(
     page,

@@ -55,6 +55,7 @@ import {
 } from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
+import { wholeTestGate } from "./whole-test-result.ts";
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
@@ -551,6 +552,12 @@ export async function runLandCommand(
         o.err(
           `not landing ${task} here: ${away}; run it on that machine, or fleetctl land cancel ${task} to drop it`,
         );
+        return 1;
+      }
+      const whole = wholeTestGate(root, task, { home: o.home });
+      for (const l of whole.lines) o.out(l);
+      if (whole.refused !== undefined) {
+        o.err(`not queued: ${whole.refused}`);
         return 1;
       }
       await enqueueLanding(root, task, {

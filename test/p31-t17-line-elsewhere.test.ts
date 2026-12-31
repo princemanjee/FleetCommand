@@ -313,6 +313,7 @@ describe("a line kept before this", () => {
 
   for (const to of ["first-mate", "orchestrator"])
     it(`to the ${to} is shown as not delivered after the start, and stays so`, async () => {
+      files.set("/kept/parts.txt", "2026-12-30.jsonl\n");
       files.set("/kept/2026-12-30.jsonl", old(to, "Approved, long ago."));
       // The one it was for runs on this very machine now: still it is not sent.
       const here = agent("t9", to);

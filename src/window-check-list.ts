@@ -788,6 +788,12 @@ export const UNDRAWN: [
     '"Show its terminal" on a refused step decision',
     "The agent's terminal opens where the step was refused.",
   ],
+  [
+    "chat",
+    "mp-chat-picnote-x",
+    "The × of the line that says a picture's file is gone or lies on another machine",
+    "The line goes away.",
+  ],
 ];
 
 /** Calls of a button helper that draw a label, not a control. */
@@ -1037,6 +1043,26 @@ export const OPEN_ITEMS: OpenItem[] = [
     "The same report as on the Mac.",
     "G6",
     { notYet: "the check of this list runs on the machine it is run on only" },
+  ),
+  open(
+    "a click on a picture in a chat line (P31.SS1.SH1.T33)",
+    "In the chat column and in the full-width chat, click anywhere on the box of a picture in a chat line with a real mouse click; then close the viewer; then click a picture whose file was removed.",
+    "The original opens in the computer's own picture viewer, and closing the viewer leaves the chat as before; the picture whose file is gone gets a line saying it is gone or lies on another machine. The hand pointer shows on it.",
+    "P31.SS1.SH1.T33",
+    {
+      notYet:
+        "the throwaway fleet has no chat line with a picture attached, so no line of the check clicks one",
+    },
+  ),
+  open(
+    "a click on the ticket number in a chat line's head (P31.SS1.SH1.T34)",
+    "In the chat column and in the full-width chat, click the #number in the head of a chat line with a real mouse click; then the number of a ticket of another project; then a number no plan has.",
+    "A Task opens its own project's Tasks page with its panel open (a Ship or Station opens in that project's Plan); the full-width chat goes back to the column; the unknown number gets one line saying it was not found. Nothing else happens to the line. The hand pointer shows on the number.",
+    "P31.SS1.SH1.T34",
+    {
+      notYet:
+        "the throwaway fleet has no chat line about a Task, so no line of the check clicks one",
+    },
   ),
   open(
     "the 1 MiB limit (repeat cause 5)",
