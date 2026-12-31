@@ -122,6 +122,29 @@ describe("Spend with a machine that has not reported", () => {
       "reading spend",
     );
   });
+  it("names two Macs by their own names, once each", () => {
+    expect(
+      spend.spendTile({
+        usageMissing: true,
+        unreported: ["sample-mac", "mac-two"],
+        panel: null,
+      }).sub,
+    ).toBe("no spend reported yet by sample-mac, mac-two");
+    expect(
+      spend.spendTile({
+        usageMissing: true,
+        unreported: ["sample-mac", "sample-mac"],
+        panel: null,
+      }).sub,
+    ).toBe("no spend reported yet by Mac");
+    expect(
+      spend.spendTile({
+        usageMissing: true,
+        unreported: ["sample-mac", "pc"],
+        panel: null,
+      }).sub,
+    ).toBe("no spend reported yet by Mac, PC");
+  });
 });
 
 describe("the usage report", () => {

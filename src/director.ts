@@ -98,6 +98,7 @@ import {
   sameMachine,
   startsAsScout,
 } from "./dispatch-template.ts";
+import { DOCS_TASK_TITLE } from "./docs-publish.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -112,6 +113,7 @@ import {
 import type { MachineView, Terminal } from "./herdr/types.ts";
 import { ackInbox, listInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
+import { SCAN_TASK_TITLE } from "./lesson-scan.ts";
 import {
   countFetchTimeouts,
   measuredSlots,
@@ -141,6 +143,7 @@ import {
   waitsText,
 } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
+import { OWNER_DECISIONS_TITLE } from "./recorded-decisions.ts";
 import { askFleetctl, osOfHere } from "./sector-checkout.ts";
 import type { SectorOs } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
@@ -899,13 +902,51 @@ function notReady(plan: Plan, i: PlanItem): string | undefined {
   return undefined;
 }
 
+const STANDING_TASK_DESC = /^The standing Task\b/;
+
+/** Whether a Task is a standing Task that never gets an agent (docs publish, lesson scan). */
+export function isStandingTask(item: PlanItem, plan?: Plan): boolean {
+  if (STANDING_TASK_DESC.test(item.desc.trim())) return true;
+  if (item.title !== DOCS_TASK_TITLE && item.title !== SCAN_TASK_TITLE)
+    return false;
+  const parent = plan?.items.find((i) => i.id === item.parent);
+  return parent?.title === OWNER_DECISIONS_TITLE;
+}
+
+/** Whether a Task is already at work: doing, review, done, or with a live terminal. */
+function isAtWork(item: PlanItem, isLive = false): boolean {
+  return (
+    isLive ||
+    item.status === "doing" ||
+    item.status === "review" ||
+    item.status === "done"
+  );
+}
+
 /** What the First Mate has to add before a Task can start, or undefined when nothing is missing. */
-function missingWords(item: PlanItem): string | undefined {
+function missingWords(
+  item: PlanItem,
+  plan?: Plan,
+  isLive = false,
+): string | undefined {
+  if (isStandingTask(item, plan) || isAtWork(item, isLive)) return undefined;
   const lacks = [
     ...(taskFiles(item.desc) === undefined ? ["file list"] : []),
     ...(hasTrySteps(item) ? [] : ["try-it steps"]),
   ];
   return lacks.length === 0 ? undefined : several(lacks);
+}
+
+/** How to add only what is missing from a Task. */
+function missingFix(id: string, missing: string): string {
+  return [
+    ...(missing.includes("file list")
+      ? [`with fleetctl plan set ${id} --files "<file or folder>, ..."`]
+      : []),
+    ...(missing.includes("try-it steps")
+      ? ["in its description, Try it: 1. <step>"]
+      : []),
+  ].join(" and, ");
 }
 
 /** A skip of the planner in plain words. */
@@ -1518,8 +1559,9 @@ export function directorSettings(
 /** Whether a project has a Task the owner authorized that is not done. */
 function hasAuthorized(root: string): boolean {
   try {
-    return (readPlan(root)?.items ?? []).some(
-      (i) => i.status !== "done" && isAuthorized(i),
+    const plan = readPlan(root);
+    return (plan?.items ?? []).some(
+      (i) => i.status !== "done" && isAuthorized(i) && !isStandingTask(i, plan),
     );
   } catch {
     return false; // unreadable now: the next pass asks again
@@ -1945,7 +1987,12 @@ export async function runDirectorPass(
     if (plan === undefined) continue;
     plans.set(d.root, plan);
     for (const i of plan.items) {
-      if (!isAuthorized(i) || liveTasks.has(`${d.name}#${i.id}`)) continue;
+      if (
+        !isAuthorized(i) ||
+        isStandingTask(i, plan) ||
+        liveTasks.has(`${d.name}#${i.id}`)
+      )
+        continue;
       if (!["backlog", "todo", "blocked"].includes(i.status)) continue;
       const why = notReady(plan, i);
       if (why !== undefined) say(d.root, i.id, why);
@@ -1955,10 +2002,12 @@ export async function runDirectorPass(
       liveTasks.has(`${d.name}#${id}`),
     )) {
       if (d.byWord === true && t.authorized !== true) continue;
+      const item = findItem(plan, t.id);
+      if (isStandingTask(item, plan)) continue;
       const failed = rt.failedAt.get(taskKey(t));
       if (failed !== undefined && now - failed < START_RETRY_MS) continue;
       // Dispatch would refuse it (task P30.SS1.SH1.T40): said once as a skip, never tried pass after pass.
-      const refusal = startRefusal(d.root, plan, findItem(plan, t.id), {
+      const refusal = startRefusal(d.root, plan, item, {
         kind: "build",
       });
       if (refusal !== undefined) {
@@ -1972,7 +2021,6 @@ export async function runDirectorPass(
         continue;
       }
       const local = cloudOnly.has(taskKey(t)) ? { avoidLocal: true } : {};
-      const item = findItem(plan, t.id);
       if (!isPrepared(item)) {
         // The owner's word starts it all the same: nothing stands still after that press.
         if (t.authorized !== true) {
@@ -1988,7 +2036,10 @@ export async function runDirectorPass(
       }
       // One the owner authorized needs both lists dispatch and a reviewer need: the First Mate is asked for them, and
       // again every 30 minutes (task P30.SS2.SH1.T18).
-      const missing = t.authorized === true ? missingWords(item) : undefined;
+      const missing =
+        t.authorized === true
+          ? missingWords(item, plan, liveTasks.has(`${d.name}#${t.id}`))
+          : undefined;
       if (missing !== undefined) {
         const since = item.authorized?.since ?? new Date(now).toISOString();
         const told = Math.max(
@@ -1996,7 +2047,7 @@ export async function runDirectorPass(
           Math.floor((now - Date.parse(since)) / RETELL_MS),
         );
         const waits = `its ${missing}; the First Mate was asked to add ${missing === "file list" ? "it" : "them"} (waiting ${told === 0 ? "under 30 min" : waitSpan(told * RETELL_MS)})`;
-        const why = `${t.id} "${t.title}" is authorized by the owner and cannot start: it has no ${missing}. Add what is missing with fleetctl plan set ${t.id} --files "<file or folder>, ..." and, in its description, Try it: 1. <step>`;
+        const why = `${t.id} "${t.title}" is authorized by the owner and cannot start: it has no ${missing}. Add what is missing ${missingFix(t.id, missing)}`;
         unplanned.push({ task: t, why });
         say(d.root, t.id, { waits, since });
         if (o.dryRun !== true && item.authorized?.waits !== waits)
@@ -2403,6 +2454,7 @@ async function tellOrchestratorOfStanding(i: {
       const key = `${d.name}#${t.id}`;
       if (
         !isAuthorized(t) ||
+        isStandingTask(t, plan) ||
         !["backlog", "todo", "blocked"].includes(t.status) ||
         i.liveTasks.has(key) ||
         startedKeys.has(key)

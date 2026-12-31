@@ -275,8 +275,10 @@ export function listRows(
         checked_at: null,
       };
     // A per-machine service is shown with this machine's own check.
-    const from = host === EVERY ? me : host;
-    const last = checkOf(from);
+    const from = fleetLabelOf(host === EVERY ? me : host, file.machines);
+    const last =
+      checkOf(from) ??
+      (host === EVERY && from !== me ? checkOf(me) : undefined);
     const a = last?.answers.find((x) => x.name === s.name);
     if (!last || !a)
       return {

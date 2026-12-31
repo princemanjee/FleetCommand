@@ -83,7 +83,7 @@ The check is `bun test test/task-comments.test.ts test/fleet-view-card-comments.
 
 ## Agent limits: each machine's Settings tab and Agents > Limits (task P27.SS2.SH1.T4)
 
-`mods/fleet-view/limitsview.js` draws both places; `limitsmodel.js` holds the rows and the calls, with no screen code. A machine's page has a **Settings** tab with "Agents on this machine": its place in the spawn order (Earlier and Later), cloud and local at least and at most, the free-memory floor, whether local agents are allowed, degraded with the reason, and how many cloud and local agents run there now. **Agents > Limits** shows the fleet caps per class and per model with how many run now (each with a Set button), the active overrides with their end time (End now, and an Add form), and the main computer.
+`mods/fleet-view/limitsview.js` draws both places; `limitsmodel.js` holds the rows and the calls, with no screen code. A machine's page has a **Settings** tab with "Agents on this machine": its place in the spawn order (Earlier and Later), cloud and local at least and at most, the free-memory floor, whether local agents are allowed, degraded with the reason, and how many cloud and local agents run there now. **Agents > Limits** shows the fleet caps per class and per model with how many run now (each with a Set button), the models each shown service offers under it (`OFFERED` in `limitsmodel.js`; one without a limit says "no limit", and **No limit** takes one away), the active overrides with their end time (End now, and an Add form), and the main computer.
 
 - **Read:** `fleetctl director show --json` for the numbers and `fleetctl director plan --json` (a dry run, it starts nothing) for what runs now. The dry run now also reports `classCaps`, each class cap with its running count, beside `modelCaps` and each machine's `running`. These are the counts the Director itself limits by.
 - **Write:** only `fleetctl director set cap|machine|order|primary` and `fleetctl director override` (with `--root` set to the charter's folder, which `director show` names in `file`). FleetView never writes the charter. A value the charter check refuses shows fleetctl's reason in a red box and changes nothing; the boxes keep what was typed.
@@ -1384,7 +1384,7 @@ The check is `bun test test/blocked-review.test.ts`. The try-it is `bun scripts/
 
 `fleetctl director set` is the one way to change the `[director]` table; FleetView uses it and never writes the file itself (`src/director-set.ts`, `src/director-set-cli.ts`).
 
-- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>`, `director set primary <name>` and `director set wait <minutes>` (`director_wait_minutes`).
+- `director set cap <class|class.model> <n>` (`<class.model> none` takes a model's cap away; a class always has one), `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>`, `director set primary <name>` and `director set wait <minutes>` (`director_wait_minutes`).
 - The file is edited as text: only the changed value moves, with its comment kept in its column. Every other comment, blank line and key stays as it was. A key that is not there yet is added as one line after the table's last key; `order` moves whole machine blocks, comments with them.
 - Two guards run before anything is written: the edited text must parse to the old file plus the one change, and the charter check (`parseCharter`) must accept it. If either refuses, the message says why and the file is unchanged. A value the file already has writes nothing.
 - The charter is the first registered project's that has a `[director]`, or the file named by `--file <ops.toml>`.
@@ -4007,11 +4007,19 @@ The checks are `bun test test/projects-model.test.ts` (the rules and the counts)
 
 ### A call's time limit on a Mac (task P30.SS2.SH5.T14)
 
-The app's `hc()` takes no time limit and stops at 30 s. `coreExec` (`mods/fleet-view/lib.js`) uses it for calls of 30 s or less, and starts the `hc` program itself, with the caller's limit (at most 600 s), for longer ones. A Merge press stopped by that limit reads `worktree diff` again and reports merged, landing or not begun (`mods/fleet-view/taskpanel.js`); while the state is merged or landing, Merge does nothing.
+The app's `hc()` takes no time limit and stops at 30 s. `coreExec` (`mods/fleet-view/lib.js`) uses it for calls of 30 s or less, and starts the `hc` program itself, with the caller's limit (at most 600 s), for longer ones.
 
 A stopped `berth merge` can leave a merge half done: the default branch moves before the Task is marked done and before the ledger records the merge, and running the merge again answers "up to date" without doing either.
 
 Check: `bun test test/p30-sh5-merge-press-time.test.ts`.
+
+### A Merge press (task P30.SS2.SH5.T14)
+
+The press calls `fleetctl land queue`, which starts a detached landing run and returns. It starts that run also when the charter's `[land] auto` is off. The window then reads `fleetctl land show` every 5 s while the Task lands (`mods/fleet-view/landpress.js`). A press with no answer is shown as not known, never as refused. A refusal keeps its reason. A call with no answer for 120 s is given up, and the state is read again.
+
+After a restart or a reload, the window takes a running landing up again by itself when the Task is on show. It does the same for a landing started somewhere else.
+
+Check: `bun test test/p30-sh5-merge-press-time.test.ts test/p30-sh5-land-queue-cli.test.ts`.
 
 ## Previews of dev servers on other machines (task P19.SS3.SH1.T2)
 

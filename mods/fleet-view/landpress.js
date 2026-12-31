@@ -4,6 +4,10 @@
 // own repeating look (landTick), for the Task on show and every press still open, so it holds no timer of its own: a
 // reload of the screens takes it up again, and a landing pressed elsewhere is seen too.
 import { fleetctlFor, forgetMerged } from "./lib.js";
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./landpress.js";
+import { registerMod } from "./modreg.js";
+registerMod("landpress", SELF_MOD);
 
 export const LAND_EVERY_MS = 5000; // while it lands
 export const LAND_IDLE_MS = 30000; // a Task on show with nothing landing
