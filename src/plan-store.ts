@@ -2228,9 +2228,43 @@ export async function setItem(
 }
 
 /**
- * Put item `id` at `place` among its siblings (task P30.SS1.SH1.T61): the items under the same parent, or the
- * Planets. Its id never changes. Returns the siblings in their order and whether anything moved.
+ * `plan` with item `id` at `place` among its siblings (task P30.SS1.SH1.T61): the items under the same parent, or the
+ * Planets. Its id never changes. Undefined when it stands there already.
  */
+export function placeAmong(
+  plan: Plan,
+  id: string,
+  place: Place,
+  at: string,
+): Plan | undefined {
+  const before = findItem(plan, id);
+  const siblings = siblingsOf(plan, before);
+  const beside =
+    "above" in place ? place.above : "below" in place ? place.below : undefined;
+  if (beside !== undefined) {
+    if (beside === id)
+      throw new PlanError(`${id} cannot be moved next to itself`);
+    findItem(plan, beside);
+    if (!siblings.some((i) => i.id === beside))
+      throw new PlanError(
+        `${beside} is not a sibling of ${id}: an item moves among ${before.parent === null ? "the epics" : `the items under ${before.parent}`}; list them with fleetctl plan list ${before.parent === null ? "--level epic" : `--parent ${before.parent}`}`,
+      );
+  }
+  const orders = ordersFor(siblings, id, place);
+  if (orders.size === 0) return undefined;
+  return {
+    ...plan,
+    items: plan.items.map((i) => {
+      const order = orders.get(i.id);
+      if (order === undefined) return i;
+      const next = { ...i, order };
+      // Only the moved item is the owner's edit: a sibling numbered on the way gives way to a real move of it.
+      return i.id === id ? markEdited(next, ["order"], at) : tidyKeys(next);
+    }),
+  };
+}
+
+/** `placeAmong`, saved. Returns the siblings in their order and whether anything moved. */
 export async function placeItem(
   root: string,
   id: string,
@@ -2242,41 +2276,10 @@ export async function placeItem(
     o,
     (current) => {
       if (current === undefined) throw new PlanError(NO_PLAN);
-      const before = findItem(current, id);
-      const siblings = siblingsOf(current, before);
-      const beside =
-        "above" in place
-          ? place.above
-          : "below" in place
-            ? place.below
-            : undefined;
-      if (beside !== undefined) {
-        if (beside === id)
-          throw new PlanError(`${id} cannot be moved next to itself`);
-        findItem(current, beside);
-        if (!siblings.some((i) => i.id === beside))
-          throw new PlanError(
-            `${beside} is not a sibling of ${id}: an item moves among ${before.parent === null ? "the epics" : `the items under ${before.parent}`}; list them with fleetctl plan list ${before.parent === null ? "--level epic" : `--parent ${before.parent}`}`,
-          );
-      }
-      const orders = ordersFor(siblings, id, place);
-      if (orders.size === 0)
-        return { plan: undefined, result: { siblings, changed: false } };
       const at = (o.planNow?.() ?? new Date()).toISOString();
-      const plan: Plan = {
-        ...current,
-        items: current.items.map((i) => {
-          const order = orders.get(i.id);
-          if (order === undefined) return i;
-          const next = { ...i, order };
-          // Only the moved item is the owner's edit: a sibling numbered on the way gives way to a real move of it.
-          return i.id === id ? markEdited(next, ["order"], at) : tidyKeys(next);
-        }),
-      };
-      return {
-        plan,
-        result: { siblings: siblingsOf(plan, before), changed: true },
-      };
+      const plan = placeAmong(current, id, place, at);
+      const siblings = siblingsOf(plan ?? current, findItem(current, id));
+      return { plan, result: { siblings, changed: plan !== undefined } };
     },
   );
 }

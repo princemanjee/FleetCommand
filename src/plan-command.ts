@@ -225,6 +225,8 @@ function changesWholePlan(verb: string, p: Parsed): string | undefined {
       return "says whether a project needs a plan";
     case "settle":
       return "settles every status";
+    case "regroup":
+      return "moves items to other Planets";
     case "close-items":
       return "closes the work items of every done Task";
     case "backfill-agents":
@@ -397,6 +399,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "closed",
   ],
   move: ["above", "below"],
+  regroup: ["file"],
   next: [],
   list: ["level", "status", "parent"],
   show: [],
@@ -443,6 +446,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   import: ["replace"],
   health: ["json", "record"],
   move: ["top", "bottom"],
+  regroup: ["json"],
   next: ["json"],
   list: ["json"],
   init: [],
@@ -477,6 +481,8 @@ export const PLAN_USAGE = [
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
   "       fleetctl plan move <id> (--above <sibling id> | --below <sibling id> | --top | --bottom)   (its place among the items under the same parent, or among the epics; the id never changes; plan list, plan next and the Director follow it)",
+  "       fleetctl plan regroup --file <json> [--json]   (new Planets, Space Stations and Ships, and many items put under another parent, in one save or none of it; every moved item keeps its id)",
+  '         (the file: {"new": [{"key": "a", "level": "epic|feature|sprint", "title": "<t>", "parent": "<id or key>"}], "moves": [{"id": "<id>", "to": "<id or key>", "was": {"parent": "<id>", "status": "<s>"}, "place": {"above|below": "<id>"} or {"top|bottom": true}}]}; was is how the item stood when the file was made: one that changed since is refused, and so is a move into a closed Planet)',
   "       fleetctl plan next [--json]   (the ready Tasks in the order the Director starts them: the most urgent of the Task's own priority and its Ship's, Space Station's and Planet's, then your order; then the ready Tasks still in backlog, which it does not start)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
@@ -1220,6 +1226,7 @@ export async function runPlanCommand(
               "import",
               "export",
               "move",
+              "regroup",
               "next",
               "health",
               "init",
@@ -1719,6 +1726,35 @@ export async function runPlanCommand(
           r.changed
             ? `moved ${id}: ${where}`
             : `no change: ${id} is already ${where}`,
+        );
+        return 0;
+      }
+      case "regroup": {
+        expectPositional(p, verb, 0);
+        const file = str(p, "file");
+        if (file === undefined)
+          throw new PlanError("regroup needs --file <json>");
+        let text: string;
+        try {
+          text = readFileSync(resolve(file), "utf8");
+        } catch (e) {
+          throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
+        }
+        const { countWords, regroupPlan } = await import("./plan-regroup.ts");
+        const r = await regroupPlan(root, text, { ...so, core: o.core });
+        for (const w of r.warnings) o.err(`${name} ${verb}: warning: ${w}`);
+        if (p.flags.get("json") === true) {
+          o.out(JSON.stringify(r, null, 2));
+          return 0;
+        }
+        for (const x of r.made) o.out(`made ${x.id} (${x.title})`);
+        for (const x of r.moved) o.out(`moved ${x.id}: ${x.from} -> ${x.to}`);
+        for (const id of r.placed) o.out(`moved ${id} among the same items`);
+        const all = r.made.length + r.moved.length + r.placed.length;
+        o.out(
+          all === 0
+            ? "no change: everything stands there already"
+            : `saved: ${countWords(r.moved)} moved, ${countWords(r.made)} made`,
         );
         return 0;
       }
