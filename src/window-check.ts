@@ -1517,18 +1517,25 @@ export function provePage(
       };
       // A page longer than the window: each part of it that was read, the first from its top.
       const views = [
-        { read: c.read, again: c.again, words: page?.words ?? [] },
+        {
+          read: c.read,
+          again: c.again,
+          words: page?.words ?? [],
+          wide: undefined,
+        },
         ...(c.rest ?? []),
-      ].flatMap(({ read, again, words }) =>
+      ].flatMap(({ read, again, words, wide }) =>
         read === undefined
           ? []
           : [
               {
                 read,
                 words,
-                place: bandOf(read, "view", c, spec.full),
+                ...(wide ? { wide } : {}),
+                // With the chat folded the page reaches to where the chat was.
+                place: bandOf(read, "view", c, wide ?? spec.full),
                 again: (again ?? []).map((r) =>
-                  bandOf(r, "view", c, spec.full),
+                  bandOf(r, "view", c, wide ?? spec.full),
                 ),
               },
             ],

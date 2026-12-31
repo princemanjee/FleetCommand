@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView, Popup } from "gpui-base";
 import { exec, home } from "herdr";
 import * as fs from "./safefs.js";
-import { markdownOf, pathTarget, openArgs, allRefs } from "./textrefs.js";
+import { markdownOf, pathTarget, openArgs, allRefs, isFullPath, filesMarkdown, holdFiles, fileLinks } from "./textrefs.js";
 import { hostOs, openerFor, iconButton, toast } from "./lib.js";
 import { wordText } from "./words.js";
 import { answerParts, CELL_PX } from "./answershape.js";
@@ -74,12 +74,25 @@ export function selectable(t, id, text, { size = T.text.sm, color = null, weight
  * An agent's answer, read as in its terminal (task P30.SS2.SH4.T10): its lists, bold, code and tables, in a column of `cols`
  * characters. Its words are data: a link or a path opens on a click alone, as in `selectable`, and nothing else in it acts.
  */
-export function answerView(t, id, text, { cols, size = T.text.sm, color = null, line = null, root = "", fleet = "local" }) {
+export function answerView(t, id, text, { cols, size = T.text.sm, color = null, line = null, root = "", fleet = "local", onFile = null }) {
   const raw = String(text ?? "");
-  const ref = (url) => (/^https?:\/\//i.test(url) ? { kind: "url", text: url } : /^[a-z][\w+.-]+:/i.test(url) ? null : { kind: "path", text: url });
-  const parts = answerParts(raw, cols);
-  return shown(t, id, raw, parts.length === 1 && parts[0].md ? parts[0].md : (textOf) => v_flex().w_full().min_w(0).gap(T.sp.md)
-    .children(parts.map((part, n) => (part.md ? textOf(`${id}-${n}`, part.md) : tableOf(t, `${id}-${n}`, part, textOf)))), { size, color, line }, ref, { root, fleet });
+  // `onFile(path, cx)`: every full path in the words is a link too, and a click on one goes there (task P31.SS1.SH1.T36).
+  const files = onFile ? holdFiles(raw) : null;
+  const linked = (md) => (files ? fileLinks(md, files.paths) : md);
+  const ref = (url) => {
+    const n = files && /^fc:(\d+)$/.exec(url)?.[1];
+    if (n) return { kind: "path", text: files.paths[Number(n)] };
+    return /^https?:\/\//i.test(url) ? { kind: "url", text: url } : /^[a-z][\w+.-]+:/i.test(url) ? null : { kind: "path", text: url };
+  };
+  const parts = answerParts(files?.text ?? raw, cols);
+  return shown(t, id, raw, parts.length === 1 && parts[0].md ? linked(parts[0].md) : (textOf) => v_flex().w_full().min_w(0).gap(T.sp.md)
+    .children(parts.map((part, n) => (part.md ? textOf(`${id}-${n}`, linked(part.md)) : tableOf(t, `${id}-${n}`, part, (cell, md) => textOf(cell, linked(md)))))), { size, color, line }, ref, { root, fleet, onFile });
+}
+
+/** Words shown as they were typed, with only the full paths in them clickable; null when there is none in them. */
+export function filesText(t, id, text, { size = T.text.sm, color = null, line = null, onFile }) {
+  const raw = String(text ?? ""), found = filesMarkdown(raw);
+  return found && shown(t, id, raw, found.md, { size, color, line }, (url) => found.refs[Number(/^fc:(\d+)$/.exec(url)?.[1] ?? -1)], { onFile });
 }
 
 // A table with the widths of its columns; the last one takes the room that is left. Each cell is a text of its own.
@@ -101,7 +114,11 @@ function shown(t, id, raw, md, { size, color = null, weight = null, line = null 
     .w_full().text_size(size).text_color(color ?? t.foreground)
     .when(Boolean(weight), (el) => el.font_weight(weight))
     .when(Boolean(line), (el) => el.line_height(`${line}px`))
-    .on_link_click((url, cx) => { openRef(refOf(String(url)), where, cx); })
+    .on_link_click((url, cx) => {
+      const ref = refOf(String(url));
+      if (where.onFile && ref?.kind === "path" && isFullPath(ref.text)) where.onFile(ref.text, cx);
+      else openRef(ref, where, cx);
+    })
     .on_selection_change((sel) => { if (sel?.text) S.sel.set(id, sel.text); else S.sel.delete(id); });
   const wrap = div().id(`${id}-w`).relative().w_full().min_w(0)
     .on_mouse_down("right", (e, cx) => {
