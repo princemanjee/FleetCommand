@@ -638,13 +638,14 @@ const DECISIONS: ButtonRule[] = [
     },
   ),
   // Task P31.SS1.SH1.T27. Pressed before the others of the page: a recorded answer takes its question off the page.
-  // The agent of this machine is given its tab in the window.
+  // The stand-in agent carries no placement labels, so no tab is made for it and its terminal opens over the page. A
+  // dispatched agent gets a tab, which would stay in the window for the rest of the run.
   decisions(
     "view",
     "mp-dec-term-sdsample-shop-*",
     '"Show its terminal" on a refused step of this machine',
-    "That agent's terminal opens in its tab, at the refused lines.",
-    { opens: "tabs" },
+    "That agent's terminal opens, at the refused lines.",
+    { opens: "termpeek", at: "termpeek", shows: [REFUSED_STEP.here] },
     { wait: 10, late: -2 },
   ),
   decisions(

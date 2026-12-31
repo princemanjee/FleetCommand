@@ -1067,8 +1067,6 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       task: string,
       cls: string,
       script: string,
-      /** Further labels, as "key=value". */
-      more: string[] = [],
     ) => {
       const file = join(tree, `${name}.mjs`);
       writeFileSync(file, script);
@@ -1086,7 +1084,6 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
             `fleet.spacedock=${dock}`,
             "fleet.role=commander",
             "fleet.kind=build",
-            ...more,
           ].flatMap((l) => ["--label", l]),
           "--cwd",
           cwd,
@@ -1474,8 +1471,6 @@ local_allowed = false
       "P1.SS2.SH1.T1",
       "claude-code",
       WAIT,
-      // Placed as a dispatched agent is, so "Show its terminal" can give it its tab (task P31.SS1.SH1.T27).
-      [`fleet.space=${SHOP}`, "fleet.tab=cmd-p1.ss2.sh1.t1"],
     );
     const docTask = firstTask(docs, env1);
     if (docTask)
