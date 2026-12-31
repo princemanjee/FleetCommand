@@ -49,10 +49,18 @@ function readBook(fleetHome: string): Book {
 const due = (t: Told, reason: string, now: number): boolean =>
   t.reason !== reason || now - Date.parse(t.at ?? "") >= TELL_AFTER_MS;
 
-const some = (words: string[]): string =>
-  words.length <= NAMED
+/** The first `most` of them, and how many more there are. */
+export const someOf = (words: string[], most: number): string =>
+  words.length <= most
     ? words.join("; ")
-    : `${words.slice(0, NAMED).join("; ")}; and ${words.length - NAMED} more`;
+    : `${words.slice(0, most).join("; ")}; and ${words.length - most} more`;
+
+const some = (words: string[]): string => someOf(words, NAMED);
+
+/** What a Task waits for in the Director's words (`authorized.waits`), without its count of minutes. */
+export const heldReason = (waits: string | undefined): string =>
+  waits?.replace(/\s*\(waiting [^)]*\)$/, "") ??
+  "the Director, which has not started it yet";
 
 /**
  * Tell the Orchestrator what is due about `waiting`. `free` says how many agents run and could, only when more could.
