@@ -2968,6 +2968,7 @@ local_allowed = false
       ];
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
+        let escaped = false;
         // A terminal opened by an earlier press may still be connecting and then takes longer to close.
         for (let i = 0; i < 10; i++) {
           const parts = await look();
@@ -2980,7 +2981,21 @@ local_allowed = false
           const over =
             parts.some((p) => DIALOGS.includes(p.part)) ||
             overlaysNow().some((o) => o !== "fleet-view");
-          if (!over) break;
+          if (!over) {
+            // A plan's right-click menu: Escape closes it, and its row is drawn without it a few pictures later.
+            const menu = { part: "view", name: "mp-pe-*-ctx-open" };
+            if (findAll(parts, menu).length === 0) break;
+            if (!escaped) {
+              await press({
+                part: "view",
+                name: "keys:HvView",
+                key: "escape",
+              });
+              escaped = true;
+            }
+            await sleep(100);
+            continue;
+          }
           sh(app, ["do", "overlay.close"]);
           await sleep(parts.some((p) => terminalOver([p])) ? 600 : 200);
         }
@@ -3195,6 +3210,8 @@ local_allowed = false
               `${id}: "${rule.name}" worked only the second time; the first: ${first.flatMap((p) => p.wrong).join("; ") || "it was not on the page"}`,
             );
         }
+        // What the last press left open would lie over the next page.
+        await reset(spec);
         // What is drawn and not pressed, with the reason that is written for it.
         const seen = new Set<string>();
         for (const c of shots)
