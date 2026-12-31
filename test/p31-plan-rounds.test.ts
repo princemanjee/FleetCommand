@@ -163,3 +163,42 @@ describe("the measuring script", () => {
       });
   });
 });
+
+describe("the Dashboard's own copies of the projects", () => {
+  // Each panel holds what it last drew, and with it the copy of that load; one whose words stand still is not drawn again.
+  const copy = (slug: string, build: number): Any => ({
+    slug,
+    events: [build],
+    planItems: [{ id: "P1", build }],
+    tasks: [{ id: "P1.T1", build }],
+    sprints: [],
+    spaceStations: [],
+    ships: [{ id: "P1.SH1", build }],
+  });
+
+  test("of every earlier load hold the newest plan, and keep what is their own", async () => {
+    const dash: Any = await import(mod("dashboard.js"));
+    const loads: Any[][] = [];
+    for (let build = 1; build <= 4; build++) {
+      loads.push([copy("local:Alpha", build), copy("local:Beta", build)]);
+      dash.renewCopies(loads.at(-1));
+      const [alpha, beta] = loads.at(-1) as Any[];
+      for (const [a, b] of loads) {
+        expect(a.planItems).toBe(alpha.planItems);
+        expect(a.tasks).toBe(alpha.tasks);
+        expect(a.ships).toBe(alpha.ships);
+        expect(b.planItems).toBe(beta.planItems);
+      }
+      expect(alpha.planItems[0].build).toBe(build); // the newest is as it was read
+    }
+    expect(loads.map(([a]) => a.events[0])).toEqual([1, 2, 3, 4]);
+  });
+
+  test("of a project that is not listed now stay as they are", async () => {
+    const dash: Any = await import(mod("dashboard.js"));
+    const gone = copy("local:Gone", 1);
+    dash.renewCopies([gone]);
+    dash.renewCopies([copy("local:Alpha", 2)]);
+    expect(gone.planItems[0].build).toBe(1);
+  });
+});

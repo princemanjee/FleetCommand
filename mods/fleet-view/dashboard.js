@@ -55,6 +55,22 @@ const S = {
 };
 
 // ------------------------------------------------------------ data
+/**
+ * Task P31.SS1.SH1.T40: each load makes a copy of every project, and a panel holds the copy it last drew for as long as its words
+ * stand still. Each such copy held a whole plan of its own: one more with each plan opened and left. So whoever holds a copy of an
+ * earlier load is given the plan of `list`, the newest; what a copy has of its own (its events, its agents) stays.
+ */
+let COPIES = []; // every copy somebody still holds, held weakly
+const OF_PLAN = ["planItems", "tasks", "sprints", "spaceStations", "ships"];
+export function renewCopies(list) {
+  const now = new Map(list.map((p) => [p.slug, p])), newest = new Set(list);
+  COPIES = COPIES.filter((r) => {
+    const p = r.deref(), is = p && !newest.has(p) ? now.get(p.slug) : null;
+    if (is) for (const k of OF_PLAN) if (k in p) p[k] = is[k];
+    return p !== undefined && !newest.has(p);
+  });
+  for (const p of newest) COPIES.push(new WeakRef(p));
+}
 // The spacedock list comes first and the screen shows it at once; each project's tasks and events are
 // filled in as they arrive, so a slow fleetctl shows a partly filled dashboard, never a blank one.
 async function load(onPartial, pause = null) {
@@ -274,6 +290,7 @@ function refresh(cx) {
     };
     try {
       S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); beside(); }, nap);
+      if (fromLive) renewCopies(S.projects);
       S.err = null;
     } catch (e) { S.err = e; step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
