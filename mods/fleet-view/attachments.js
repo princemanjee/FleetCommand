@@ -116,6 +116,20 @@ export async function deliverFiles(staged, fleet, run = execFleetctl) {
   return { files: out, error: null };
 }
 
+// Task P31.SS1.SH1.T36: a file named by a chat line that is not on this machine. `fleetctl chat fetch` (src/chat-fetch.ts)
+// brings it into a folder of its own in this machine's temporary folder: { path, from, fetched } or { error }. `from`: the
+// machine the line came from, or null. The path goes as hexadecimal: it is a stranger's words, and never part of a command.
+export async function fetchFile(path, from, run = execFleetctl) {
+  let r;
+  try {
+    const hex = encodeURIComponent(String(path)).replace(/%([0-9A-F]{2})|([^%])/g, (_m, byte, c) => (byte ?? c.charCodeAt(0).toString(16).padStart(2, "0")).toLowerCase());
+    r = await run(["chat", "fetch", "--hex", hex, ...(from ? ["--from", String(from)] : []), "--json"], { timeout: 180000, urgent: true });
+  } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+  let got = null;
+  try { got = r?.code === 0 ? JSON.parse(String(r.stdout ?? "")) : null; } catch {}
+  return typeof got?.path === "string" ? got : { error: firstLine(r?.stderr) || `${baseName(path)} could not be fetched.` };
+}
+
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./attachments.js";
 import { registerMod } from "./modreg.js";

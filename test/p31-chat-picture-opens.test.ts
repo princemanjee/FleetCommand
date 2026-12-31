@@ -20,7 +20,7 @@ const load = (f: string): Promise<Any> =>
     pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", f))
       .href
   );
-const { Chat, picturePath } = await load("chat.js");
+const { Chat, picturePath, systemSeesFile } = await load("chat.js");
 const putBack = keepModState();
 afterAll(() => putBack());
 
@@ -33,6 +33,14 @@ beforeEach(() => {
     return { code: 0, stdout: "", stderr: "" };
   });
 });
+
+// `fleetctl chat fetch`, however the window starts it, when no machine has the file.
+const GONE = "shot.png is gone: it is not on mac.";
+const isFetch = (r: string[]) => r.join(" ").includes("chat fetch --hex");
+const fleetSaysGone = async (cmd: string, args?: string[]) => {
+  ran.push([cmd, ...(args ?? [])]);
+  return { code: 1, stdout: "", stderr: `fleetctl chat: ${GONE}\n` };
+};
 
 const pic = (path: string) => ({
   name: "shot.png",
@@ -90,12 +98,12 @@ describe("a picture's box in the chat", () => {
     expect(ran).toEqual([]);
   });
 
-  it("a file kind that is no picture is not made clickable", () => {
+  it("a file of another kind is clickable too (T36)", () => {
     const { c } = panel(true);
     const ops = opsOf(
       chip(c, { ...pic("/x/a.txt"), image: false, name: "a.txt" }),
     );
-    expect(ops).not.toContain("on_click");
+    expect(ops).toContain("on_click");
   });
 });
 
@@ -107,7 +115,7 @@ describe("pressing a picture", () => {
     ]) {
       ran = [];
       const { c, cx } = panel(true);
-      await c.openPicture(pic(path), cx);
+      await c.openFile(pic(path), cx);
       expect(c.big).toBeUndefined();
       expect(ran.length).toBe(1);
       expect(ran[0]?.at(-1)).toBe(picturePath(path));
@@ -123,11 +131,122 @@ describe("pressing a picture", () => {
     );
   });
 
-  it("says in plain words that the file is gone or on another machine, and opens nothing", async () => {
+  it("a file that is not here is asked of the fleet; when no machine has it the line says so and nothing opens", async () => {
     const { c, cx } = panel(false);
-    await c.openPicture(pic("/elsewhere/shot.png"), cx);
+    setExecHandler(fleetSaysGone, { raw: true });
+    await c.openFile(pic("/elsewhere/shot.png"), cx);
+    expect(ran.every(isFetch)).toBe(true);
+    expect(ran.length).toBe(1);
+    expect(c.picNote).toBe(GONE);
+  });
+});
+
+// Task P31.SS1.SH1.T35: the app's fs throws for a path outside the mod's granted folders; the system is asked instead.
+describe("a picture outside the mod's granted folders", () => {
+  // macOS asks as Linux does (`test -f`); only its viewer's name differs.
+  const homes = {
+    linux: "/srv/pictures/home",
+    windows: "C:/pictures/home",
+  };
+  // `asked`: the exit code of the system's own question, or "no" when it cannot run. The viewer exits 0.
+  function press(os: keyof typeof homes, path: string, asked: number | "no") {
+    setHomes({ home: homes[os], appHome: "/srv/pictures/app" });
+    setExecHandler(
+      async (cmd: string, args?: string[]) => {
+        if (isFetch(args ?? [])) return fleetSaysGone(cmd, args);
+        ran.push([cmd, ...(args ?? [])]);
+        const question = cmd === "test" || cmd === "where.exe";
+        if (question && asked === "no") throw new Error(`cannot run ${cmd}`);
+        return {
+          code: question ? (asked as number) : 0,
+          stdout: "",
+          stderr: "",
+        };
+      },
+      { raw: true },
+    );
+    const { c, cx } = panel(true);
+    c.fileThere = () =>
+      Promise.reject(new Error(`${path} is outside every granted read root`));
+    return { c, done: c.openFile(pic(path), cx) as Promise<void> };
+  }
+
+  it("a file that is there is opened", async () => {
+    const unix = press("linux", "/elsewhere/shot.png", 0);
+    await unix.done;
+    expect(ran).toEqual([
+      ["test", "-f", "/elsewhere/shot.png"],
+      ["xdg-open", "/elsewhere/shot.png"],
+    ]);
+    expect(unix.c.picNote).toBeNull();
+    ran = [];
+    const { done } = press("windows", "D:/else where/shot.png", 0);
+    await done;
+    expect(ran).toEqual([
+      ["where.exe", "/Q", "D:\\else where:shot.png"],
+      ["explorer.exe", "D:\\else where\\shot.png"],
+    ]);
+  });
+
+  it("a missing file is asked of the fleet, and nothing is opened when no machine has it", async () => {
+    for (const [os, path, asks] of [
+      ["linux", "/elsewhere/lost.png", 1],
+      ["windows", "D:/elsewhere/lost.png", 1],
+      ["linux", "D:/elsewhere/lost.png", 0], // no path of this system: it is not asked
+      ["windows", "/elsewhere/lost.png", 0],
+    ] as const) {
+      ran = [];
+      const { c, done } = press(os, path, 1);
+      await done;
+      expect(ran.map(isFetch)).toEqual([...Array(asks).fill(false), true]);
+      expect(c.picNote).toBe(GONE);
+    }
+  });
+
+  it("when the system cannot be asked, it is opened and not called gone", async () => {
+    for (const asked of ["no", 2] as const) {
+      ran = [];
+      const { c, done } = press("linux", "/elsewhere/shot.png", asked);
+      await done;
+      expect(ran.at(-1)).toEqual(["xdg-open", "/elsewhere/shot.png"]);
+      expect(c.picNote).toBeNull();
+    }
+  });
+
+  it("a hostile name stays one argument and runs nothing else", async () => {
+    const path = `/elsewhere/a b & calc "x" $(id); *.png`;
+    const { done } = press("linux", path, 0);
+    await done;
+    expect(ran).toEqual([
+      ["test", "-f", path],
+      ["xdg-open", path],
+    ]);
+    ran = [];
+    const win = press("windows", `D:/elsewhere/a b & calc "x".png`, 1);
+    await win.done;
+    expect(ran.length).toBe(2);
+    expect(ran[0]).toEqual([
+      "where.exe",
+      "/Q",
+      `D:\\elsewhere:a b & calc "x".png`,
+    ]);
+    expect(ran[1]?.join(" ")).toMatch(/chat fetch --hex [0-9a-f]+ --json$/);
+  });
+
+  it("on Windows a name with * or ? is never taken as found: where.exe reads it as a pattern", async () => {
+    for (const path of ["D:/elsewhere/*.png", "D:/elsewhere/sho?.png"]) {
+      ran = [];
+      const { c, done } = press("windows", path, 0);
+      await done;
+      expect(ran.map(isFetch)).toEqual([true]);
+      expect(c.picNote).toBe(GONE);
+    }
+  });
+
+  it("a folder where.exe would read as something else is not asked about", async () => {
+    ran = [];
+    for (const path of ["C:/a;b/shot.png", "$HOME/shot.png", "shot.png"])
+      expect(await systemSeesFile(path, "windows")).toBeNull();
     expect(ran).toEqual([]);
-    expect(c.picNote).toContain("shot.png");
-    expect(c.picNote).toContain("gone or lies on another machine");
   });
 });
