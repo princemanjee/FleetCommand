@@ -27,7 +27,7 @@ afterAll(() => putBack());
 let ran: string[][] = [];
 beforeEach(() => {
   ran = [];
-  setHomes({ home: "/Users/made-up", appHome: "/Users/made-up/app" });
+  setHomes({ home: "/srv/pictures/home", appHome: "/srv/pictures/app" });
   setExecHandler(async (cmd: string, args?: string[]) => {
     ran.push([cmd, ...(args ?? [])]);
     return { code: 0, stdout: "", stderr: "" };
@@ -103,7 +103,7 @@ describe("pressing a picture", () => {
   it("every picture opens in the computer's own viewer, one in the app's folder too", async () => {
     for (const path of [
       "/elsewhere/shot.png",
-      "/Users/made-up/app/chat-files/a/shot.png",
+      "/srv/pictures/app/chat-files/a/shot.png",
     ]) {
       ran = [];
       const { c, cx } = panel(true);
