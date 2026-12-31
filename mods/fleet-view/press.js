@@ -253,7 +253,13 @@ function act(e, job, cx, waits) {
   if (c.kind === "off") throw new Error(`"${job.name}" is off: it takes no press`);
   if (c.kind === "field") {
     const st = r.field;
+    // A person presses the box before typing: it takes the keyboard, and the press goes on out to what lies around it.
     st.focus?.();
+    click(e, c.el, "left", cx, waits);
+    // A handler around the box that takes the keyboard leaves the person typing into nothing (task P31.SS1.SH1.T30).
+    for (let x = c.el.__press.up; x; x = x.__press.up)
+      if (x.__press.focus?.is_focused?.())
+        throw new Error(`"${job.name}" was pressed and the keyboard did not stay in the box: ${x.__press.id ?? x.__press.context ?? "what lies around it"} took it`);
     if (job.text !== undefined) {
       const kept = st.__press, was = kept?.heard;
       st.set_value(String(job.text));
@@ -280,21 +286,25 @@ function act(e, job, cx, waits) {
     return;
   }
   if (c.kind === "key") { const name = job.name.slice(4).replace(/#\d+$/, ""); along(c.el, (x) => x.actions?.[name], { action: name }, cx, waits); return; }
-  const button = c.kind === "right press" ? "right" : "left";
+  click(e, c.el, c.kind === "right press" ? "right" : "left", cx, waits);
+}
+
+/** One press of a pointer button on an element: down, up and, with the left button, the click. */
+function click(e, target, button, cx, waits) {
   const event = { button, click_count: 1, modifiers: NONE, position: AT, local_position: { x: 4, y: 4 }, bounds: { x: AT.x - 4, y: AT.y - 4, width: 80, height: 24 } };
   // A press outside an open menu closes it, and tells whoever asked to know.
   for (const el of e.els ?? []) {
     const x = el.__press;
     if (!drawn(el, e.root)) continue;
-    if (x.outside && !within(c.el, el)) x.outside(event, insideOnly(cx));
-    if (x.change && x.open && !within(c.el, el)) x.change(false, insideOnly(cx));
+    if (x.outside && !within(target, el)) x.outside(event, insideOnly(cx));
+    if (x.change && x.open && !within(target, el)) x.change(false, insideOnly(cx));
   }
   // Who stops the press keeps it from all that lies around: those never see it go down, so they are not clicked.
-  const stop = along(c.el, (x) => x.down?.[button], event, cx, waits);
-  along(c.el, (x) => x.upOn?.[button], event, cx, waits);
+  const stop = along(target, (x) => x.down?.[button], event, cx, waits);
+  along(target, (x) => x.upOn?.[button], event, cx, waits);
   if (button === "right") return;
-  along(c.el, (x) => x.click, { click_count: 1, modifiers: NONE }, cx, waits, stop);
-  const menu = inTrigger(c.el);
+  along(target, (x) => x.click, { click_count: 1, modifiers: NONE }, cx, waits, stop);
+  const menu = inTrigger(target);
   if (menu?.__press.change) menu.__press.change(!menu.__press.open, insideOnly(cx));
 }
 

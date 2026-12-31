@@ -627,9 +627,13 @@ export async function runHqCommand(
       o.window === null
         ? undefined
         : (o.window ??
-          herdrAppWindow({ waitMs: launched || place.placed ? 8000 : 1500 }));
+          herdrAppWindow({
+            waitMs: launched || place.placed ? 8000 : 1500,
+            keepGivenTabNames: true,
+          }));
     if (namer !== undefined && space !== undefined && tab !== undefined) {
-      // Best effort, and only the space and tab with the First Mate's own ids are renamed.
+      // Best effort, and only the space and tab with the First Mate's own ids are renamed; a
+      // tab name the owner gave stays.
       try {
         warnings.push(
           ...(await namer({

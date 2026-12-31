@@ -38,9 +38,10 @@ export const seen = (part, value) => { seenParts()[part] = value; return value; 
 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
-// The pictures of the left bar, the logo and the First Mate's terminal button (task P31.SS1.SH1.T10). Herdr drops a picture and
-// draws nothing in its place when it hears that its file under mods/ was saved, also when it hears it late, of the install's
-// own copying. It does not listen in a folder whose name starts with a dot. Copies of the same files in icons/.
+// The pictures of the left bar, the logo and the First Mate's terminal button (task P31.SS1.SH1.T10), and those of the Map
+// and of a plan's map (task P31.SS1.SH1.T41). Herdr drops a picture and draws nothing in its place when it hears that its
+// file under mods/ was saved, also when it hears it late, of the install's own copying. It does not listen in a folder
+// whose name starts with a dot. The bar's are copies of the same files in icons/; the maps' are here only.
 export const barPicture = (file) => `mods/${MOD}/icons/.bar/${file}`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 // The disk the status bar measures: the one holding the fleet home, as this machine's watcher measures it for the others
@@ -5102,10 +5103,10 @@ export function machineShort(m, os = hostOs(), here = hereNames()) {
   }
   return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : (/^[^-_.]+[-_]\d+(?=[-_.]|$)/.exec(m) ?? String(m).split(/[-_.]/))[0]); // box-1 and box-2 are two machines, not two of "box"
 }
-export function machineChip(t, m, size = 10) {
+export function machineChip(t, m, size = 10, name) {
   const tag = machineShort(m);
   const bg = tag === "Mac" ? "#3b4a63" : tag === "ROG" ? "#6a3440" : "#3d5345";
-  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color("#e8edf3").child(tag);
+  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color("#e8edf3").child(name ?? tag);
 }
 // A model id as people say it: "claude-opus-5-5-high" -> "Opus 5.5", "gemini-4-neon-high" -> "Gemini 4 Neon".
 // A local model keeps its own name, without the route's prefixes.
@@ -5470,11 +5471,30 @@ function mateTerminal(role, { empty = false } = {}) {
   try {
     const ags = (agents() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)) && !none(x));
     const other = role === ORCHESTRATOR ? FIRST_MATE_ROLE : ORCHESTRATOR;
-    const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === role)
-      ?? ags.find((x) => (x.space === "fleet-hq" && role === FIRST_MATE_ROLE && x.tab_name !== other) || x.tab_name === role);
+    // In fleet-hq a tab is known by its own id, else by its name, as a label ("first-mate") or as shown ("First Mate").
+    const inHq = (x, r) => x.space === "fleet-hq" && (x.tab === r || String(x.tab_name ?? "").toLowerCase().replace(/ /g, "-") === r);
+    const a = ags.find((x) => inHq(x, role))
+      ?? ags.find((x) => (x.space === "fleet-hq" && role === FIRST_MATE_ROLE && !inHq(x, other)) || x.tab_name === role);
     if (a) return { address: String(a.address), name: role };
   } catch {}
   return null;
+}
+// Task P31.SS1.SH1.T38: a window names the First Mate's and the Orchestrator's tabs (this machine's and another's) while
+// they are still called by a number, each once; a name someone gave a tab stays.
+const HQ_TAB_NAMES = { "first-mate": "First Mate", orchestrator: "Orchestrator" };
+export function nameHqTabs() {
+  const done = (globalThis.__fvTabNames ??= new Set());
+  try {
+    for (const s of spaces() ?? []) {
+      if (String(s.id).split("/").pop() !== "fleet-hq") continue;
+      for (const tab of arr(s.tabs)) {
+        const name = HQ_TAB_NAMES[String(tab.id).split("/").pop()];
+        if (!name || tab.named || !/^\d+$/.test(String(tab.name)) || done.has(tab.id)) continue;
+        done.add(tab.id);
+        run("tab.rename", { id: tab.id, name });
+      }
+    }
+  } catch {}
 }
 // The fleet of the page on screen: a spacedock page's own fleet, else the fleet picked in the sidebar; "local" for
 // this machine. A remote fleet is named after its machine.

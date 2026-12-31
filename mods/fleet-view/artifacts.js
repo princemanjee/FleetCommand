@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared, shared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, barPicture, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem, isCounted, tallied, treeOf } from "./planmodel.js";
 import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -17,7 +17,7 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
-import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere, liveListed, liveRevNow, liveValues } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere,liveListed, liveRevNow, liveValues } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
 import { createPlanTree, planReaderNow, planSourceOf } from "./plantree.js";
 import { FOLLOW_MS } from "./planeditview.js";
@@ -73,6 +73,24 @@ async function listHome(h) {
   }
   return list;
 }
+// Task P31.SS1.SH1.T42: two machines never carry the same name on this page. A short name ("Mac") that two machines
+// would share gives way to each one's own name. `ids`: the machines the text at hand names; the fleet's are added.
+function pageMachine(m, ids = []) {
+  const choices = fleetChoicesNow().filter((c) => c.value !== "all" && !c.hosted);
+  const bare = (s) => String(s ?? "").replace(/\.local$/i, "");
+  const kind = /^(mac|macos|pc|windows|linux)$/i; // a plan's "Mac" says which kind of machine, not which one
+  const own = (x) => {
+    const local = isLocalFleet(x), c = choices.find((c) => (local ? c.local : c.value === x));
+    // This machine's own name: the fleets' list may not have it (with the live store only the store does).
+    const said = (local ? [c?.label, c?.host, liveHere()] : [x]).find((s) => s && s !== "This fleet" && !kind.test(s));
+    if (said) return { id: bare(c?.host || said).toLowerCase(), name: bare(said) };
+    // The store knows this machine only by its kind ("macos"): it is still not the other one of that kind.
+    return local && liveHere() ? { id: "local", name: `this ${machineShort(x)}` } : null;
+  };
+  const tag = machineShort(m);
+  const same = new Set([m, ...ids, ...choices.map((c) => c.value)].filter((x) => machineShort(x) === tag).map((x) => own(x)?.id).filter(Boolean));
+  return same.size > 1 ? (own(m)?.name ?? tag) : tag;
+}
 // Each commissioned spacedock's own plan (`fleetctl plan list --json`), listed first: its tree and map
 // need no report or conversion. Its body is built here, so loadBody never reads a file for it.
 // Task P10.SS1.SH1.T83: a project has one plan, whichever machines hold a copy (`one`: { machines, hidden } from
@@ -84,7 +102,7 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   const part = holds !== "all", at = Date.now();
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
-  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
+  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: pageMachine(one.machines[0], one.machines) } : {}) };
   let from = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level)), body = null;
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: from.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
@@ -109,8 +127,14 @@ function planText(sd, tree, one, part, name) {
   const taskItems = tree.filter(isTaskItem), twice = taskItems.filter(isClosedDuplicate).length;
   const { done } = taskTally(taskItems);
   const tasks = taskItems.length - twice;
-  const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
-  const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
+  const byMachine = [...machineCounts(tree)].filter(([m]) => m);
+  const ids = [...(one?.machines ?? []), ...byMachine.map(([m]) => m)];
+  const on = (m) => pageMachine(m, ids);
+  const held = one ? `\n\nOne plan for the project, held on ${on(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map(on).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
+  // Two spellings of one machine are one count.
+  const counted = new Map();
+  for (const [m, n] of byMachine) counted.set(on(m), (counted.get(on(m)) ?? 0) + n);
+  const spread = [...counted].map(([m, n]) => `${n} on ${m}`).join(", ");
   // In the plan's own names for its levels once they are read (labelsFor).
   return (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts(names) || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
 }
@@ -485,6 +509,14 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const name = o.names;
   const many = (l) => plural(name(l), 2);
   const counted = (n, l) => countedLabel(n, name(l), many(l));
+  // Each machine's name once a draw, not once a row: a row's look through every item was most of a big plan's draw.
+  let machines = null;
+  const names = new Map();
+  const machineName = (m) => {
+    machines ??= [...new Set(items.map((i) => i.machine).filter(Boolean))];
+    if (!names.has(m)) names.set(m, pageMachine(m, machines));
+    return names.get(m);
+  };
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   // Under Artifacts (`edit.closed`) nothing is open until it is opened; the Epics page still begins with its epics open.
@@ -530,7 +562,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
     if (mark) el = el.child(mark);
     // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine, undefined, machineName(x.machine)));
     // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
     if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
     if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
@@ -565,7 +597,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
 }
 
 // ------------------------------------------------------------ the plan as a map
-// A tactical map of a plan, drawn with the pictures from icons/plan/. Each top-level item is a ringed
+// A tactical map of a plan, drawn with the pictures from icons/.bar/plan/. Each top-level item is a ringed
 // Planet. Its features orbit it as Romulan D'deridex or Jem'Hadar battleships until they are finished, then as
 // Space Stations. Every task is a target ship (a Jem'Hadar battlecruiser, a Valdore or a Shalimar) beside its feature:
 // untouched while not started, in a dogfight while it is being worked on, on a pulsing magenta ring with "!"
@@ -573,7 +605,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
 // prey, a D-7, a bird of war, a Galor or a Breen cruiser). Pressing a target lists its Ship's tasks.
 const ATTACK = BAD;
 const BLK = "#f062b0"; // blocked, waiting on the owner (its own colour; red is "under attack" here)
-const PIC = (n) => `mods/${MOD}/icons/plan/${n}.png`;
+const PIC = (n) => barPicture(`plan/${n}.png`);
 const DEBRIS = PIC("debris");
 // Where the done Tasks of a plan stand on its map and what they say, for one width and set of names: kept as long as the plan's view.
 const SPOTS = new WeakMap();
@@ -958,11 +990,13 @@ export function artifactsView(ws, t, cx) {
   readDrafts(cx);
   const wide = ws.contentW() >= 900;
   const pick = (x) => (_e, cx) => { choose(x, cx, () => { A.tab = "plan"; }); cx.notify(); };
+  // A machine's own name makes the second line longer than the list: cut at its end, it is whole on hover.
+  const about = (x) => [x.project || null, where(x.h), String(x.mtime).slice(0, 10),
+    x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ");
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
-    .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
+    .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x)).tooltip(`${x.title}\n${about(x)}`)
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
-    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
+    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(about(x)));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
