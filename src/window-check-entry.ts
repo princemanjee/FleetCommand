@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { recordCheck } from "./window-check-fetch.ts";
+import { refuseWindowStart, shortRunFirst } from "./window-check-whole.ts";
 
 export const WINDOW_CHECK_SOURCE_ONLY =
   "fleetctl window check: this check needs a source checkout; run `bun src/cli.ts window check` in the FleetCommand repository";
@@ -19,6 +20,14 @@ export async function runWindowCheckEntry(
   entry: string = join(import.meta.dir, "..", "dev", "window-check.ts"),
   /** What keeps the result for the landing gate; a test puts a stand-in here. */
   record: typeof recordCheck = recordCheck,
+  /** Why it may not start (task P32.SS1.SH2.T3); a run that a test's stand-in keeps is asked nothing. */
+  refuse: typeof refuseWindowStart = record === recordCheck
+    ? refuseWindowStart
+    : async () => undefined,
+  /** The short run before a whole one (task P32.SS1.SH2.T5); a test's stand-in that keeps the result has none. */
+  short: typeof shortRunFirst = record === recordCheck
+    ? shortRunFirst
+    : async () => undefined,
 ): Promise<number> {
   if (!existsSync(entry)) {
     io.err(WINDOW_CHECK_SOURCE_ONLY);
@@ -35,6 +44,11 @@ export async function runWindowCheckEntry(
     process.env.FLEET_WINDOW_CHECK_SHARE;
   if (again || args.includes("--help") || args.includes("-h"))
     return mod.runWindowCheck(args, io);
+  const no = await refuse(join(import.meta.dir, ".."));
+  if (no !== undefined) {
+    io.err(`fleetctl window check: ${no}`);
+    return 1;
+  }
   // The folder is chosen here and handed on: the report the landing gate's result is made of lies in it.
   const at = args.indexOf("--out");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -42,6 +56,14 @@ export async function runWindowCheckEntry(
     (at < 0 ? undefined : args[at + 1]) ??
       join(".fleet", "window-check", stamp),
   );
+  const red = await short(
+    join(import.meta.dir, ".."),
+    args,
+    out,
+    (some) => mod.runWindowCheck(some, io),
+    io,
+  );
+  if (red !== undefined) return red;
   const { code, lines } = await record(
     { checkout: join(import.meta.dir, ".."), argv: args, out },
     () => mod.runWindowCheck(at < 0 ? [...args, "--out", out] : args, io),

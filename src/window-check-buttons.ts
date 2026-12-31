@@ -4546,17 +4546,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "It opens beside the plan.",
     ],
   ]),
-  ...planPanel(
-    "plan-tree",
-    "a:*",
-    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
-    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
-  ),
+  // Before the panel's lines: "mp-pe-a:*-down" fits the menu's "mp-pe-a:…-ctx-move-down" too, and the first that fits has it.
   ...planMenu(
     "plan-tree",
     "a:*",
     [["mp-pt-a:*-P*", "A line of the plan"]],
     [at("view", "mp-pt-a:*-exp"), at("view", "right:mp-pt-a:*-P1.SS2.SH1.T1")],
+  ),
+  ...planPanel(
+    "plan-tree",
+    "a:*",
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
+    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
   ),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],

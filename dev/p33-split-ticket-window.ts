@@ -422,6 +422,13 @@ async function startNow() {
   );
   // With no live store, as here, the page reads its plan again when it is told to.
   await click(spot("Refresh"));
+  // The page drops a Refresh pressed while it still reads (planview.js reloadPlan): on a busy machine it takes a second one.
+  if ((await until("Done 2", 6, "2-after-refresh")) >= 6) {
+    console.log(
+      "        the first Refresh brought nothing in 6 s: pressed again",
+    );
+    await click(spot("Refresh"));
+  }
   await until("Done 2", 12, "2-started-before-the-other");
   say(!shows(now, "First in line"), "2. the row no longer says it waits");
 
