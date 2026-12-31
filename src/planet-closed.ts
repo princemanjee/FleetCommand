@@ -1,0 +1,86 @@
+// A Planet closed for new Tasks (task P32.SS1.SH2.T6): the switch is the Planet's `detail.closed_next`, the id of the
+// Planet new finds go to. Only the switch sets it. A crash, a lost message and an approval given in the owner's name
+// still go into a closed Planet, said with `task add --exception`.
+import type { Plan, PlanItem } from "./plan-store.ts";
+
+export const CLOSED_KEY = "closed_next";
+/** The `detail` key of a Task that went into a closed Planet all the same: which of the three it is. */
+export const EXCEPTION_KEY = "closed_exception";
+export const CLOSED_EXCEPTIONS = [
+  "crash",
+  "lost-message",
+  "owner-approval",
+] as const;
+export type ClosedException = (typeof CLOSED_EXCEPTIONS)[number];
+
+/** The next Planet a closed one names; none while it is open. */
+export function closedNext(item: PlanItem): string | undefined {
+  const next = item.detail?.[CLOSED_KEY];
+  return item.level === "epic" && typeof next === "string" ? next : undefined;
+}
+
+/** `item` with the switch set to `next`, or taken off with "". `problem` says why it cannot be. */
+export function setClosed(
+  plan: Plan,
+  item: PlanItem,
+  next: string,
+): { item: PlanItem } | { problem: string } {
+  if (item.level !== "epic")
+    return { problem: `${item.id}: only a Planet can be closed for new Tasks` };
+  const detail = { ...item.detail };
+  const sources = { ...item.detail_sources };
+  if (next === "") {
+    delete detail[CLOSED_KEY];
+    delete sources[CLOSED_KEY];
+  } else {
+    const to = plan.items.find((i) => i.id === next);
+    if (to === undefined) return { problem: `no such item ${next}` };
+    if (to.level !== "epic") return { problem: `${next} is not a Planet` };
+    if (to.id === item.id)
+      return { problem: "the next Planet must be another Planet" };
+    if (closedNext(to) !== undefined)
+      return { problem: `${next} is closed itself; name an open Planet` };
+    detail[CLOSED_KEY] = next;
+    sources[CLOSED_KEY] = "recorded";
+  }
+  const out: PlanItem = { ...item, detail, detail_sources: sources };
+  if (Object.keys(detail).length === 0) delete out.detail;
+  if (Object.keys(sources).length === 0) delete out.detail_sources;
+  return { item: out };
+}
+
+/**
+ * Why the change from `before` to `after` may not be saved: it makes a new Task under a Planet that was closed. A
+ * decision held for the owner is a question, not a find, and goes in.
+ */
+export function closedRefusal(before: Plan, after: Plan): string | undefined {
+  if (!before.items.some((i) => closedNext(i) !== undefined)) return undefined;
+  const was = new Map(before.items.map((i) => [i.id, i]));
+  const now = new Map(after.items.map((i) => [i.id, i]));
+  for (const task of after.items) {
+    if (task.level !== "task" || was.has(task.id) || task.hold !== undefined)
+      continue;
+    if (task.detail?.[EXCEPTION_KEY] !== undefined) continue;
+    let top: PlanItem = task;
+    while (top.parent != null) {
+      const parent = now.get(top.parent);
+      if (parent === undefined) break;
+      top = parent;
+    }
+    const planet = was.get(top.id);
+    let next = planet && closedNext(planet);
+    if (planet === undefined || next === undefined) continue;
+    // The next one may have been closed since: follow on to the open one.
+    const seen = new Set([planet.id]);
+    while (!seen.has(next)) {
+      seen.add(next);
+      const item = was.get(next);
+      const further = item && closedNext(item);
+      if (further === undefined) break;
+      next = further;
+    }
+    const to = was.get(next);
+    return `${planet.id} is closed for new Tasks: add it under ${next}${to ? ` (${to.title})` : ""} instead. A crash, a lost message or an approval given in the owner's name still goes in, with --exception ${CLOSED_EXCEPTIONS.join("|")}`;
+  }
+  return undefined;
+}

@@ -68,6 +68,14 @@ export interface NotRun {
   why: string;
 }
 
+/** A picture of a step marked by eye (src/try-it-steps.ts), kept beside the proof. */
+export interface ProofPicture {
+  step: number;
+  /** From the isolated copy's top folder. */
+  file: string;
+  sha256: string;
+}
+
 export interface Proof {
   schema_version: 1;
   task: string;
@@ -76,6 +84,7 @@ export interface Proof {
   commit: string;
   commands: ProofCommand[];
   not_run: NotRun[];
+  pictures?: ProofPicture[];
 }
 
 /** The proof's place in the Task's isolated copy, as `report done --proof` takes it. */
@@ -303,11 +312,33 @@ export type Judged =
   | { desc: string; prepared?: { try: readonly string[] } };
 
 /** The try-it steps a Task is judged by. */
-function judgedSteps(by: Judged): { step: number; text: string }[] {
+export function judgedSteps(by: Judged): { step: number; text: string }[] {
   if (typeof by !== "string" && by.prepared !== undefined)
     return by.prepared.try.map((text, i) => ({ step: i + 1, text }));
   const section = tryItSection(typeof by === "string" ? by : by.desc);
   return section === undefined || section.trim() === "" ? [] : stepsOf(section);
+}
+
+/**
+ * A step that is nothing but a test command, written without backticks, as in `1. bun test test/x.test.ts 2. ...`.
+ * Only a test runner counts, and every word after its verb looks like an option or a path, so a sentence that starts
+ * like a command is not run.
+ */
+function bareCommand(text: string): string | undefined {
+  const line = (text.split(/\n[ \t]*\n|\n(?=Files:)/)[0] ?? "")
+    .trim()
+    .replace(/(?<=[^\s.])\.$/, "");
+  if (line.includes("\n")) return undefined;
+  const words = line.split(/\s+/);
+  if (words[0] === "!") words.shift();
+  const runner =
+    /^(?:bun|bunx|npm|npx|pnpm|yarn|node|python3?|cargo|go|deno|dotnet|swift|make)$/;
+  if (!runner.test(words[0] ?? "")) return undefined;
+  const rest = words.slice(/^(?:run|-m)$/.test(words[1] ?? "") ? 3 : 2);
+  if (!rest.every((w) => /^-|[./:=]/.test(w))) return undefined;
+  return isTestCommand(line) && whyNotRun(line) === undefined
+    ? line
+    : undefined;
 }
 
 /** The commands in a Task's try-it steps, and what of them is not run and why. */
@@ -325,7 +356,11 @@ export function tryItCommands(
         ? [m[2] as string]
         : m[1].split("\n").filter((l) => l.trim() !== ""),
     );
-    if (spans.length === 0) notRun.push({ step, why: "it names no command" });
+    if (spans.length === 0) {
+      const bare = bareCommand(text.replace(/<(?:task|id)>/gi, task));
+      if (bare === undefined) notRun.push({ step, why: "it names no command" });
+      else commands.push({ step, command: bare });
+    }
     for (const span of spans) {
       const command = span.trim().replace(/<(?:task|id)>/gi, task);
       const why = whyNotRun(command);
@@ -1024,6 +1059,7 @@ export function writeProof(
   commands: ProofCommand[],
   notRun: NotRun[],
   now: Date = new Date(),
+  pictures: ProofPicture[] = [],
 ): { proof: Proof; sha256: string } {
   const proof: Proof = {
     schema_version: 1,
@@ -1032,6 +1068,7 @@ export function writeProof(
     commit: copyState(berth).head,
     commands,
     not_run: notRun,
+    ...(pictures.length === 0 ? {} : { pictures }),
   };
   const file = join(berth, proofFile(task));
   mkdirSync(dirname(file), { recursive: true });

@@ -233,6 +233,12 @@ import {
   standingTick,
 } from "./standing-orchestrators.ts";
 import {
+  createStandstillRuntime,
+  noteMove,
+  STANDSTILL_EVERY_MS,
+  standstillPass,
+} from "./standstill-alarm.ts";
+import {
   CHAT_POLL_MS,
   createSupervisorRuntime,
   flushOwnerNudges,
@@ -730,6 +736,11 @@ export interface WatchOptions {
    * 10 s. The fleet setting `team_news` turns it off. It wakes no agent.
    */
   newsMs?: number | null;
+  /**
+   * How often it is looked whether ordered work stands still (task P32.SS1.SH2.T1, src/standstill-alarm.ts); `null`
+   * never. Default 30 s. How long is the fleet setting `standstill_minutes`.
+   */
+  standstillMs?: number | null;
   /**
    * How often accepted Tasks are counted by kind and a template is proposed for work that repeats (task P29.SS3.SH1.T1,
    * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
@@ -1510,6 +1521,46 @@ async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
   }
 }
 
+/** The longest a start of the First Mate holds the alarm back. */
+const MATE_START_MS = 4 * 60_000;
+
+/**
+ * Starts this machine's First Mate for the standstill alarm, as `fleetctl hq` does, but takes no window to the front.
+ * Resolves with why it could not, or undefined.
+ */
+async function startFirstMate(o: WatchOptions): Promise<string | undefined> {
+  if (o.connect === null) return "this watcher has no core to start it in";
+  // `hq` works in the fleet home of this process: never start one for another.
+  if (o.fleetHome !== undefined && o.fleetHome !== getFleetHome())
+    return "this watcher runs for another fleet home";
+  // Loaded here: it loads this module.
+  const { runHqCommand } = await import("./hq.ts");
+  const said: string[] = [];
+  const run = runHqCommand(["--json"], {
+    out: (l) => said.push(l),
+    err: (l) => said.push(l),
+    connectOptions: { timeoutMs: 90_000, ...o.connect },
+    window: null,
+    focus: () => undefined,
+    watcher: async () => undefined,
+    ...(o.firstMateDeps?.home === undefined
+      ? {}
+      : { home: o.firstMateDeps.home }),
+    ...(o.firstMateDeps?.harness === undefined
+      ? {}
+      : { harness: o.firstMateDeps.harness, install: false as const }),
+  }).then((code) =>
+    code === 0
+      ? // Its shell was left alone: a person's program runs in it.
+        (JSON.parse(said[0] ?? "{}") as { left_alone?: string }).left_alone
+      : said.join(" ") || "no reason was given",
+  );
+  return Promise.race([
+    run,
+    sleep(MATE_START_MS, "it did not start in time", { ref: false }),
+  ]);
+}
+
 /**
  * One Director pass (task P10.SS1.SH1.T165): start ready Tasks within the charter's caps. Only the First
  * Mate's machine runs it, so two watchers never start the same Task.
@@ -1619,7 +1670,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     open: new Set(),
     asked: [],
   };
+  const standstill = createStandstillRuntime();
+  let lastStandstill = 0;
+  let standstillRun: Promise<void> | undefined;
   const sink = (name: string, record: LedgerRecord) => {
+    noteMove(standstill, record);
     refuseRealWrite(paths.records, "the real fleet home");
     appendFileSync(
       paths.records,
@@ -2120,6 +2175,33 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           .finally(() => {
             lastFirstMate = Date.now();
             firstMateRun = undefined;
+          });
+      }
+      // Ordered work that stands still (task P32.SS1.SH2.T1). In the background: starting the First Mate takes a while.
+      if (
+        o.standstillMs !== null &&
+        standstillRun === undefined &&
+        Date.now() - lastStandstill >= (o.standstillMs ?? STANDSTILL_EVERY_MS)
+      ) {
+        lastStandstill = Date.now();
+        standstillRun = standstillPass(standstill, {
+          fleetHome: sweepHome,
+          wakes,
+          list: () => coreTerminals(o),
+          startMate: async () => {
+            await firstMateRun;
+            return startFirstMate(o);
+          },
+          log: o.log,
+        })
+          .then(() => {})
+          .catch((e) =>
+            o.log?.(
+              `standstill: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            standstillRun = undefined;
           });
       }
       // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
@@ -2720,6 +2802,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
     await originReading?.catch(() => {});
+    // A start of the First Mate can take minutes: the end of the watcher does not wait for it.
+    await Promise.race([standstillRun, sleep(2000, undefined, { ref: false })]);
     clearInterval(beating);
     clearInterval(guard);
     const reason = o.signal?.reason;
