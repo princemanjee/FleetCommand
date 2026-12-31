@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mains } from "./accepted-commit.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import {
   DRAWN_BY,
@@ -182,7 +183,8 @@ export function changedFiles(checkout: string): string[] {
   // This machine's default branch may be behind origin's: the nearer fork point is the branch's own.
   let best: { base: string; ahead: number } | undefined;
   for (const m of mains(checkout)) {
-    const base = git(["merge-base", m, "HEAD"]);
+    const base = forkPoint(checkout, m, "HEAD");
+    if (base === undefined) throw new Error("git merge-base did not answer");
     const ahead = Number(git(["rev-list", "--count", `${base}..HEAD`]));
     if (best === undefined || ahead < best.ahead) best = { base, ahead };
   }

@@ -19,8 +19,10 @@ import { commission } from "../src/commission.ts";
 import { branchChanges } from "../src/empty-done.ts";
 import { configTampering } from "../src/merge-guard.ts";
 import { mergedProof } from "../src/merged-proof.ts";
+import { changedTestFiles } from "../src/new-tests-everywhere.ts";
 import type { Plan } from "../src/plan-store.ts";
 import { prove } from "../src/proof.ts";
+import { changedFiles as windowFiles } from "../src/window-check-pick.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-fork-")));
@@ -199,6 +201,18 @@ describe("a branch with two merge bases", () => {
     git(repo, "checkout", "-q", "main");
     const p = mergedProof(repo, "T1", { since: Date.parse("2020-01-01") });
     expect(p).toMatchObject({ merged: false });
+  });
+
+  test("the window check picks pages from the branch's own files", () => {
+    const repo = twoBases({ "own.txt": "o\n" });
+    git(repo, "checkout", "-q", BRANCH);
+    expect(windowFiles(repo)).toEqual(["own.txt"]);
+  });
+
+  test("the tests run on every machine are the branch's own", () => {
+    const repo = twoBases({ "own.test.ts": "\n" });
+    git(repo, "checkout", "-q", BRANCH);
+    expect(changedTestFiles(repo)).toEqual(["own.test.ts"]);
   });
 
   test("merge bases that conflict: the file they conflict in reads as changed, main's other files do not", () => {
