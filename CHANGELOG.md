@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
 - A landing whose check fails names the failed step and tests at once, in `fleetctl land status` and one line to the supervisor, and tries only the failed test files on main instead of the whole step (P31.SS1.SH1.T32).
 - A test that fails only in the whole run is no longer blamed on the branch: when the failed test files pass alone on main, the whole step runs there before the branch is blamed (P31.SS1.SH1.T44).
 - The side list draws its mode icons apart.

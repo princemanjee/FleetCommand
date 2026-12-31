@@ -55,6 +55,94 @@ export const FLEET_LESSONS_LEDGER = "lessons.jsonl";
 
 export class LessonError extends Error {}
 
+/**
+ * The short list (task P32.SS1.SH2.T8): the lessons and template lines of the retros of P30 and P31 as ten rules.
+ * A retro looks here before it proposes a rule, and an epic retro counts a mistake under the rule that covers it,
+ * however each retro worded it. These are the fleet's own; none of the owner's rule pack is changed.
+ */
+export const SHORT_RULES: readonly {
+  /** The mistake, in words. */
+  mistake: string;
+  rule: string;
+  /** What a line about this mistake, or a fix for it, says. */
+  match: RegExp;
+}[] = [
+  {
+    mistake: "A Try it step named no command or was not run.",
+    rule: "Write each Try it step as a command, run it and put its output in the proof; name a step not run with its reason, and report the Task part done.",
+    match: /\btry[- ]it\b|\bnames? no command\b/i,
+  },
+  {
+    mistake:
+      "A check ran on an older commit or another machine than the one delivered.",
+    rule: "Run checks on the final head, again after any merge, and name the commit and each machine checked and not checked.",
+    match:
+      /\bfinal head\b|\bafter (?:the|a) merg|\bnot repeated\b|\bnot on (?:the )?delivered\b|\bonly (?:tried )?on a (?:Mac|PC)\b/i,
+  },
+  {
+    mistake:
+      "Work outside the Task's own files or branch was changed or merged in.",
+    rule: "Change only the files the Task names; ask before going further, and report other faults instead of mending them or merging their branches.",
+    match:
+      /\boutside (?:the |its )?(?:(?:Task'?s? )?(?:listed )?(?:files|list|scope))|\bother Tasks'|\bmerge bundle\b/i,
+  },
+  {
+    mistake: "A file was edited through a shell heredoc or script.",
+    rule: "Edit files with the edit tool or a patch file, never a shell heredoc or script.",
+    match: /\bheredoc\b|\bhere-string\b/i,
+  },
+  {
+    mistake: "A cause or a mend was claimed without the fault being shown.",
+    rule: "Show the fault on the old path, with data like the real case, before calling a mend proven; otherwise write 'by reading' or 'not proven'.",
+    match:
+      /\b(?:unproven|not proven|did not prove|without evidence|labelled proven|no cause found)\b|\bcause\b[^.]*\b(?:unknown|inferred|not (?:known|found|shown))\b/i,
+  },
+  {
+    mistake: "A window was run beside another check, or left on screen.",
+    rule: "Run one window check on a machine at a time, keep its windows hidden, close every one you open and remove your leftovers.",
+    match:
+      /\b(?:left (?:\d+ )?(?:running|open)|still on screen|back on screen|on the owner's screen)\b|\b(?:another|a second)\b[^.]*\b(?:window|whole) check\b/i,
+  },
+  {
+    mistake: "A picture went unread, or a fault seen was left with no Task.",
+    rule: "Read every picture edge to edge, and give each fault seen, inside the Task or outside it, a fix or a Task.",
+    match: /\bunread\b|\bnot looked into\b|\bleft unmended\b/i,
+  },
+  {
+    mistake: "Done, a commit or a push was reported before it was true.",
+    rule: "Report done only after every started check has ended and git shows the commit, with its docs and changelog text, on the remote.",
+    match:
+      /\breported (?:(?:the )?Task )?(?:as )?done\b|\bdone was reported\b|\breported\b[^.]*\bas pushed\b/i,
+  },
+  {
+    mistake: "A test or trial reached a real program, browser or fleet home.",
+    rule: "Stub real programs, links, the browser and Finder in tests and trials, and keep them off the real fleet home.",
+    match: /\breal (?:fleet home|Preview|browser|Codex|Claude)\b/i,
+  },
+  {
+    mistake: "A count or list was wrong, or two places disagreed.",
+    rule: "Show a count or list only after a good read, from one shared function, and name why a read failed.",
+    match: /\bdisagreed?\b|\bempty read\b|\bwrong counts?\b/i,
+  },
+];
+
+/** What the retros of P30 and P31 proposed that is on no short rule, and why. */
+export const DROPPED_RULES: readonly string[] = [
+  "Run the full check before reporting ready: it contradicts the standing rule that the landing runs it.",
+  "Access roles, default deny and keys through fleetctl secret: the iam template and the secrets rule say it.",
+  "A security review reports only, with file and line: the security-review template says it.",
+  "Judge a temporary home by the fleet home rule, not HOME: a fact of one piece of code.",
+  "Fields every team chat line must carry: a matter of one page's format.",
+  "Never keep a program's prompt as the owner's words: a behaviour of one feature, not a way of working.",
+  "Show the answer at the press, before the save: a design choice of one page.",
+  "Mend a wrong text where it is made, not in the view: said by one retro.",
+  "Sweep every shell's command families for a secret removal, and never settle equal-dated secrets by text: one feature each.",
+];
+
+/** The short rules a line is about, by their words. */
+export const shortRulesFor = (text: string): typeof SHORT_RULES =>
+  SHORT_RULES.filter((r) => r.match.test(text));
+
 /** One saved rule (or proposed rule) for the First Mate. */
 export interface Lesson {
   id: string;
