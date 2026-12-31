@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  openOverlayCalls,
   type RecordedElement,
   type RecordedOp,
   setExecHandler,
@@ -610,6 +611,224 @@ test("a card of the board opens the same menu, and not on the same Task's row", 
   f({ button: "right", local_position: { x: 3, y: 4 } }, cx);
   expect(texts(byId(draw(), "mp-pe-card-ctx"))).toContain("Change status");
   expect(view.rowSign(page, it).at(-1)).toBeNull();
+});
+
+// Task P33.SS1.SH2.T9.
+describe("Start work NOW", () => {
+  const at = "2026-12-31T10:00:00.000Z";
+  const later = "2026-12-31T11:00:00.000Z";
+  const lines = (more: Any, id = T1) => said(linesOf(plan(more), id));
+
+  test("is there for one that waits already, and greyed as Start work is once an agent has it", () => {
+    expect(lines({ authorized: { at } }).now).toBe("Start work NOW");
+    expect(lines({ status: "done" }).now).toBe("Start work NOW (It is done)");
+    expect(lines({ status: "doing", authorized: { at } }).now).toBe(
+      "Start work NOW (It is being worked on)",
+    );
+    expect(lines({ authorized: { at } }, "P1").now).toBe(
+      "Start work NOW on 3 Tasks",
+    );
+    expect(said(linesOf(plan(), `${T1}.TG1`)).now).toBeUndefined();
+  });
+
+  /** Presses it on T1 with a stand-in fleetctl that says `out`. */
+  const press = async (items: Any[], out: string) => {
+    const sent: string[][] = [];
+    const v = edit.planView(CTX.key, items);
+    const it = v.byId.get(T1);
+    const why = await edit.saveAuthorized(
+      CTX,
+      it,
+      edit.startableNow(v, it),
+      true,
+      async (argv: string[]) => {
+        sent.push(argv);
+        return { ok: true, out };
+      },
+      { now: true },
+    );
+    expect(why).toBeFalsy();
+    expect(sent).toEqual([
+      ["task", "authorize", T1, "--now", "--root", "C:/m"],
+    ]);
+    const after = edit.planView(CTX.key, items);
+    return edit.authOf(after, after.byId.get(T1));
+  };
+
+  test("with no place free the row says it is first in line, and for what", async () => {
+    const a = await press(
+      plan(),
+      `${T1} "Title": first in line: waits for room for an agent on mac\n`,
+    );
+    expect(a.words).toBe("First in line. Waits for room for an agent on mac");
+    expect(a.now).toBe(true);
+  });
+
+  test("started, the row says so, and for a minute only", async () => {
+    const items = plan();
+    const a = await press(items, `${T1} "Title": started on mac as opus\n`);
+    expect([a.words, a.started]).toEqual(["Started", true]);
+    const v = edit.planView(
+      CTX.key,
+      items,
+      "mine",
+      Date.now() + edit.STARTED_MS + 1000,
+    );
+    expect(edit.authOf(v, v.byId.get(T1))?.words).not.toBe("Started");
+  });
+
+  test("of two presses the later one is first in line", () => {
+    const v = edit.planView(
+      CTX.key,
+      plan(
+        { authorized: { at, first: true, waits: "room" } },
+        { authorized: { at: later, first: true, waits: "room" } },
+      ),
+    );
+    const words = (id: string) => edit.authOf(v, v.byId.get(id)).words;
+    expect(words(T1)).toBe("Waits for room");
+    expect(words(T2)).toBe("First in line. Waits for room");
+  });
+
+  test("the plan's next change waits for the press, not for the Director", async () => {
+    const items = plan();
+    const v = edit.planView(CTX.key, items);
+    const order: string[] = [];
+    let answer: Any;
+    const now = edit.saveAuthorized(
+      CTX,
+      v.byId.get(T1),
+      [v.byId.get(T1)],
+      true,
+      () =>
+        new Promise((ok) => {
+          order.push("now");
+          answer = ok;
+        }),
+      { now: true, written: async () => {} },
+    );
+    await edit.saveFields(CTX, items[7], { priority: "high" }, async () => {
+      order.push("priority");
+      return { ok: true };
+    });
+    expect(order).toEqual(["now", "priority"]);
+    answer({ ok: true, out: "" });
+    await now;
+  });
+});
+
+describe("Split…", () => {
+  const split = (more: Any) => said(linesOf(plan(more), T1)).split;
+  test("is greyed, and says why, where a ticket cannot be split", () => {
+    expect(split({})).toBe("Split…");
+    expect(split({ status: "doing" })).toBe(
+      "Split… (An agent is working on it: it can be split when the agent is done or stopped)",
+    );
+    expect(split({ status: "done" })).toBe("Split… (Its work is finished)");
+    const why = `split into ${T2}, P1.SS1.SH1.T3`;
+    expect(split({ status: "done", withdrawn: { at: "x", why } })).toBe(
+      `Split… (It was split into ${T2}, P1.SS1.SH1.T3)`,
+    );
+  });
+
+  test("opens the dialog of that ticket, with plain values only", () => {
+    openOverlayCalls.length = 0;
+    const pg: Any = o(plan(), { ns: "card" });
+    const it = pg.view.byId.get(T1);
+    const draw = () => view.planCard(pg, plain(), it, () => {});
+    down(draw(), "right")[0](
+      { button: "right", local_position: { x: 3, y: 4 } },
+      cx,
+    );
+    click(byId(draw(), "mp-pe-card-ctx-split"));
+    expect(openOverlayCalls.map((x: Any) => x.props)).toEqual([
+      { role: "ticketsplit", ctx: CTX, id: T1, title: `Title ${T1}` },
+    ]);
+    expect(calls).toEqual([]);
+  });
+
+  test("the original stands over the new tickets, though it is done", () => {
+    const why = `split into ${T2}, P1.SS1.SH1.T3`;
+    const v = edit.planView(
+      null,
+      plan({ status: "done", withdrawn: { at: "x", why } }),
+    );
+    expect(v.kids.get("P1.SS1.SH1").map((x: Any) => x.id)).toEqual([
+      T1,
+      T2,
+      "P1.SS1.SH1.T3",
+    ]);
+  });
+});
+
+describe("Close for new Tasks", () => {
+  const close = (items: Any[], id = "P1") =>
+    linesOf(items, id).find((x) => x.key === "close");
+  const closed = () => {
+    const items: Any[] = plan();
+    items[0] = { ...items[0], detail: { closed_next: "P2" } };
+    return items;
+  };
+
+  test("offers the other open Planets", () => {
+    expect(close(plan()).rows.map((x: Any) => x.label)).toEqual([
+      "P2 Title P2",
+    ]);
+    expect(close(plan(), T1)).toBeUndefined();
+    const alone = plan().filter((x) => x.id !== "P2");
+    expect(close(alone).off).toBe(
+      "Add a Planet first: new Tasks need one to go to",
+    );
+  });
+
+  test("a closed one says where they go, and offers Open again", () => {
+    const line = close(closed());
+    expect(line.label).toBe("Closed: new Tasks go to P2");
+    expect(line.rows.map((x: Any) => [x.label, x.tick])).toEqual([
+      ["P2 Title P2", true],
+      ["Open again", false],
+    ]);
+    // A closed Planet takes no other's new Tasks.
+    expect(close(closed(), "P2").off).toContain("Add a Planet first");
+  });
+
+  test("a pick writes it, and Open again takes it off", async () => {
+    const p = page().right("P1");
+    click(p.part("-close"));
+    click(p.part("-close-P2"));
+    await Bun.sleep(30);
+    p.right("P1");
+    expect(texts(p.part("-close"))).toEqual(["Closed: new Tasks go to P2"]);
+    click(p.part("-close"));
+    click(p.part("-close-again"));
+    await Bun.sleep(30);
+    expect(calls).toEqual([
+      ["plan", "set", "P1", "--closed", "P2", "--root", "C:/m"],
+      ["plan", "set", "P1", "--closed", "none", "--root", "C:/m"],
+    ]);
+  });
+});
+
+// T1's report: in a hidden window a press soon after a Move opened another ticket.
+test("after a Move each drawn row opens the item whose title it shows", async () => {
+  const items = plan();
+  items.push({ ...item("P3", "epic"), detail: undefined } as Any);
+  const p = page(items).right("P3");
+  click(p.part("-move"));
+  click(p.part("-move-top"));
+  const shown = () => texts(p.draw()).filter((x) => /^Title P\d$/.test(x));
+  expect(shown()).toEqual(["Title P3", "Title P1", "Title P2"]);
+  for (const id of ["P3", "P1", "P2"]) {
+    expect(texts(p.row(id))).toContain(`Title ${id}`);
+    p.keyboardOn(id);
+    expect(p.ws.navSelKey()).toBe(`${p.ns}:${id}`);
+  }
+  // A block of rows is drawn again when another item stands in it: its signature names the item.
+  const pg = o(items);
+  const sign = (id: string) =>
+    JSON.stringify(view.rowSign(pg, pg.view.byId.get(id)));
+  expect(sign("P3")).not.toBe(sign("P2"));
+  await Bun.sleep(30);
 });
 
 let plain: () => unknown;
