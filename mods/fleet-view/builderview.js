@@ -68,7 +68,17 @@ function sampleReply(call) {
 // The text boxes, made outside the drawing pass (an InputState made while drawing throws).
 async function ensureInputs() {
   await null;
-  const make = (k, placeholder) => { S.inputs[k] = liveHandle(S.inputs[k]); if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } } };
+  const make = (k, placeholder) => {
+    S.inputs[k] = liveHandle(S.inputs[k]);
+    if (!S.inputs[k]) {
+      try {
+        const inp = InputState.new({ placeholder });
+        // Redraw when typing in "job" so "Type the job first." goes as soon as there is text (task P31.SS1.SH1.T29).
+        if (k === "job") try { inp.on("change", (_e, cx) => { cx?.notify?.(); }); } catch {}
+        S.inputs[k] = inp;
+      } catch { S.ask = 0; }
+    }
+  };
   const makeLong = (k, placeholder) => { try { S.inputs[k] = longBoxState(liveHandle(S.inputs[k]), placeholder); } catch { S.ask = 0; } };
   make("slug", "Name, lower-case words joined by -"); make("title", "Title (optional)"); makeLong("role", "What this agent does");
   make("model", "Model"); makeLong("done", "What done means"); make("skill", "Add a skill"); make("tool", "Add a tool");
@@ -264,8 +274,13 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   // In a very narrow window the label stands over its choices.
   const slim = narrow && width < 560;
   const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text)).child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
-  const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
-    .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
+  // Stop the press before workspace.js mp-view steals the keyboard (task P31.SS1.SH1.T29).
+  const inputEl = (k, w) => {
+    if (!S.inputs[k]) return div();
+    const sized = (e) => (w ? e.w(w).flex_none() : e.w_full().min_w(0));
+    return sized(h_flex()).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(sized(Input.new(S.inputs[k])).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground));
+  };
   const longEl = (k) => (S.inputs[k] ? longBox(t, S.inputs[k]) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))

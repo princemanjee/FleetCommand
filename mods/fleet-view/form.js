@@ -32,8 +32,10 @@ export function longBoxState(prev, placeholder) {
   try { st.set_soft_wrap(true); st.set_auto_grow(2, 8); } catch {}
   return st;
 }
-export const longBox = (t, st) => Textarea.new(st).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(t.border)
-  .bg(t.background).text_size(T.text.sm).text_color(t.foreground);
+// The box keeps the keyboard on a press; workspace.js mp-view steals it on every press that reaches it (task P31.SS1.SH1.T29).
+export const longBox = (t, st) => h_flex().w_full().min_w(0).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+  .child(Textarea.new(st).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(t.border)
+    .bg(t.background).text_size(T.text.sm).text_color(t.foreground));
 
 // Task P10.SS1.SH1.T234: a dialog that takes the owner's words keeps them in the owner-input backup before it does
 // anything else. Never a value meant for the secret store or a password (those dialogs, and every masked field, are

@@ -1104,6 +1104,27 @@ export function textsInPicture(
   const whole = [...new Set(words)].filter((w) => !/…|\.{3}/.test(w));
   const own = [...words, ...every].filter((w) => /…|\.{3}/.test(w)).map(plain);
   const dotted: string[] = [];
+  // A piece the reader hardly trusts ("CPU 2......." at 0.3) beside a surer line of the same picture that has the whole
+  // text at the same place: a text that is cut can be read whole nowhere there. Where a text stands in a line is reckoned
+  // from its letters.
+  const surerWhole = (l: ReadLine, upTo: string, w: string) => {
+    const named = w.toLowerCase();
+    let k = Math.min(upTo.length, named.length);
+    while (k > 0 && !upTo.toLowerCase().endsWith(named.slice(0, k))) k--;
+    if (k === 0) return false;
+    const placed = (m: { x: number; w: number; text: string }, i: number) =>
+      m.x + (m.w * i) / m.text.length;
+    const from = placed({ ...l, text: l.text.trim() }, upTo.length - k);
+    return boxed.some((m) => {
+      const i = m.text.toLowerCase().indexOf(named);
+      return (
+        i >= 0 &&
+        m.sure > l.sure &&
+        Math.abs(m.y + m.h / 2 - (l.y + l.h / 2)) < 0.5 * Math.min(m.h, l.h) &&
+        Math.abs(placed(m, i) - from) < 2 * Math.min(m.h, l.h)
+      );
+    });
+  };
   // The dots may stand in the middle of a line, before the next text on it, and the reader gives two dots or three.
   for (const l of [...(read.whole ?? []), ...lines]) {
     const t = l.text.trim();
@@ -1140,6 +1161,7 @@ export function textsInPicture(
       if (
         of !== undefined &&
         !cut.includes(of) &&
+        !surerWhole(l as ReadLine, upTo, of) &&
         !dotted.some((d) => d.endsWith(tail))
       )
         dotted.push(`${upTo}…${tail}`);
