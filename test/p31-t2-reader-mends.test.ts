@@ -61,3 +61,36 @@ describe("window check: a short name read in dots", () => {
     expect(secondLook(first, words, [one, one]).dotted).toEqual(first.dotted);
   });
 });
+
+// The status bar of a project's Settings, 30 Dec (task P31.SS1.SH1.T3): "CPU 23%" stood whole in the picture, and one
+// piece of it, read with little trust, gave "CPU 2.......", at one and a half times its size too.
+describe("window check: a line the reader hardly trusts, beside a sure one", () => {
+  const words = ["1 waiting for orders", "CPU 23%", "RAM 40%", "Disk 50%"];
+  const unsure = { ...line("CPU 2.......", 2207, 1367, 118, 30), sure: 0.3 };
+  const row =
+    "•1 waiting for orders CPU 23%....... RAM 40%...... Disk 50%......";
+  const dotted = (lines: ReturnType<typeof line>[]) =>
+    textsInPicture(
+      { width: 2850, height: 1479, lines, texts: lines.map((l) => l.text) },
+      words,
+    ).dotted;
+  const cut = ['CPU 2… (of "CPU 23%")'];
+
+  test("is no cut where the sure one has the whole text at the same place", () => {
+    expect(
+      dotted([unsure, line("CPU 23%......", 2207, 1371, 105, 30)]),
+    ).toEqual([]);
+    // The sure one may be the whole row: where the text stands in it is reckoned from its letters.
+    expect(dotted([unsure, line(row, 1967, 1368, 700, 33)])).toEqual([]);
+  });
+  test("stays a cut where the whole text stands elsewhere, or the cut line is as sure", () => {
+    expect(dotted([unsure, line("CPU 23%", 2207, 300, 105, 30)])).toEqual(cut);
+    expect(dotted([unsure, line("CPU 23%", 1200, 1368, 105, 30)])).toEqual(cut);
+    expect(
+      dotted([
+        { ...unsure, sure: 1 },
+        line("CPU 23%......", 2207, 1371, 105, 30),
+      ]),
+    ).toEqual(cut);
+  });
+});

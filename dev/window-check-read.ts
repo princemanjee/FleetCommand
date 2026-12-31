@@ -32,6 +32,11 @@ export async function takeParts(o: {
     file: string,
   ) => Promise<{ picture: string; parts: { part: string; words: string[] }[] }>;
   sleep: (ms: number) => Promise<unknown>;
+  /**
+   * Fold the chat, so that the page has its room too, or open it again. False: it could not be done. Left out: no part of
+   * the page is wider than its place (src/window-check-whole.ts WIDE_PAGES).
+   */
+  chat?: (to: "fold" | "open") => Promise<boolean>;
 }): Promise<PagePart[]> {
   const out: PagePart[] = [];
   // No first picture, or one that was withheld for what it showed: no further one either.
@@ -41,14 +46,24 @@ export async function takeParts(o: {
     o.draw();
     await o.sleep(1000);
   };
-  for (const [i, command] of SCROLLS.entries()) {
-    await go(command);
-    const shot = await o.take(o.picture.replace(/\.png$/, `-part${i + 2}.png`));
+  let n = 1;
+  const keep = async (wide?: true) => {
+    const shot = await o.take(o.picture.replace(/\.png$/, `-part${++n}.png`));
     if (shot.picture !== "")
       out.push({
         picture: shot.picture,
         words: shot.parts.find((p) => p.part.startsWith("view"))?.words ?? [],
+        ...(wide ? { wide } : {}),
       });
+  };
+  for (const command of SCROLLS) {
+    await go(command);
+    await keep();
+  }
+  // At the page's bottom, where the Plan's board stands.
+  if (o.chat && (await o.chat("fold"))) {
+    await keep(true);
+    await o.chat("open");
   }
   await go("fleet-view.page:top");
   return out;

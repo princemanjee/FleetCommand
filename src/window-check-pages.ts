@@ -137,6 +137,8 @@ export function pagesFor(o: {
       go: project("activity"),
       // An agent's count is a dash until the project's events are read (mods/fleet-view/projectactivity.js).
       waits: "–",
+      // The first choice of the closed list "Agent". The others are names the runs show too.
+      hidden: ["All agents"],
     },
     {
       id: "project-prs",
