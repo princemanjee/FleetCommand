@@ -17,7 +17,7 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
-import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere, liveListed, liveRevNow, liveValues } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere,liveListed, liveRevNow, liveValues } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
 import { createPlanTree, planReaderNow, planSourceOf } from "./plantree.js";
 import { FOLLOW_MS } from "./planeditview.js";
@@ -80,9 +80,12 @@ function pageMachine(m, ids = []) {
   const bare = (s) => String(s ?? "").replace(/\.local$/i, "");
   const kind = /^(mac|macos|pc|windows|linux)$/i; // a plan's "Mac" says which kind of machine, not which one
   const own = (x) => {
-    const c = choices.find((c) => (isLocalFleet(x) ? c.local : c.value === x));
-    const said = isLocalFleet(x) ? (c?.label !== "This fleet" && !kind.test(c?.label ?? "") && c?.label) || c?.host : x;
-    return !said || kind.test(said) ? null : { id: bare(c?.host || said).toLowerCase(), name: bare(said) };
+    const local = isLocalFleet(x), c = choices.find((c) => (local ? c.local : c.value === x));
+    // This machine's own name: the fleets' list may not have it (with the live store only the store does).
+    const said = (local ? [c?.label, c?.host, liveHere()] : [x]).find((s) => s && s !== "This fleet" && !kind.test(s));
+    if (said) return { id: bare(c?.host || said).toLowerCase(), name: bare(said) };
+    // Known by no name, this machine is still not the other one of its kind.
+    return local ? { id: "local", name: `this ${machineShort(x)}` } : null;
   };
   const tag = machineShort(m);
   const same = new Set([m, ...ids, ...choices.map((c) => c.value)].filter((x) => machineShort(x) === tag).map((x) => own(x)?.id).filter(Boolean));
@@ -979,11 +982,13 @@ export function artifactsView(ws, t, cx) {
   readDrafts(cx);
   const wide = ws.contentW() >= 900;
   const pick = (x) => (_e, cx) => { choose(x, cx, () => { A.tab = "plan"; }); cx.notify(); };
+  // A machine's own name makes the second line longer than the list: cut at its end, it is whole on hover.
+  const about = (x) => [x.project || null, where(x.h), String(x.mtime).slice(0, 10),
+    x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ");
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
-    .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
+    .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x)).tooltip(`${x.title}\n${about(x)}`)
     .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
-    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
-      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : x.err ? null : "no breakdown", x.err ? "could not be read" : null].filter(Boolean).join(" · ")));
+    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(about(x)));
   const project = body.project || a.project;
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
