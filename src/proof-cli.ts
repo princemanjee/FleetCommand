@@ -46,9 +46,10 @@ import {
 import { type ProofRecord, proofRecordOf } from "./proof-record.ts";
 import { REPORT_KIND, ReportError, resolveSpacedock } from "./report.ts";
 import { redactSecrets } from "./secrets-check.ts";
+import { missingPictures, takePictures } from "./try-it-steps.ts";
 
 export const PROOF_RUN_USAGE = [
-  'Usage: fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]...',
+  'Usage: fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]... [--picture <step>=<file>]...',
   "       fleetctl proof check <task>",
 ].join("\n");
 
@@ -209,6 +210,7 @@ const onMainLine = (c: ProofCommand, main: string) =>
 
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const named: string[] = [];
+  const pictured: string[] = [];
   let task: string | undefined;
   let refactor = false;
   for (let i = 0; i < args.length; i++) {
@@ -216,12 +218,14 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
       refactor = true;
       continue;
     }
-    const m = /^--(task|command)(?:=([\s\S]*))?$/.exec(args[i] as string);
+    const m = /^--(task|command|picture)(?:=([\s\S]*))?$/.exec(
+      args[i] as string,
+    );
     const value = m === null ? undefined : (m[2] ?? args[++i]);
     if (m === null || value === undefined || value.trim() === "")
       throw new ProofError(PROOF_RUN_USAGE);
     if (m[1] === "task") task = value;
-    else named.push(value.trim());
+    else (m[1] === "picture" ? pictured : named).push(value.trim());
   }
   const { root, berth: here } = resolveSpacedock(
     o.cwd ?? ".",
@@ -253,7 +257,8 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
     throw new ProofError(
       "a proof is of a commit: commit your changes first, then run it again",
     );
-  const found = tryItCommands(judgedBy(root, task, o), task);
+  const by = judgedBy(root, task, o);
+  const found = tryItCommands(by, task);
   const inSteps = new Set(found.commands.map((c) => c.command));
   const list = [
     ...found.commands,
@@ -271,6 +276,15 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   if (unreached !== undefined) o.out(`note: ${unreached}`);
   const head = copyState(berth).head;
   const main = newestBase(root);
+  // Refused before the commands run, which can take minutes.
+  const keepPictures = takePictures(
+    by,
+    task,
+    berth,
+    head,
+    pictured,
+    o.cwd ?? ".",
+  );
   const ran = await prove(task, berth, head, main, list, {
     each: (c) => o.out(ranLine(c)),
     onMain: (c) => o.out(onMainLine(c, main)),
@@ -289,10 +303,22 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
     throw new ProofError(
       'no command ended in time; name a shorter one: fleetctl proof run --command "<command>"',
     );
-  const { proof, sha256 } = writeProof(berth, task, commands, notRun);
+  const { proof, sha256 } = writeProof(
+    berth,
+    task,
+    commands,
+    notRun,
+    new Date(),
+    keepPictures(),
+  );
   // Kept beside the ledger too, so an accept can run it again once the isolated copy is closed.
-  mkdirSync(dirname(join(root, proofFile(task))), { recursive: true });
-  copyFileSync(join(berth, proofFile(task)), join(root, proofFile(task)));
+  for (const file of [
+    proofFile(task),
+    ...(proof.pictures ?? []).map((p) => p.file),
+  ]) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    copyFileSync(join(berth, file), join(root, file));
+  }
   const bad = commands.filter((c) => c.exit !== 0);
   const shows = proofShows(commands);
   const shown = shows !== undefined;
@@ -333,6 +359,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   o.out(
     `wrote ${proofFile(task)}:${commands.length} command${commands.length === 1 ? "" : "s"} on ${proof.commit.slice(0, 7)}, all with exit 0`,
   );
+  for (const l of missingPictures(by, proof)) o.out(l);
   o.out(
     `next: fleetctl report done "<what you delivered>" --proof ${proofFile(task)}`,
   );
