@@ -10,4 +10,5 @@ How agents working on FleetCommand find issues, use triage labels and read the d
 
 - [Domain Docs](domain.md)
 - [Issue tracker: Local Markdown](issue-tracker.md)
+- [Run sheet template](run-sheet-template.md)
 - [Triage Labels](triage-labels.md)

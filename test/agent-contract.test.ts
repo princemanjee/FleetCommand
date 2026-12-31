@@ -136,3 +136,28 @@ test("the docs pointed to by the agent contract use only the plain words", () =>
     }
   }
 });
+
+test("the run-sheet template holds its three rules and an example without private names", () => {
+  const file = joinPath(p, repo, "docs", "agents", "run-sheet-template.md");
+  expect(existsSync(file)).toBe(true);
+  // Wrapped lines are joined, so a rule reads as one sentence however it is wrapped.
+  const text = readFileSync(file, "utf8").replace(/\s+/g, " ");
+
+  expect(text).toMatch(
+    /one rehearsal at full size and over the real connection/i,
+  );
+  expect(text).toMatch(
+    /never switches off what restarts the supervisor during read-only steps/i,
+  );
+  expect(text).toMatch(/'prepared' is a state of its own and never 'done'/i);
+  expect(text).toMatch(
+    /## Example: removing large old files from a repo's history/,
+  );
+  // No machine nicknames, people's folders, drive paths, email addresses or screen names.
+  expect(text).not.toMatch(
+    /\b(PC|Mac|ROG)\b|\/Users\/|\b[A-Z]:\\|[\w.]+@[\w-]+\.\w+/,
+  );
+  expect(text).not.toMatch(
+    /\b(commander|first mate|fleet admiral|spacedock|berth|sector)s?\b/i,
+  );
+});
