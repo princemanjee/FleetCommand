@@ -84,8 +84,8 @@ function pageMachine(m, ids = []) {
     // This machine's own name: the fleets' list may not have it (with the live store only the store does).
     const said = (local ? [c?.label, c?.host, liveHere()] : [x]).find((s) => s && s !== "This fleet" && !kind.test(s));
     if (said) return { id: bare(c?.host || said).toLowerCase(), name: bare(said) };
-    // Known by no name, this machine is still not the other one of its kind.
-    return local ? { id: "local", name: `this ${machineShort(x)}` } : null;
+    // The store knows this machine only by its kind ("macos"): it is still not the other one of that kind.
+    return local && liveHere() ? { id: "local", name: `this ${machineShort(x)}` } : null;
   };
   const tag = machineShort(m);
   const same = new Set([m, ...ids, ...choices.map((c) => c.value)].filter((x) => machineShort(x) === tag).map((x) => own(x)?.id).filter(Boolean));
