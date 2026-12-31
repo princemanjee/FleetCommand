@@ -2,9 +2,10 @@
 // It is proof-window-helper.m, which keeps the window off the screen, with one thing more: the events written to the file
 // named by HERDR_PROOF_EVENTS are given to that one window, a line each, in the window's own points from its top left:
 //
-//   move x y | down x y [cmd] | drag x y | up x y | rdown x y | rup x y | key <name> [shift]
+//   move x y | down x y [cmd] | drag x y | up x y | rdown x y | rup x y | scroll x y <by> | key <name> [shift]
 //
-// `rdown` and `rup` are the right button; a drag is `down`, some `drag`, `up`. Keys: up down left right enter escape f10 home end
+// `rdown` and `rup` are the right button; a drag is `down`, some `drag`, `up`; `scroll` turns the wheel by so many points, down
+// the page for a number below 0. Keys: up down left right enter escape f10 home end
 // and the letters and digits. What was given to which view is added to the file named by HERDR_PROOF_SAID, if there is one.
 //
 // The events take the path the system's own take from the view on: hit test, handlers, click. The step before it, in which
@@ -87,6 +88,19 @@ static void pointer(NSWindow *w, NSString *what, double x, double y, BOOL cmd) {
   say([NSString stringWithFormat:@"%@ %.0f %.0f: %@, button %ld\n", what, x, y, NSStringFromClass([v class]), (long)e.buttonNumber]);
 }
 
+static void wheel(NSWindow *w, double x, double y, int by) {
+  NSPoint at = NSMakePoint(x, w.contentView.bounds.size.height - y);
+  // As with the right button: made from a CGEvent, its place stands for the window's own.
+  CGFloat high = NSScreen.screens.firstObject.frame.size.height;
+  CGEventRef cg = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, by);
+  CGEventSetLocation(cg, CGPointMake(at.x, high - at.y));
+  NSEvent *e = [NSEvent eventWithCGEvent:cg];
+  CFRelease(cg);
+  NSView *v = [w.contentView hitTest:[w.contentView.superview convertPoint:at fromView:nil]] ?: w.contentView;
+  [v scrollWheel:e];
+  say([NSString stringWithFormat:@"scroll %.0f %.0f by %d: %@\n", x, y, by, NSStringFromClass([v class])]);
+}
+
 static void key(NSWindow *w, NSString *name, BOOL shift) {
   // The key's code and the character AppKit gives with it.
   NSDictionary<NSString *, NSArray *> *named = @{
@@ -142,6 +156,7 @@ static void pump(const char *path) {
   for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
     NSArray<NSString *> *p = [line componentsSeparatedByString:@" "];
     if (p.count >= 2 && [p[0] isEqual:@"key"]) key(w, p[1], p.count > 2 && [p[2] isEqual:@"shift"]);
+    else if (p.count >= 4 && [p[0] isEqual:@"scroll"]) wheel(w, p[1].doubleValue, p[2].doubleValue, p[3].intValue);
     else if (p.count >= 3) pointer(w, p[0], p[1].doubleValue, p[2].doubleValue, p.count > 3 && [p[3] isEqual:@"cmd"]);
   }
 }

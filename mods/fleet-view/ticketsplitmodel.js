@@ -157,7 +157,7 @@ export function whatHappens(d, facts) {
   if (x.authorized?.at && !x.authorized.off) out.push("The word to start it is taken back; each new ticket is started by its own menu.");
   if (facts.done.length) out.push(`Its done ${one(facts.done, "Target stays", "Targets stay")} with it.`);
   const bare = d.tickets.map((t, i) => (filesOf(t) === undefined ? i + 1 : 0)).filter(Boolean);
-  if (bare.length) out.push(`${one(bare, "Ticket", "Tickets")} ${listed(bare)} ${one(bare, "names", "name")} no files: the Director starts none without them.`);
+  if (bare.length) out.push(`${one(bare, "Ticket", "Tickets")} ${listed(bare)} ${one(bare, "names", "name")} no files: the Director does not start a ticket without them.`);
   return out;
 }
 /** The file for `fleetctl task split`. */

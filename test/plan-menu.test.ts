@@ -438,7 +438,9 @@ function page(items: Any[] = plan()) {
       p.tree = art.planTree(t, items, ns, null, {
         host: ws,
         ctx: CTX,
-        refresh() {},
+        refresh() {
+          p.read = (p.read ?? 0) + 1;
+        },
         cx,
       });
       return p.tree;
@@ -745,6 +747,21 @@ describe("Split…", () => {
       { role: "ticketsplit", ctx: CTX, id: T1, title: `Title ${T1}` },
     ]);
     expect(calls).toEqual([]);
+  });
+
+  test("once the dialog has saved, the page behind it reads its plan again, once; another plan's page does not", async () => {
+    const p = page();
+    p.draw();
+    view.splitSaved({ ...CTX, key: "local|c:/other" });
+    p.draw();
+    await Bun.sleep(20);
+    expect(p.read).toBeUndefined();
+    view.splitSaved(CTX);
+    p.draw();
+    p.draw();
+    await Bun.sleep(20);
+    expect(p.read).toBe(1);
+    sharedStore.delete("mp.planSplitAt");
   });
 
   test("the original stands over the new tickets, though it is done", () => {

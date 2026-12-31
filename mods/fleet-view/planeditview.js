@@ -1051,6 +1051,18 @@ export function planSaved(ctx, cx) {
   livePollNow();
   if (fullPlan(ctx.key)) wantFull(ctx, cx, true);
 }
+// The dialog that splits a ticket is a view of its own, which on Windows shares nothing with the page: the app's shared values tell
+// the page that its plan has changed (task P33.SS1.SH2.T9).
+const SPLIT_AT = "mp.planSplitAt", SPLIT_FRESH_MS = 60000;
+export const splitSaved = (ctx) => setShared(SPLIT_AT, { key: ctx.key, at: Date.now() });
+/** In a page's draw: a split saved since the last one has the plan read again, once a page. */
+export function seeSplit(o, cx) {
+  const s = shared(SPLIT_AT);
+  if (!s || !o.ctx || !o.host || !cx || s.key !== o.ctx.key || o.host.splitSeen === s.at || Date.now() - s.at > SPLIT_FRESH_MS) return;
+  o.host.splitSeen = s.at;
+  const { refresh } = o;
+  cx.spawn(async (cx) => { await sleepMs(1); refresh(cx); }); // after the draw
+}
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planeditview.js";

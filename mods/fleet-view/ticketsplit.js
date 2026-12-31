@@ -11,7 +11,7 @@ import { T } from "./tokens.js";
 import { button, clear, demo, fleetctlUrgent, iconButton, iconEl, toast, BAD, OK, WARN } from "./lib.js";
 import { draftsStore } from "./drafts.js";
 import { splitInto, whyNot } from "./planedit.js";
-import { placeOf as machineOf, planSaved, readPlan } from "./planeditview.js";
+import { placeOf as machineOf, planSaved, readPlan, splitSaved } from "./planeditview.js";
 import {
   addTicket, changes, dropTicket, factsOf, fileOf, isEmpty, listed, newDraft, pack, placeOf, problems, put, rebase, sharedWith, splitKey, statusWord,
   tickFile, unpack, whatHappens,
@@ -78,7 +78,7 @@ export class TicketSplit {
     return {
       title: box("title", InputState, { placeholder: "Title of the new ticket" }),
       desc: many("desc", "What it is, and how to know it is done", 4),
-      newSteps: many("newSteps", "New steps, one to a line: a command in backticks, or \"by eye in the window\"", 2),
+      newSteps: many("newSteps", "One new step to a line: `command`, or \"by eye in the window\"", 2),
       more: box("more", InputState, { placeholder: "More files, with commas between; or none" }),
     };
   }
@@ -129,6 +129,7 @@ export class TicketSplit {
     const ids = (made?.made ?? []).map((x) => x.id);
     toast(`${this.id} is split${ids.length ? ` into ${listed(ids)}` : ""}`, made?.closed === false ? `${this.id} stays open: its branch or isolated copy holds work.` : "", "success");
     planSaved(this.ctx, cx);
+    splitSaved(this.ctx);
     this.done();
   }
   done() { draftsStore().set(this.key(), ""); this.close(); }

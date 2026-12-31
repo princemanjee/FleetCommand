@@ -23,7 +23,7 @@ import {
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -183,7 +183,7 @@ function editable(host, p, s, cx) {
   const o = (s.o ??= {});
   for (const k of Object.keys(o)) delete o[k];
   s.p = p;
-  return Object.assign(o, {
+  Object.assign(o, {
     host, ns: "plan", ctx, sort, sel: s.sel, names: (l) => s.model.names[l] ?? l,
     why: ctx ? "" : "This project has no folder here, so its plan cannot be changed.",
     view: { items: s.view.items, byId: s.view.byId, kids: { get: (id) => s.view.children.get(id === "" ? null : id) } },
@@ -191,6 +191,8 @@ function editable(host, p, s, cx) {
     close: (cx) => { s.sel = null; s.scope = null; cx.notify(); },
     refresh: (cx) => { planSaved(ctx, cx); if (Array.isArray(p?.planItems)) host.reload?.(cx); else reloadPlan(host, p, cx); },
   });
+  seeSplit(o, cx);
+  return o;
 }
 /** Opens an item in its project's Plan tab from any page, with `edit` its form too. */
 export function openInPlan(slug, id, edit = false) {
