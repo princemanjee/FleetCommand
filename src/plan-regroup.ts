@@ -38,6 +38,7 @@ import {
   type PlanOptions,
   placeAmong,
   requirePlan,
+  rolledItems,
   STATUSES,
   type Status,
   settleStatuses,
@@ -227,12 +228,12 @@ function checkParent(plan: Plan, level: Level, parent: string | null): void {
 /** Refuse a move whose item is not as the file says it was. */
 function checkUnchanged(plan: Plan, m: RegroupMove): void {
   const item = plan.items.find((i) => i.id === m.id);
-  const again = "since the file was made; read the plan again";
+  const again = "read the plan again";
   if (item === undefined)
-    throw new PlanError(`it is no longer in the plan: it went ${again}`);
+    throw new PlanError(`it is no longer in the plan; ${again}`);
   if (item.parent !== m.was.parent)
     throw new PlanError(
-      `it was moved ${again}: it is in ${item.parent ?? "no other item"} now, and the file says ${m.was.parent ?? "in none"}`,
+      `it was moved since the file was made: it is in ${item.parent ?? "no other item"} now, and the file says ${m.was.parent ?? "in none"}; ${again}`,
     );
   // Above a Task the status only follows what is in it, and the stored one may lag what the pages show.
   if (
@@ -241,7 +242,7 @@ function checkUnchanged(plan: Plan, m: RegroupMove): void {
     item.status !== m.was.status
   )
     throw new PlanError(
-      `it changed ${again}: it is ${item.status} now, and the file says ${m.was.status}`,
+      `it changed since the file was made: it is ${item.status} now, and the file says ${m.was.status}; ${again}`,
     );
 }
 
@@ -359,6 +360,18 @@ function settled(
   at: string,
 ): Plan {
   if (moved.length === 0) return next;
+  const byId = new Map(next.items.map((i) => [i.id, i]));
+  // The moved items that have open work in them.
+  const names = new Set(moved.map((m) => m.id));
+  const busy = new Set<string>();
+  for (const i of next.items)
+    if (i.level === "task" && i.status !== "done")
+      for (
+        let x: PlanItem | undefined = i;
+        x !== undefined;
+        x = x.parent === null ? undefined : byId.get(x.parent)
+      )
+        if (names.has(x.id)) busy.add(x.id);
   const above = new Set<string>();
   const open = new Set<string>();
   const upOf = (plan: Plan, id: string | null) =>
@@ -368,18 +381,23 @@ function settled(
     const now = upOf(next, m.to);
     for (const id of [...was, ...now]) above.add(id);
     // A finished Ship opens only for work newer than its end; a Task that was there before it comes in open all the same.
-    const brings = next.items.some(
-      (i) =>
-        i.level === "task" &&
-        i.status !== "done" &&
-        ancestry(next, i.id).some((x) => x.id === m.id),
-    );
-    if (brings) for (const id of now) if (!was.includes(id)) open.add(id);
+    if (busy.has(m.id))
+      for (const id of now)
+        if (!was.includes(id) && byId.get(id)?.status === "done") open.add(id);
   }
   const items = next.items.map((i) =>
-    open.has(i.id) && i.status === "done" ? stampStatus(i, "backlog", at) : i,
+    open.has(i.id) ? stampStatus(i, "backlog", at) : i,
   );
-  return settleStatuses({ ...next, items }, at, above).plan;
+  const after = { ...next, items };
+  // Only what the moves changed: a launched Ship says doing before any of its Tasks does, and a move is no reason to
+  // take that back.
+  const statuses = (p: Plan) =>
+    new Map(rolledItems(p).map((i) => [i.id, i.status]));
+  const was = statuses(before);
+  const now = statuses(after);
+  for (const id of above)
+    if (was.get(id) === now.get(id) && !open.has(id)) above.delete(id);
+  return settleStatuses(after, at, above).plan;
 }
 
 /** "3 tickets and 1 Ship". */

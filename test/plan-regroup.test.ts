@@ -453,6 +453,16 @@ describe("what a move does to the plan", () => {
     expect(findItem(next, OLD).status).toBe("backlog");
   });
 
+  test("a launched Ship none of whose tickets has begun stays doing", () => {
+    const plan = planOf(
+      [{ id: T(1) }, { id: T(2) }, { id: `${NEW}.T1` }],
+      [OLD, NEW].map((id) => ({ id, status: "doing" })),
+    );
+    const next = regroup(plan, file(move(T(1), NEW)), AT).plan;
+    for (const id of [OLD, NEW])
+      expect(findItem(next, id).status).toBe("doing");
+  });
+
   test("an open ticket moved into a finished Ship opens it again", () => {
     const over = {
       status: "done" as const,
