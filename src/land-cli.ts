@@ -55,7 +55,7 @@ import {
 } from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
-import { wholeTestGate } from "./whole-test-result.ts";
+import { wholeTestGateAnywhere } from "./window-check-fetch.ts";
 
 /** The last lines of a failed step's output that `land status` prints; `--json` has all that is kept. */
 const SHOWN_OUTPUT = 60;
@@ -562,7 +562,10 @@ export async function runLandCommand(
         );
         return 1;
       }
-      const whole = wholeTestGate(root, task, { home: o.home });
+      const whole = await wholeTestGateAnywhere(root, task, {
+        home: o.home,
+        env: o.env,
+      });
       for (const l of whole.lines) o.out(l);
       if (whole.refused !== undefined) {
         o.err(`not queued: ${whole.refused}`);
