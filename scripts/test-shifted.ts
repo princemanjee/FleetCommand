@@ -59,9 +59,21 @@ function git(root: string, args: string[]): string[] {
   return r.stdout.split(/\r?\n/).filter((l) => l.length > 0);
 }
 
-/** The test files this branch adds to `main`, committed or not. */
-export function addedTests(root: string): string[] {
-  const base = git(root, ["merge-base", "HEAD", "main"])[0] as string;
+/** `origin/main`, else `main`; a local main may be far behind, and a clone may have none. */
+function mainRef(root: string): string | undefined {
+  return ["refs/remotes/origin/main", "refs/heads/main"].find(
+    (ref) =>
+      spawnSync("git", ["rev-parse", "--verify", "--quiet", ref], {
+        cwd: root,
+      }).status === 0,
+  );
+}
+
+/** The test files this branch adds to main, committed or not; undefined when there is no main. */
+export function addedTests(root: string): string[] | undefined {
+  const main = mainRef(root);
+  if (main === undefined) return undefined;
+  const base = git(root, ["merge-base", "HEAD", main])[0] as string;
   return [
     ...new Set([
       ...git(root, ["diff", "--name-only", "--diff-filter=A", base]),
@@ -168,6 +180,12 @@ async function main(args: string[]): Promise<number> {
     } else named.push(relative(root, resolve(root, a)).replaceAll("\\", "/"));
   }
   const files = added ? addedTests(root) : named;
+  if (files === undefined) {
+    console.log(
+      "test:shifted: no origin/main or main to compare with, so no added test file is run.",
+    );
+    return 0;
+  }
   if (added && files.length === 0) {
     console.log("test:shifted: no test file added by this branch.");
     return 0;

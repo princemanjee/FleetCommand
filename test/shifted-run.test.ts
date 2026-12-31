@@ -156,4 +156,42 @@ describe("--added", () => {
       "test/new.test.ts",
     ]);
   }, 30_000);
+
+  /** A repository on branch `work`, with no local main, that added `new.test.ts` after `first`. */
+  function branch(): { root: string; first: string } {
+    const root = repo({ "old.test.ts": `test("old", () => {});\n` });
+    git(root, "init", "-q", "-b", "work");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "one");
+    const first = String(git(root, "rev-parse", "HEAD").stdout).trim();
+    writeFileSync(join(root, "test", "new.test.ts"), "// new\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "two");
+    return { root, first };
+  }
+
+  test("compares with origin/main when it exists, not with an old local main", () => {
+    const { root, first } = branch();
+    // The local main is behind: origin/main already has new.test.ts.
+    git(root, "branch", "main", first);
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(root, "test", "mine.test.ts"), "// mine\n");
+    expect(addedTests(root)).toEqual(["test/mine.test.ts"]);
+  }, 30_000);
+
+  test("compares with main when there is no origin/main", () => {
+    const { root, first } = branch();
+    git(root, "branch", "main", first);
+    expect(addedTests(root)).toEqual(["test/new.test.ts"]);
+  }, 30_000);
+
+  test("says there is no main to compare with, and passes", () => {
+    const { root } = branch();
+    expect(addedTests(root)).toBeUndefined();
+    const r = run(root, "--added");
+    expect(r.out.trim()).toBe(
+      "test:shifted: no origin/main or main to compare with, so no added test file is run.",
+    );
+    expect(r.code).toBe(0);
+  }, 30_000);
 });
