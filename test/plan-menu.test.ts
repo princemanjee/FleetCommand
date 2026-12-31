@@ -254,6 +254,7 @@ describe("what stands in the menu", () => {
       prio: "Change priority",
       move: "Move",
       edit: "Edit…",
+      split: "Split…",
       close: "Close for new Tasks",
     });
     const some = said(
@@ -747,6 +748,30 @@ describe("Split…", () => {
       { role: "ticketsplit", ctx: CTX, id: T1, title: `Title ${T1}` },
     ]);
     expect(calls).toEqual([]);
+  });
+
+  // Task P33.SS1.SH2.T6.
+  test("of a Planet, a Space Station and a Ship opens the dialog with columns; an empty one has nothing to split", () => {
+    openOverlayCalls.length = 0;
+    for (const id of ["P1", "P1.SS1", "P1.SS1.SH1"]) {
+      expect(said(linesOf(plan(), id)).split).toBe("Split…");
+      const pg: Any = o(plan(), { ns: "card" });
+      const it = pg.view.byId.get(id);
+      const draw = () => view.planCard(pg, plain(), it, () => {});
+      down(draw(), "right")[0](
+        { button: "right", local_position: { x: 3, y: 4 } },
+        cx,
+      );
+      click(byId(draw(), "mp-pe-card-ctx-split"));
+      const { props, modal } = openOverlayCalls.at(-1) as Any;
+      expect(modal).toBe(true);
+      expect(props).toMatchObject({ role: "planetsplit", ctx: CTX, id });
+      expect(Object.keys(props.names)).toEqual(["epic", "feature", "sprint"]);
+    }
+    const bare = plan().filter((x: Any) => !x.id.startsWith("P1."));
+    expect(said(linesOf(bare, "P1")).split).toBe(
+      "Split… (It has nothing inside)",
+    );
   });
 
   test("once the dialog has saved, the page behind it reads its plan again, once; another plan's page does not", async () => {

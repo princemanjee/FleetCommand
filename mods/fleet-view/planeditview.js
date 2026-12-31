@@ -503,13 +503,15 @@ function notToStart(x, it) {
   if (x.status === "review") return it === "It" ? "Its work is finished and waits for a look" : `The work of ${it[0].toLowerCase()}${it.slice(1)} is finished and waits for a look`;
   return x.status === "doing" ? `${it} is being worked on` : "";
 }
-/** Whether an agent has a terminal for the Task, as this window lists them. */
-function agentOn(ctx, id) {
+/** The Tasks an agent has a terminal for, in small letters, as this window lists them. */
+export function agentTasks(ctx) {
   const low = (x) => String(x ?? "").toLowerCase();
-  try { return terminals().some((x) => x?.state !== "finished" && low(x?.labels?.["fleet.task"]) === low(id) && low(x.labels["fleet.spacedock"]) === low(ctx?.name)); } catch { return false; }
+  try { return new Set(terminals().filter((x) => x?.state !== "finished" && x?.labels?.["fleet.task"] && low(x.labels["fleet.spacedock"]) === low(ctx?.name)).map((x) => low(x.labels["fleet.task"]))); } catch { return new Set(); }
 }
-/** Why a Task cannot be split; "" when it can (src/task-split.ts refuses the same). */
+const agentOn = (ctx, id) => agentTasks(ctx).has(String(id).toLowerCase());
+/** Why it cannot be split; "" when it can. Of a Task src/task-split.ts refuses the same. */
 function notToSplit(o, x) {
+  if (x.level !== "task") return (o.view.kids.get(x.id) ?? []).some((y) => y.level !== "item") ? "" : "It has nothing inside";
   if (x.withdrawn) return splitInto(x).length ? `It was split into ${splitInto(x).join(", ")}` : "It is withdrawn";
   if (x.status === "done" || x.status === "review") return "Its work is finished";
   if (isDecision(x)) return "It is a decision: it is answered, not split";
@@ -524,10 +526,16 @@ function closeLine(o, item) {
     rows: [...to.map((x) => [x.id, `${x.id} ${x.title}`]), ...(now ? [["", "Open again"]] : [])],
     off: !now && !to.length ? `Add a ${planet} first: new ${plural(o.names("task"), 2)} need one to go to` : "" };
 }
-/** Opens the dialog that splits a Task (ticketsplit.js). It is a view of its own, so what it needs goes with it as plain values. */
+/**
+ * Opens the dialog that splits a Task (ticketsplit.js), or a Planet, Space Station or Ship (planetsplit.js). It is a view of its
+ * own, so what it needs goes with it as plain values.
+ */
 function openSplit(o, item) {
-  rememberFocus("ticketsplit");
-  openOverlay({ mod: "fleet-view", props: { role: "ticketsplit", ctx: { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root }, id: item.id, title: item.title }, kind: "dialog", modal: true, width: 860, height: 0.88 });
+  const task = item.level === "task", role = task ? "ticketsplit" : "planetsplit";
+  const ctx = { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root };
+  const names = task ? {} : { names: Object.fromEntries(["epic", "feature", "sprint"].map((l) => [l, String(o.names(l))])) };
+  rememberFocus(role);
+  openOverlay({ mod: "fleet-view", props: { role, ctx, id: item.id, title: item.title, ...names }, kind: "dialog", modal: true, ...(task ? { width: 860, height: 0.88 } : { width: 0.9, height: 0.9 }) });
 }
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {
@@ -555,7 +563,7 @@ export function menuOf(o, item) {
     prio: { rows: choices(o, item), now: String(item.priority ?? "") }, status: { rows: statusRows, now: item.status },
     move: { off: o.sort === "priority" ? "Rows move only when the sort is My order" : "", up: first, down: i < ids.length - 1 ? "" : "It is the last", top: first },
     editOff: o.ctx && withDetails(o, item).desc === undefined ? "Its details are still being read" : "",
-    ...(item.level === "task" ? { splitOff: notToSplit(o, item) } : {}), ...(item.level === "epic" ? { close: closeLine(o, item) } : {}),
+    splitOff: item.level === "item" ? "" : notToSplit(o, item), ...(item.level === "epic" ? { close: closeLine(o, item) } : {}),
   });
 }
 /** Opens the menu on an item's row or card, at `x`, `y` in it; `byKey` with its first line marked. */

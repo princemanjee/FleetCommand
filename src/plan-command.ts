@@ -1741,7 +1741,13 @@ export async function runPlanCommand(
           throw new PlanError("regroup needs --file <json>");
         let text: string;
         try {
-          text = readFileSync(resolve(file), "utf8");
+          // "-": sent by a window on another machine (carryValueFile, src/fleets.ts).
+          text =
+            file === "-"
+              ? Buffer.from(
+                  (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
+                ).toString("utf8")
+              : readFileSync(resolve(file), "utf8");
         } catch (e) {
           throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
         }

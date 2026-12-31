@@ -202,6 +202,16 @@ describe("plan regroup", () => {
     });
   });
 
+  test("the file can come on standard input, as a window on another machine sends it", async () => {
+    const repo = await project();
+    const sent = Buffer.from(JSON.stringify({ moves: [move(T(1), NEW)] }));
+    const r = await run(repo, ["regroup", "--file", "-"], {
+      readStdin: () => new Uint8Array(sent),
+    });
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(parentOf(repo, T(1))).toBe(NEW);
+  });
+
   test("the next ticket of the old Ship never takes a moved one's id", async () => {
     const repo = await project();
     await regroupWith(repo, { moves: [2, 3, 4].map((k) => move(T(k), NEW)) });
