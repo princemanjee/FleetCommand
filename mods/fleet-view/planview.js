@@ -17,7 +17,7 @@ import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
-  waitingOn, pathNames, childrenOf, countsOf, isCounted,chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
+  waitingOn, pathNames, childrenOf, countsOf, isCounted, chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
@@ -677,8 +677,8 @@ function itemPanelView(host, o, t, p, s, x, cx, reading) {
 // How much a Planet has grown, and whether it is closed for new tasks (task P32.SS1.SH2.T6). It started with the tasks
 // it had when work on the first of them began; before that, with all it has.
 function growthWords(view, planet) {
-  const tasks = [], walk = (id) => { for (const x of childrenOf(view, id)) { if (isCounted(x)) tasks.push(x); walk(x.id); } };
-  walk(planet.id);
+  const tasks = [], left = [planet.id];
+  while (left.length) for (const x of childrenOf(view, left.pop())) { if (isCounted(x)) tasks.push(x); left.push(x.id); }
   const begun = Math.min(...tasks.map((x) => Date.parse(x.started)).filter(Number.isFinite));
   const first = tasks.filter((x) => !(Date.parse(x.created) > begun)).length;
   const next = planet.detail?.closed_next;
