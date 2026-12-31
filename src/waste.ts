@@ -1,4 +1,4 @@
-// Dollars wasted, from the failure log (task P8.SS1.SH1.T68).
+// Dollars wasted, from the failure log (task P8.SS1.SH1.T68). `waste add` (src/waste-add.ts) writes to it.
 // The owner's failure log (a markdown file) gives each entry a line `- Est. cost: $<amount> (<basis>)`
 // or `**Est. cost:** $<amount>`. `fleetctl waste` sums those lines and also keeps the header's own total (`logTotal`, its
 // "Estimated dollars wasted" line), which the Dashboard shows (task P30.SS1.SH1.T13);
@@ -14,6 +14,7 @@ import {
   readFleetSettings,
 } from "./fleet-home.ts";
 import type { Platform } from "./paths.ts";
+import { addToLog } from "./waste-add.ts";
 
 /** The failure log on the owner's PC, used when `failure_log` is unset there. */
 export const DEFAULT_FAILURE_LOG_PC =
@@ -393,12 +394,67 @@ export function failureLogPath(
 export const WASTE_USAGE = [
   "Usage: fleetctl waste [--json] [--file <path>]",
   "       fleetctl waste show <id> [--json] [--file <path>]",
+  "       fleetctl waste add --date <YYYY-MM-DD> --project <name> --minutes <HH:MM-HH:MM> --what <text> --cause <text> [--change <text>] [--file <path>]",
 ].join("\n");
 
 export interface WasteCommandOptions extends FleetHomeOptions {
   out: (line: string) => void;
   err: (line: string) => void;
   platform?: Platform;
+  now?: () => Date;
+}
+
+const ADD_FLAGS = ["date", "project", "minutes", "what", "cause"] as const;
+
+function runWasteAdd(args: string[], o: WasteCommandOptions): number {
+  const a = parseArgs(args, ["file", "change", ...ADD_FLAGS], []);
+  const [date, project, minutes, what, cause] = ADD_FLAGS.map((n) =>
+    flagString(a.flags, n),
+  );
+  if (
+    a.error !== undefined ||
+    a.positional.length > 0 ||
+    date === undefined ||
+    project === undefined ||
+    minutes === undefined ||
+    what === undefined ||
+    cause === undefined
+  ) {
+    o.err(a.error ?? WASTE_USAGE);
+    return 1;
+  }
+  const file = flagString(a.flags, "file") ?? failureLogPath(o);
+  if (file === null || !existsSync(file)) {
+    o.err(
+      `fleetctl waste add: ${file === null ? NO_FAILURE_LOG : `failure log not found: ${file}`}`,
+    );
+    return 1;
+  }
+  let r: ReturnType<typeof addToLog>;
+  try {
+    r = addToLog(
+      file,
+      {
+        date,
+        project,
+        minutes,
+        what,
+        cause,
+        change: flagString(a.flags, "change"),
+      },
+      o.now?.() ?? new Date(),
+    );
+  } catch (e) {
+    o.err(`fleetctl waste add: cannot write ${file}: ${(e as Error).message}`);
+    return 1;
+  }
+  if ("error" in r) {
+    o.err(`fleetctl waste add: ${r.error}`);
+    return 1;
+  }
+  o.out(`added ${r.cost} · the log's total is now ${r.total}`);
+  o.out(`file: ${file}`);
+  return 0;
 }
 
 const usd = (n: number) =>
@@ -408,6 +464,7 @@ export async function runWasteCommand(
   args: string[],
   o: WasteCommandOptions,
 ): Promise<number> {
+  if (args[0] === "add") return runWasteAdd(args.slice(1), o);
   const a = parseArgs(args, ["file"], ["json"]);
   const show = a.positional[0] === "show";
   if (
