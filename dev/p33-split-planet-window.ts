@@ -1,9 +1,9 @@
 // Task P33.SS1.SH2.T6 proof: the dialog that splits a Planet, in the real Herdr window, never shown, on a throwaway fleet with one
 // made-up project. The drags, clicks and keys are real events for that one window (openPointerWindow of dev/p33-menu-window.ts),
 // and the window runs the real fleetctl.
-//   bun dev/p33-split-planet-window.ts <out folder> [drag|draft]
-// "drag": try-it steps 1 to 9. "draft": steps 10 to 13. With neither named one runs after the other, each with a window and a
-// fleet of its own, at most two minutes each: never are two windows open. The made-up titles have no p, g or q, which the picture
+//   bun dev/p33-split-planet-window.ts <out folder> [drag|draft|agent]
+// "drag": try-it steps 1 to 9. "draft": 10 and 11. "agent": 12 and 13. With none named one runs after the other, each with a window
+// and a fleet of its own, at most two minutes each: never are two windows open. The made-up titles have no p, g or q, which the picture
 // reader takes for other letters. It says "ok" or "FAILED" for each thing it looked at, keeps a picture of each step in the out folder
 // and ends with 1 when something failed. Mac only, as the pointer.
 import { spawnSync } from "node:child_process";
@@ -30,7 +30,7 @@ const WIDE = 1500;
 const HIGH = 1000;
 const LIMIT_MS = 115_000;
 const began = Date.now();
-const PARTS = ["drag", "draft"];
+const PARTS = ["drag", "draft", "agent"];
 const part = process.argv[3];
 if (part === undefined) {
   let bad = 0;
@@ -39,7 +39,7 @@ if (part === undefined) {
     const r = spawnSync(process.execPath, args, { stdio: "inherit" });
     if (r.status !== 0) bad++;
   }
-  console.log(bad ? "FAILED" : "no failure in either half");
+  console.log(bad ? "FAILED" : "no failure in any part");
   process.exit(bad ? 1 : 0);
 }
 if (!PARTS.includes(part)) throw new Error(`say: ${PARTS.join(" or ")}`);
@@ -461,47 +461,15 @@ async function dragging() {
   );
 }
 
-/** Steps 10 to 13. */
+/** Steps 10 and 11. */
 async function drafts() {
-  // A stand-in for an agent on "Fix the lantern": a program that waits, in a terminal with the labels of one.
-  const lamp = idOf("Fix the lantern");
-  const labels = {
-    "fleet.role": "commander",
-    "fleet.class": "claude-code",
-    "fleet.spacedock": "Harbour",
-    "fleet.task": lamp,
-    "fleet.ship": FIRST,
-  };
-  const started = spawnSync(
-    hc,
-    [
-      ...["run", "--json", "--bg", "--no-parent", "--name", "cmd-lamp"],
-      ...["--cwd", proj],
-      ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-      ...["--", "sleep", "300"],
-    ],
-    { env: core.env, encoding: "utf8", timeout: 30_000 },
-  );
-  if (started.status !== 0) throw new Error(`stand-in: ${started.stderr}`);
-  const agent = () => {
-    const r = spawnSync(hc, ["ls", "--json"], {
-      env: core.env,
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    const got = JSON.parse(r.stdout);
-    const list: Any[] = Array.isArray(got) ? got : got.terminals;
-    return list.find((t) => t.labels?.["fleet.task"] === lamp);
-  };
-  const pid = agent()?.pid;
-
   await openWindow();
   await openDialog("Harbour walls", "");
   await addPlanet("tower");
-  const empty = () => ({ x: Math.round(second + 200), y: 700 });
-  await drag(rowOf(0, "Draw the coast"), empty());
+  const empty = { x: Math.round(second + 200), y: 700 };
+  await drag(rowOf(0, "Draw the coast"), empty);
   await look("");
-  await drag(rowOf(0, "Second shore"), empty());
+  await drag(rowOf(0, "Second shore"), empty);
   await look("10-before-the-window-closes");
   await sleep(700); // a draft is written a moment after the last change
   win?.close();
@@ -534,26 +502,82 @@ async function drafts() {
     inCol(1, "Second shore") && inCol(0, "Draw the coast"),
     "11. the other change is kept",
   );
+}
+
+/** Steps 12 and 13. */
+async function agents() {
+  // A stand-in for an agent on "Fix the lantern": a program that waits, in a terminal with the labels of one.
+  const lamp = idOf("Fix the lantern");
+  const labels = {
+    "fleet.role": "commander",
+    "fleet.class": "claude-code",
+    "fleet.spacedock": "Harbour",
+    "fleet.task": lamp,
+    "fleet.ship": FIRST,
+  };
+  const started = spawnSync(
+    hc,
+    [
+      ...["run", "--json", "--bg", "--no-parent", "--name", "lantern-crew"],
+      ...["--cwd", proj],
+      ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
+      ...["--", "sleep", "300"],
+    ],
+    { env: core.env, encoding: "utf8", timeout: 30_000 },
+  );
+  if (started.status !== 0) throw new Error(`stand-in: ${started.stderr}`);
+  /** The live terminals on that ticket that carry this Ship's label: their addresses. */
+  const agent = (ship: string): string => {
+    const r = spawnSync(
+      hc,
+      [
+        ...["ls", "--json", "--label", `fleet.task=${lamp}`],
+        ...["--label", `fleet.ship=${ship}`],
+      ],
+      { env: core.env, encoding: "utf8", timeout: 30_000 },
+    );
+    const list: { address: string; state: string }[] =
+      JSON.parse(r.stdout).terminals ?? [];
+    return list
+      .filter((t) => t.state === "live")
+      .map((t) => t.address)
+      .join(" ");
+  };
+  const was = agent(FIRST);
+  if (!was) throw new Error("the stand-in does not run");
+
+  await openWindow();
+  await openDialog("Harbour walls", "");
+  await addPlanet("tower");
 
   // 12.
-  await drag(rowOf(0, "Fix the lantern"), empty());
+  await drag(rowOf(0, "Fix the lantern"), {
+    x: Math.round(second + 200),
+    y: 700,
+  });
   await look("12-agent-ticket-moved");
   await click(spot(/^Save$/));
   await onThePage("12-saved");
-  const at = inPlan(lamp)?.parent;
+  const at = String(inPlan(lamp)?.parent);
   say(
     placeIn(lamp) === "tower / Cabins / First shore",
     "12. the ticket stands in the new Planet",
     `${lamp} in ${placeIn(lamp)}`,
   );
   say(
-    agent()?.pid === pid && agent()?.labels["fleet.ship"] === at,
-    "12. its agent goes on, under its new Ship",
-    `ship ${agent()?.labels["fleet.ship"]}`,
+    agent(at) === was && agent(FIRST) === "",
+    "12. its agent goes on in the same terminal, under its new Ship",
+    `${was}: ${at}`,
   );
+  // The Map names no Ship of a plan: it draws the agent, whose card opens its ticket, and that says where it stands.
   run("do", "fleet-view.go:map");
-  await sleep(2500);
-  await look("12-map");
+  await until("lantern-crew", 15, "12-map");
+  const { x, y } = spot("lantern-crew"); // its ship is drawn over its name
+  await click({ x, y: y - 30 });
+  await until("Fix the lantern", 10, "12-map-card");
+  await click(spot("Fix the lantern"));
+  await sleep(1500);
+  await look("12-its-ticket-from-the-map");
   run("do", "fleet-view.go:project:Harbour@plan");
   await until("Tea room", 10, "");
 
@@ -591,8 +615,6 @@ async function drafts() {
     "13. a ticket leaves it freely",
   );
 }
-// biome-ignore lint/suspicious/noExplicitAny: what hc prints
-type Any = any;
 
 try {
   fleetctl("plan", "import", imported);
@@ -615,7 +637,7 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, WIDE, HIGH] }),
   );
-  await (part === "drag" ? dragging() : drafts());
+  await { drag: dragging, draft: drafts, agent: agents }[part as "drag"]();
   for (let i = 1; i <= logs; i++) {
     const f = join(out, `window-${part}-${i}.log`);
     const cut = (existsSync(f) ? readFileSync(f, "utf8") : "")
