@@ -118,6 +118,34 @@ describe("the Plan page's machine names", () => {
     });
   }
 
+  // The names are worked out once a draw: for every row anew, over every item, a big plan took 135 ms a draw.
+  it("a draw of the tree reads the items' machines once, not once for every row", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const art = await import("../mods/fleet-view/artifacts.js");
+    let reads = 0;
+    const items: Any[] = [
+      { id: "P1", level: "epic", parent: null, title: "P1", status: "backlog" },
+    ];
+    for (let i = 1; i <= 2000; i++)
+      items.push({
+        ...task(`T${i}`, ""),
+        parent: "P1",
+        get machine() {
+          reads++;
+          return i % 2 ? "mac-studio" : "macbook-air";
+        },
+      });
+    const tree = () =>
+      draw(() => art.planTree(t, items, "work")).filter(([s]) =>
+        /^mac(-studio|book-air)$/.test(s),
+      ).length;
+    tree(); // the plan's own work on new rows is done here
+    reads = 0;
+    const chips = tree();
+    expect(chips).toBeGreaterThan(20); // the rows are drawn, each with its machine's own name
+    expect(reads).toBeLessThan(items.length * 2);
+  });
+
   it("one Mac is still called Mac, and its spellings are counted together", async () => {
     // @ts-expect-error plain JS module of the FleetView mod
     const lib = await import("../mods/fleet-view/lib.js");
