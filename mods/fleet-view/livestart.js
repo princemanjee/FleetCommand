@@ -157,19 +157,32 @@ const OWED = { gone: false }; // values went, and what was made of them was not 
  * Task P31.SS1.SH1.T13: a read of a page that never came back, or anything else the app does not free, holds the project it was
  * given for good, and a large plan's whole build with it: 11 to 16 MiB. Which one it is differs from window to window, so the
  * projects of the builds before are given what the newest build says of them. Whoever holds one holds the plan as it is now.
+ * Task P31.SS1.SH1.T40: every build is noted, those in the middle of a visit too, and a project stays noted for as long as anybody
+ * holds it. Renewed once and then forgotten, it held the build of that moment for good: one more with each plan opened and left.
  */
-const BUILDS = []; // the projects as they were before values went, held weakly
+let BUILDS = []; // the projects of every build that somebody still holds, held weakly
+const NOTED = new WeakSet();
+/** At this many notes the ones nobody holds any more go: a window that stands on one page all day releases no plan. */
+const NOTES_MOST = 500;
 function noteBuilds() {
+  if (BUILDS.length > NOTES_MOST) BUILDS = BUILDS.filter((r) => r.deref() !== undefined);
   for (const x of liveProjectsNow()) {
     const p = liveNewest(x);
-    if (!BUILDS.some((r) => r.deref() === p)) BUILDS.push(new WeakRef(p));
+    if (!NOTED.has(p)) { NOTED.add(p); BUILDS.push(new WeakRef(p)); }
   }
 }
 function renewBuilds() {
-  for (const r of BUILDS.splice(0)) {
+  BUILDS = BUILDS.filter((r) => {
     const p = r.deref(), now = p && liveNewest(p);
     if (now && now !== p) Object.assign(p, now);
-  }
+    return p !== undefined;
+  });
+}
+/** Builds the projects, and notes them: what the window's own loop runs (keepBuilding). Whether it built. */
+export async function buildNoted(sleep) {
+  const built = await runProjectsBuild(sleep);
+  if (built) noteBuilds();
+  return built;
 }
 /** The last plan that was left stays this long, so that coming back to it draws its rows at once (ms). */
 export const KEEP_PLAN_MS = 120000;
@@ -226,7 +239,7 @@ export async function letGo(pages, sleep, redraw, { kept = null, soon = false } 
     copyChanged(); liveProjectsNow();
     for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
     if (fresh()) renewBuilds();
-  } else if (!OWED.gone) BUILDS.length = 0;
+  }
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
   const again = !(artifacts ? letListGo(gone) : letArtifactsGo());
   const open = !artifacts && shown === "project" ? view().slug : null;
@@ -354,7 +367,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     spawn, sleep, alive, wanted: () => projectsBuildWanted() && pace.due(), lost: projectsBuildLost,
     build: async (sleep) => {
       pace.built();
-      const built = await runProjectsBuild(sleep);
+      const built = await buildNoted(sleep);
       noteLater("mp.projBuilt", liveProjectsBuilt());
       if (built) redraw.request();
     },

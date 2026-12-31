@@ -426,7 +426,7 @@ describe("the window's pages", () => {
     builder = setInterval(async () => {
       if (building.on || !lib.projectsBuildWanted()) return;
       building.on = true;
-      await lib.runProjectsBuild(() => sleep(building.ms));
+      await start.buildNoted(() => sleep(building.ms));
       building.on = false;
     }, 1);
     const client = clientOf(s, values, cursors);
@@ -861,6 +861,37 @@ describe("the window's pages", () => {
     expect(held.tasks).toBe(alpha().tasks);
     expect(await alive(refs)).toBeLessThan(NEARLY_NONE);
     expect(held.slug).toBe(SLUG); // read last, so it is held until here
+  });
+
+  // Task P31.SS1.SH1.T40: a project was renewed once, then forgotten, so each round of opening and leaving a plan left one more
+  // build that somebody held for good.
+  test("whoever holds a project of an earlier visit, or of a build in the middle of one, holds the newest after every release", async () => {
+    const w = open();
+    const held: Any[] = [];
+    const refs: WeakRef<object>[] = [];
+    for (let round = 0; round < 3; round++) {
+      await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+      held.push(alpha());
+      refs.push(new WeakRef(alpha().planItems));
+      w.values.set("tasks", "pc.Alpha.P1.T7", {
+        ...{ id: "P1.T7", level: "task", parent: "P1", status: "doing" },
+        ...{ title: `Lamp 7 of round ${round}`, desc: "changed on the page" },
+      });
+      lib.liveProjectsNow();
+      await sleep(60);
+      expect(alpha()).not.toBe(held.at(-1)); // built again while the page stood
+      held.push(alpha());
+      refs.push(new WeakRef(alpha().planItems));
+      await w.go({ kind: "dashboard" });
+      expect(await w.leave()).toBe(true);
+      held.push(alpha());
+      refs.push(new WeakRef(alpha().planItems));
+      for (const p of held) expect(p.planItems).toBe(alpha().planItems);
+    }
+    expect(new Set(held).size).toBe(9);
+    refs.pop(); // the newest build is there
+    expect(await alive(refs)).toBeLessThanOrEqual(1);
+    expect(held[0].slug).toBe(SLUG); // read last, so they are held until here
   });
 
   test("the same when the plan went ahead of another one, at the next time", async () => {
