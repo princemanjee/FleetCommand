@@ -2193,6 +2193,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             return startFirstMate(o);
           },
           log: o.log,
+          ...(o.feedPassword === undefined
+            ? {}
+            : { password: async () => o.feedPassword as string }),
         })
           .then(() => {})
           .catch((e) =>

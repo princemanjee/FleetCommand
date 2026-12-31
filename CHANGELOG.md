@@ -4,6 +4,8 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- `fleetctl window check` looks first at the pages that show the changed files, and starts the whole check only when those are green (P32.SS1.SH2.T5).
+- Two `fleetctl waste add` at once both stand, and one warns of an older entry that may hold the same minutes. An order recorded with `fleetctl report order` counts on every machine, and no agent of a Task records one. `fleetctl hq` says the same of a program in the First Mate's shell however busy the machine is. A changed `src/` file a page reads gets the short window run too (P32.SS1.SH2.T13).
 - A landing whose check fails names the failed step and tests at once, in `fleetctl land status` and one line to the supervisor, and tries only the failed test files on main instead of the whole step (P31.SS1.SH1.T32).
 - A test that fails only in the whole run is no longer blamed on the branch: when the failed test files pass alone on main, the whole step runs there before the branch is blamed (P31.SS1.SH1.T44).
 - The side list draws its mode icons apart.

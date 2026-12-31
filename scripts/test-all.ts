@@ -808,6 +808,20 @@ if (import.meta.main) {
   // The landing's two words are for this run only, never for a run one of its tests starts.
   delete process.env[RECORD_ENV];
   delete process.env[SKIP_PASSED_ENV];
+  // The branch's new and changed test files pass on every machine first (task P32.SS1.SH2.T3). Not asked of a landing:
+  // it runs the merged tree, whose commit is on this machine alone, and its branch was asked when it reported done.
+  if (whole && settings === "") {
+    const { longCheck } = await import("../src/new-tests-everywhere.ts");
+    const keepRefusal = startWholeRun(".");
+    const no = await longCheck(".");
+    if (no !== undefined) {
+      console.error(`FAILED: ${no.refusal}`);
+      // On record as a red whole test, so that the landing gate names the red tests.
+      if (keepRefusal !== undefined)
+        console.log(`NOTE: ${await keepRefusal(no.outcome)}`);
+      process.exit(1);
+    }
+  }
   // The machine's test queue (tasks P10.SS1.SH1.T235 and P30.SS1.SH1.T71): a landing check is never
   // failed by load from other suites. The holder tells its own children, so a nested run never waits.
   let release: () => void;

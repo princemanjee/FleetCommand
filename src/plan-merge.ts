@@ -686,6 +686,9 @@ function mergeKeys(b: unknown, o: unknown, t: unknown): unknown {
     if (same(vo, vt)) v = vo;
     else if (same(vo, vb)) v = vt;
     else if (same(vt, vb)) v = vo;
+    // Orders are added by either machine, and each one's stay (task P32.SS1.SH2.T13).
+    else if (k === "branch_orders")
+      v = mergeSet(vb as string[], vo as string[], vt as string[]);
     else if (
       k === "retro" ||
       k === "retro_due" ||
@@ -749,6 +752,7 @@ function mergeItem(
           i.detail?.retro_due ??
           i.detail?.retro ??
           i.detail?.proof ??
+          i.detail?.branch_orders ??
           i.detail?.window_check,
       )
     )

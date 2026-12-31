@@ -452,6 +452,7 @@ function runWasteAdd(args: string[], o: WasteCommandOptions): number {
     o.err(`fleetctl waste add: ${r.error}`);
     return 1;
   }
+  for (const w of r.warnings) o.err(`fleetctl waste add: warning: ${w}`);
   o.out(`added ${r.cost} · the log's total is now ${r.total}`);
   o.out(`file: ${file}`);
   return 0;

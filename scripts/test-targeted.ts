@@ -5,6 +5,8 @@
 // (`bun run check:plain-words`) now runs here too, so the worker sees it at once.
 // Changed files come from git (the branch against `main`, plus uncommitted and new files) unless
 // `--changed <file>...` names them. Test files named on the command line run as well.
+// `--everywhere` instead runs the branch's committed new and changed test files on every machine of the fleet, as a
+// done report does (src/new-tests-everywhere.ts).
 import { spawnSync } from "node:child_process";
 
 /** The plain-words test: the same file `bun run check:plain-words` runs. */
@@ -44,6 +46,20 @@ export function changedFiles(): string[] {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
+  if (args.includes("--everywhere")) {
+    const { newTestsEverywhere } = await import(
+      "../src/new-tests-everywhere.ts"
+    );
+    const r = await newTestsEverywhere(".", { again: true });
+    if (r === undefined) console.log("test:targeted: no new test file.");
+    else {
+      for (const f of r.files) console.log(f);
+      console.log(`passed on: ${r.passed.join(", ") || "no machine"}`);
+      if (r.refusal !== undefined) console.error(r.refusal);
+      else for (const l of r.lines) console.log(l);
+    }
+    process.exit(r?.refusal === undefined ? 0 : 1);
+  }
   const at = args.indexOf("--changed");
   const named = at === -1 ? args : args.slice(0, at);
   const changed = at === -1 ? changedFiles() : args.slice(at + 1);

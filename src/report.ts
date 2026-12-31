@@ -82,6 +82,7 @@ import {
   withProofRecord,
 } from "./proof-record.ts";
 import { withDue } from "./retro-record.ts";
+import type { ServicesFleet } from "./services-fleet.ts";
 import { doneFaults } from "./try-it-steps.ts";
 
 export const REPORT_KIND = "ship.report";
@@ -165,6 +166,8 @@ export interface ReportOptions extends LedgerOptions {
   pane?: PaneReporter | null;
   /** The fleet home a refused empty done report is counted in (task P10.SS1.SH1.T189). Default: this machine's. */
   fleetHome?: string;
+  /** How a done report reaches the machines its new test files run on (task P32.SS1.SH2.T3); tests pass a stand-in. */
+  fleet?: () => Promise<ServicesFleet>;
 }
 
 export interface ReportResult extends AppendResult {
@@ -188,7 +191,10 @@ export interface ReportResult extends AppendResult {
   onMain?: string;
   /** Heredoc-written files a `done` report found in the agent's transcript, one warning each (task P10.SS1.SH1.T148). */
   heredocWrites?: string[];
-  /** Try-it steps with neither a command nor a picture, on a Task added before that was asked (task P32.SS1.SH2.T2). */
+  /**
+   * Try-it steps with neither a command nor a picture, on a Task added before that was asked (task P32.SS1.SH2.T2), and
+   * the machines the new test files were not run on (task P32.SS1.SH2.T3).
+   */
   tryItWarnings?: string[];
   /** The decisions held from this report, so the Decisions page shows them (task P10.SS1.SH1.T121). */
   held?: string[];
@@ -719,6 +725,31 @@ async function markProof(
   }
 }
 
+/**
+ * A Task's done report runs its branch's new and changed test files on every machine that is on, and is refused when
+ * one fails (task P32.SS1.SH2.T3). Resolves with what the ledger keeps of it.
+ */
+async function requireNewTests(
+  state: string,
+  berth: string | undefined,
+  o: ReportOptions,
+  warn: (line: string) => void,
+): Promise<Record<string, unknown> | undefined> {
+  if (state !== "done" || berth?.startsWith(BERTH_PREFIX) !== true)
+    return undefined;
+  const { newTestsEverywhere } = await import("./new-tests-everywhere.ts");
+  const r = await newTestsEverywhere(workFolder(o), {
+    open: o.fleet,
+    push: o.push,
+    again: true,
+  });
+  if (r === undefined) return undefined;
+  if (r.refusal !== undefined)
+    throw new ReportError(`done is refused: ${r.refusal}`);
+  for (const l of r.lines) warn(`new test files: ${l}`);
+  return { files: r.files.length, passed: r.passed, skipped: r.lines };
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -781,6 +812,10 @@ export async function report(
     tryItWarnings.push(l),
   );
   if (proof !== undefined) data.proof = proof;
+  const newTests = await requireNewTests(input.state, berth, o, (l) =>
+    tryItWarnings.push(l),
+  );
+  if (newTests !== undefined) data.new_tests = newTests;
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },
