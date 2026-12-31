@@ -172,6 +172,18 @@ export function ownChangedFiles(
   top: string,
   timeoutMs = NET_MS,
 ): number | undefined {
+  return ownChangedFileNames(top, timeoutMs)?.length;
+}
+
+/**
+ * The files `ownChangedFiles` counts, by name. Commits reachable from one of `without` are not the branch's own:
+ * a branch it was ordered to merge (src/branch-scope.ts).
+ */
+export function ownChangedFileNames(
+  top: string,
+  timeoutMs = NET_MS,
+  without: readonly string[] = [],
+): string[] | undefined {
   const name = defaultBranchName(top);
   if (name === undefined) return undefined;
   const fetched = fetchDefaultBranch(top, timeoutMs);
@@ -200,12 +212,11 @@ export function ownChangedFiles(
     "HEAD",
     "--not",
     base,
+    ...without,
   ]);
   const now = names(["diff", "--name-only", "-z", fork.out, "HEAD"]);
   if (own === undefined || now === undefined) return undefined;
-  let count = 0;
-  for (const f of now) if (own.has(f)) count++;
-  return count;
+  return [...now].filter((f) => own.has(f));
 }
 
 /** One look at the repository for a sweep over many Tasks: two git calls in place of several per Task. */
