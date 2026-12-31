@@ -20,7 +20,11 @@ import {
   launchAgent,
 } from "./adapters.ts";
 import { addHooks } from "./claude-hooks.ts";
-import { LABEL_HERDR_SPACE, LABEL_HERDR_TAB } from "./dispatch.ts";
+import {
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  type WindowNamer,
+} from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -41,6 +45,26 @@ export const ORCHESTRATOR_NAME = "orchestrator";
 export const ORCHESTRATOR_SPACE = "fleet-hq";
 export const ORCHESTRATOR_TAB = "orchestrator";
 export const ORCHESTRATOR_TITLE = "Orchestrator";
+
+/** The name of the space the Orchestrator shares with the First Mate. */
+const SPACE_TITLE = "First Mate";
+
+/** Name the window's tab with the Orchestrator's own id; best effort, one warning per thing not done. */
+async function nameTab(
+  window: WindowNamer | undefined,
+  address: string,
+): Promise<string[]> {
+  if (window === undefined) return [];
+  try {
+    return await window({
+      terminal: address,
+      space: { id: ORCHESTRATOR_SPACE, name: SPACE_TITLE },
+      tab: { id: ORCHESTRATOR_TAB, name: ORCHESTRATOR_TITLE },
+    });
+  } catch (e) {
+    return [`window: ${e instanceof Error ? e.message : String(e)}`];
+  }
+}
 
 export class OrchestratorError extends Error {
   /** `usage`, `already_running`, `not_running`, `no_spacedock` or `folder`. */
@@ -221,6 +245,8 @@ export async function startOrchestrator(
     harness?: { program: string; args: string[] };
     /** The Orchestrator's agent template as this run uses it (task P28.SS2.SH1.T1). */
     build?: LevelBuild;
+    /** Names the Orchestrator's tab in the Herdr window; none leaves the window's own name. */
+    window?: WindowNamer;
   },
   deps: { sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
 ): Promise<OrchestratorStarted> {
@@ -231,7 +257,14 @@ export async function startOrchestrator(
       })
     ).terminals,
   );
-  if (here !== undefined) return { action: "attached", address: here.address };
+  if (here !== undefined) {
+    const warnings = await nameTab(input.window, here.address);
+    return {
+      action: "attached",
+      address: here.address,
+      ...(warnings.length === 0 ? {} : { warnings }),
+    };
+  }
   if (input.elsewhere.length > 0)
     throw new OrchestratorError(
       "already_running",
@@ -286,14 +319,16 @@ export async function startOrchestrator(
   } catch {
     // Kept is an extra; the Orchestrator runs either way.
   }
+  const warnings = [
+    ...(input.build?.warnings ?? []),
+    ...(await nameTab(input.window, l.address)),
+  ];
   return {
     action: "started",
     address: l.address,
     folder: input.folder,
     ...(lim === undefined ? {} : { template: lim.report }),
-    ...((input.build?.warnings ?? []).length === 0
-      ? {}
-      : { warnings: input.build?.warnings }),
+    ...(warnings.length === 0 ? {} : { warnings }),
   };
 }
 

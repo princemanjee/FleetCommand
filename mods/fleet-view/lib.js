@@ -5470,11 +5470,30 @@ function mateTerminal(role, { empty = false } = {}) {
   try {
     const ags = (agents() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)) && !none(x));
     const other = role === ORCHESTRATOR ? FIRST_MATE_ROLE : ORCHESTRATOR;
-    const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === role)
-      ?? ags.find((x) => (x.space === "fleet-hq" && role === FIRST_MATE_ROLE && x.tab_name !== other) || x.tab_name === role);
+    // In fleet-hq a tab is known by its own id, else by its name, as a label ("first-mate") or as shown ("First Mate").
+    const inHq = (x, r) => x.space === "fleet-hq" && (x.tab === r || String(x.tab_name ?? "").toLowerCase().replace(/ /g, "-") === r);
+    const a = ags.find((x) => inHq(x, role))
+      ?? ags.find((x) => (x.space === "fleet-hq" && role === FIRST_MATE_ROLE && !inHq(x, other)) || x.tab_name === role);
     if (a) return { address: String(a.address), name: role };
   } catch {}
   return null;
+}
+// Task P31.SS1.SH1.T38: a window names the First Mate's and the Orchestrator's tabs (this machine's and another's) while
+// they are still called by a number, each once; a name someone gave a tab stays.
+const HQ_TAB_NAMES = { "first-mate": "First Mate", orchestrator: "Orchestrator" };
+export function nameHqTabs() {
+  const done = (globalThis.__fvTabNames ??= new Set());
+  try {
+    for (const s of spaces() ?? []) {
+      if (String(s.id).split("/").pop() !== "fleet-hq") continue;
+      for (const tab of arr(s.tabs)) {
+        const name = HQ_TAB_NAMES[String(tab.id).split("/").pop()];
+        if (!name || tab.named || !/^\d+$/.test(String(tab.name)) || done.has(tab.id)) continue;
+        done.add(tab.id);
+        run("tab.rename", { id: tab.id, name });
+      }
+    }
+  } catch {}
 }
 // The fleet of the page on screen: a spacedock page's own fleet, else the fleet picked in the sidebar; "local" for
 // this machine. A remote fleet is named after its machine.

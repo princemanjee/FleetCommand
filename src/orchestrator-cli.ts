@@ -5,6 +5,7 @@
 import { AdapterError, findShipClass } from "./adapters.ts";
 import { runAgentHook } from "./agent-hook.ts";
 import { readHookInput } from "./chat-answer.ts";
+import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { fleetCommandRepo, getFleetHome } from "./fleet-home.ts";
 import { runInFleet } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -59,6 +60,11 @@ export interface OrchestratorCommandOptions extends SectorCommandOptions {
   topology?: (client: HcClient) => Promise<Topology>;
   /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
   install?: PluginInstaller | false;
+  /**
+   * Names the Orchestrator's tab. Undefined means the `herdr-app` command line, when there is
+   * one; null leaves the window's own name.
+   */
+  window?: WindowNamer | null;
   /** The hook input (tests); by default Claude Code's, read from stdin. */
   stdin?: () => Promise<string>;
 }
@@ -331,6 +337,10 @@ export async function runOrchestratorCommand(
             ORCHESTRATOR_NAME,
           ),
           elsewhere,
+          window:
+            o.window === null
+              ? undefined
+              : (o.window ?? herdrAppWindow({ keepGivenTabNames: true })),
           ...(o.harness === undefined ? {} : { harness: o.harness }),
         });
         o.out(
