@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BERTH_BRANCH_PREFIX, defaultBase } from "./berth.ts";
+import { forkPointAsync } from "./fork-point.ts";
 import { runGitFree } from "./git-run.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
@@ -261,9 +262,11 @@ async function ownChange(
   const key = `${main} ${tip}`;
   const known = ownCache.get(key);
   if (known !== undefined) return known;
+  const from = await forkPointAsync(root, main, tip, GIT_MS);
+  if (from === undefined) return undefined;
   const r = await runGitFree(
     root,
-    ["diff", "--name-status", "-z", "-M", `${main}...${tip}`],
+    ["diff", "--name-status", "-z", "-M", from, tip],
     GIT_MS,
   );
   if (r.code !== 0) return undefined;

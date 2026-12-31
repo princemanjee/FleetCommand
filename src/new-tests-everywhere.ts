@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import { mains } from "./accepted-commit.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { getFleetHome, listSpacedocks, repoName } from "./fleet-home.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { Ran, ServicesFleet } from "./services-fleet.ts";
 
@@ -82,7 +83,7 @@ export function changedTestFiles(checkout: string): string[] {
   let best: { base: string; ahead: number } | undefined;
   // This machine's default branch may be behind origin's: the nearer fork point is the branch's own.
   for (const m of mains(checkout)) {
-    const base = git(checkout, ["merge-base", m, "HEAD"]);
+    const base = forkPoint(checkout, m, "HEAD");
     if (base === undefined) continue;
     const ahead = Number(
       git(checkout, ["rev-list", "--count", `${base}..HEAD`]) ?? "NaN",

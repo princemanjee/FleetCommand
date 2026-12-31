@@ -101,6 +101,30 @@ describe("the pages picked for a change", () => {
     expect(pickPages(HERE, own).pages).toEqual([]);
   });
 
+  test("a src file a page reads through names that page (P32.SS1.SH2.T13)", () => {
+    expect(pickPages(HERE, ["src/topology.ts"])).toEqual({
+      pages: ["topology"],
+      files: ["src/topology.ts"],
+      everywhere: [],
+    });
+    expect(pickPages(HERE, ["src/waste.ts", "src/bugs.ts"]).pages).toEqual([
+      "dashboard",
+      "project-overview",
+      "bugs",
+      "spend",
+    ]);
+    // One that many pages share is left to the whole run; one no page reads, or only the frame, picks nothing.
+    expect(pickPages(HERE, ["src/bearings.ts"]).everywhere).toEqual([
+      "src/bearings.ts",
+    ]);
+    for (const f of ["src/hq.ts", "src/search.ts"])
+      expect(pickPages(HERE, [f])).toEqual({
+        pages: [],
+        files: [],
+        everywhere: [],
+      });
+  });
+
   test("the changed files are the branch's own, committed or not", () => {
     const dir = branchWith({ "b.txt": "b\n" });
     put(dir, { "a.txt": "changed\n" });

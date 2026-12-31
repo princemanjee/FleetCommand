@@ -5,6 +5,8 @@ What changed in each FleetCommand release. The newest release comes first.
 ## Unreleased
 
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
+- `fleetctl window check` looks first at the pages that show the changed files, and starts the whole check only when those are green (P32.SS1.SH2.T5).
+- Two `fleetctl waste add` at once both stand, and one warns of an older entry that may hold the same minutes. An order recorded with `fleetctl report order` counts on every machine, and no agent of a Task records one. `fleetctl hq` says the same of a program in the First Mate's shell however busy the machine is. A changed `src/` file a page reads gets the short window run too (P32.SS1.SH2.T13).
 - Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
 - A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
 - New and changed test files run once on every machine that is on before a long check (P32.SS1.SH2.T3).

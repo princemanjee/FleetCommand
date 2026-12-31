@@ -29,6 +29,7 @@ import {
 import { basename, join } from "node:path";
 import { newestBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
+import { readMergeTree } from "./merge-tree.ts";
 import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem, readPlan } from "./plan-store.ts";
@@ -306,7 +307,7 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
 
 export const TASK_BRANCH_PREFIX = "fleet/cmd/";
 
-/** The Task branch's head, the files it changes from where it left origin's default branch, and the head's time. */
+/** The Task branch's head, the files merging it would change on origin's default branch, and the head's time. */
 export interface BranchChange {
   branch: string;
   head: string;
@@ -342,14 +343,27 @@ export function branchChange(root: string, task: string): BranchChange {
     throw new WindowProofError(
       `cannot tell where ${branch} left ${base}; nothing was checked`,
     );
+  // What the merged tree differs from the default branch in. A diff from a merge base is not that: a branch holding
+  // another branch that was merged into the default branch by itself has two, and either one counts what came in with
+  // the other (task P32.SS1.SH2.T16). Two that do not merge cleanly have no merged tree: counted from the fork.
+  const merged = git(root, [
+    "merge-tree",
+    "--write-tree",
+    "--no-messages",
+    base,
+    head.out,
+  ]);
+  const [from, to] = merged.ok
+    ? [base, readMergeTree(merged.out).tree]
+    : [fork.out, head.out];
   const diff = git(root, [
     "-c",
     "core.quotePath=false",
     "diff",
     "--name-only",
     "--no-renames",
-    fork.out,
-    head.out,
+    from,
+    to,
   ]);
   const time = git(root, ["show", "-s", "--format=%ct", head.out]);
   return {

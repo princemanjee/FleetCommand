@@ -21,6 +21,7 @@ import {
   planHome,
   setPlanHome,
   syncWithHome,
+  throwawayHome,
 } from "./plan-home.ts";
 import { OLD_PLAN_REL } from "./plan-old.ts";
 import { SHARED_PLAN_REL } from "./plan-share.ts";
@@ -169,6 +170,12 @@ export async function runPlanHomeEverywhere(
   )
     return code;
   const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  // A throwaway home sets itself only: nothing goes to the shared list or a real machine (task P32.SS1.SH2.T12).
+  const throwaway = o.spread === undefined ? throwawayHome(fo) : undefined;
+  if (throwaway !== undefined) {
+    o.err(`not set on other machines: ${throwaway}`);
+    return 1;
+  }
   // Into the fleet's shared list too, so a machine that joins later (or was off) takes it at its next roster sync.
   const set = planHome(fo);
   writeRoster(
@@ -275,6 +282,11 @@ export async function runHomeSync(
     return 1;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));
+  const throwaway = throwawayHome(fo);
+  if (throwaway !== undefined) {
+    o.err(`not synced with the plan home ${home}: ${throwaway}`);
+    return 1;
+  }
   const said: string[] = [];
   let reached = false;
   const so: SyncOptions = {

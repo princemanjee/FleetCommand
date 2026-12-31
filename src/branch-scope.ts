@@ -1,6 +1,7 @@
 // What a Task's branch holds beyond its Task (task P32.SS1.SH2.T7): files outside the `Files:` line of its
 // description, and other Tasks' branches merged into it. A done report warns with the list; nothing is refused.
 // An order to merge a branch, recorded with `fleetctl report order`, allows that branch and the files it brought.
+// It is kept on the Task in the plan, which travels to every machine (task P32.SS1.SH2.T13).
 // Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { fewFiles, sameFiles, taskFiles } from "./clashes.ts";
@@ -12,11 +13,17 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { defaultBranchName, ownChangedFileNames } from "./merged-proof.ts";
-import { findItem, readPlan } from "./plan-store.ts";
+import type { RightsIo } from "./plan-rights.ts";
+import { findItem, type PlanItem, readPlan, updatePlan } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 
 export const ORDER_KIND = "branch.order";
 export const SCOPE_KIND = "branch.scope";
+/** `detail` of a Task: its orders, each `<other Task> <the order>`. */
+const ORDERS_KEY = "branch_orders";
+
+const ordersOf = (item: PlanItem): string[] =>
+  [item.detail?.[ORDERS_KEY] ?? []].flat().map(String);
 
 /** Another Task's branch found in this one: the newest of its commits that this branch holds. */
 export interface MergedBranch {
@@ -123,11 +130,13 @@ export async function doneScopeWarnings(
         ? `refs/remotes/origin/${name}`
         : `refs/heads/${name}`;
 
-    const ordered = new Set(
-      readLedger(ledgerPath(root, o))
+    // From the ledger too: an order recorded before orders went on the plan.
+    const ordered = new Set<unknown>([
+      ...ordersOf(item).map((l) => l.split(" ")[0]),
+      ...readLedger(ledgerPath(root, o))
         .records.filter((r) => r.kind === ORDER_KIND && r.data?.task === task)
         .map((r) => r.data?.branch),
-    );
+    ]);
     const merged = mergedBranches(top, task, base);
     const unordered = merged.filter((m) => !ordered.has(m.task));
     const allowed = merged.filter((m) => ordered.has(m.task));
@@ -183,7 +192,8 @@ export async function doneScopeWarnings(
 
 /**
  * Record the order that lets `task`'s branch hold `branch`'s: `words` is the order in one line. Refused from a
- * Task's isolated copy, whether it runs there (`from`) or names it (`cwd`): the one warned cannot allow itself.
+ * Task's isolated copy, whether it runs there (`from`) or names it (`cwd`), and for any agent of a Task wherever it
+ * stands: the one warned cannot allow itself. The order goes on the Task in the plan, so every machine counts it.
  */
 export async function recordOrder(
   cwd: string,
@@ -191,7 +201,7 @@ export async function recordOrder(
   branch: string,
   words: string,
   from: string = cwd,
-  o: LedgerOptions = {},
+  o: LedgerOptions & RightsIo = {},
 ): Promise<void> {
   const { root, berth } = resolveSpacedock(cwd, o.platform, o.home);
   // A folder outside every repository is no isolated copy.
@@ -199,10 +209,36 @@ export async function recordOrder(
   const runner = inside
     ? resolveSpacedock(from, o.platform, o.home).berth
     : undefined;
-  if ([berth, runner].some((b) => b?.startsWith(BERTH_PREFIX)))
+  const { planHolder } = await import("./plan-rights.ts");
+  const rank = (await planHolder({ ...o, cwd: from }))?.rank;
+  if (
+    [berth, runner].some((b) => b?.startsWith(BERTH_PREFIX)) ||
+    rank === "commander" ||
+    rank === "fighter"
+  )
     throw new Error(
-      "an order is not recorded from a Task's isolated copy: the supervisor records it",
+      "an order is not recorded by the agent of a Task, or from its isolated copy: the supervisor records it",
     );
+  await updatePlan(root, { platform: o.platform, home: o.home }, (current) => {
+    if (current === undefined) throw new Error("this project has no plan");
+    const item = findItem(current, task);
+    const line = `${branch} ${words.replace(/\s+/g, " ")}`;
+    const next = {
+      ...item,
+      detail: {
+        ...item.detail,
+        [ORDERS_KEY]: [...new Set([...ordersOf(item), line])],
+      },
+      detail_sources: { ...item.detail_sources, [ORDERS_KEY]: "recorded" },
+    };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i === item ? next : i)),
+      },
+      result: undefined,
+    };
+  });
   await appendEvent(
     root,
     { kind: ORDER_KIND, actor: berth, data: { task, branch, line: words } },
