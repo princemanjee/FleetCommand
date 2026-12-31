@@ -16,6 +16,7 @@ import { CLASS_MODELS } from "./agent-templates.ts";
 import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
 import { ClashError, passClash, taskFiles, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
+import { closeNotNeeded } from "./hold.ts";
 import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
 import {
   autoLandOn,
@@ -120,8 +121,8 @@ import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
-import { closeNotNeeded } from "./hold.ts";
 import { waitingWords } from "./stuck.ts";
+import { addRefusal } from "./try-it-steps.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
@@ -1769,6 +1770,14 @@ export async function runPlanCommand(
                 skills: skillsOf(p),
               })
             : undefined;
+        const desc =
+          str(p, "files") === undefined
+            ? str(p, "desc")
+            : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? "");
+        if (level === "task") {
+          const why = addRefusal(desc ?? "");
+          if (why !== undefined) throw new PlanError(why);
+        }
         const item = await addItem(
           root,
           {
@@ -1777,10 +1786,8 @@ export async function runPlanCommand(
             title,
             parent: str(p, "parent"),
             id: str(p, "id"),
-            desc:
-              str(p, "files") === undefined
-                ? str(p, "desc")
-                : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
+            desc,
+            tryChecked: level === "task",
             status: pick(p, "status", STATUSES),
             ref: int(p, "ref"),
             after: ids(p, "after"),

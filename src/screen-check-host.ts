@@ -285,6 +285,7 @@ export function isReadOnlyCall(args: string[]): boolean {
   let i = 0;
   while (a[i] === "--fleet") i += 2;
   if (a[i] === "status" && a.includes("--write")) return false;
+  if (a[i] === "waste" && a[i + 1] === "add") return false;
   return READ_CALLS.some((w) => w.every((x, k) => a[i + k] === x));
 }
 function recordedFleetctl(): { command: string; args: string[] } | null {
