@@ -15,6 +15,7 @@ import {
   listBerths,
   newestBase,
 } from "./berth.ts";
+import { forkPoint } from "./fork-point.ts";
 import {
   collectDiff,
   commitsBetween,
@@ -111,7 +112,9 @@ export function berthDiff(
 
   // What is compared: the whole branch with its uncommitted work, or the uncommitted work alone.
   // A berth that is gone has no working tree, so its branch tip stands in for it.
-  const from = scope === "uncommitted" ? "HEAD" : base;
+  // With two merge bases, `base` names one of them; the diff starts from both together.
+  const from =
+    scope === "uncommitted" ? "HEAD" : (forkPoint(dir, target, tip) ?? base);
   const range = live ? [from] : [from, tip];
   const files: DiffFile[] =
     live || scope === "all"

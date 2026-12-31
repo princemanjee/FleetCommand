@@ -26,6 +26,8 @@ import {
 } from "./paths.ts";
 import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
+import { forkPoint } from "./fork-point.ts";
+import { readMergeTree } from "./merge-tree.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 import {
   checkSettings,
@@ -604,18 +606,47 @@ export function configTampering(
   charterList: readonly string[] = [],
   charterCheck?: string,
 ): string[] {
-  const mb = git(root, ["merge-base", base, tip]);
-  const from = mb.status === 0 ? mb.out.trim() : base;
-  const d = git(root, [
-    "diff",
-    "--name-status",
-    "--no-renames",
-    "-z",
-    from,
+  const from = forkPoint(root, base, tip) ?? base;
+  /** Each changed path, with the two sides it is read on. */
+  const changes: {
+    status: string;
+    path: string;
+    before: string;
+    after: string;
+  }[] = [];
+  const list = (before: string, after: string): string | undefined => {
+    const d = git(root, [
+      "diff",
+      "--name-status",
+      "--no-renames",
+      "-z",
+      before,
+      after,
+    ]);
+    if (d.status !== 0) return d.err;
+    const known = new Set(changes.map((c) => c.path));
+    const parts = d.out.split("\0").filter((p) => p !== "");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const path = parts[i + 1] as string;
+      if (!known.has(path))
+        changes.push({ status: parts[i] as string, path, before, after });
+    }
+    return undefined;
+  };
+  let failed = list(from, tip);
+  // Never less than the merge brings into `base`: what its tree differs in counts too. git can settle the merge
+  // bases another way than the fork above (one side changed a file the other deleted). A conflict has no such tree.
+  const merged = git(root, [
+    "merge-tree",
+    "--write-tree",
+    "--no-messages",
+    base,
     tip,
   ]);
-  if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
-  const parts = d.out.split("\0").filter((p) => p !== "");
+  if (merged.status === 0)
+    failed ??= list(base, readMergeTree(merged.out).tree);
+  if (failed !== undefined)
+    return [`could not read the branch's changes: ${failed}`];
   const filesRes = filesAt(root, from);
   if (!filesRes.ok)
     return [`could not read the repository's files: ${filesRes.err}`];
@@ -640,9 +671,7 @@ export function configTampering(
       .map((f) => f.toLowerCase()),
   );
   const found: string[] = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const status = parts[i] as string;
-    const path = parts[i + 1] as string;
+  for (const { status, path, before, after } of changes) {
     const name = basename(path).toLowerCase();
     const verb =
       status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
@@ -653,11 +682,15 @@ export function configTampering(
     ) {
       if (!named(taskText, path)) found.push(`${verb} ${path}`);
     } else if (name === "package.json") {
-      if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))
+      if (
+        sameScripts(scriptsAt(root, before, path), scriptsAt(root, after, path))
+      )
         continue;
       if (!named(taskText, path)) found.push(`${verb} the scripts in ${path}`);
     } else if (SECTION_GUARDED.includes(name)) {
-      if (toolSectionsAt(root, from, path) === toolSectionsAt(root, tip, path))
+      if (
+        toolSectionsAt(root, before, path) === toolSectionsAt(root, after, path)
+      )
         continue;
       if (!named(taskText, path))
         found.push(`${verb} the tool sections in ${path}`);
