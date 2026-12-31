@@ -47,7 +47,7 @@ import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } fro
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
 const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD, "Rejected. Do not do it; tell me the alternative."], ["w", "Wait", null, "Wait. I will get back to you."]];
-// The path a picture is opened by: on Windows with backslashes (explorer.exe opens a folder when given "/").
+// The path a picture is opened by: on Windows with backslashes (the Windows file window opens a folder when given "/").
 export const picturePath = (path, os = hostOs()) => (os === "windows" ? String(path).replace(/\//g, "\\") : String(path));
 // Focus handle of the message list (kept outside the instance: Herdr's in-place reload keeps instance fields only).
 const KCM = new WeakMap();
