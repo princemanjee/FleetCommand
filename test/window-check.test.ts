@@ -1579,7 +1579,8 @@ describe("a terminal over the page", () => {
 describe("how many text readers run at once", () => {
   test("follow the free memory, shared by the halves of a split run, never under 1", () => {
     expect(readersFor(16, 30, 1)).toBe(4);
-    expect(readersFor(16, 30, 2)).toBe(3);
+    // The quarter of the cores is shared by the halves too (task P31.SS1.SH1.T11).
+    expect(readersFor(16, 30, 2)).toBe(2);
     expect(readersFor(16, 16, 2)).toBe(1);
     expect(readersFor(16, 8, 2)).toBe(1);
     expect(readersFor(16, 2, 1)).toBe(1);

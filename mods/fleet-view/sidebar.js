@@ -22,7 +22,7 @@ import {
   demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   statusRev, crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber, sharedRead } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, barPicture, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber, sharedRead } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { projectKey } from "./planmodel.js";
 import { limitWindows, limitFigure } from "./limitstext.js";
@@ -872,7 +872,7 @@ export class Sidebar {
         .child(h_flex().size(a.img || a.div ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
           // A colour picture keeps its own colours; a tinted icon its tint; the other division and plain icons the bar's colour.
-          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? railTint(a, t.chrome) ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
+          .child(a.img ? image(barPicture(a.img)).size(32) : iconEl(a.div ?? a.icon, alert ?? railTint(a, t.chrome) ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
         .when(Boolean(alert) && (dec.n > 0 || Boolean(dec.unsynced)), (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(decBadgeText(dec))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)

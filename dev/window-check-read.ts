@@ -80,6 +80,8 @@ export async function readParts(
   parts: { part: PagePart; doubtful: (read: Read) => boolean }[],
   /** A line for each part as its reading ends, so that a slow reading can be told from a hung one. */
   say?: (line: string) => void,
+  /** Ends the reading: what was read by then is kept, and the rest is named. */
+  stop?: AbortSignal,
 ): Promise<string[]> {
   let n = 0;
   const read = await reader.read(
@@ -89,16 +91,19 @@ export async function readParts(
       say?.(
         `part ${++n} of ${parts.length}: ${f.split(/[\\/]/).pop()} ${ok ? "read" : "NOT read"} in ${Math.round(ms / 1000)} s`,
       ),
+    stop,
   );
   for (const { part } of parts) {
     const r = read.get(file(part.picture));
     if (r) part.read = r;
   }
   const again = parts.filter((p) => p.part.read && p.doubtful(p.part.read));
-  for (const scale of again.length > 0 ? LOOK_AGAIN : []) {
+  for (const scale of again.length > 0 && !stop?.aborted ? LOOK_AGAIN : []) {
     const more = await reader.read(
       again.map((p) => file(p.part.picture)),
       scale,
+      undefined,
+      stop,
     );
     for (const { part } of again) {
       const r = more.get(file(part.picture));
@@ -121,7 +126,35 @@ export interface Reader {
     scale?: number,
     /** Called as each picture's reading ends: its file, the milliseconds it took, whether it was read. */
     each?: (file: string, ms: number, read: boolean) => void,
+    /** Ends the reading: the readers at work are ended, no picture is begun, and what was read is given. */
+    stop?: AbortSignal,
   ): Promise<Map<string, Read>>;
+  /** How many pictures it reads at once (for the time a reading has, readLimitMs). */
+  readers?: number;
+  /** The longest one picture may take before its reader is ended. */
+  pictureMs?: number;
+}
+
+/**
+ * The longest one picture may take before its reader is ended. The Mac's reader takes a few seconds. The Python reader
+ * took 56 to 71 s for one picture of the ROG alone (2850 by 1650, the screen at 150 %), 100 to 136 s with four at once,
+ * up to 231 s with eight, and 170 s and more while the computer was busy: at 180 s most were ended unread (30 Dec 2026).
+ */
+export const PICTURE_LIMIT_MS = { mac: 180_000, python: 600_000 };
+
+/** The least time a reading has. */
+const READ_FLOOR_MS = 900_000;
+/** What one picture is given in the time of a whole reading: about what the ROG took with the computer busy. */
+const PICTURE_SHARE_MS = 180_000;
+
+/**
+ * The time a reading of `pictures` pictures has, with `readers` at once: each reader's share at PICTURE_SHARE_MS a
+ * picture, and as much again for the second try of a picture with no answer, which is read alone. Never under 900 s.
+ * It is the limit for a reader that hangs, not the time a reading is expected to take.
+ */
+export function readLimitMs(pictures: number, readers: number): number {
+  const each = Math.ceil(pictures / Math.max(1, readers));
+  return Math.max(READ_FLOOR_MS, each * PICTURE_SHARE_MS + PICTURE_SHARE_MS);
 }
 
 /**
@@ -171,17 +204,21 @@ function pythonReader(): string[] | { none: string } {
 }
 
 /**
- * How many readers to run at once (Windows and Linux). A quarter of the cores, as before; and no more than
- * (free GB - 6) / 4, for one reader takes about 3.3 GB: that is shared by the `halves` of a split run, which each
- * read at the end. Never under 1.
+ * How many readers to run at once (Windows and Linux). A quarter of the cores, and no more than (free GB - 6) /
+ * `readerGb`, for one reader takes about 3.3 GB (4 is given it): both are shared by the `halves` of a split run, which
+ * each read at the end. On Windows one took 1.7 to 2 GB (the ROG, 30 Dec 2026), and 2 is given it. Eight at once there
+ * were hardly quicker than four (29 s a picture against 35) and, with other checks beside them, ran the computer out of
+ * memory. Never under 1.
  */
 export function readersFor(
   cores: number,
   freeGb: number,
   halves: number,
+  readerGb = 4,
 ): number {
-  const byCores = Math.floor(cores / 4);
-  const byMemory = Math.floor((freeGb - 6) / 4 / Math.max(1, halves));
+  const share = Math.max(1, halves);
+  const byCores = Math.floor(cores / 4 / share);
+  const byMemory = Math.floor((freeGb - 6) / readerGb / share);
   return Math.max(1, Math.min(byCores, byMemory));
 }
 
@@ -198,7 +235,9 @@ export function pictureReader(dir: string): Reader | { none: string } {
             availableParallelism(),
             freemem() / 1024 ** 3,
             thisShare()?.of ?? 1,
+            process.platform === "win32" ? 2 : 4,
           ),
+          { pictureMs: PICTURE_LIMIT_MS.python },
         );
   }
   const bin = join(dir, "read-picture");
@@ -213,7 +252,7 @@ export function pictureReader(dir: string): Reader | { none: string } {
         none: `the text reader could not be built: ${(made.stderr || made.error?.message || "swiftc failed").trim().split("\n")[0]}`,
       };
   }
-  return readerOf([bin], 6);
+  return readerOf([bin], 6, { pictureMs: PICTURE_LIMIT_MS.mac });
 }
 
 /**
@@ -225,11 +264,19 @@ const zeros = (text: string): string =>
 
 /**
  * Reads with the program `argv`, a picture to each run of it and `many` runs at a time. A picture with no answer is then
- * read once more, alone: with several readers at once a busy computer left some unanswered.
+ * read once more, alone: with several readers at once a busy computer left some unanswered. A run that has not answered
+ * in `pictureMs` (180 s if not given) is ended.
  */
-export function readerOf(argv: string[], many: number): Reader {
+export function readerOf(
+  argv: string[],
+  many: number,
+  o: { pictureMs?: number } = {},
+): Reader {
+  const pictureMs = o.pictureMs ?? PICTURE_LIMIT_MS.mac;
   return {
-    async read(files, scale = 1, each) {
+    readers: many,
+    pictureMs,
+    async read(files, scale = 1, each, stop) {
       const how = scale === 1 ? [] : ["--scale", String(scale)];
       const out = new Map<string, Read>();
       // One picture to a reader, some readers at a time: a picture is read more than once (whole and in pieces), which
@@ -240,11 +287,14 @@ export function readerOf(argv: string[], many: number): Reader {
           stderr: "ignore",
           windowsHide: true,
         });
-        const stop = setTimeout(() => p.kill(), 180_000);
+        const end = () => p.kill();
+        const late = setTimeout(end, pictureMs);
+        stop?.addEventListener("abort", end);
         try {
           return await new Response(p.stdout).text();
         } finally {
-          clearTimeout(stop);
+          clearTimeout(late);
+          stop?.removeEventListener("abort", end);
         }
       };
       const take = (said: string) => {
@@ -273,7 +323,11 @@ export function readerOf(argv: string[], many: number): Reader {
       const left = [...files];
       await Promise.all(
         Array.from({ length: many }, async () => {
-          for (let f = left.shift(); f !== undefined; f = left.shift()) {
+          for (
+            let f = stop?.aborted ? undefined : left.shift();
+            f !== undefined;
+            f = stop?.aborted ? undefined : left.shift()
+          ) {
             const began = Date.now();
             take(await one(f));
             each?.(f, Date.now() - began, out.has(f));
@@ -281,7 +335,7 @@ export function readerOf(argv: string[], many: number): Reader {
         }),
       );
       for (const f of files)
-        if (!out.has(f)) {
+        if (!out.has(f) && !stop?.aborted) {
           const began = Date.now();
           take(await one(f));
           each?.(f, Date.now() - began, out.has(f));
