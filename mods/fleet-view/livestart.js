@@ -22,6 +22,7 @@ import { artifactKey, artifactPlan, artifactTrees, letArtifactsGo, letListGo } f
 import { letPlansGo } from "./planview.js";
 import { letChatGo } from "./chat.js";
 import { forgetPlans, planCtx } from "./planedit.js";
+import { lendPlanReader } from "./plantree.js";
 
 export const SECRET_WINDOW = "livestore-window";
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
@@ -39,6 +40,8 @@ const CATCH_UP_FOR_MS = 180000;
 // short by a drop needs several polls, and at 10 s apart it took about 40 s after the store was back.
 const CATCH_UP_EVERY_MS = 2000;
 const OWN_SLOW_MS = 30000;
+/** How long the readers of a plan under Artifacts go on with the password one of them was given (ms). */
+const PLAN_PASSWORD_MS = 300000;
 
 /** This machine's plan home as a name in the store's keys: this machine's own when it is the home, else the home's fleet. */
 export function planHomeName(json, here) {
@@ -149,34 +152,85 @@ export const VIEW_EVERY_MS = 100;
 /** A page left for longer than this gives its plan back: not one passed by, or left for a look at a terminal (ms). */
 export const LET_GO_MS = 5000;
 const LET_GO_AGAIN_MS = 500;
+const OWED = { gone: false }; // values went, and what was made of them was not given back yet (letGo `soon`)
 /**
- * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page, and a project's plan under Artifacts is
- * a page of that project: it takes its plan from the same saved copy as the Plan page, and not from the file a second time.
+ * Task P31.SS1.SH1.T13: a read of a page that never came back, or anything else the app does not free, holds the project it was
+ * given for good, and a large plan's whole build with it: 11 to 16 MiB. Which one it is differs from window to window, so the
+ * projects of the builds before are given what the newest build says of them. Whoever holds one holds the plan as it is now.
+ */
+const BUILDS = []; // the projects as they were before values went, held weakly
+function noteBuilds() {
+  for (const x of liveProjectsNow()) {
+    const p = liveNewest(x);
+    if (!BUILDS.some((r) => r.deref() === p)) BUILDS.push(new WeakRef(p));
+  }
+}
+function renewBuilds() {
+  for (const r of BUILDS.splice(0)) {
+    const p = r.deref(), now = p && liveNewest(p);
+    if (now && now !== p) Object.assign(p, now);
+  }
+}
+/** The last plan that was left stays this long, so that coming back to it draws its rows at once (ms). */
+export const KEEP_PLAN_MS = 120000;
+/** A plan of more items than this is a large one: a kept plan goes before it is read. */
+export const LARGE_PLAN = 500;
+/**
+ * Task P31.SS1.SH1.T15: which plan is kept: { name, slug, until }, or null. `look(now)` is asked at every look at the screen, and says
+ * whether one was kept until now and another large plan is about to be read: then it goes first, so that two never stand side by side.
+ */
+export function createKeeper({ pages, slug = () => (centerShown() === "mp-view" && view()?.kind === "project" ? view().slug : null) }) {
+  let on = null, kept = null;
+  return {
+    kept: () => kept,
+    /** Whether the kept one's time ran out at this look: it goes now. */
+    over(now) { if (!kept || now < kept.until) return false; kept = null; return true; },
+    look(now) {
+      const name = pages.current(), plan = pages.planShown(), had = kept;
+      if (on?.plan && on.name !== name) kept = { name: on.name, slug: on.slug ?? (had?.name === on.name ? had.slug : null), until: now + KEEP_PLAN_MS };
+      const at = { name, plan: plan != null, slug: slug() ?? (on?.name === name ? on.slug : had?.name === name ? had.slug : null) };
+      const came = on?.name !== name;
+      on = at;
+      if (kept?.name === name) kept = null;
+      if (!kept || !came || plan == null || plan <= LARGE_PLAN) return false;
+      kept = null;
+      return true;
+    },
+  };
+}
+/**
+ * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page.
+ * Task P31.SS1.SH1.T37: a project's plan under Artifacts is no page of that project any more. As one it took the whole plan
+ * into the window's values, every item with its details; it reads its plan level by level beside them (plantree.js).
  */
 export function pageShown() {
-  if (centerShown() !== "mp-view") return { kind: "terminals" };
-  const v = view();
-  return v?.kind === "artifacts" && artifactPlan() ? { kind: "project" } : v;
+  return centerShown() !== "mp-view" ? { kind: "terminals" } : view();
 }
 /** The project that page shows, and whose copy of it. */
 export const copyShown = () => (centerShown() === "mp-view" && view()?.kind === "artifacts" && artifactPlan()) || projectCopy();
 /**
  * Gives back what no page or panel in view needs: the values (pagecache.js letGo), and once the projects are built without
- * them, what the pages that are left had made of them. Resolves as pages.letGo.
+ * them, what the pages that are left had made of them. Resolves as pages.letGo. `kept`: the plan left a moment ago (createKeeper), which
+ * stays. `soon`: another large plan waits to be read, so the build is not waited for; what else is held goes the next time.
  */
-export async function letGo(pages, sleep, redraw) {
-  const gone = await pages.letGo();
+export async function letGo(pages, sleep, redraw, { kept = null, soon = false } = {}) {
+  noteBuilds();
+  let gone = await pages.letGo(kept?.name ?? null);
   if (gone === null) return null;
-  if (gone) {
+  noteBuilds(); // one may have ended while the page was saved
+  gone ||= OWED.gone;
+  OWED.gone = soon && gone;
+  if (gone && soon) { copyChanged(); liveProjectsNow(); } else if (gone) {
     // The build that begins from here on: one on its way may have read some of what went.
     const from = Date.now(), fresh = () => { const b = liveProjectsBuilt(); return b != null && b.at - b.ms >= from; };
     copyChanged(); liveProjectsNow();
     for (let i = 0; i < 100 && !fresh(); i++) await sleep(50);
-  }
+    if (fresh()) renewBuilds();
+  } else if (!OWED.gone) BUILDS.length = 0;
   const shown = pageShown()?.kind, artifacts = view()?.kind === "artifacts" && centerShown() === "mp-view";
   const again = !(artifacts ? letListGo(gone) : letArtifactsGo());
   const open = !artifacts && shown === "project" ? view().slug : null;
-  letPlansGo(open, artifacts ? artifactTrees() : undefined);
+  letPlansGo(open, artifacts ? artifactTrees() : undefined, kept?.slug ?? null);
   forgetPlans(artifacts ? artifactKey() : open ? planCtx(liveNewest({ slug: open }))?.key : null);
   if (gone) { letChatGo(); drawAnew(); redraw(); }
   return again ? null : gone;
@@ -240,6 +294,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
   FILL.fill = FILL.client = null;
+  lendPlanReader(null); // the one before read on timers that end with its start
   FILL.startedAt = FILL.beat = Date.now();
   FILL.alive = alive;
   // What a view that is gone asked may never be answered. A new set of views has forgotten it already (lib.js viewBegins).
@@ -483,15 +538,28 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         }
       });
       const news = newsOnly(() => redraw.request());
+      const connect = (url) => held(() => WebSocket.connect(url));
+      // The store may have moved since this window started: its address is read again after a failed connection.
+      const rejoin = async () => {
+        const j = await joinOf(HOME ?? remembered ?? fleetHome());
+        return j && !proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), j) ? j : null;
+      };
+      // Task P31.SS1.SH1.T37: a plan under Artifacts is read by readers of its own, each with values of its own: one that goes on
+      // for the plan's summary, and one for each level opened or item clicked. They keep no link, and ask the password (a
+      // program run) once in five minutes between them.
+      let pass = null;
+      const planPassword = async () => {
+        if (pass && Date.now() - pass.at < PLAN_PASSWORD_MS) return pass.r;
+        const r = await readSecretValue(SECRET_WINDOW, undefined, { urgent: true });
+        pass = r?.ok ? { r, at: Date.now() } : null;
+        return r;
+      };
+      lendPlanReader((values, cursors) => createLiveClient({ join, connect, rejoin, password: planPassword, values, cursors, sleep, now: Date.now, follow: false }));
       const client = createLiveClient({
         join,
         own,
-        connect: (url) => held(() => WebSocket.connect(url)),
-        // The store may have moved since this window started: its address is read again after a failed connection.
-        rejoin: async () => {
-          const j = await joinOf(HOME ?? remembered ?? fleetHome());
-          return j && !proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), j) ? j : null;
-        },
+        connect,
+        rejoin,
         password: () => readSecretValue(SECRET_WINDOW, undefined, { urgent: true }),
         values: liveValues(),
         sleep,
@@ -559,19 +627,23 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   spawn(async () => {
     // Another page or project opened: its cache first, drawn at once, then the store is asked for its changes.
     let seen = null, leftAt = Date.now();
+    const keeper = createKeeper({ pages });
     for (;;) {
       await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
       FILL.beat = Date.now();
       let v = null;
       try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(copyShown())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}|${centerShown()}`; } catch {}
+      const first = keeper.look(Date.now()), away = liveState()?.phase !== "live" || FILL.own?.on();
+      if (keeper.over(Date.now())) leftAt = Date.now() - LET_GO_MS; // at the next look that may
+      if (first && !away) await letGo(pages, sleep, () => redraw.request(), { soon: true }).catch(() => null);
       if (v !== seen) leftAt = Date.now();
       // What the page before needed is let go once this one has stood a while. Not while the store is away or this machine's own
       // records are drawn (ownread.js gives a project whole once): what went then would not all come again.
-      else if (leftAt != null && Date.now() - leftAt >= LET_GO_MS && liveState()?.phase === "live" && !FILL.own?.on()) {
+      else if (leftAt != null && Date.now() - leftAt >= LET_GO_MS && !away) {
         leftAt = null;
         spawn(async () => {
-          const from = liveValues().size(), gone = await letGo(pages, sleep, () => redraw.request());
+          const from = liveValues().size(), gone = await letGo(pages, sleep, () => redraw.request(), { kept: keeper.kept() });
           if (gone === null) leftAt ??= Date.now() - LET_GO_MS + LET_GO_AGAIN_MS;
           else if (gone) trace(`let go of ${from - liveValues().size()} values no page needs`);
         });
