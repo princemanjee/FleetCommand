@@ -143,10 +143,10 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/icons/pause.svg
   - mods/fleet-view/icons/pencil.svg
   - mods/fleet-view/icons/pin.svg
-  - mods/fleet-view/icons/plan/debris.png
-  - mods/fleet-view/icons/plan/dogfight.png
-  - mods/fleet-view/icons/plan/planet.png
-  - mods/fleet-view/icons/plan/station.png
+  - mods/fleet-view/icons/.bar/plan/debris.png
+  - mods/fleet-view/icons/.bar/plan/dogfight.png
+  - mods/fleet-view/icons/.bar/plan/planet.png
+  - mods/fleet-view/icons/.bar/plan/station.png
   - mods/fleet-view/icons/play.svg
   - mods/fleet-view/icons/plus.svg
   - mods/fleet-view/icons/rocket.svg

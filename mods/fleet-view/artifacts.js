@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared, shared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, barPicture, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem, isCounted, tallied, treeOf } from "./planmodel.js";
 import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -565,7 +565,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
 }
 
 // ------------------------------------------------------------ the plan as a map
-// A tactical map of a plan, drawn with the pictures from icons/plan/. Each top-level item is a ringed
+// A tactical map of a plan, drawn with the pictures from icons/.bar/plan/. Each top-level item is a ringed
 // Planet. Its features orbit it as Romulan D'deridex or Jem'Hadar battleships until they are finished, then as
 // Space Stations. Every task is a target ship (a Jem'Hadar battlecruiser, a Valdore or a Shalimar) beside its feature:
 // untouched while not started, in a dogfight while it is being worked on, on a pulsing magenta ring with "!"
@@ -573,7 +573,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
 // prey, a D-7, a bird of war, a Galor or a Breen cruiser). Pressing a target lists its Ship's tasks.
 const ATTACK = BAD;
 const BLK = "#f062b0"; // blocked, waiting on the owner (its own colour; red is "under attack" here)
-const PIC = (n) => `mods/${MOD}/icons/plan/${n}.png`;
+const PIC = (n) => barPicture(`plan/${n}.png`);
 const DEBRIS = PIC("debris");
 // Where the done Tasks of a plan stand on its map and what they say, for one width and set of names: kept as long as the plan's view.
 const SPOTS = new WeakMap();
