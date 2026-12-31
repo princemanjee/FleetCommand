@@ -42,12 +42,12 @@ const wholeOf = (v) => ({ ...v, ...summaryOf(v), title: String(v.title ?? ""), d
 export function createPlanTree(source, { changed = () => {} } = {}) {
   const summary = new Map(), rows = new Map(), refs = new Map(), ids = new Map(); // refs: id -> ref, ids: ref -> id, where they differ
   let detail = null; // { id, item }: the item that is clicked
-  let want = { open: new Set(), all: false, pick: null };
+  let want = { open: new Set(), all: false, pick: null, also: new Set() };
   let list = null, order = null, rev = 0, whole = false, err = null, labels = null, at = 0, over = false;
   let reading = null, settling = null, again = false;
   const moved = (members = false) => { list = null; if (members) order = null; rev++; };
   const isTop = (s) => s.parent == null || !summary.has(s.parent);
-  const shown = (s) => want.all || isTop(s) || want.open.has(s.parent);
+  const shown = (s) => want.all || isTop(s) || want.open.has(s.parent) || want.also.has(s.id);
   const refOf = (id) => refs.get(id) ?? id;
 
   // One item as a read gave it. `first`: of the summary's own read, which may not know yet what stands at the top.
@@ -65,7 +65,7 @@ export function createPlanTree(source, { changed = () => {} } = {}) {
     const id = String(v.id), had = summary.get(id), s = summaryOf(v);
     if (ref !== id) { refs.set(id, ref); ids.set(ref, id); }
     summary.set(id, s);
-    if (rows.has(id) || (first ? want.all || s.parent == null || want.open.has(s.parent) : shown(s))) rows.set(id, rowOf(v));
+    if (rows.has(id) || (first ? want.all || s.parent == null || want.open.has(s.parent) || want.also.has(id) : shown(s))) rows.set(id, rowOf(v));
     if (want.pick === id) detail = { id, item: wholeOf(v) };
     moved(!had || had.parent !== s.parent);
   }
@@ -110,11 +110,12 @@ export function createPlanTree(source, { changed = () => {} } = {}) {
     },
     /**
      * What the page shows now: the levels that are `open` (ids), `all` rows (Expand all, the Map), the item that is clicked
-     * (`pick`). Rows and details no longer shown are given back at once; the new ones are read. Resolves when they are in.
+     * (`pick`), and the rows of `also` (ids) wherever they stand: the Tasks the clicked one waits for, named in its panel.
+     * Rows and details no longer shown are given back at once; the new ones are read. Resolves when they are in.
      */
-    show({ open = [], all = false, pick = null } = {}) {
+    show({ open = [], all = false, pick = null, also = [] } = {}) {
       if (over) return Promise.resolve();
-      want = { open: new Set([...open].map(String)), all: Boolean(all), pick: pick == null ? null : String(pick) };
+      want = { open: new Set([...open].map(String)), all: Boolean(all), pick: pick == null ? null : String(pick), also: new Set([...also].map(String)) };
       let gave = false;
       for (const id of [...rows.keys()]) { const s = summary.get(id); if (!s || !shown(s)) { rows.delete(id); gave = true; } }
       if (detail && detail.id !== want.pick) { detail = null; gave = true; }
@@ -204,6 +205,16 @@ export function storePlanSource({ client, machine, project }) {
     close() { try { whole?.c.stop(); } catch {} whole = null; },
   };
 }
+
+// The window's own way to read the store, lent by livestart.js when it knows which store this machine joined. Kept beside the
+// modules: a build loaded into an open window finds the one that is lent already.
+const LENT = (globalThis.__fvPlanTree ??= { client: null });
+/** `client(values, cursors)`, or null where the window reads no live store. */
+export function lendPlanReader(client) { LENT.client = client ?? null; }
+/** The one that is lent now: a breakdown made with another one reads on timers that are gone, and is made again. */
+export const planReaderNow = () => LENT.client;
+/** A source for one copy of a plan ({ name, machine }), or null where the window reads no live store: the plan is then read whole. */
+export const planSourceOf = (copy) => (LENT.client && copy?.name && copy.machine ? storePlanSource({ client: LENT.client, machine: copy.machine, project: copy.name }) : null);
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./plantree.js";

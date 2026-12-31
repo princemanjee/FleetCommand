@@ -951,17 +951,18 @@ describe("the window's pages", () => {
     expect(art().sel).toBe(small.key);
   });
 
-  test("a plan open under Artifacts stays whole, and only that one is laid out", async () => {
+  // Task P31.SS1.SH1.T37: it stayed whole here (T9), every item with its details, and FleetCommand's filled the window.
+  test("a plan open under Artifacts is no page of its project: the window gives the project's values back, and only that one is laid out", async () => {
     const w = open();
     await w.go({ kind: "project", slug: SLUG, tab: "plan" });
     await w.go({ kind: "artifacts" });
     await artifacts.loadArtifacts(true);
     const at = (id: string) => art().list.find((x: Any) => x.id === id);
     expect(art().sel).toBe(at("Alpha").key);
-    expect(start.copyShown()).toEqual({ name: "Alpha", machine: "pc" });
+    expect(start.pageShown().kind).toBe("artifacts");
+    expect(start.copyShown()).toEqual({ name: "Alpha", machine: "pc" }); // whose chat it is
     expect([at("Alpha").built, at("Beta").built]).toEqual([true, false]);
     await w.leave();
-    expect(w.values.keys("tasks").length).toBe(TASKS + 1);
-    expect(at("Alpha").body.tree.length).toBe(TASKS + 1);
+    expect(w.values.keys("tasks").length).toBe(0);
   });
 });

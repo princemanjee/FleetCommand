@@ -1,19 +1,38 @@
 // Task P31.SS1.SH1.T37: FleetCommand's plan under Artifacts filled the window's script memory. The owner's design of 30 Dec
 // 2026: the breakdown holds its top level, the children of the levels that are open and the details of the one item that is
 // clicked; the counts of a closed level come from a summary. What is read, not only what is drawn.
-import { afterEach, describe, expect, test } from "bun:test";
-import { FakeStore } from "./fake-live-store.ts";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { clientOf, FakeStore, forgetLive } from "./fake-live-store.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
 const mod = (f: string) =>
   new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
-await import("./herdr-mod-mock.ts");
+const mock: Any = await import("./herdr-mod-mock.ts");
 const tree: Any = await import(mod("plantree.js"));
 const model: Any = await import(mod("planmodel.js"));
 const store: Any = await import(mod("livestore.js"));
+const cache: Any = await import(mod("pagecache.js"));
+const lib: Any = await import(mod("lib.js"));
+const start: Any = await import(mod("livestart.js"));
+const artifacts: Any = await import(mod("artifacts.js"));
 
 const LONG = "what this one asks for, at length. ".repeat(60); // 2,100 characters
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+// A reader as livestart.js makes one for a plan: it asks when it is told to, and keeps no link of its own.
+const reader = (s: FakeStore) => (values: Any, cursors: Any) =>
+  store.createLiveClient({
+    join: { machine: "pc", host: "store", wsPort: 1 },
+    connect: async () => s.connect(),
+    password: async () => ({ ok: true, value: "x" }),
+    values,
+    cursors,
+    follow: false,
+    pageBatch: 50,
+    sleep,
+    answerMs: 1000,
+    pollLimitMs: 5000,
+  });
 
 /** A plan of 2 Planets, each with 2 Ships of `tasks` Tasks; every item has long details. */
 function planOf(tasks = 5) {
@@ -260,20 +279,6 @@ describe("a breakdown read from the live store", () => {
     s.put("tasks", "pc.Beta.P1", { id: "P1", level: "epic", title: "other" });
     return s;
   }
-  // A reader as livestart.js makes one for a plan: it asks when it is told to, and keeps no link of its own.
-  const reader = (s: FakeStore) => (values: Any, cursors: Any) =>
-    store.createLiveClient({
-      join: { machine: "pc", host: "store", wsPort: 1 },
-      connect: async () => s.connect(),
-      password: async () => ({ ok: true, value: "x" }),
-      values,
-      cursors,
-      follow: false,
-      pageBatch: 50,
-      sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)),
-      answerMs: 1000,
-      pollLimitMs: 5000,
-    });
   const sourceOn = (s: FakeStore) =>
     tree.storePlanSource({
       client: reader(s),
@@ -351,5 +356,265 @@ describe("a breakdown read from the live store", () => {
     await away.read();
     expect(away.err()).toBe("it does not answer");
     expect(away.whole()).toBe(false);
+  });
+});
+
+describe("a project's plan under Artifacts, in a window that reads the live store", () => {
+  let restore = () => {};
+  let builder: ReturnType<typeof setInterval> | undefined;
+  let asOf: number | null = null;
+  const clients: { stop(): unknown }[] = [];
+  const art = () => (globalThis as Any).__fvArt;
+  beforeEach(() => {
+    asOf = lib.liveValues().asOf;
+    restore = mock.keepModState();
+    Object.assign(art(), { at: 0, busy: 0, list: [], sel: null, tab: "tree" });
+    Object.assign(art(), { body: {}, shown: null, demo: false, lazy: null });
+    Object.assign(art(), { open: {}, pick: {}, openVer: 0 });
+  });
+  afterEach(() => {
+    clearInterval(builder);
+    for (const c of clients.splice(0)) c.stop();
+    art().lazy?.t.close();
+    art().lazy = null;
+    tree.lendPlanReader(null);
+    lib.setLiveStepper(null);
+    forgetLive(lib, mock.sharedStore);
+    mock.sharedStore.delete("mp.center");
+    restore();
+    lib.liveValues().asOf = asOf;
+  });
+  const KEY = "sd|local:Alpha";
+  const NS = `a:${KEY}`;
+
+  /** The window's own wiring over a store that holds Alpha's plan (26 items with long details) and a small Beta. */
+  async function open(plan = planOf()) {
+    const s = new FakeStore();
+    s.put("fleet", "pc._.machine", { version: "1" });
+    for (const sd of ["Alpha", "Beta"]) {
+      s.put("spacedocks", `pc.${sd}.listing`, { name: sd, path: `/x/${sd}` });
+      s.put("spacedocks", `pc.${sd}.summary`, { open: [], recent: [] });
+    }
+    for (const x of plan) s.put("tasks", `pc.Alpha.${x.id}`, x as never);
+    s.put("tasks", "pc.Beta.P1", { id: "P1", level: "epic", title: "other" });
+    const values = lib.liveValues();
+    const cursors = new Map();
+    const pages = cache.createPages({
+      values,
+      cursors,
+      sleep,
+      view: start.pageShown,
+      project: start.copyShown,
+      chat: lib.projectCopy,
+      panel: lib.panelProject,
+      meta: () => ({ here: "pc", home: "pc" }),
+      readFile: async () => null,
+      writeFile: async () => {},
+      commit: async () => {},
+    });
+    lib.setLiveWho({ here: "pc", home: "pc" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages(pages);
+    lib.setLiveStepper({ sleep });
+    const building = { on: false };
+    builder = setInterval(async () => {
+      if (building.on || !lib.projectsBuildWanted()) return;
+      building.on = true;
+      await lib.runProjectsBuild(() => sleep(1));
+      building.on = false;
+    }, 1);
+    const client = clientOf(s, values, cursors);
+    clients.push(client);
+    tree.lendPlanReader(reader(s));
+    // The programs the page runs: none may read a plan.
+    const ran: string[] = [];
+    mock.setExecHandler(
+      async (command: string, args: string[] = []) => {
+        ran.push([command, ...args].join(" "));
+        return { code: 0, stdout: "{}", stderr: "" };
+      },
+      { raw: true },
+    );
+    const jobs: Promise<unknown>[] = [];
+    const cx: Any = {
+      notify() {},
+      timer: { after() {} },
+      spawn: (f: Any) => void jobs.push(Promise.resolve(f(cx))),
+    };
+    const words = (e: Any): string[] =>
+      typeof e === "string"
+        ? [e]
+        : Array.isArray(e)
+          ? e.flatMap(words)
+          : (e?.__ops ?? []).flatMap(([op, v]: [string, Any[]]) =>
+              op === "child" || op === "children" ? words(v[0]) : [],
+            );
+    const theme = new Proxy({}, { get: () => "#123456" });
+    const draw = () => {
+      mock.setRecordElements(true);
+      try {
+        const ws = { contentW: () => 1200 };
+        return words(artifacts.artifactsView(ws, theme, cx)).join("\n");
+      } finally {
+        mock.setRecordElements(false);
+      }
+    };
+    const w = {
+      store: s,
+      values,
+      pages,
+      ran,
+      async go(view: Any) {
+        mock.sharedStore.set("mp.view", view);
+        mock.sharedStore.set("mp.center", "mp-view");
+        await pages.open();
+        const plan = pages.plan();
+        expect((await client.pollOne(plan.reads)).ok).toBe(true);
+        await plan.done();
+        lib.copyChanged();
+        lib.liveProjectsNow();
+        await sleep(60);
+      },
+      /** The page as it reads once all it asked for is in. */
+      async page() {
+        for (let i = 0; i < 6; i++) {
+          draw();
+          if (!jobs.length) break;
+          await Promise.all(jobs.splice(0));
+        }
+        return draw();
+      },
+      /** A press on a row's arrow, on Expand all or Collapse all. */
+      opened(open: Record<string, boolean>) {
+        art().open[NS] = open;
+        art().openVer++;
+      },
+      leave: () => start.letGo(pages, sleep, () => {}),
+    };
+    mock.sharedStore.set("mp.project", "local:Alpha");
+    await w.go({ kind: "artifacts", tab: "tree" });
+    await artifacts.loadArtifacts(true);
+    art().sel = KEY;
+    art().tab = "tree";
+    return w;
+  }
+  const tasksHeld = () =>
+    lib
+      .liveValues()
+      .keys("tasks")
+      .filter((k: string) => k.startsWith("pc.Alpha."));
+
+  test("it opens with its top level only, counted, and the window takes no item of the plan into its values", async () => {
+    const w = await open();
+    const text = await w.page();
+    expect(text).toContain("planet P1");
+    expect(text).toContain("planet P2");
+    expect(text).not.toContain("ship P1.SH1");
+    expect(text).not.toContain("task P1.SH1.T1");
+    expect(text).toContain("2/10"); // a closed Planet's Tasks done, from the summary
+    expect(text).toContain("4 of 20 tasks done");
+    expect(text).toContain("Breakdown · 26");
+    expect(tasksHeld()).toEqual([]);
+    expect(start.pageShown().kind).toBe("artifacts");
+  });
+
+  test("a level's rows come when it is opened and go when it is closed; an item's details when it is clicked", async () => {
+    const w = await open();
+    await w.page();
+    w.store.sent = [];
+    w.opened({ P1: true });
+    let text = await w.page();
+    expect(text).toContain("ship P1.SH1");
+    expect(text).toContain("ship P1.SH2");
+    expect(text).not.toContain("ship P2.SH1");
+    expect(text).not.toContain("task P1.SH1.T1");
+    expect(w.store.sent.sort()).toEqual([
+      "$KV.tasks.pc.Alpha.P1.SH1",
+      "$KV.tasks.pc.Alpha.P1.SH2",
+    ]);
+    w.opened({ P1: true, "P1.SH1": true });
+    art().pick[NS] = "P1.SH1.T2";
+    text = await w.page();
+    expect(text).toContain("task P1.SH1.T2");
+    expect(text).toContain("what this one asks for, at length."); // its details, in its panel
+    const held = () => JSON.stringify(art().lazy.t.items()).length;
+    expect(held()).toBeGreaterThan(2000);
+    delete art().pick[NS];
+    w.opened({});
+    text = await w.page();
+    expect(text).not.toContain("ship P1.SH1");
+    expect(held()).toBeLessThan(4000);
+    expect(tasksHeld()).toEqual([]);
+  });
+
+  test("Expand all shows every row, and Collapse all gives them back", async () => {
+    const w = await open();
+    await w.page();
+    w.opened(Object.fromEntries(planOf().map((x) => [x.id, true])));
+    let text = await w.page();
+    expect(text).toContain("task P2.SH2.T5");
+    expect(art().lazy.t.ready()).toBe(true);
+    w.opened({});
+    text = await w.page();
+    expect(text).not.toContain("task P2.SH2.T5");
+    expect(JSON.stringify(art().lazy.t.items()).length).toBeLessThan(4000);
+  });
+
+  test("the plan's file is never read, also while an authorized Task has not started", async () => {
+    const plan = planOf();
+    Object.assign(plan.find((x) => x.id === "P1.SH1.T3") as object, {
+      authorized: { at: new Date().toISOString() },
+    });
+    const w = await open(plan);
+    w.opened({ P1: true, "P1.SH1": true });
+    art().pick[NS] = "P1.SH1.T3";
+    for (const tab of ["tree", "plan", "map", "tree"]) {
+      art().tab = tab;
+      await w.page();
+    }
+    expect(w.ran.filter((c) => /plan\.json|plan ls|file read/.test(c))).toEqual(
+      [],
+    );
+  });
+
+  test("a link to one item opens the levels above it, also to an item that is done", async () => {
+    const w = await open();
+    await w.page();
+    expect(await artifacts.planGo("P2.SH1.T1", true)).toBe(true); // a done one: only the summary knows it
+    const text = await w.page();
+    expect(text).toContain("ship P2.SH1");
+    expect(text).toContain("task P2.SH1.T1");
+    expect(text).not.toContain("ship P1.SH1");
+    expect(art().pick[NS]).toBe("P2.SH1.T1");
+    expect(await artifacts.planGo("P9.nowhere", false)).toBe(false);
+  });
+
+  test("the Map shows every Task once its rows are in; the Plan tab counts from the summary", async () => {
+    const w = await open();
+    art().tab = "map";
+    let text = await w.page();
+    expect(text).toContain("4 of 20 tasks done");
+    expect(text).toContain("planet P1");
+    art().tab = "plan";
+    text = await w.page();
+    expect(text).toContain("4 of 20 Tasks done.");
+    expect(JSON.stringify(art().lazy.t.items()).length).toBeLessThan(4000);
+  });
+
+  test("a change in the store is drawn at the next read, and the page that is left gives its plan back", async () => {
+    const w = await open();
+    await w.page();
+    w.store.put("tasks", "pc.Alpha.P1.SH1.T2", {
+      ...{ id: "P1.SH1.T2", level: "task", parent: "P1.SH1" },
+      ...{ title: "task P1.SH1.T2", status: "done", desc: LONG },
+    });
+    art().lazy.due = true;
+    const text = await w.page();
+    expect(text).toContain("3/10");
+    const t = art().lazy.t;
+    await w.go({ kind: "dashboard" });
+    await w.leave();
+    expect(art().lazy).toBeNull();
+    expect(t.size()).toBe(0);
   });
 });

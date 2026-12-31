@@ -8,7 +8,7 @@ import * as fs from "./safefs.js";
 import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { settings, setShared } from "herdr";
+import { settings, setShared, shared } from "herdr";
 import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem, isCounted, tallied, treeOf } from "./planmodel.js";
 import { isClosedDuplicate, taskTally } from "./counts.js";
@@ -17,8 +17,10 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
 
-import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere, liveListed, liveRevNow } from "./lib.js";
+import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere, liveListed, liveRevNow, liveValues } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
+import { createPlanTree, planReaderNow, planSourceOf } from "./plantree.js";
+import { FOLLOW_MS } from "./planeditview.js";
 import { readState, stateLine } from "./readstate.js";
 
 const PART = "Reading the whole plan…";
@@ -87,6 +89,8 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: from.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
     size: from.length, has: (id) => Boolean(from?.some((x) => String(x.id) === id)),
+    // Its Plan tab's text over other rows than its own: those of a plan read level by level (lazyPlan). Counted when it is asked for.
+    textOver(rows, partWords) { let f = null; return (names) => (sd ? (f ??= planText(sd, rows, one, partWords, name))(names) : ""); },
     get built() { return body != null; },
     get left() { return from == null; }, // its rows were given back
     get body() { return from ? (body ??= planBody(sd, from, one, part, name, at)) : { text: "", tree: [], labels: null, project: name, loading: true, at: 0 }; },
@@ -94,6 +98,11 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
 }
 function planBody(sd, items, one, part, name, at) {
   const tree = rollUpStatuses(items.map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
+  const textOf = planText(sd, tree, one, part, name);
+  return { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at };
+}
+/** The Plan tab's text of `tree`, as a function of the plan's names for its levels. `part`: its rows are not the whole plan. */
+function planText(sd, tree, one, part, name) {
   // Counted once: the text is kept beside other rows (`whole`), and must not hold these.
   const levels = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0);
   const counts = (names) => levels.map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
@@ -103,8 +112,7 @@ function planBody(sd, items, one, part, name, at) {
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
   // In the plan's own names for its levels once they are read (labelsFor).
-  const textOf = (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts(names) || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
-  return { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at };
+  return (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts(names) || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
 }
 async function spacedockPlans() {
   const out = [];
@@ -150,8 +158,9 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
   }
   if (A.demo) { A.demo = false; A.list = []; A.at = 0; force = true; } // leaving demo mode drops the demo plans
   // The rest of the plan on screen came into the window's copy: it is listed again soon, not after the minute.
+  // (A plan read level by level is always a part in the list, and follows its own changes: lazyPlan.)
   const cur = A.list.find((x) => x.key === A.sel), rev = liveRevNow();
-  if (!force && Date.now() - A.at < (cur?.part && rev !== A.rev ? PART_EVERY : EVERY)) return;
+  if (!force && Date.now() - A.at < (cur?.part && rev !== A.rev && A.lazy?.key !== cur.key ? PART_EVERY : EVERY)) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
   A.rev = rev;
@@ -171,7 +180,7 @@ export async function loadArtifacts(force = false, waitMs = 5000) {
   A.at = A.list.length ? Date.now() : Date.now() - EVERY + 5000; A.busy = 0;
 }
 async function laidOut(a) {
-  if (!a?.spacedock || !a.size) return;
+  if (!a?.spacedock || !a.size || lazyCopy(a)) return; // one read level by level is laid out from its summary, when that is in
   await pause(1);
   const { tree } = a.body;
   await pause(1);
@@ -199,10 +208,92 @@ export function letArtifactsGo() {
   if (A.demo) return true;
   if (A.busy && Date.now() - A.busy < 30000) return false;
   for (const x of A.list) { x.letBody?.(true); delete x.wholeOf; delete x.wholeText; }
+  dropLazy();
   A.body = {};
   A.shown = null;
   A.at = 0;
   return true;
+}
+
+// ------------------------------------------------------------ a project's plan, level by level (task P31.SS1.SH1.T37)
+// The owner's design of 30 Dec 2026: the breakdown opens with its top level; a level's rows are read when it is opened and an
+// item's details when it is clicked, and both are given back when it is closed. The page holds no whole plan and reads none: a
+// project's plan was once a page of that project (5,117 values for FleetCommand's, each Task with its details), was laid out
+// again here, and its file was read again every 10 s while an authorized Task had not started.
+/** The summary is asked for what changed this often; sooner once the project's own numbers moved, and after a read that failed. */
+const TREE_EVERY = 60000, TREE_SOON = 2000, TREE_AGAIN = 5000;
+/** A read or a look that has not come back after this long was lost with the view that began it (ms). */
+const TREE_LOST = 60000;
+/** Whose copy of which plan entry `a` is in the live store, { name, machine }; null for one that is read whole. */
+function lazyCopy(a) {
+  if (!a?.spacedock || !a.ctx || demo() || !liveListed() || !planReaderNow()) return null;
+  const machine = isLocalFleet(a.ctx.fleet) ? liveHere() : liveToken(a.ctx.fleet);
+  return machine ? { name: a.ctx.name, machine } : null;
+}
+function dropLazy() {
+  const z = A.lazy;
+  A.lazy = null;
+  try { z?.t.close(); } catch {}
+}
+/** The breakdown of entry `a`, begun when there is none: { key, t, ... }, or null for a plan that is read whole. One at a time. */
+function lazyOf(a) {
+  const copy = lazyCopy(a), reader = copy ? planReaderNow() : null;
+  if (!copy) { dropLazy(); return null; }
+  if (A.lazy?.key === a.key && A.lazy.reader === reader) return A.lazy;
+  dropLazy();
+  const source = planSourceOf(copy);
+  if (!source) return null;
+  return (A.lazy = { key: a.key, reader, copy, t: createPlanTree(source), sig: null, asked: 0, reading: 0, tick: 0, sum: undefined, text: null, go: null });
+}
+/** The levels that stand open in the tree `ns` changed: what the page shows is worked out again. */
+const openMoved = () => { A.openVer = (A.openVer ?? 0) + 1; };
+/**
+ * The plan on screen, read level by level: what the draw needs of it, { t, tree, part, note, textOf, labels, at }, or null for a
+ * plan that is read whole. Asks for the summary when it is due, and for the rows and details the page shows now.
+ */
+function lazyPlan(a, cx) {
+  const z = lazyOf(a);
+  if (!z) return null;
+  const t = z.t, now = Date.now(), ns = `a:${a.key}`;
+  // A link to one item (planGo) that came before the summary: the levels above it open once it is known.
+  if (z.go && t.whole()) {
+    const path = t.path(z.go.id);
+    if (path) { const open = (A.open[ns] = {}); for (const id of path) open[id] = true; openMoved(); }
+    z.go = null;
+  }
+  // The project's own numbers come with what every page shares: they move when its plan does.
+  const sum = liveValues().get("spacedocks", `${liveToken(z.copy.machine)}.${liveToken(z.copy.name)}.summary`);
+  if (z.waits?.rev !== t.rev()) z.waits = { rev: t.rev(), on: t.items().some((x) => x.authorized?.at && !x.authorized.off && ["backlog", "todo", "blocked"].includes(x.status)) };
+  const every = !z.asked ? 0 : t.err() ? TREE_AGAIN : sum !== z.sum ? TREE_SOON : z.waits.on ? FOLLOW_MS : TREE_EVERY;
+  const reads = z.reading && now - z.reading < TREE_LOST;
+  if (!reads && (z.due || now - z.asked >= every)) {
+    z.reading = z.asked = now; z.sum = sum; z.due = false;
+    cx.spawn(async (cx) => { await t.read().catch(() => {}); z.reading = 0; cx.notify(); });
+  }
+  const pick = (A.tab === "tree" ? A.pick[ns] : A.tab === "map" ? A.pick[`m:${a.key}`] : null) ?? null;
+  const sig = `${A.tab}|${A.openVer ?? 0}|${pick ?? ""}`;
+  if (sig !== z.sig) {
+    z.sig = sig;
+    const open = A.tab === "tree" ? Object.keys(A.open[ns] ?? {}).filter((id) => A.open[ns][id]) : [];
+    const want = { open, all: A.tab === "map", pick };
+    cx.spawn(async (cx) => {
+      await t.show(want);
+      cx.notify();
+      // The Tasks the clicked one comes after are named in its panel: their rows too, wherever they stand.
+      const x = pick ? t.items().find((y) => y.id === pick) : null, also = arr(x?.after).map(String);
+      if (also.length && z.sig === sig) { await t.show({ ...want, also }); cx.notify(); }
+    });
+  }
+  // The next look: soon while something is read (the view that asked may be gone by then), else when the summary is due again.
+  if (!(z.tick && now - z.tick < TREE_LOST)) {
+    z.tick = now;
+    cx.timer?.after?.(z.reading || t.busy() ? 300 : Math.max(1000, every - (now - z.asked)), (cx) => { z.tick = 0; if (A.lazy === z) cx.notify(); });
+  }
+  const part = t.whole() ? null : t.err() ? `The plan could not be read from the live store: ${t.err()}. It is asked again.` : planPartText(t.size());
+  const note = t.whole() && t.err() ? `The plan could not be read again from the live store (${t.err()}). This is how it last was.` : null;
+  const tree = t.items();
+  if (z.text?.tree !== tree || z.text.part !== part) z.text = { tree, part, of: a.textOver(tree, part) };
+  return { t, tree, part, note, textOf: z.text.of, labels: t.labels(), at: t.at() };
 }
 /** The names of the row blocks this page may show now. */
 export const artifactTrees = () => (A.tab === "tree" ? [`tree a:${A.sel ?? A.list[0]?.key}`] : []);
@@ -246,14 +337,17 @@ async function loadBody(a) {
   const p = fmPlan(plan);
   return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };
 }
+// One is on screen; the others are read or laid out again when they are opened (task P30.SS2.SH2.T9). `lazy`: it is read level by
+// level, and its own rows in the list are not laid out either.
+function onScreenIs(a, lazy = false) {
+  if (A.shown === a.key) return;
+  A.shown = a.key;
+  A.shownAt = Date.now();
+  for (const k of Object.keys(A.body)) if (k !== a.key || lazy) delete A.body[k];
+  for (const x of A.list) if (x.key !== a.key || lazy) { x.letBody?.(); delete x.wholeOf; delete x.wholeText; }
+}
 function ensureBody(a, cx) {
-  // One is on screen; the others are read or laid out again when they are opened (task P30.SS2.SH2.T9).
-  if (A.shown !== a.key) {
-    A.shown = a.key;
-    A.shownAt = Date.now();
-    for (const k of Object.keys(A.body)) if (k !== a.key) delete A.body[k];
-    for (const x of A.list) if (x.key !== a.key) { x.letBody?.(); delete x.wholeOf; delete x.wholeText; }
-  }
+  onScreenIs(a);
   // A project's plan came with the list: its newest one is drawn at once, never the one of a minute ago.
   if (a.spacedock && a.body) return (A.body[a.key] = a.body);
   const b = A.body[a.key];
@@ -296,11 +390,31 @@ export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function planGo(id, pick) {
   if (!A.at) await loadArtifacts();
   const want = String(id ?? "").trim();
+  // Task P31.SS1.SH1.T37: of a plan that is read level by level the list knows the unfinished items only. Its summary knows them
+  // all: the plan on screen is asked first, then the list, then the plan of the project in view.
+  const go = async (a, known = false) => {
+    const z = lazyOf(a);
+    if (!z) return false;
+    if (!known && !z.t.whole()) await z.t.read().catch(() => {});
+    if (A.lazy !== z || (!known && !z.t.has(want))) return false;
+    const ns = `a:${a.key}`, path = z.t.path(want);
+    if (path) { const open = (A.open[ns] = {}); for (const p of path) open[p] = true; openMoved(); } else z.go = { id: want };
+    if (pick) A.pick[ns] = want; else delete A.pick[ns];
+    A.sel = a.key; A.tab = "tree"; A.wantPlan = false;
+    return true;
+  };
+  const here = A.lazy?.t.has(want) ? A.list.find((x) => x.key === A.lazy.key) : null;
+  if (here && (await go(here))) return true;
   const holder = () => A.list.find((x) => (x.has ? x.has(want) : arr(x.body?.tree).some((y) => y.id === want)));
   // "Not in any plan" only once the plans are read whole: while one is here in part it is waited for (task P30.SS2.SH2.T1).
-  for (const end = Date.now() + PICK_WAIT_MS; !holder() && !plansWhole() && Date.now() < end; ) { await pause(300); await loadArtifacts(true, 1000); }
+  for (const end = Date.now() + PICK_WAIT_MS; !holder() && !plansWhole() && !A.list.some(lazyCopy) && Date.now() < end; ) { await pause(300); await loadArtifacts(true, 1000); }
   const a = holder();
-  if (!a) return false;
+  if (a && lazyCopy(a)) return go(a, true);
+  if (!a) {
+    const slug = view()?.slug ?? shared("mp.project"), mine = [onScreen(), A.list.find((x) => x.key === `sd|${slug}`)].filter((x) => x && lazyCopy(x));
+    for (const x of new Set(mine)) if (await go(x)) return true;
+    return false;
+  }
   if (a.size > LARGE && !a.built) await laidOut(a);
   const items = arr(a.body.tree);
   const byId = new Map(items.map((x) => [x.id, x]));
@@ -341,8 +455,9 @@ export function cardText(r) {
 }
 
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
-// open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
-// click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
+// open/closed rows apart. Epics start open; with `edit.closed` (Artifacts, task P31.SS1.SH1.T37) it opens with its top level
+// only. A click on a row opens the item in its panel and its branch below it; a second click closes the branch. `edit.lazy`:
+// the plan is read level by level (plantree.js), so a row of an open level may not be here yet: it is drawn when it is. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
 // The Tasks an "n of m done" holds are those the Plan page counts (planmodel.js isCounted); the others are still listed and drawn.
 function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
@@ -366,27 +481,30 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
   o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
-  if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
+  if (ctx && !edit.lazy && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
   const many = (l) => plural(name(l), 2);
   const counted = (n, l) => countedLabel(n, name(l), many(l));
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
-  const isOpen = (x) => open[x.id] ?? (x.level === "epic");
+  // Under Artifacts (`edit.closed`) nothing is open until it is opened; the Epics page still begins with its epics open.
+  const first = edit.closed ? () => false : (x) => x.level === "epic";
+  const isOpen = (x) => open[x.id] ?? first(x);
+  const here = edit.lazy ? (x) => x.title !== undefined : () => true;
   const { roll, totals } = tallied(o.view);
   const roots = kids.get("") ?? [];
   const every = [];
   const walk = function walk(x, guides, last, depth) {
     every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
-    const c = kids.get(x.id) ?? [];
+    const c = (kids.get(x.id) ?? []).filter(here);
     c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
   };
-  roots.forEach((x) => walk(x, "", true, 0));
+  roots.filter(here).forEach((x) => walk(x, "", true, 0));
   const most = A.most?.[ns] ?? ROWS, rows = every.slice(0, most);
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
-  const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
-  const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
+  const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; openMoved(); cx.notify(); };
+  const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; openMoved(); cx.notify(); };
   const countW = countWide(roots.map((x) => { const r = roll.get(x.id); return r ? `${r.d}/${r.n}` : ""; }), 52);
   const row = ({ item: x, lead, toggle }) => {
     const c = kids.get(x.id) ?? [];
@@ -439,7 +557,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? x.level === "epic"); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? first(x)); openMoved(); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
           // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
           ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part, countW]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
@@ -830,7 +948,10 @@ export function artifactsView(ws, t, cx) {
     if (to) choose(to, cx);
   }
   const a = list.find((x) => x.key === A.sel) ?? list[0];
-  const body = ensureBody(a, cx);
+  // A project's plan in a window that reads the live store is read level by level (task P31.SS1.SH1.T37); any other whole.
+  const lz = lazyPlan(a, cx);
+  if (lz) onScreenIs(a, true);
+  const body = lz ? { text: a.title, textOf: lz.textOf, tree: lz.tree, labels: lz.labels, project: a.project, at: lz.at, loading: !lz.t.whole() && !lz.t.err() } : ensureBody(a, cx);
   // An open item's panel takes its room first; where that leaves too little for the list of plans too, the list waits.
   const picked = (A.tab === "tree" && Boolean(A.pick[`a:${a.key}`])) || (A.tab === "map" && Boolean(A.pick[`m:${a.key}`]));
   if (picked) ws.takeSide?.();
@@ -848,20 +969,23 @@ export function artifactsView(ws, t, cx) {
   const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
   const own = !a.spacedock && a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
   // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
-  const short = Boolean(a.ctx) && (Boolean(a.part) || isShort(arr(body.tree)));
+  // Never one that is read level by level: its file is not read at all, and what changes comes with its summary (lazyPlan).
+  const short = !lz && Boolean(a.ctx) && (Boolean(a.part) || isShort(arr(body.tree)));
   // Not while this machine's own copy of it is being loaded: that has all of it, and the file would be a second one in memory.
   if (short && !planComing(a, cx)) wantFull(a.ctx, cx);
   const file = short ? fullPlan(a.ctx.key) : null;
-  const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
+  const tree = lz ? lz.tree : own ? own.tree : followAuthorized(a.gone ? null : a.ctx, file?.items ?? arr(body.tree), body.at, cx);
   // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
-  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
+  const part = lz ? lz.part : a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : planStopped() && !file?.loading ? `${planPartText(tree.length)}.` : PART) : null;
+  // The Map shows every Task: its rows are all asked for (lazyPlan), and it is drawn once they are in.
+  const rowsIn = !lz || lz.t.ready();
   // Its text only for the Plan tab, the one that shows it.
   if (A.tab === "plan" && a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
   // In a narrow page (the LCARS look's always is) the list of plans stands over the plan, not beside it: the rows and the Map
   // begin below it, as high as it was last drawn (before that: about a line and a half of text for each).
   const above = wide || picked ? 0 : A.sideH ?? list.length * 46;
-  const edit = { host: ws, part, above, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
-    refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
+  const edit = { host: ws, part, above, closed: true, lazy: lz?.t ?? null, note: lz?.note ?? undefined, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+    refresh: (cx) => { planSaved(a.ctx, cx); if (A.lazy) A.lazy.due = true; A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const n = tree.length, st = breakdownState(a, body, n, part);
   const extra = { held: projs.length ? taskSets(projs).held : [], unread: Boolean(A.err) || (st.is !== "here" && st.is !== "empty"),
@@ -896,11 +1020,12 @@ export function artifactsView(ws, t, cx) {
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(A.err) && !a.left, (el) => el.child(empty(t, `The plans could not be read again: ${String(A.err?.message ?? A.err)}. These are the last ones read.`)))
     .when(st.is === "failed" || (st.is === "reading" && !part), (el) => el.child(stateLine(t, st, { what: st.is === "failed" ? "this plan" : "this report" })))
-    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
+    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, !lz && a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
     .when(!a.spacedock && st.is === "empty", (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
     .when(!body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
-    .when(!body.err && A.tab === "map" && n > 0 && !part, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
+    .when(!body.err && A.tab === "map" && n > 0 && !part && !rowsIn, (el) => el.child(empty(t, "Reading the rows of the plan…")))
+    .when(!body.err && A.tab === "map" && n > 0 && !part && rowsIn, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
     .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
     .when(A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
     .when(A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))

@@ -22,6 +22,7 @@ import { artifactKey, artifactPlan, artifactTrees, letArtifactsGo, letListGo } f
 import { letPlansGo } from "./planview.js";
 import { letChatGo } from "./chat.js";
 import { forgetPlans, planCtx } from "./planedit.js";
+import { lendPlanReader } from "./plantree.js";
 
 export const SECRET_WINDOW = "livestore-window";
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
@@ -39,6 +40,8 @@ const CATCH_UP_FOR_MS = 180000;
 // short by a drop needs several polls, and at 10 s apart it took about 40 s after the store was back.
 const CATCH_UP_EVERY_MS = 2000;
 const OWN_SLOW_MS = 30000;
+/** How long the readers of a plan under Artifacts go on with the password one of them was given (ms). */
+const PLAN_PASSWORD_MS = 300000;
 
 /** This machine's plan home as a name in the store's keys: this machine's own when it is the home, else the home's fleet. */
 export function planHomeName(json, here) {
@@ -196,13 +199,12 @@ export function createKeeper({ pages, slug = () => (centerShown() === "mp-view" 
   };
 }
 /**
- * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page, and a project's plan under Artifacts is
- * a page of that project: it takes its plan from the same saved copy as the Plan page, and not from the file a second time.
+ * Task P30.SS2.SH2.T9: the page on screen as its data goes. The terminals hide every page.
+ * Task P31.SS1.SH1.T37: a project's plan under Artifacts is no page of that project any more. As one it took the whole plan
+ * into the window's values, every item with its details; it reads its plan level by level beside them (plantree.js).
  */
 export function pageShown() {
-  if (centerShown() !== "mp-view") return { kind: "terminals" };
-  const v = view();
-  return v?.kind === "artifacts" && artifactPlan() ? { kind: "project" } : v;
+  return centerShown() !== "mp-view" ? { kind: "terminals" } : view();
 }
 /** The project that page shows, and whose copy of it. */
 export const copyShown = () => (centerShown() === "mp-view" && view()?.kind === "artifacts" && artifactPlan()) || projectCopy();
@@ -292,6 +294,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
   FILL.fill = FILL.client = null;
+  lendPlanReader(null); // the one before read on timers that end with its start
   FILL.startedAt = FILL.beat = Date.now();
   FILL.alive = alive;
   // What a view that is gone asked may never be answered. A new set of views has forgotten it already (lib.js viewBegins).
@@ -535,15 +538,28 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         }
       });
       const news = newsOnly(() => redraw.request());
+      const connect = (url) => held(() => WebSocket.connect(url));
+      // The store may have moved since this window started: its address is read again after a failed connection.
+      const rejoin = async () => {
+        const j = await joinOf(HOME ?? remembered ?? fleetHome());
+        return j && !proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), j) ? j : null;
+      };
+      // Task P31.SS1.SH1.T37: a plan under Artifacts is read by readers of its own, each with values of its own: one that goes on
+      // for the plan's summary, and one for each level opened or item clicked. They keep no link, and ask the password (a
+      // program run) once in five minutes between them.
+      let pass = null;
+      const planPassword = async () => {
+        if (pass && Date.now() - pass.at < PLAN_PASSWORD_MS) return pass.r;
+        const r = await readSecretValue(SECRET_WINDOW, undefined, { urgent: true });
+        pass = r?.ok ? { r, at: Date.now() } : null;
+        return r;
+      };
+      lendPlanReader((values, cursors) => createLiveClient({ join, connect, rejoin, password: planPassword, values, cursors, sleep, now: Date.now, follow: false }));
       const client = createLiveClient({
         join,
         own,
-        connect: (url) => held(() => WebSocket.connect(url)),
-        // The store may have moved since this window started: its address is read again after a failed connection.
-        rejoin: async () => {
-          const j = await joinOf(HOME ?? remembered ?? fleetHome());
-          return j && !proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), j) ? j : null;
-        },
+        connect,
+        rejoin,
         password: () => readSecretValue(SECRET_WINDOW, undefined, { urgent: true }),
         values: liveValues(),
         sleep,
