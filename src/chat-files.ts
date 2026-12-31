@@ -6,7 +6,8 @@
 // machine, `fleetctl --fleet <machine> chat attach <path>` carries the bytes there (`chatCarryCalls`, run by
 // `runInFleet` over herdr-core in chunks on standard input), and that machine's fleetctl writes them into its own
 // fleet home and prints the path there. The message then carries one `[attached] <name> (<size>): <path>` line per
-// file (`mods/fleet-view/attachments.js`), so the First Mate reads the path on its own machine.
+// file (`mods/fleet-view/attachments.js`), so the First Mate reads the path on its own machine. The way back, a file on
+// another machine brought here, is `fleetctl chat fetch` (chat-fetch.ts).
 //
 // Nothing here prints or logs a file's contents: only its name, size and path.
 import { spawnSync } from "node:child_process";
@@ -34,6 +35,7 @@ export const CHAT_USAGE = [
   "Usage: fleetctl chat attach <file>... [--id <id>] [--thumbs <dir>] [--json]",
   "       fleetctl chat attach - --name <name> --id <id> [--part <n> --of <n>] [--json]",
   "       fleetctl chat paste [--thumbs <dir>] [--json]",
+  "       fleetctl chat fetch <path> [--from <machine>] [--json]",
 ];
 
 export interface ChatFile {

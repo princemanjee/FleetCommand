@@ -34,6 +34,14 @@ beforeEach(() => {
   });
 });
 
+// `fleetctl chat fetch`, however the window starts it, when no machine has the file.
+const GONE = "shot.png is gone: it is not on mac.";
+const isFetch = (r: string[]) => r.join(" ").includes("chat fetch --hex");
+const fleetSaysGone = async (cmd: string, args?: string[]) => {
+  ran.push([cmd, ...(args ?? [])]);
+  return { code: 1, stdout: "", stderr: `fleetctl chat: ${GONE}\n` };
+};
+
 const pic = (path: string) => ({
   name: "shot.png",
   path,
@@ -90,12 +98,12 @@ describe("a picture's box in the chat", () => {
     expect(ran).toEqual([]);
   });
 
-  it("a file kind that is no picture is not made clickable", () => {
+  it("a file of another kind is clickable too (T36)", () => {
     const { c } = panel(true);
     const ops = opsOf(
       chip(c, { ...pic("/x/a.txt"), image: false, name: "a.txt" }),
     );
-    expect(ops).not.toContain("on_click");
+    expect(ops).toContain("on_click");
   });
 });
 
@@ -107,7 +115,7 @@ describe("pressing a picture", () => {
     ]) {
       ran = [];
       const { c, cx } = panel(true);
-      await c.openPicture(pic(path), cx);
+      await c.openFile(pic(path), cx);
       expect(c.big).toBeUndefined();
       expect(ran.length).toBe(1);
       expect(ran[0]?.at(-1)).toBe(picturePath(path));
@@ -123,12 +131,13 @@ describe("pressing a picture", () => {
     );
   });
 
-  it("says in plain words that the file is gone or on another machine, and opens nothing", async () => {
+  it("a file that is not here is asked of the fleet; when no machine has it the line says so and nothing opens", async () => {
     const { c, cx } = panel(false);
-    await c.openPicture(pic("/elsewhere/shot.png"), cx);
-    expect(ran).toEqual([]);
-    expect(c.picNote).toContain("shot.png");
-    expect(c.picNote).toContain("gone or lies on another machine");
+    setExecHandler(fleetSaysGone, { raw: true });
+    await c.openFile(pic("/elsewhere/shot.png"), cx);
+    expect(ran.every(isFetch)).toBe(true);
+    expect(ran.length).toBe(1);
+    expect(c.picNote).toBe(GONE);
   });
 });
 
@@ -144,6 +153,7 @@ describe("a picture outside the mod's granted folders", () => {
     setHomes({ home: homes[os], appHome: "/srv/pictures/app" });
     setExecHandler(
       async (cmd: string, args?: string[]) => {
+        if (isFetch(args ?? [])) return fleetSaysGone(cmd, args);
         ran.push([cmd, ...(args ?? [])]);
         const question = cmd === "test" || cmd === "where.exe";
         if (question && asked === "no") throw new Error(`cannot run ${cmd}`);
@@ -158,7 +168,7 @@ describe("a picture outside the mod's granted folders", () => {
     const { c, cx } = panel(true);
     c.fileThere = () =>
       Promise.reject(new Error(`${path} is outside every granted read root`));
-    return { c, done: c.openPicture(pic(path), cx) as Promise<void> };
+    return { c, done: c.openFile(pic(path), cx) as Promise<void> };
   }
 
   it("a file that is there is opened", async () => {
@@ -178,13 +188,18 @@ describe("a picture outside the mod's granted folders", () => {
     ]);
   });
 
-  it("a missing file gives the line and nothing is opened", async () => {
-    for (const os of ["linux", "windows"] as const) {
+  it("a missing file is asked of the fleet, and nothing is opened when no machine has it", async () => {
+    for (const [os, path, asks] of [
+      ["linux", "/elsewhere/lost.png", 1],
+      ["windows", "D:/elsewhere/lost.png", 1],
+      ["linux", "D:/elsewhere/lost.png", 0], // no path of this system: it is not asked
+      ["windows", "/elsewhere/lost.png", 0],
+    ] as const) {
       ran = [];
-      const { c, done } = press(os, "D:/elsewhere/lost.png", 1);
+      const { c, done } = press(os, path, 1);
       await done;
-      expect(ran.length).toBe(1);
-      expect(c.picNote).toContain("gone or lies on another machine");
+      expect(ran.map(isFetch)).toEqual([...Array(asks).fill(false), true]);
+      expect(c.picNote).toBe(GONE);
     }
   });
 
@@ -209,9 +224,13 @@ describe("a picture outside the mod's granted folders", () => {
     ran = [];
     const win = press("windows", `D:/elsewhere/a b & calc "x".png`, 1);
     await win.done;
-    expect(ran).toEqual([
-      ["where.exe", "/Q", `D:\\elsewhere:a b & calc "x".png`],
+    expect(ran.length).toBe(2);
+    expect(ran[0]).toEqual([
+      "where.exe",
+      "/Q",
+      `D:\\elsewhere:a b & calc "x".png`,
     ]);
+    expect(ran[1]?.join(" ")).toMatch(/chat fetch --hex [0-9a-f]+ --json$/);
   });
 
   it("on Windows a name with * or ? is never taken as found: where.exe reads it as a pattern", async () => {
@@ -219,8 +238,8 @@ describe("a picture outside the mod's granted folders", () => {
       ran = [];
       const { c, done } = press("windows", path, 0);
       await done;
-      expect(ran).toEqual([]);
-      expect(c.picNote).toContain("gone or lies on another machine");
+      expect(ran.map(isFetch)).toEqual([true]);
+      expect(c.picNote).toBe(GONE);
     }
   });
 
