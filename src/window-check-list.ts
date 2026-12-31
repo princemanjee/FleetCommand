@@ -783,12 +783,6 @@ export const UNDRAWN: [
     "The form for a new agent.",
   ],
   [
-    "decisions",
-    "mp-dec-term-*",
-    '"Show its terminal" on a refused step decision',
-    "The agent's terminal opens where the step was refused.",
-  ],
-  [
     "chat",
     "mp-chat-picnote-x",
     "The × of the line that says a picture's file is gone or lies on another machine",

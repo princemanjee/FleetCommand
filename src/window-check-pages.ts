@@ -413,6 +413,7 @@ export function pagesFor(o: {
       ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
+      ...(ABOVE[p.id] === undefined ? {} : { above: ABOVE[p.id] }),
       ...(view === undefined ? {} : { view }),
       ...(head === undefined ? {} : { head }),
       ...(app === undefined ? {} : { app }),
@@ -424,6 +425,19 @@ export function pagesFor(o: {
  * Texts of the made-up fleet that must be on a page (dev/window-check.ts writes them: the sample plan's titles, the
  * projects, the machines, the clipboard entries, the services). A page without one of them is red.
  */
+/**
+ * Rows that must stand in this order (task P31.SS1.SH1.T27). The driver adds a Space Station to the sample plan, first
+ * in the file, whose Tasks are all done while its own status is open: the plan shows it as done, below the open ones.
+ */
+export const DONE_PARENT = "Earlier groundwork";
+const BELOW_THE_FOLD = new Set(["P1.SS2.SH1.T2", "P1.SS2.SH1.T3"]);
+const ABOVE: Record<string, [string, string][]> = {
+  "project-plan": [
+    ["Checkout", DONE_PARENT],
+    ["Operations", DONE_PARENT],
+  ],
+};
+
 const MUST: Record<string, string[]> = {
   tasks: [
     "Show the delivery date on the order page",
@@ -890,6 +904,8 @@ const FIXED_ON: Record<string, RegExp[]> = {
   "project-agents": [/^1-9$/],
   // the note on how text-only chats are counted
   spend: [/characters ÷ 4 for tokens/],
+  // a decision's short key: its Task's number and its own
+  decisions: [/^T\d+·D\d+$/],
   // the days under a chart of the last 30 days
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
   services: LIVE_STORE_WORDS,
@@ -1273,13 +1289,16 @@ const LINES: Record<string, string[][]> = {
       "6 columns, scroll sideways for all: Backlog {status:backlog} · To Do {status:todo} · In Progress {status:doing} · Review {status:review} · Blocked {status:blocked} · Done {status:done}",
     ],
     // Between a card's number and its comments stand its priority and, on an open Task's, "Delegate".
+    // The third card of "To Do" and of "In Progress" stands below the window since the tree has the row of the
+    // finished Space Station: a card there is not built until the page is scrolled, so it has no row here.
     ...SAMPLE_TASKS.map(([id, title], i) => [
       title,
       `#{ref:${id}}`,
       "*",
       ...(i < 2 ? [] : ["Delegate"]),
       `Comments ({made:comments:${id}})`,
-    ]),
+    ]).filter((_, i) => !BELOW_THE_FOLD.has(SAMPLE_TASKS[i]?.[0] ?? "")),
+    ["P1.SS0", DONE_PARENT, "*", doneOf("P1.SS0")],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
     ["In Progress", "{status:doing}"],

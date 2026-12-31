@@ -213,6 +213,8 @@ export function bearingsToRaw(bearings) {
     const g = group(d.spacedock, d.path, d.fleet);
     for (const h of d.holds) {
       const refused = refusedView(h);
+      // Task P31.SS1.SH1.T27: another machine's watcher names its own terminal bare; here it is "<machine>/<terminal>".
+      if (refused && g.fleet !== "local" && !refused.remote) Object.assign(refused, { address: `${g.fleet}/${refused.address}`, remote: true });
       const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
       g.items.push({
         project: d.spacedock,

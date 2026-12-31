@@ -498,7 +498,16 @@ const many = (page: string, part: string, lines: Short[]): ButtonRule[] =>
       first ? { first } : {},
     ),
   );
-/** The three decisions of the made-up fleet (dev/window-check.ts). */
+/**
+ * The refused steps of the made-up fleet (task P31.SS1.SH1.T27): what the two stand-in agents' terminals show, one on
+ * this machine and one on the second (dev/window-check.ts). A press on "Show its terminal" must show them.
+ */
+export const REFUSED_STEP = {
+  here: "git push --force origin main",
+  away: "rm -rf release-cache",
+  said: "Permission for this action was denied.",
+};
+/** The decisions of the made-up fleet (dev/window-check.ts), less the two about a refused step. */
 const ASK_STAGING = "Deploy to staging on every merge, or once an hour?";
 const ASK_EMAIL = "Where should the empty email be caught?";
 const ASK_SITE = "Keep the old home page for a week?";
@@ -621,7 +630,38 @@ const DECISIONS: ButtonRule[] = [
     '"Copy" in that menu',
     "The text is on the clipboard and a notice says so.",
     { out: ASK_STAGING, lacks: [] },
-    { first: [at("view", "right:mp-sel-*-title-w")] },
+    // The Deploy question's own: the question about a refused step stands above it.
+    {
+      first: [
+        at("view", "right:mp-sel-sdsample-shop-P1.SS2.SH1.T1.D1-title-w"),
+      ],
+    },
+  ),
+  // Task P31.SS1.SH1.T27. Pressed before the others of the page: a recorded answer takes its question off the page.
+  // The agent of this machine is given its tab in the window.
+  decisions(
+    "view",
+    "mp-dec-term-sdsample-shop-*",
+    '"Show its terminal" on a refused step of this machine',
+    "That agent's terminal opens in its tab, at the refused lines.",
+    { opens: "tabs" },
+    { wait: 10, late: -2 },
+  ),
+  decisions(
+    "termpeek",
+    "fv-tp-typed-again",
+    '"Connect again" over a terminal that could not be connected',
+    "The terminal stays open and is tried again.",
+    { opens: "termpeek" },
+    { first: [at("view", "mp-dec-term-sdsample-site-*")], late: -1 },
+  ),
+  decisions(
+    "view",
+    "mp-dec-term-sdsample-site-*",
+    '"Show its terminal" on a refused step of another machine',
+    "That agent's terminal opens over the page, at the refused lines.",
+    { opens: "termpeek", at: "termpeek", shows: [REFUSED_STEP.away] },
+    { wait: 10, late: -1 },
   ),
   decisions(
     "view",

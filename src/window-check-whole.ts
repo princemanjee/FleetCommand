@@ -39,6 +39,8 @@ export interface View {
  */
 export const LONG_PAGES = new Set([
   "dashboard",
+  // Longer since its two questions about a refused step (task P31.SS1.SH1.T27).
+  "decisions",
   "projects",
   "project-overview",
   "project-plan",
