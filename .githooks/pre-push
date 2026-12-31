@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuses a push that would bring back a file taken out of this repository's history.
+# The list beside this hook holds the second half of each removed file's object id (not enough to find the file)
+# and the paths that are removed wherever they appear. The whole history of what is pushed is looked at, not only
+# the new commits, so a checkout that still has the old history cannot push it under a new name or through a merge.
+dir=$(dirname "$0")
+list="$dir/removed-files.txt"
+[ -f "$list" ] || exit 0
+zero=0000000000000000000000000000000000000000
+tips=""
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$zero" ] || tips="$tips $lsha"
+done
+[ -n "$tips" ] || exit 0
+# shellcheck disable=SC2086
+hit=$(git rev-list --objects $tips | awk -v list="$list" '
+  BEGIN { while ((getline l < list) > 0) { if (l ~ /^path /) pat[substr(l, 6)] = 1; else if (l ~ /^[0-9a-f]+$/) id[l] = 1 } }
+  { if (substr($1, 21, 20) in id) { print "object " $1; exit }
+    if (NF > 1) { p = substr($0, 42); for (x in pat) if (p == x || index(p, x "/") == 1 || (x ~ /\/$/ && index(p, x) == 1)) { print "path " p; exit } } }')
+if [ -n "$hit" ]; then
+  echo "push refused: it carries a file that was taken out of this repository's history ($hit)." >&2
+  echo "This checkout still holds the old history. Ask the supervisor to move it to the new history first; nothing was sent." >&2
+  exit 1
+fi
+exit 0
