@@ -2986,6 +2986,21 @@ The known-faults file is not applied: a red row is red.</time></p>
 
 <p>The check is <code class="language-plaintext highlighter-rouge">bun test --timeout 120000 test/p30-sh5-t1-unhandled.test.ts test/p30-sh5-t1-dashboard.test.ts</code>.</p>
 
+<h3 id="ordered-work-that-stands-still-task-p32ss1sh2t1">Ordered work that stands still (task P32.SS1.SH2.T1)</h3>
+
+<p><code class="language-plaintext highlighter-rouge">src/standstill-alarm.ts</code>, looked at by the watcher every 30 seconds (<code class="language-plaintext highlighter-rouge">standstillMs</code>), with no supervisor, no Orchestrator and no model needed. When ordered work waits and no agent, check or merge has moved for <code class="language-plaintext highlighter-rouge">standstill_minutes</code> (fleet setting, 30; 0 turns it off; fractions work), one line in the team chat names the Tasks and what each waits for (the Director’s <code class="language-plaintext highlighter-rouge">authorized.waits</code>, the landing’s reason, or the agent’s last report). The supervisor gets a wake, or is started as <code class="language-plaintext highlighter-rouge">fleetctl hq</code> does it, without taking the window to the front. A start that failed is named in the line and tried again after the same time.</p>
+
+<ul>
+  <li><strong>Ordered work</strong> is a Task with the owner’s go that is not done, and any Task in doing or review. One without the go does not count while a decision under it waits for the owner, or when nothing of it moved for 24 hours before the standstill.</li>
+  <li><strong>A stopped watcher</strong> says nothing itself. Every joined machine’s watcher puts its state in the live store every few seconds (<code class="language-plaintext highlighter-rouge">&lt;machine&gt;._.machine</code>). When the machine that should tell put none for <code class="language-plaintext highlighter-rouge">standstill_minutes</code>, stopped by hand too, the next machine says so once and names the command that starts it. The order is the machine that should tell, the plan home, then the others by name. The mark is in the shared plan (<code class="language-plaintext highlighter-rouge">news</code>), so a second machine does not say it again. With no answer from the store nothing is known and nothing is said.</li>
+  <li><strong>A move</strong> is a ledger record of something an agent, a check or a merge did (<code class="language-plaintext highlighter-rouge">isMove</code>), or a change of an agent’s status. What the program writes by itself is none.</li>
+  <li><strong>A step that runs</strong> (an agent’s turn, a test run in the machine’s test queue, a landing) is no standstill until it has taken 1.5 times its kind’s last run, at least the limit itself, and 3 times the limit when no last run is known.</li>
+  <li><strong>Once.</strong> <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/director/standstill.json</code> keeps what was told. Only a move, or a Task given the go later, brings another line. After 5 minutes with no look (no watcher, or a sleeping machine) the count starts again.</li>
+  <li><strong>One machine tells:</strong> the supervisor’s own; with none in sight, the plan home.</li>
+</ul>
+
+<p>The check is <code class="language-plaintext highlighter-rouge">bun test test/standstill-alarm.test.ts</code>.</p>
+
 <h3 id="the-team-chats-news-task-p30ss2sh5t7">The team chat’s news (task P30.SS2.SH5.T7)</h3>
 
 <p><code class="language-plaintext highlighter-rouge">src/fleet-news.ts</code> posts the team chat’s news from the records, called from the watcher. Each machine tells what its own ledger and landing queue hold; the plan home tells stage ends, the evening summary and waiting decisions. <code class="language-plaintext highlighter-rouge">news.json</code> in the fleet home keeps since when; a line is found again by its <code class="language-plaintext highlighter-rouge">input</code>, so it is said once. <code class="language-plaintext highlighter-rouge">cleanWords</code> takes paths, commit ids, quotes and <code class="language-plaintext highlighter-rouge">@</code> out of every title a line carries (an <code class="language-plaintext highlighter-rouge">@name</code> would wake that agent).</p>
