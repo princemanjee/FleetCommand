@@ -4,9 +4,11 @@
 //   Seen by nobody.  Herdr puts a window whose place is off every screen back on the screen, and it does not stay hidden
 //                    (`open -j`). So each window of the process has no opacity, takes no click, and the program is in no
 //                    Dock and never comes to the front. `herdr-app shot` draws its frame all the same.
-//   Not held back.   About 30 s after its start macOS puts a program whose windows nobody sees in its background class: a
-//                    draw then stands still for 20 to 60 ms in its middle, and Herdr stops a draw at about 50. The program
-//                    says that it does work the user asked for.
+//   Not held back.   About 30 s after its start macOS puts a program whose windows nobody sees in its background class
+//                    (priority 4 in place of 46), where a draw can stand still in its middle, and Herdr stops a draw at
+//                    about 50 ms. The program says that it does work the user asked for, and stays at 46. Measured on
+//                    30 Dec 2026, three windows each way: 9 draws of 20 ms and up with it, 64 without; no gap over 30 ms
+//                    in either, so whether a stopped draw is gone with it is not shown.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 
