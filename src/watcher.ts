@@ -79,6 +79,7 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import { startFeeds } from "./feeds.ts";
+import { ORCHESTRATOR_BACK } from "./orchestrator.ts";
 import {
   type BackDeps,
   bringFirstMateBack,
@@ -174,7 +175,6 @@ import {
   watchLines,
 } from "./mac-services.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
-import { ORCHESTRATOR_BACK } from "./orchestrator.ts";
 import { ORIGIN_READ_EVERY_MS, readOrigin } from "./origin-read.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
@@ -204,12 +204,12 @@ import {
 } from "./quota-continue.ts";
 import { listRepoSync, syncName } from "./repo-sync.ts";
 import { runRepoSync } from "./repo-sync-cli.ts";
+import { readSecret } from "./secret-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { reportedElsewhere } from "./reported-elsewhere.ts";
 import { type AskRetro, retroPass } from "./retro.ts";
 import { EPIC_EVERY_MS, epicWakePass } from "./retro-epic.ts";
 import { routeCheckPass } from "./route-watch.ts";
-import { readSecret } from "./secret-store.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
 import { selfCommand } from "./self-command.ts";
@@ -2199,7 +2199,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         })
           .then(() => {})
           .catch((e) =>
-            o.log?.(`standstill:${e instanceof Error ? e.message : String(e)}`),
+            o.log?.(
+              `standstill: ${e instanceof Error ? e.message : String(e)}`,
+            ),
           )
           .finally(() => {
             standstillRun = undefined;
