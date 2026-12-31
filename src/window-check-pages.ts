@@ -1125,12 +1125,8 @@ const LINES: Record<string, string[][]> = {
   "plan-tree": [
     DOCS_PLAN,
     [`${DOCS_TOTALS} · ${DOCS_DONE} tasks done`],
+    // It opens with its top level only: a Space Station is read and listed when its Planet is opened (task P31.SS1.SH1.T37).
     ...DOCS_PLANETS.map(([id, title]) => ["Planet", title, docsDone(id)]),
-    ...DOCS_STATIONS.map(([id, title]) => [
-      "Space Station",
-      title,
-      docsDone(id),
-    ]),
   ],
   "plan-map": [
     DOCS_PLAN,

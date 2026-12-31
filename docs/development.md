@@ -3773,6 +3773,24 @@ On 24 Dec the PC listed nine machines and the laptop ten. With a live store join
 
 Checks: `bun test test/fleet-presence.test.ts test/fleet-roster-window.test.ts`. In the real window: `bun dev/t37-roster-window.ts <out folder>` runs a hidden window on a throwaway fleet of ten, with a second private herdr-core that is stopped and started again; `--quick` takes no pictures.
 
+### A plan under Artifacts is read level by level (task P31.SS1.SH1.T37)
+
+On 30 Dec 2026 the owner's window ran into its 256 MiB script limit twice with FleetCommand's plan (3,158 items, 5.6 MB of long texts) open under Artifacts. Measured in a hidden window on the Mac, that page held the whole plan several times over (every item with its details as live values, as the project's rows, as the page's own rows), and while a Task was authorized and not started it read the whole plan file again every 10 to 15 seconds: 28.7 MiB of text a minute.
+
+The owner's design: load what is needed at the moment. Under Artifacts, in a window that reads the live store:
+
+- **Artifacts is no page of a project.** `pageShown` in `livestart.js` no longer counts a plan open under Artifacts as that project's page, so the window's live values never take in the plan's items.
+- **A summary of every item.** `createPlanTree` in `mods/fleet-view/plantree.js` reads the plan once through a reader of its own (`lendPlanReader`, a client of the store with no link of its own) and keeps of each item only what counts and orders it: id, parent, level, state, priority, order and the like (`summaryOf`), never a title or a text. The counts, the progress of a closed level, the Plan tab's figures, the Priority order and the path to an item a search or a link names (`planGo`) come from it. A later read brings only what changed.
+- **Rows when a level is opened.** `show({ open, all, pick, also })` reads, by exact key, the rows of the open levels' children (with their titles; `rowOf`) and gives back those of a level that was closed. The breakdown opens with its top level only. Expand all, the Map and a level button ask for the rows they show; Collapse all gives them back.
+- **Details when an item is clicked.** The clicked item is read whole, with the rows of the Tasks it comes after; closing its panel gives it back.
+- **No plan file.** `wantFull` and `followAuthorized` (`planeditview.js`) are not run for such a plan. While an authorized Task has not started, the summary is read again every 10 seconds, which brings the changes only.
+- **Leaving.** `letArtifactsGo` closes the tree (`dropLazy`): the reader's link, the summary and every row.
+- **Without the live store** (a window that is not joined, demo mode, a report's own breakdown) the page reads as before, except that it too opens with its top level only. The project's Epics page still begins with its epics open.
+
+Measured on the Mac with the real plan (all the window's program has allocated, since a Mac lets nothing read the script memory alone; `dev/mac-heap.ts`): main stood at 59.6 MiB before, peaked at 123.4 with the breakdown open and scrolled to its end, and held 90.0 four minutes after the page was left. This build: 58.0 before, 70.5 at the peak, 66.0 after.
+
+Checks: `bun run test:targeted test/p31-breakdown-memory.test.ts test/p30-big-plan-memory.test.ts`. In the real window: `bun dev/p31-t37-breakdown-memory.ts [<out folder>]` runs the case in a hidden throwaway window for main's page and for this copy's, and this copy once more with the memory reader off (`--heap-off` of `dev/real.ts`), and prints the numbers against the goal: never past 160 MiB, and within 15 of the start four minutes after leaving. On Windows the number is the script memory itself.
+
 ## The window polls the live store like a feed (task P10.SS1.SH1.T231, decision D35)
 
 On 21 Dec from 08:08 the PC window showed "the live store is not answering; these are the last values" on every page, Projects said FleetCommand had no plan, the project list showed only the Mac's projects and Machines showed the PC itself Offline. The Mac window had sat on "reading every value" since 03:34. The store's own record (`/connz?state=closed` on port 8222) showed why: each window asked for all ~17,000 values (13 MB) through one push consumer per bucket, the store sent them at once, and the Herdr window's socket could not take the burst. The store closed the connection ("Write Error", or "Client Closed" with 5 to 7 MB still pending) after about 1.5 s, the window tried again, and so on, 860 times for the PC window and 115 for the Mac's since the store last started. A try whose socket died without a close left the window waiting on a read that never returned, with no time limit: the PC's last try ended at 08:08:43. The hidden P30 proof windows were not the cause: their `mp.live` read `off`, since they had no join.json.
