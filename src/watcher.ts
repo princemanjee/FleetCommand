@@ -71,6 +71,12 @@ import {
   passLines,
   runDirectorPass,
 } from "./director.ts";
+import {
+  answerOf,
+  type DirectorAnswer,
+  passAsked,
+  writeAnswer,
+} from "./director-now.ts";
 import { workerOps } from "./director-workers.ts";
 import {
   LABEL_ROLE,
@@ -1517,12 +1523,17 @@ async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
 async function directorOnce(
   runtime: DirectorRuntime,
   o: WatchOptions,
+  /** Somebody asked for this pass (`task authorize --now`, task P33.SS1.SH2.T2) and is told what it does. */
+  answer?: (done: boolean, a: DirectorAnswer) => void,
 ): Promise<void> {
   if (o.connect === null) return;
   const r = await runDirectorPass(runtime, {
     fleetHome: o.fleetHome,
     log: o.log,
     ...workerOps(o.connect),
+    ...(answer === undefined
+      ? {}
+      : { planned: (words) => answer(false, { words: [...words] }) }),
     list: async () => {
       const session = await connectHc({ timeoutMs: 10_000, ...o.connect });
       try {
@@ -1536,9 +1547,17 @@ async function directorOnce(
       }
     },
   }).catch((e) => {
-    if (e instanceof DirectorElsewhere) return undefined;
+    const elsewhere = e instanceof DirectorElsewhere;
+    answer?.(true, {
+      words: [],
+      problem: elsewhere
+        ? "the First Mate, and so the Director, runs on another machine"
+        : `its pass failed: ${e instanceof Error ? e.message : String(e)}`,
+    });
+    if (elsewhere) return undefined;
     throw e;
   });
+  if (r !== undefined) answer?.(true, answerOf(r));
   if (
     r !== undefined &&
     (r.started.length > 0 ||
@@ -1715,6 +1734,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
   let lastDirector = Date.now() - directorEvery + supDelay;
   let directorRun: Promise<void> | undefined;
+  /** When the last pass somebody asked for began. */
+  let directorAnswered = 0;
   // The first pass is one interval after the start, when the other machines have had time to connect.
   let lastStanding = Date.now();
   let lastQuestions = 0;
@@ -2126,10 +2147,27 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (
         o.directorMs !== null &&
         directorRun === undefined &&
-        Date.now() - lastDirector >= directorEvery
+        (Date.now() - lastDirector >= directorEvery ||
+          passAsked(sweepHome, directorAnswered))
       ) {
-        lastDirector = Date.now();
-        directorRun = directorOnce(directorRuntime, o)
+        // Asked for by `task authorize --now` (task P33.SS1.SH2.T2): not after the minute, and with an answer.
+        const asked = passAsked(sweepHome, directorAnswered);
+        const began = Date.now();
+        lastDirector = began;
+        if (asked) directorAnswered = began;
+        directorRun = directorOnce(
+          directorRuntime,
+          o,
+          asked
+            ? (done, a) => {
+                try {
+                  writeAnswer(sweepHome, began, done, a);
+                } catch (e) {
+                  o.log?.(`director: could not answer: ${e}`);
+                }
+              }
+            : undefined,
+        )
           .catch((e) =>
             o.log?.(`director: ${e instanceof Error ? e.message : String(e)}`),
           )

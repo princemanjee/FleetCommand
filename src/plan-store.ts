@@ -267,6 +267,8 @@ export interface Authorization {
   /** When it was given, or taken back (ISO 8601). */
   at: string;
   off?: true;
+  /** Start work NOW (`task authorize --now`, task P33.SS1.SH2.T2): before the other authorized Tasks, the latest press first. */
+  first?: true;
   /** What the Task waits for, in the Director's words; none while nothing is known to hold it. */
   waits?: string;
   /** When the Director last changed `waits`. */
@@ -795,11 +797,12 @@ export function validatePlan(value: unknown): string[] {
         !isObject(a) ||
         !time(a.at) ||
         (a.off !== undefined && a.off !== true) ||
+        (a.first !== undefined && a.first !== true) ||
         (a.waits !== undefined && typeof a.waits !== "string") ||
         (a.checked !== undefined && !time(a.checked))
       )
         out.push(
-          `${at}.authorized: expected { at } with a time, and off, waits or checked`,
+          `${at}.authorized: expected { at } with a time, and off, first, waits or checked`,
         );
     }
     if (isTask && it.prepared !== undefined && !isPreparation(it.prepared))
@@ -2508,13 +2511,14 @@ export async function withdrawTask(
  * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
  * anything above one every Task inside that is not done. A work item stands for its Task, which is then also given back
  * as `of`. Returns the Tasks whose mark changed. Only the owner or the supervisor runs this (`task authorize` refuses an
- * agent).
+ * agent). With `first` (Start work NOW, task P33.SS1.SH2.T2) a Task authorized already takes the new press too, which
+ * puts it in front.
  */
 export async function authorizeItems(
   root: string,
   id: string,
   on: boolean,
-  o: PlanOptions = {},
+  o: PlanOptions & { first?: boolean } = {},
 ): Promise<{ tasks: string[]; of?: { id: string; title: string } }> {
   type Done = { tasks: string[]; of?: { id: string; title: string } };
   return updatePlan<Done>(root, o, (current) => {
@@ -2546,7 +2550,7 @@ export async function authorizeItems(
       );
       if (open.length === 0 && !standing && !pressed)
         throw new PlanError(`${id} has no Task to start`);
-      wanted = open.filter((i) => !isAuthorized(i));
+      wanted = open.filter((i) => o.first === true || !isAuthorized(i));
     } else {
       const given = inside.filter(isAuthorized);
       wanted = given.filter((i) => !startedSince(i));
@@ -2559,7 +2563,11 @@ export async function authorizeItems(
     const goes = group && standing !== on;
     if (tasks.length === 0 && !goes)
       return { plan: undefined, result: { tasks, ...of } };
-    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const now = (o.planNow?.() ?? new Date()).toISOString();
+    // The Tasks of one press share its time, also when a clock is behind.
+    const at = wanted
+      .map((i) => markAt(i, now, !on).at)
+      .reduce((a, b) => (a > b ? a : b), now);
     // Later than any press it answers, even when a clock is behind.
     const goAt =
       over !== undefined && over.at >= at
@@ -2575,11 +2583,76 @@ export async function authorizeItems(
               go: on ? { at: goAt } : { at: goAt, off: true as const },
             };
           return wanted.includes(i)
-            ? { ...i, authorized: markAt(i, at, !on) }
+            ? {
+                ...i,
+                authorized: {
+                  at,
+                  ...(on ? {} : { off: true as const }),
+                  ...(on && o.first === true ? { first: true as const } : {}),
+                },
+              }
             : i;
         }),
       },
       result: { tasks, ...of },
+    };
+  });
+}
+
+/** Why `i` cannot be put in To do by hand, or undefined when it can. */
+function notActivatable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.kind === "rea")
+    return "is a REA task, which the Director never starts; start it with fleetctl dispatch";
+  if (i.status === "done") return "is done";
+  if (i.status === "blocked")
+    return "is blocked; it goes to To do when what it waits for is gone";
+  if (i.status !== "backlog" && i.status !== "todo")
+    return "is already being worked";
+  return undefined;
+}
+
+/**
+ * Put a Backlog Task in To do, or every Backlog Task inside a Planet, Space Station or Ship, in one save (`fleetctl task
+ * activate`, task P33.SS1.SH2.T2). It is ready then and starts in its turn; it is not the owner's word to start.
+ * Decisions and REA tasks inside are left as they are. Returns the Tasks it moved, in the plan's order.
+ */
+export async function activateItems(
+  root: string,
+  id: string,
+  o: PlanOptions = {},
+): Promise<string[]> {
+  return updatePlan<string[]>(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const top = findItem(current, id);
+    if (top.level === "item")
+      throw new PlanError(
+        `${id} is a work item, which has no turn of its own; activate its Task ${top.parent}`,
+      );
+    const why = top.level === "task" ? notActivatable(top) : undefined;
+    if (why !== undefined) throw new PlanError(`${id} ${why}`);
+    const kids = kidsOf(current);
+    const inside = new Set<string>();
+    const walk = (i: PlanItem): void => {
+      if (i.level === "task") {
+        if (i.status === "backlog" && notActivatable(i) === undefined)
+          inside.add(i.id);
+      } else for (const k of kids.get(i.id) ?? []) walk(k);
+    };
+    walk(top);
+    if (inside.size === 0) return { plan: undefined, result: [] };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) =>
+          inside.has(i.id) ? stampStatus(i, "todo", at) : i,
+        ),
+      },
+      result: planOrder(current.items)
+        .filter((i) => inside.has(i.id))
+        .map((i) => i.id),
     };
   });
 }
@@ -2705,6 +2778,7 @@ export async function sayWaits(
         ...i,
         authorized: {
           at: i.authorized.at,
+          ...(i.authorized.first === true ? { first: true as const } : {}),
           ...(waits === undefined ? {} : { waits }),
           ...(typeof word === "object" ? { since: word.since } : {}),
           checked,
