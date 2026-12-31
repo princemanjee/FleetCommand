@@ -1963,9 +1963,10 @@ describe("a landing names the failed test at once and tries only its file on mai
     expect(seen[0]).toContain("`bun run test`");
     expect(seen[0]).toContain("a.test.ts: (fail) a holds");
     expect(seen[0]).toContain("trying only a.test.ts on main");
-    // The merged tree ran both files, plain main only the failed one.
+    // The merged tree ran both files; plain main the failed one, then, as it passed, the whole step.
     expect(runs(ran).slice(0, 2).sort()).toEqual(["a", "b"]);
-    expect(runs(ran).slice(2)).toEqual(["a"]);
+    expect(runs(ran)[2]).toBe("a");
+    expect(runs(ran).slice(3).sort()).toEqual(["a", "b"]);
     expect(r.catchingUp[0]?.reason).toContain("the merged tree fails");
     const entry = readLandQueue(dir)[0];
     expect(entry?.failed?.tests).toEqual(["a.test.ts: (fail) a holds"]);
@@ -2000,5 +2001,18 @@ describe("a landing names the failed test at once and tries only its file on mai
     expect(waitingLine(landStatus(dir)[0] as never)).toContain(
       "a.test.ts: (fail) a holds",
     );
+  });
+
+  test("main has a test that fails only after another one: the landing says main is at fault", async () => {
+    const { dir } = await checked();
+    // Whichever of the two runs second fails, as Bun does not run files in name order (task P31.SS1.SH1.T44).
+    const second = `import { expect, test } from "bun:test";\ntest("runs first", () => { const g = globalThis as { ran?: boolean }; const ran = g.ran; g.ran = true; expect(ran).toBeUndefined(); });\n`;
+    commitOnMain(dir, { "a.test.ts": second, "b.test.ts": second });
+    const s = stubs();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.stuck[0]?.reason).toContain("not the branch");
+    expect(r.stuck[0]?.reason).toContain("pass there alone");
   });
 });
