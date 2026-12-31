@@ -338,8 +338,8 @@ describe("wiring", () => {
     expect(m).toContain(
       'z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openAssimilations()))',
     );
-    expect(m).toContain("icons/borg-sphere.png");
-    expect(m).toContain("icons/borg-cube.png");
+    expect(m).toContain('barPicture("borg-sphere.png")');
+    expect(m).toContain('barPicture("borg-cube.png")');
   });
   it("a sphere is lit while its Scan runs or waits and dimmed once its report is in or it was dropped", async () => {
     const map = await import(pathToFileURL(join(dir, "mapview.js")).href);
@@ -350,8 +350,8 @@ describe("wiring", () => {
   });
   it("the icons are PNG files: the cube placeholder and the sphere cut 300x300 like the Borg cube", () => {
     expect(pngSize("assimilations.png")).toEqual([128, 128]);
-    expect(pngSize("borg-sphere.png")).toEqual([300, 300]);
-    expect(pngSize("borg-cube.png")).toEqual([300, 300]);
+    expect(pngSize(".bar/borg-sphere.png")).toEqual([300, 300]);
+    expect(pngSize(".bar/borg-cube.png")).toEqual([300, 300]);
   });
 });
 
