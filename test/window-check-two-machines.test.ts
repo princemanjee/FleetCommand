@@ -424,7 +424,10 @@ describe("what does not pass", () => {
     expect(r.err).toContain("the check has not run on this commit");
     expect(r.err).toContain("pc: it has none");
     const head = git(t.b, "rev-parse", "fleet/cmd/T1");
-    expect(asked.every((x) => x[1] === "result" && x[2] === head)).toBe(true);
+    // An earlier test's copy of the pictures can still be asking for pieces.
+    const results = asked.filter((x) => x[0] === "window");
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((x) => x[1] === "result" && x[2] === head)).toBe(true);
     expect(accepted(t.a)).toBe(false);
   });
 });
