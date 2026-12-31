@@ -6,16 +6,16 @@
 // `ctx` is where the plan is written (planedit.planCtx), or null with `why`, the plain reason it cannot be changed here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
-import { shared, setShared, settings, theme } from "herdr";
+import { openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
 import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
-  fullPlan, readFull, FULL_MS, TITLE_MAX, startable, authOf, authorizedIn, saveAuthorized,
+  fullPlan, readFull, FULL_MS, TITLE_MAX, startable, startableNow, authOf, authorizedIn, saveAuthorized, STARTED_MS, splitInto,
 } from "./planedit.js";
 import { isDecision } from "./counts.js";
 import { MENU_KEYS, MENU_W, ROLL_W, menuEl, menuKey, menuLines, menuSign, newMenu } from "./planmenu.js";
@@ -25,7 +25,7 @@ import { newParts, partAt, partIs, partsHere, partsLook, partsOff } from "./draw
 const U = (globalThis.__fvPlanEditUi ??= { forms: new Map(), dropped: new Map(), menu: null, ctx: null, drag: null, dragged: 0, draftsAsked: false });
 const formKey = (o, id) => draftKey(o.ctx?.key ?? "", id);
 const stop = (_e, cx) => cx.stop_propagation();
-const send = (ctx) => (argv) => (demo() ? Promise.resolve({ ok: true }) : fleetctlUrgent(ctx.fleet, argv, { timeout: 60000 }));
+const send = (ctx, timeout = 60000) => (argv) => (demo() ? Promise.resolve({ ok: true }) : fleetctlUrgent(ctx.fleet, argv, { timeout }));
 /** The machine that holds the plan, by its short name; "" for this one. */
 export const placeOf = (ctx) => (!ctx || isLocalFleet(ctx.fleet) ? "" : machineShort(ctx.fleet));
 
@@ -183,7 +183,7 @@ function swapDraft(o, item, cx) {
 
 // ---------------------------------------------------------------- the whole plan, for a page that has its short rows
 /** The plan's items as its own file (else `plan ls`) has them now: { items } or { err }. */
-async function readPlan(ctx) {
+export async function readPlan(ctx) {
   if (!isLocalFleet(ctx.fleet) && liveDown()) return { err: `the live store is away, and ${placeOf(ctx)} is not asked until it is back` };
   const file = await readFileOn(isLocalFleet(ctx.fleet) ? null : ctx.fleet, planFileOf(ctx.root)).catch(() => null);
   const known = (list) => list.filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level));
@@ -240,7 +240,7 @@ function withDetails(o, item) {
 }
 
 // ---------------------------------------------------------------- saving
-const HOW = { title: "title", desc: "details", priority: "priority", status: "status", order: "place", authorized: "authorization" };
+const HOW = { title: "title", desc: "details", priority: "priority", status: "status", order: "place", authorized: "authorization", closed: "next Planet" };
 const failTitle = (item, what) => `${item.id}: ${what.map((w) => HOW[w]).join(" and ")} not saved`;
 
 async function saveForm(o, item, cx) {
@@ -330,6 +330,47 @@ export function setStatus(o, item, value, cx) {
 }
 /** Whether an item's status comes from what is under it: any but a Task or work item, once it has more than work items below. */
 const followsBelow = (o, item) => item.level !== "task" && item.level !== "item" && (o.view.kids.get(item.id) ?? []).some((x) => x.level !== "item");
+/** Closes a Planet for new Tasks, which then go to `next`; "" opens it again (task P33.SS1.SH2.T9). */
+function setClosed(o, item, next, cx) {
+  if (!o.ctx || next === closedTo(o, item)) return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
+  cx.spawn(async (cx) => {
+    const why = await saveFields(o.ctx, item, { closed: next }, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
+    if (why) toast(failTitle(item, ["closed"]), sentence(why), "error"); else o.refresh(cx);
+    cx.notify();
+    if (!why) await fadeSaved(cx);
+  });
+}
+/** The Planet a closed one sends new Tasks to; "" while it is open. A short row does not say: the plan's own file does. */
+function closedTo(o, x) {
+  const row = x.desc === undefined && !x.detail && o.ctx ? fullPlan(o.ctx.key)?.items?.find((y) => String(y.id) === x.id) ?? x : x;
+  return String(row.detail?.closed_next ?? "");
+}
+/** Start work NOW waits so long for its answer: the Director looks at once, and a start takes up to a minute. */
+const NOW_MS = 120000;
+const NOW_LOOK_MS = 1500;
+/** Resolves once the plan holds the press on `tasks`: the command writes it first and answers when the Director has looked. */
+function pressWritten(ctx, tasks) {
+  const was = new Map(tasks.map((x) => [x.id, String(x.authorized?.at ?? "")]));
+  return async () => {
+    for (const end = Date.now() + NOW_MS; Date.now() < end; ) {
+      await sleepMs(NOW_LOOK_MS);
+      const r = await readPlan(ctx).catch(() => null);
+      if (r?.items?.some((x) => was.has(String(x.id)) && x.authorized?.first && !x.authorized.off && x.authorized.at !== was.get(String(x.id)))) return;
+    }
+  };
+}
+/** Start work NOW: the same word, first in line, and the Director looks at once. The row says what came of it. */
+function startNow(o, item, tasks, cx) {
+  if (!o.ctx || !tasks.length || saveNote(o.ctx.key, item.id)?.state === "saving") return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
+  cx.spawn(async (cx) => {
+    const why = await saveAuthorized(o.ctx, item, tasks, true, send(o.ctx, NOW_MS), { where: placeOf(o.ctx), redraw: () => cx.notify(), now: true, written: demo() ? null : pressWritten(o.ctx, tasks) });
+    if (why) toast(failTitle(item, ["authorized"]), sentence(why), "error"); else o.refresh(cx);
+    cx.notify();
+    if (!why) { await sleepMs(STARTED_MS + 200); cx.notify(); } // the row's "Started" goes
+  });
+}
 /** Authorizes the item's work to start, or takes that back (task P30.SS1.SH1.T109). One press is the owner's word. */
 function authorize(o, item, tasks, on, cx) {
   if (!o.ctx || !tasks.length || saveNote(o.ctx.key, item.id)?.state === "saving") return;
@@ -462,29 +503,59 @@ function notToStart(x, it) {
   if (x.status === "review") return it === "It" ? "Its work is finished and waits for a look" : `The work of ${it[0].toLowerCase()}${it.slice(1)} is finished and waits for a look`;
   return x.status === "doing" ? `${it} is being worked on` : "";
 }
+/** Whether an agent has a terminal for the Task, as this window lists them. */
+function agentOn(ctx, id) {
+  const low = (x) => String(x ?? "").toLowerCase();
+  try { return terminals().some((x) => x?.state !== "finished" && low(x?.labels?.["fleet.task"]) === low(id) && low(x.labels["fleet.spacedock"]) === low(ctx?.name)); } catch { return false; }
+}
+/** Why a Task cannot be split; "" when it can (src/task-split.ts refuses the same). */
+function notToSplit(o, x) {
+  if (x.withdrawn) return splitInto(x).length ? `It was split into ${splitInto(x).join(", ")}` : "It is withdrawn";
+  if (x.status === "done" || x.status === "review") return "Its work is finished";
+  if (isDecision(x)) return "It is a decision: it is answered, not split";
+  if (x.kind === "rea") return "It is a REA task: it is not split";
+  return x.status === "doing" || agentOn(o.ctx, x.id) ? "An agent is working on it: it can be split when the agent is done or stopped" : "";
+}
+/** The Planets another can send its new Tasks to: open ones that are not done, and the one it names. */
+function closeLine(o, item) {
+  const now = closedTo(o, item), planet = o.names("epic");
+  const to = (o.view.kids.get("") ?? []).filter((x) => x.level === "epic" && x.id !== item.id && (x.id === now || (x.status !== "done" && !closedTo(o, x))));
+  return { now, label: now ? `Closed: new ${plural(o.names("task"), 2)} go to ${now}` : `Close for new ${plural(o.names("task"), 2)}`,
+    rows: [...to.map((x) => [x.id, `${x.id} ${x.title}`]), ...(now ? [["", "Open again"]] : [])],
+    off: !now && !to.length ? `Add a ${planet} first: new ${plural(o.names("task"), 2)} need one to go to` : "" };
+}
+/** Opens the dialog that splits a Task (ticketsplit.js). It is a view of its own, so what it needs goes with it as plain values. */
+function openSplit(o, item) {
+  rememberFocus("ticketsplit");
+  openOverlay({ mod: "fleet-view", props: { role: "ticketsplit", ctx: { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root }, id: item.id, title: item.title }, kind: "dialog", modal: true, width: 860, height: 0.88 });
+}
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {
   const task = o.names("task"), fresh = startable(o.view, item), all = authorizedIn(o.view, item), back = all.filter((x) => !x.started);
-  const start = { label: "Start work", off: "" }, take = { label: "Take back", off: "" };
+  const start = { label: "Start work", off: "" }, now = { label: "Start work NOW", off: "" }, take = { label: "Take back", off: "" };
   if (item.level === "task" || item.level === "item") {
     const x = item.level === "task" ? item : o.view.byId.get(item.parent), a = all[0];
     const it = item.level === "task" ? "It" : `Its ${task}`;
     start.off = item.status === "done" ? "It is done" : x ? notToStart(x, it) : `It has no ${task}`;
+    // One authorized that waits can still be put in front.
+    now.off = start.off || (a?.started ? "An agent has started" : "");
     if (a && !start.off) { start.label = `${authorizedAt(a.at)} · ${a.words}`; start.off = `${authorizedAt(a.at)}. ${a.words}`; }
     if (!back.length) take.off = a ? "An agent has started" : "It is not authorized";
   } else {
-    const some = (n) => `${n} ${plural(task, n)}`;
+    const some = (n) => `${n} ${plural(task, n)}`, first = startableNow(o.view, item).length;
+    if (first) now.label = `Start work NOW on ${some(first)}`; else now.off = `No ${task} inside is still to start`;
     if (fresh.length) start.label = `Start work on ${some(fresh.length)}`;
     else start.off = back.length ? `Every ${task} inside that is still to start is authorized` : `No ${task} inside is still to start`;
     if (back.length) take.label = `Take back for ${some(back.length)}`; else take.off = `No ${task} inside is authorized and still to start`;
   }
   const ids = siblingsOf(o, item), i = ids.indexOf(item.id), first = i > 0 ? "" : "It is the first";
   return menuLines({
-    level: item.level, why: o.ctx ? offlineWords(o) : o.why || "This plan cannot be changed from here", start, back: take,
+    level: item.level, why: o.ctx ? offlineWords(o) : o.why || "This plan cannot be changed from here", start, now, back: take,
     saving: Boolean(o.ctx) && saveNote(o.ctx.key, item.id)?.state === "saving",
     prio: { rows: choices(o, item), now: String(item.priority ?? "") }, status: { rows: statusRows, now: item.status },
     move: { off: o.sort === "priority" ? "Rows move only when the sort is My order" : "", up: first, down: i < ids.length - 1 ? "" : "It is the last", top: first },
     editOff: o.ctx && withDetails(o, item).desc === undefined ? "Its details are still being read" : "",
+    ...(item.level === "task" ? { splitOff: notToSplit(o, item) } : {}), ...(item.level === "epic" ? { close: closeLine(o, item) } : {}),
   });
 }
 /** Opens the menu on an item's row or card, at `x`, `y` in it; `byKey` with its first line marked. */
@@ -500,6 +571,9 @@ function pickInMenu(o, item, line, row, cx) {
   closeCtx();
   if (line.key === "open") showRow(o, item, cx);
   if (line.key === "start") authorize(o, item, startable(o.view, item), true, cx);
+  if (line.key === "now") startNow(o, item, startableNow(o.view, item), cx);
+  if (line.key === "split") openSplit(o, item);
+  if (line.key === "close") setClosed(o, item, row.value, cx);
   if (line.key === "back") authorize(o, item, authorizedIn(o.view, item).filter((x) => !x.started).map((x) => x.task), false, cx);
   if (line.key === "prio") setPriority(o, item, row.value, cx);
   if (line.key === "status") setStatus(o, item, row.value, cx);
@@ -545,6 +619,7 @@ function ctxMenuKeys(o) {
   o.host.navEsc = closeCtx;
 }
 
+const NOW_W = 340;
 /** What a row says of its last change: being saved, not saved (with why), or an edit not yet saved. */
 export function rowMark(o, t, item) {
   if (!o.ctx) return null;
@@ -555,7 +630,12 @@ export function rowMark(o, t, item) {
   // `o` is made for one draw: whether the plan has any words not saved is asked once in it, not twice a row.
   if ((o.anyDraft ??= draftsStore().any(draftKey(o.ctx.key, ""))) && unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");
   if (n?.state === "saved" && Date.now() - n.at < SAVED_MS) return mark("check", "Saved", OK, savedWords(o, n));
-  const a = authOf(o.view, item);
+  const a = authOf(o.view, item), into = splitInto(item);
+  if (into.length) return mark("git-branch", `Split into ${into.map((id, i) => (i ? id.slice(id.lastIndexOf(".") + 1) : id)).join(", ")}`, t.muted, `Closed: split into ${into.join(", ")}`);
+  if (a?.words === "Started") return mark("check", "Started", OK, `${authorizedAt(a.at)}. An agent has started on it`);
+  // Pressed Start work NOW: what it waits for stands on the row, not only under the pointer.
+  if (a?.now && !a.started && !tight(o)) return h_flex().id(`mp-pe-${o.ns}-now-mark-${item.id}`).flex_none().max_w(NOW_W).gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(a.state === "waiting" ? WARN : OK)
+    .tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(div().flex_none().child(iconEl("play", a.state === "waiting" ? WARN : OK, 11))).child(div().min_w(0).truncate().child(a.words));
   if (a && !a.started) return h_flex().id(`mp-pe-${o.ns}-auth-mark-${item.id}`).flex_none().items_center().tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(iconEl("play", a.state === "waiting" ? WARN : OK, 11));
   return null;
 }

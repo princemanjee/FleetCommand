@@ -10,6 +10,8 @@ import { iconEl } from "./lib.js";
 
 export const MENU_W = 270;
 export const ROLL_W = 290;
+/** A roll-out with more rows than this scrolls: a plan has dozens of Planets. */
+const ROLL_MOST = 12;
 /** How long the pointer rests on a line before a roll-out opens or closes: on its way into one it crosses the lines between. */
 export const REST_MS = 150;
 const SEP_H = 1 + 2 * T.sp.xs;
@@ -17,8 +19,8 @@ const SEP_H = 1 + 2 * T.sp.xs;
 /**
  * The menu's lines, as data. `f` says what holds for the item:
  *   level; why: why nothing of the plan can be changed from here ("" when it can); saving: whether a change of it is being written;
- *   start, back: { label, off }; prio, status: { rows: [value, words, colour], now }; move: { off, up, down, top }, each why it
- *   cannot be done ("" when it can); editOff.
+ *   start, now, back: { label, off }; prio, status: { rows: [value, words, colour], now }; move: { off, up, down, top }, each why it
+ *   cannot be done ("" when it can); editOff; splitOff, of a Task; close: { label, off, rows: [value, words], now }, of a Planet.
  * A line: { key, label, icon, off, rows }, `off` the reason it is greyed or "", `rows` its roll-out; { sep: true } between groups.
  */
 export function menuLines(f) {
@@ -30,13 +32,15 @@ export function menuLines(f) {
   return [
     line("open", "Open", "eye", ""), sep,
     line("start", f.start.label, "play", writes(f.start.off)),
-    // A Target stands for its Task and has no line for taking back; that is on the Task.
-    ...(f.level === "item" ? [] : [line("back", f.back.label, "rewind", writes(f.back.off))]), sep,
+    // A Target stands for its Task and has no line for starting NOW or taking back; those are on the Task.
+    ...(f.level === "item" ? [] : [line("now", f.now.label, "zap", writes(f.now.off)), line("back", f.back.label, "rewind", writes(f.back.off))]), sep,
     line("prio", "Change priority", "flame", writes(""), choose(f.prio)),
     // What stands above a Task has the status of what is under it.
     ...(f.level === "task" ? [line("status", "Change status", "check-circle", writes(""), choose(f.status))] : []),
     line("move", "Move", "list", writes(f.move.off), [step("up", "Up", "chevron-up"), step("down", "Down", "chevron-down"), step("top", "To top", null)]), sep,
     line("edit", "Edit…", "pencil", f.why || f.editOff),
+    ...(f.level === "task" ? [line("split", "Split…", "git-branch", writes(f.splitOff))] : []),
+    ...(f.level === "epic" ? [sep, line("close", f.close.label, "lock", writes(f.close.off), f.close.rows.map(([value, label]) => ({ key: value || "again", value, label, tick: value !== "" && value === f.close.now, off: "" })))] : []),
   ];
 }
 
@@ -136,6 +140,7 @@ export function menuEl(t, id, m, lines, on) {
   if (roll) {
     let list = box(t, `${id}-${roll.key}-roll`, ROLL_W).on_hover((h) => { m.over = Boolean(h); })
       .children(roll.rows.map((r, i) => drawn(t, `${id}-${roll.key}-${r.key}`, r, { lit: m.byKey && m.inSub && m.subAt === i, byKey: m.byKey, click: (cx) => on.pick(roll, r, cx) })));
+    if (roll.rows.length > ROLL_MOST) list = list.max_h(ROLL_MOST * T.h.rowDense + 2 * T.sp.xs).overflow_y_scroll();
     const no = m.byKey && m.inSub ? reason(t, `${id}-${roll.key}-why`, roll.rows[m.subAt]) : null;
     if (no) list = list.child(no);
     // At the menu's edge, its first row level with the line; on the left where the window has no room on the right.
