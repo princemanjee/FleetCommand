@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { pagesFor } from "../src/window-check-pages.ts";
 import { type Capture, type PageSpec, provePage } from "../src/window-check.ts";
+import { proveNumbers } from "../src/window-check-proof.ts";
 
 const spec = {
   id: "project-plan",
@@ -21,6 +22,30 @@ const said = (words: string[]) =>
   provePage(spec, shot(words), {})
     .findings.filter((f) => /above|is not on the page/.test(f.text))
     .map((f) => `${f.level ?? "fault"}: ${f.text}`);
+
+// A card at the foot of the window is built in one run and not in another: its row begins with "?".
+describe("a row that is checked only where it is drawn", () => {
+  const prove = (words: string[]) =>
+    proveNumbers(
+      { part: "view", words },
+      {
+        truth: { ref: 6 },
+        under: {},
+        readings: [],
+        fixed: [],
+        lines: [["?", "Write the notes", "#{ref}"]],
+      },
+    );
+
+  test("a card that is not drawn says nothing", () => {
+    expect(prove(["Other"]).open).toEqual([]);
+  });
+
+  test("a card that is drawn has its number compared", () => {
+    expect(prove(["Write the notes", "#6"]).right).toBe(1);
+    expect(prove(["Write the notes", "#7"]).wrong).toHaveLength(1);
+  });
+});
 
 describe("a row that must stand above another", () => {
   test("in that order nothing is said", () => {

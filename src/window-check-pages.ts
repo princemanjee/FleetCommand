@@ -430,7 +430,7 @@ export function pagesFor(o: {
  * in the file, whose Tasks are all done while its own status is open: the plan shows it as done, below the open ones.
  */
 export const DONE_PARENT = "Earlier groundwork";
-const BELOW_THE_FOLD = new Set(["P1.SS2.SH1.T2", "P1.SS2.SH1.T3"]);
+const AT_THE_FOOT = new Set(["P1.SS2.SH1.T2", "P1.SS2.SH1.T3"]);
 const ABOVE: Record<string, [string, string][]> = {
   "project-plan": [
     ["Checkout", DONE_PARENT],
@@ -1289,15 +1289,18 @@ const LINES: Record<string, string[][]> = {
       "6 columns, scroll sideways for all: Backlog {status:backlog} · To Do {status:todo} · In Progress {status:doing} · Review {status:review} · Blocked {status:blocked} · Done {status:done}",
     ],
     // Between a card's number and its comments stand its priority and, on an open Task's, "Delegate".
-    // The third card of "To Do" and of "In Progress" stands below the window since the tree has the row of the
-    // finished Space Station: a card there is not built until the page is scrolled, so it has no row here.
+    // The third card of a column stands at the foot of the window since the tree has the row of the finished Space
+    // Station: it is built in one run and not in another, so its row may be missing ("?").
     ...SAMPLE_TASKS.map(([id, title], i) => [
+      ...(AT_THE_FOOT.has(id) ? ["?"] : []),
       title,
       `#{ref:${id}}`,
       "*",
       ...(i < 2 ? [] : ["Delegate"]),
       `Comments ({made:comments:${id}})`,
-    ]).filter((_, i) => !BELOW_THE_FOLD.has(SAMPLE_TASKS[i]?.[0] ?? "")),
+    ]),
+    // The finished Space Station's own Task, third in "Done" (dev/window-check.ts).
+    ["?", "Set up the shop's repository", "#{ref:P1.SS0.SH1.T1}"],
     ["P1.SS0", DONE_PARENT, "*", doneOf("P1.SS0")],
     ["Backlog", "{status:backlog}"],
     ["To Do", "{status:todo}"],
