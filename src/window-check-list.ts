@@ -785,6 +785,12 @@ export const UNDRAWN: [
     '"Show its terminal" on a refused step decision',
     "The agent's terminal opens where the step was refused.",
   ],
+  [
+    "chat",
+    "mp-chat-picnote-x",
+    'The × of the line that says a picture\'s file is gone or lies on another machine',
+    "The line goes away.",
+  ],
 ];
 
 /** Calls of a button helper that draw a label, not a control. */
@@ -1034,6 +1040,16 @@ export const OPEN_ITEMS: OpenItem[] = [
     "The same report as on the Mac.",
     "G6",
     { notYet: "the check of this list runs on the machine it is run on only" },
+  ),
+  open(
+    "a click on a picture in a chat line (P31.SS1.SH1.T33)",
+    "In the chat column and in the full-width chat, click anywhere on the box of a picture in a chat line with a real mouse click; then press Escape; then click a picture whose file was removed.",
+    "The whole picture opens, large, over the chat (or in the computer's own picture viewer); a click or Escape closes it and the chat is as before; the picture whose file is gone gets a line saying it is gone or lies on another machine. The hand pointer shows on it.",
+    "P31.SS1.SH1.T33",
+    {
+      notYet:
+        "the throwaway fleet has no chat line with a picture attached, so no line of the check clicks one",
+    },
   ),
   open(
     "the 1 MiB limit (repeat cause 5)",
