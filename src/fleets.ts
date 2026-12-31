@@ -629,11 +629,28 @@ export function extractFleetFlag(args: string[]): FleetFlag {
  * other Sector cannot read (bug B18: the New Secret form saves on each fleet the
  * owner picks). The value is read and the file deleted here, and it goes to the
  * other fleetctl on its standard input as `secret set <name> -`, never on a
- * command line. Any other command passes through unchanged.
+ * command line. The file of `task split <id> --file <path>` goes the same way, as
+ * `--file -`, and stays here: it is the caller's. Any other command passes through
+ * unchanged.
  */
 export function carryValueFile(
   args: string[],
 ): { args: string[]; input?: Uint8Array } | { error: string } {
+  if (args[0] === "task" && args[1] === "split") {
+    const at = args.findIndex((a) => a === "--file" || a.startsWith("--file="));
+    if (at < 0) return { args };
+    const joined = args[at] !== "--file";
+    const path = joined ? (args[at] as string).slice(7) : args[at + 1];
+    if (!path) return { error: "--file needs a path" };
+    if (path === "-") return { args };
+    try {
+      const input = new Uint8Array(readFileSync(path));
+      const rest = args.slice(at + (joined ? 1 : 2));
+      return { args: [...args.slice(0, at), "--file", "-", ...rest], input };
+    } catch {
+      return { error: `cannot read --file ${path}` };
+    }
+  }
   if (args[0] !== "secret" || args[1] !== "set") return { args };
   const out: string[] = [];
   let file: string | undefined;

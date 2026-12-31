@@ -168,14 +168,16 @@ describe("what stands in the menu", () => {
     expect(said(lines)).toEqual({
       open: "Open",
       start: "Start work",
+      now: "Start work NOW",
       back: "Take back (It is not authorized)",
       prio: "Change priority",
       status: "Change status",
       move: "Move",
       edit: "Edit…",
+      split: "Split…",
     });
     // Nothing that does not work yet is offered.
-    expect(JSON.stringify(lines)).not.toMatch(/Activate|NOW|Split|Close/);
+    expect(JSON.stringify(lines)).not.toMatch(/Activate/);
     const prio = lines.find((x) => x.key === "prio").rows;
     expect(prio.map((x: Any) => x.label)).toEqual([
       "Urgent",
@@ -246,10 +248,12 @@ describe("what stands in the menu", () => {
     expect(said(linesOf(plan(), "P1"))).toEqual({
       open: "Open",
       start: "Start work on 3 Tasks",
+      now: "Start work NOW on 3 Tasks",
       back: "Take back (No Task inside is authorized and still to start)",
       prio: "Change priority",
       move: "Move",
       edit: "Edit…",
+      close: "Close for new Tasks",
     });
     const some = said(
       linesOf(plan({ status: "done" }, { authorized: { at } }), "P1"),
@@ -321,10 +325,12 @@ describe("what stands in the menu", () => {
     const off = linesOf(items, T1).filter((x) => x.off === "Being saved");
     expect(off.map((x) => x.key)).toEqual([
       "start",
+      "now",
       "back",
       "prio",
       "status",
       "move",
+      "split",
     ]);
     await Bun.sleep(1);
     done({ ok: true });
@@ -349,29 +355,29 @@ describe("the keys in the menu", () => {
     walk(m, "down", "down");
     expect(m.at).toBe(2);
     walk(m, "up", "up", "up");
-    expect(m.at).toBe(6);
+    expect(m.at).toBe(8);
     walk(m, "down");
     expect(m.at).toBe(0);
     walk(m, "end");
-    expect(m.at).toBe(6);
+    expect(m.at).toBe(8);
     walk(m, "home");
     expect(m.at).toBe(0);
   });
 
   test("Right opens a roll-out, Left closes it, Enter picks in it", () => {
-    const m = menu.newMenu({ at: 3 });
+    const m = menu.newMenu({ at: 4 });
     expect(walk(m, "right")).toEqual({});
     expect([m.sub, m.inSub, m.subAt]).toEqual(["prio", true, 0]);
     walk(m, "left");
-    expect([m.sub, m.inSub, m.at]).toEqual([null, false, 3]);
+    expect([m.sub, m.inSub, m.at]).toEqual([null, false, 4]);
     const { pick } = walk(m, "right", "down", "enter");
     expect([pick[0].key, pick[1].value]).toEqual(["prio", "high"]);
   });
 
   test("Enter on a line picks it, on a greyed one nothing; Esc closes; another key is not the menu's", () => {
     expect(walk(menu.newMenu({ at: 0 }), "enter").pick[0].key).toBe("open");
-    expect(walk(menu.newMenu({ at: 2 }), "enter")).toEqual({});
-    expect(walk(menu.newMenu({ at: 5 }), "right", "enter")).toEqual({}); // Up, of the first
+    expect(walk(menu.newMenu({ at: 3 }), "enter")).toEqual({});
+    expect(walk(menu.newMenu({ at: 6 }), "right", "enter")).toEqual({}); // Up, of the first
     expect(walk(menu.newMenu(), "escape")).toEqual({ close: true });
     expect(walk(menu.newMenu(), "x")).toBeNull();
   });
@@ -552,8 +558,8 @@ describe("on a plan's page", () => {
     const p = page().keyboardOn("P2").press("menu");
     expect(byId(p.row("P2"), `mp-pe-${p.ns}-ctx`)).toBeDefined();
     p.press("escape", "shift-f10");
-    // Open, Start work, Take back, Change priority.
-    p.press("down", "down");
+    // Open, Start work, Start work NOW, Take back, Change priority.
+    p.press("down", "down", "down");
     expect(texts(p.part("-why"))).toEqual([
       "No Task inside is authorized and still to start",
     ]);

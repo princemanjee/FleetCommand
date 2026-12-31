@@ -641,6 +641,16 @@ describe("the plan around it", () => {
     expect(findItem(plan, `${T(2)}.TG1`).parent).toBe(T(5));
   });
 
+  test("the file can come on standard input, as a window on another machine sends it", async () => {
+    const repo = await project();
+    const sent = Buffer.from(JSON.stringify(halves(repo).file));
+    const r = await run(repo, "task", ["split", T(2), "--file", "-"], {
+      readStdin: () => new Uint8Array(sent),
+    });
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(item(repo, T(5)).title).toBe("Half a");
+  });
+
   test("--json says what became of everything", async () => {
     const repo = await project();
     const r = await split(repo, undefined, {}, T(2), "--json");
