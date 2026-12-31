@@ -73,6 +73,21 @@ async function listHome(h) {
   }
   return list;
 }
+// Task P31.SS1.SH1.T42: two machines never carry the same name on this page. A short name ("Mac") that two machines
+// would share gives way to each one's own name. `ids`: the machines the text at hand names; the fleet's are added.
+function pageMachine(m, ids = []) {
+  const choices = fleetChoicesNow().filter((c) => c.value !== "all" && !c.hosted);
+  const bare = (s) => String(s ?? "").replace(/\.local$/i, "");
+  const kind = /^(mac|macos|pc|windows|linux)$/i; // a plan's "Mac" says which kind of machine, not which one
+  const own = (x) => {
+    const c = choices.find((c) => (isLocalFleet(x) ? c.local : c.value === x));
+    const said = isLocalFleet(x) ? (c?.label !== "This fleet" && !kind.test(c?.label ?? "") && c?.label) || c?.host : x;
+    return !said || kind.test(said) ? null : { id: bare(c?.host || said).toLowerCase(), name: bare(said) };
+  };
+  const tag = machineShort(m);
+  const same = new Set([m, ...ids, ...choices.map((c) => c.value)].filter((x) => machineShort(x) === tag).map((x) => own(x)?.id).filter(Boolean));
+  return same.size > 1 ? (own(m)?.name ?? tag) : tag;
+}
 // Each commissioned spacedock's own plan (`fleetctl plan list --json`), listed first: its tree and map
 // need no report or conversion. Its body is built here, so loadBody never reads a file for it.
 // Task P10.SS1.SH1.T83: a project has one plan, whichever machines hold a copy (`one`: { machines, hidden } from
@@ -84,7 +99,7 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   const part = holds !== "all", at = Date.now();
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
-  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
+  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: pageMachine(one.machines[0], one.machines) } : {}) };
   let from = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level)), body = null;
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: from.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => (sd ? spacedockPlanEntry(sd, all, one).body.textOf : () => "") } : {}), ctx: planCtx(sd),
@@ -109,8 +124,14 @@ function planText(sd, tree, one, part, name) {
   const taskItems = tree.filter(isTaskItem), twice = taskItems.filter(isClosedDuplicate).length;
   const { done } = taskTally(taskItems);
   const tasks = taskItems.length - twice;
-  const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
-  const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
+  const byMachine = [...machineCounts(tree)].filter(([m]) => m);
+  const ids = [...(one?.machines ?? []), ...byMachine.map(([m]) => m)];
+  const on = (m) => pageMachine(m, ids);
+  const held = one ? `\n\nOne plan for the project, held on ${on(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map(on).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
+  // Two spellings of one machine are one count.
+  const counted = new Map();
+  for (const [m, n] of byMachine) counted.set(on(m), (counted.get(on(m)) ?? 0) + n);
+  const spread = [...counted].map(([m, n]) => `${n} on ${m}`).join(", ");
   // In the plan's own names for its levels once they are read (labelsFor).
   return (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts(names) || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
 }
@@ -530,7 +551,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
     if (mark) el = el.child(mark);
     // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine));
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine, undefined, pageMachine(x.machine, items.map((i) => i.machine).filter(Boolean))));
     // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
     if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
     if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));

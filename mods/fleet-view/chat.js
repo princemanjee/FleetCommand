@@ -307,10 +307,15 @@ export function stripLive(project, events, name) {
 }
 /** The label for the closed chat's strip, which is narrower: `P21` over `2.2` over `T1`, where `P21.2.2` was cut to "P21…" on every icon. */
 export const railLabel = ([top, ...rest]) => { const m = /^(P\d+)\.(\d+\.\d+)$/.exec(top ?? ""); return m ? [m[1], m[2], ...rest] : [top, ...rest]; };
-// The lines are short already (shortLabel), and are never cut again by their box: in the dark plain look "P1.2.1" was
-// (task P30.SS2.SH3.T5).
-export const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
-  .children(lines.map((l, i) => div().id(`${id}-${i}`).flex_none().whitespace_nowrap().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
+// A Task's numbers are short already, and are never cut by their box: in the dark plain look "P1.2.1" was
+// (task P30.SS2.SH3.T5). A name is one line, held to its column and cut at its end (task P31.SS1.SH1.T42): wider
+// than the column it spilled out of both sides, and its first letters were gone. The icon's hover has it whole.
+export const RAIL_LABEL = 36, STRIP_LABEL = 50;
+export const labelLines = (t, lit, lines, id, width = STRIP_LABEL) => v_flex().id(id).items_center()
+  .children(lines.map((l, i) => {
+    const el = div().id(`${id}-${i}`).text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l);
+    return lines.length > 1 ? el.flex_none().whitespace_nowrap() : el.min_w(0).max_w(width).truncate();
+  }));
 // The hover text of an agent's icon: its name, and its Task when it has one.
 export function agentTip(project, events, name) {
   const task = boxTask(project, events, name);
@@ -2331,11 +2336,11 @@ export class Chat {
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
       .when(mate, (el) => el.child(own(div().id("mp-cr-orchestrator").cursor_pointer().tooltip("The Orchestrator: its own messages")
-        .on_click((_e, cx) => { this.openBox(ORCHESTRATOR, cx); this.unread = 0; openChat(cx); }).child(this.mateFace(t, false, "mp-cr-label-orchestrator")))))
+        .on_click((_e, cx) => { this.openBox(ORCHESTRATOR, cx); this.unread = 0; openChat(cx); }).child(this.mateFace(t, false, "mp-cr-label-orchestrator", RAIL_LABEL)))))
       .children(seen("strip", p && !mate ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? NONE : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => own(div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name, cx); this.unread = 0; openChat(cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
-          .when(!p.loose, (el) => el.child(labelLines(t, false, railLabel(shortLabel(p, this.events, name)), `mp-cr-label-${name}`)))))))
+          .when(!p.loose, (el) => el.child(labelLines(t, false, railLabel(shortLabel(p, this.events, name)), `mp-cr-label-${name}`, RAIL_LABEL)))))))
       .children(projects.map((x) => own(div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
         .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 })))));
@@ -2371,10 +2376,10 @@ export class Chat {
     try { if (orchestratorTerminal()) return true; } catch {}
     return keptWhile(this, "keptOrch", [this.events, this.events?.length], () => (this.events ?? []).some((e) => sameName(e?.from, ORCHESTRATOR) || sameName(e?.to, ORCHESTRATOR)));
   }
-  mateFace(t, lit, id) {
+  mateFace(t, lit, id, width) {
     let live = null;
     try { const at = orchestratorTerminal(); live = at ? { status: firstMateBusy(at.address) ? "working" : "idle" } : null; } catch {}
-    return v_flex().items_center().gap(2).child(agentAvatar(t, ORCHESTRATOR, live, 24)).child(labelLines(t, lit, shortLabel(null, [], ORCHESTRATOR), id));
+    return v_flex().items_center().gap(2).child(agentAvatar(t, ORCHESTRATOR, live, 24)).child(labelLines(t, lit, shortLabel(null, [], ORCHESTRATOR), id, width));
   }
   // The strip beside the First Mate's conversation: the main chat, and the Orchestrator's box.
   mateStrip(t) {

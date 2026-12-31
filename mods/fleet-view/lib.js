@@ -5102,10 +5102,10 @@ export function machineShort(m, os = hostOs(), here = hereNames()) {
   }
   return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : /(^|[-_.])pc([-_.]|$)/i.test(m) ? "PC" : (/^[^-_.]+[-_]\d+(?=[-_.]|$)/.exec(m) ?? String(m).split(/[-_.]/))[0]); // box-1 and box-2 are two machines, not two of "box"
 }
-export function machineChip(t, m, size = 10) {
+export function machineChip(t, m, size = 10, name) {
   const tag = machineShort(m);
   const bg = tag === "Mac" ? "#3b4a63" : tag === "ROG" ? "#6a3440" : "#3d5345";
-  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color("#e8edf3").child(tag);
+  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color("#e8edf3").child(name ?? tag);
 }
 // A model id as people say it: "claude-opus-5-5-high" -> "Opus 5.5", "gemini-4-neon-high" -> "Gemini 4 Neon".
 // A local model keeps its own name, without the route's prefixes.
