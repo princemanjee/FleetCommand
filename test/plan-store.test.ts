@@ -332,6 +332,9 @@ describe("commands", () => {
       after: ["P1.SS1.SH2.T1", "P1.SS1.SH2.T2"],
       priority: "low",
       agent: "builder",
+      // Added under the try-it steps rule (src/try-it-steps.ts).
+      detail: { try_steps: "checked" },
+      detail_sources: { try_steps: "recorded" },
     });
     expect(
       await ok(
