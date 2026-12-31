@@ -2592,6 +2592,8 @@ export interface PrepareInput {
   targets?: readonly string[];
   read?: readonly string[];
   try: readonly string[];
+  /** The steps were held to the rule of src/try-it-steps.ts, so a done report is held to them too. */
+  tryChecked?: boolean;
 }
 
 /** Why `i` cannot be prepared, or undefined when it can. */
@@ -2646,6 +2648,13 @@ export async function prepareTask(
         try: steps,
       },
     };
+    if (input.tryChecked) {
+      item.detail = { ...before.detail, [TRY_CHECKED_KEY]: "checked" };
+      item.detail_sources = {
+        ...before.detail_sources,
+        [TRY_CHECKED_KEY]: "recorded",
+      };
+    }
     const plan: Plan = {
       ...current,
       items: current.items.map((i) => (i.id === id ? item : i)),

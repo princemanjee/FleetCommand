@@ -14,12 +14,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseTickets, withIntake, withTickets } from "../src/ask.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, requirePlan, setItem } from "../src/plan-store.ts";
 import { runProofCommand } from "../src/proof-cli.ts";
+import { tryItCommands } from "../src/proof.ts";
 import { ReportError, report } from "../src/report.ts";
+import { unprovableSteps } from "../src/try-it-steps.ts";
 import { commitBerthWork } from "./berth-work.ts";
 
 setDefaultTimeout(120_000);
@@ -243,5 +246,116 @@ describe("done report", () => {
     expect((await proofRun(berth)).code).toBe(0);
     const r = await done(berth, item.id);
     expect(r.tryItWarnings?.join("\n")).toContain("step 2");
+  });
+});
+
+describe("steps written on one line", () => {
+  test("a bare command is run; prose that starts like one is not", () => {
+    const { commands, notRun } = tryItCommands(
+      "Try it: 1. bun test test/x.test.ts 2. In a throwaway project, look. 3. bun test passes on the PC. 4. find the button 5. bun run lint.\n\nFiles: a.ts",
+      "T1",
+    );
+    expect(commands).toEqual([
+      { step: 1, command: "bun test test/x.test.ts" },
+      { step: 5, command: "bun run lint" },
+    ]);
+    expect(notRun.map((n) => n.step)).toEqual([2, 3, 4]);
+  });
+});
+
+async function plan(...args: string[]) {
+  const err: string[] = [];
+  const code = await runPlanCommand("task", args, {
+    out: () => {},
+    err: (l) => err.push(l),
+  });
+  return { code, err: err.join("\n") };
+}
+
+describe("prepare --try", () => {
+  const prepare = (repo: string, id: string, ...steps: string[]) =>
+    plan(
+      ...["prepare", id, "--root", repo, "--agent", "builder"],
+      ...steps.flatMap((s) => ["--try", s]),
+    );
+
+  test("is held to the same rule as task add", async () => {
+    const repo = await project();
+    const { id } = await add(repo, "Just build it.");
+    const bad = await prepare(repo, id, `\`${CHECK}\``, "open the page");
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain("step 2");
+    expect(bad.err).toContain("by eye in the window");
+    expect(findItem(requirePlan(repo), id).prepared).toBeUndefined();
+
+    const good = await prepare(repo, id, `\`${CHECK}\``, "bun test");
+    expect(good.err).toBe("");
+    expect(findItem(requirePlan(repo), id).detail?.try_steps).toBe("checked");
+  });
+
+  test("an older Task prepared with a step by eye then needs its picture", async () => {
+    const repo = await project();
+    const item = await addItem(
+      repo,
+      { level: "task", title: "old", desc: "Build it." },
+      { defaultSprint: true },
+    );
+    const r = await prepare(
+      repo,
+      item.id,
+      `\`${CHECK}\``,
+      "By eye in the window: look at the page.",
+    );
+    expect(r.err).toBe("");
+    const berth = workOn(repo, item.id);
+    expect((await proofRun(berth)).code).toBe(0);
+    expect(await refusal(done(berth, item.id))).toContain("--picture 2=<file>");
+  });
+});
+
+describe("ask", () => {
+  const AT = "2026-12-31T00:00:00.000Z";
+  const intake = (repo: string) =>
+    withIntake(
+      requirePlan(repo),
+      { ask: "Add a thing", place: { newPlanet: true }, agent: "builder" },
+      AT,
+    );
+  const tickets = (steps: string[]) =>
+    parseTickets(
+      JSON.stringify({
+        stations: [
+          {
+            title: "S",
+            ships: [
+              {
+                title: "H",
+                tickets: [
+                  { title: "t", desc: "d", files: "src/a.ts", try: steps },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+  test("the Intake's own steps pass the rule and are marked", async () => {
+    const made = intake(await project());
+    const task = findItem(made.plan, made.result.task);
+    expect(unprovableSteps(task, task.id)).toEqual([]);
+    expect(task.detail?.try_steps).toBe("checked");
+  });
+
+  test("a ticket step that names no command is refused with its place", async () => {
+    const made = intake(await project());
+    const put = (steps: string[]) =>
+      withTickets(made.plan, made.result.task, tickets(steps), AT);
+    expect(() => put([`\`${CHECK}\``, "Look at it."])).toThrow(
+      /ticket 1 "t".*step 2/s,
+    );
+    const ok = put([`\`${CHECK}\``, "By eye in the window: look."]);
+    const task = findItem(ok.plan, ok.result.tasks[0] as string);
+    expect(task.detail?.try_steps).toBe("checked");
   });
 });

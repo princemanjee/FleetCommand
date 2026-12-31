@@ -2210,10 +2210,17 @@ export async function runPlanCommand(
           throw new PlanError(
             `${template.class}, which ${slug} runs on, has no model "${model}"`,
           );
+        // Held to the rule of `task add` before anything is written; prepareTask says what else is wrong.
+        const steps = [
+          ...new Set((p.lists.get("try") ?? []).map((s) => s.trim())),
+        ].filter((s) => s !== "");
+        const refused = addRefusal({ desc: "", prepared: { try: steps } }, id);
+        if (refused !== undefined) throw new PlanError(refused);
         const { item, added } = await prepareTask(
           root,
           id,
           {
+            tryChecked: true,
             agent: slug,
             ...(model === undefined ? {} : { model }),
             targets: p.lists.get("target") ?? [],
