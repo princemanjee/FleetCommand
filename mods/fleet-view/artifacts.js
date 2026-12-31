@@ -509,6 +509,14 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const name = o.names;
   const many = (l) => plural(name(l), 2);
   const counted = (n, l) => countedLabel(n, name(l), many(l));
+  // Each machine's name once a draw, not once a row: a row's look through every item was most of a big plan's draw.
+  let machines = null;
+  const names = new Map();
+  const machineName = (m) => {
+    machines ??= [...new Set(items.map((i) => i.machine).filter(Boolean))];
+    if (!names.has(m)) names.set(m, pageMachine(m, machines));
+    return names.get(m);
+  };
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   // Under Artifacts (`edit.closed`) nothing is open until it is opened; the Epics page still begins with its epics open.
@@ -554,7 +562,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     el = el.child(title.text_color(x.level === "item" ? t.muted : t.foreground));
     if (mark) el = el.child(mark);
     // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
-    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine, undefined, pageMachine(x.machine, items.map((i) => i.machine).filter(Boolean))));
+    if (x.machine && (x.level === "task" || x.level === "item")) el = el.child(machineChip(t, x.machine, undefined, machineName(x.machine)));
     // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
     if (counts && !small && !part) el = el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK)));
     if (counts) el = el.child(div().flex_none().w(countW).whitespace_nowrap().text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`));
