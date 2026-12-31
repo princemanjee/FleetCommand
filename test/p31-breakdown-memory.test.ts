@@ -113,6 +113,42 @@ const titled = (t: Any) =>
     .map((x: Any) => x.id);
 const chars = (t: Any) => JSON.stringify(t.items()).length;
 
+describe("the measuring script", () => {
+  const TEXT = [
+    "window 1; trials of 60 s, 1 rounds: artifacts:30, idle:240",
+    "idle               least 31.9 MiB, most 65.4 MiB, at the end 58.0 MiB",
+    "   live, 466 values; 01-idle.png",
+    "(the first trial above is the opening)",
+    "artifacts          least 58.0 MiB, most 65.0 MiB, at the end 65.0 MiB",
+    "bottom             least 69.1 MiB, most 170.5 MiB, at the end 70.4 MiB",
+    "idle               least 62.5 MiB, most 70.4 MiB, at the end 66.0 MiB",
+  ].join("\n");
+
+  test("reads the steps of a run and holds them against the goal: never past 160, within 15 of the start after", async () => {
+    const m = await import("../dev/p31-t37-breakdown-memory.ts");
+    const steps = m.stepsIn(TEXT);
+    expect(steps.map((s) => s.name)).toEqual([
+      "idle",
+      "artifacts",
+      "bottom",
+      "idle",
+    ]);
+    expect(m.judged(steps)).toEqual({
+      ...{ start: 58, peak: 170.5, after: 66 },
+      ...{ ok: false, known: true },
+    });
+    const under = m.stepsIn(TEXT.replace("170.5", "70.5"));
+    expect(m.judged(under).ok).toBe(true);
+    const held = m.stepsIn(TEXT.replace("at the end 66.0", "at the end 73.1"));
+    expect(m.judged(held).ok).toBe(false);
+    // A window whose memory could not be read proves nothing.
+    const none = m.stepsIn(
+      "idle  least unknown, most unknown, at the end unknown (no reader)\nidle  least unknown, most unknown, at the end unknown (no reader)",
+    );
+    expect(m.judged(none)).toMatchObject({ ok: false, known: false });
+  });
+});
+
 describe("a plan's breakdown", () => {
   test("opens with the top level only: every other item is in the summary, without its title or its texts", async () => {
     const s = sourceOf(planOf());
