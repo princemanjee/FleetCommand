@@ -463,9 +463,21 @@ describe.skipIf(hc === undefined)("in a private core", () => {
       await until("the program in the shell", async () =>
         Boolean(childNames(pid)?.some((x) => /^bun/.test(x))),
       );
-      const left = await hq();
-      expect(left).toContain("started nothing");
-      expect(left).toMatch(/bun(\.exe)? runs in the shell/);
+      const leftAlone = async () => {
+        const left = await hq();
+        expect(left).toContain("started nothing");
+        expect(left).toMatch(/bun(\.exe)? runs in the shell/);
+      };
+      await leftAlone();
+      // The system shows the program before the core names it in the terminal; `hq` says the same either side of
+      // that moment (task P32.SS1.SH2.T13). On Windows the core can go on naming the shell, so it is not waited for.
+      if (process.platform !== "win32") {
+        await until("the core names the program", async () => {
+          const [t] = await mates();
+          return /bun$/.test(t?.foreground?.argv?.[0] ?? "");
+        });
+        await leftAlone();
+      }
       expect((await mates())[0]?.address).toBe(shell?.address as string);
       expect(childNames(pid)?.some((x) => /^bun/.test(x))).toBe(true);
       // The core names an ended program for a moment longer than the system does, and `hq` asks the core.

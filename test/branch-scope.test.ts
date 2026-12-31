@@ -13,16 +13,21 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
-import { doneScopeWarnings } from "../src/branch-scope.ts";
+import { doneScopeWarnings, recordOrder } from "../src/branch-scope.ts";
 import { commission } from "../src/commission.ts";
+import { commitDecisions } from "../src/decision-files.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { addItem } from "../src/plan-store.ts";
+import { mergePlans } from "../src/plan-merge.ts";
+import { addItem, findItem, type Plan, readPlan } from "../src/plan-store.ts";
 import { runReportQuery } from "../src/report-cli.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-scope-")));
 process.env.FLEET_HOME = join(base, "home");
+// The tests are the supervisor's and the owner's, whoever runs them: no agent's variables.
+delete process.env.FLEET_COMMANDER_TASK;
+delete process.env.HC_TERMINAL_ID;
 afterAll(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
 
 function git(cwd: string, ...args: string[]): string {
@@ -258,7 +263,135 @@ describe("another Task's branch merged in", () => {
     expect(await doneScopeWarnings(one)).toEqual([]);
   });
 
+  // A subject that names no Task, or a word before the colon that is none, is its branch's commit.
+  for (const how of ["--no-ff", "--ff"] as const)
+    for (const subject of ["more work", "fix: a typo"])
+      test(`a commit that names no Task is judged by its branch (${how}, "${subject}")`, async () => {
+        const { one, two } = await sample();
+        commit(two, "src/two.ts", subject);
+        if (how === "--no-ff") commit(one, "src/one.ts", "T1: work");
+        git(one, "merge", how, "--no-edit", "fleet/cmd/T2");
+        const text = (await doneScopeWarnings(one)).join("\n");
+        expect(text).toContain("fleetctl report order T1 T2");
+      });
+
   test("an order without its words is refused", async () => {
+    const { repo } = await sample();
+    const r = await order(repo, "T1", "T2", "  ");
+    expect(r.code).toBe(1);
+  });
+
+  test("an order for a Task the plan does not hold is refused", async () => {
+    const { repo } = await sample();
+    const r = await order(repo, "T9", "T2", "merge T2 first");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("T9");
+  });
+});
+
+describe("who records an order (P32.SS1.SH2.T13)", () => {
+  const labels = (role: string) => ({
+    callerLabels: async () => ({ "fleet.role": role, "fleet.task": "T1" }),
+  });
+
+  test("an agent of a Task is refused wherever it stands", async () => {
+    const { repo } = await sample();
+    // From the main repository, told by the variable a dispatch sets.
+    const r = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dir, "..", "src", "cli.ts"),
+        ...["report", "order", "T1", "T2", "merge T2 first"],
+      ],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, HERDR_ENV: "", FLEET_COMMANDER_TASK: "T1" },
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("the supervisor records it");
+    // And by its terminal's labels: a Commander and a Fighter.
+    for (const role of ["commander", "fighter"])
+      await expect(
+        recordOrder(repo, "T1", "T2", "x", repo, labels(role)),
+      ).rejects.toThrow("the supervisor records it");
+    expect(findItem(readPlan(repo) as Plan, "T1").detail).toBeUndefined();
+  });
+
+  test("a Captain and the First Mate record one", async () => {
+    const { repo } = await sample();
+    await recordOrder(repo, "T1", "T2", "x", repo, labels("captain"));
+    await recordOrder(repo, "T1", "T3", "y", repo, labels("first-mate"));
+    expect(
+      findItem(readPlan(repo) as Plan, "T1").detail?.branch_orders,
+    ).toEqual(["T2 x", "T3 y"]);
+  });
+});
+
+describe("an order on every machine (P32.SS1.SH2.T13)", () => {
+  /** `run` with the plan shared through git, as on a real machine. */
+  async function shared(run: () => Promise<void>) {
+    const saved = process.env.FLEETCTL_NO_SHARED_PLAN;
+    delete process.env.FLEETCTL_NO_SHARED_PLAN;
+    try {
+      await run();
+    } finally {
+      if (saved !== undefined) process.env.FLEETCTL_NO_SHARED_PLAN = saved;
+    }
+  }
+  const push = (dir: string) => {
+    expect(commitDecisions(dir).committed).toBe(true);
+    git(dir, "push", "-q", "origin", "main");
+  };
+
+  test("one recorded on one machine counts on another", () =>
+    shared(async () => {
+      const { repo: pc } = await sample();
+      const origin = join(base, `origin${n}.git`);
+      git(base, "init", "-q", "--bare", "-b", "main", origin);
+      git(pc, "remote", "add", "origin", origin);
+      push(pc);
+      const mac = join(base, `mac${n}`);
+      git(base, "clone", "-q", origin, mac);
+      git(mac, "config", "user.name", "t");
+      git(mac, "config", "user.email", "t@x.invalid");
+      commission(mac);
+      // The Mac's Task merged T2's branch, and is warned of it.
+      const two = getBerth(mac, "T2").berth.path;
+      const one = getBerth(mac, "T1").berth.path;
+      commit(two, "src/two.ts", "T2: work");
+      git(one, "merge", "--ff", "--no-edit", "fleet/cmd/T2");
+      expect((await doneScopeWarnings(one)).join("\n")).toContain("T2");
+      // The order is recorded on the PC and comes to the Mac with the plan.
+      expect((await order(pc, "T1", "T2", "merge T2 first")).code).toBe(0);
+      push(pc);
+      git(mac, "pull", "-q", "--no-rebase", "origin", "main");
+      expect(await doneScopeWarnings(one)).toEqual([]);
+    }));
+
+  test("two machines' orders for one Task are both kept", async () => {
+    const { repo } = await sample();
+    const start = readPlan(repo) as Plan;
+    const withOrders = (...orders: string[]): Plan => ({
+      ...start,
+      items: start.items.map((i) =>
+        i.id === "T1" ? { ...i, detail: { branch_orders: orders } } : i,
+      ),
+    });
+    const r = mergePlans(start, withOrders("T2 a"), withOrders("T3 b"), {
+      machine: "pc",
+      now: "2026-12-31T12:00:00.000Z",
+    });
+    expect(findItem(r.plan, "T1").detail?.branch_orders as string[]).toEqual([
+      "T2 a",
+      "T3 b",
+    ]);
+  });
+});
+
+describe("an order's usage", () => {
+  test("an order with too few words is refused", async () => {
     const { repo } = await sample();
     const r = await order(repo, "T1", "T2");
     expect(r.code).toBe(1);

@@ -3,6 +3,7 @@
 //
 // The list is made from the mod's own import lines, read each time. What draws a page (DRAWN_BY) and which pages show
 // the made-up fleet's plan (MADE_UP_PAGES) are written by hand in src/window-check-pages.ts, for no import says it.
+// Which pages read a file under src/ is the window gate's own list (PAGE_READS, src/window-proof.ts).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mains } from "./accepted-commit.ts";
@@ -13,6 +14,7 @@ import {
   MADE_UP_PAGES,
   pageNames,
 } from "./window-check-pages.ts";
+import { ANY_PAGE, gatedFiles } from "./window-proof.ts";
 
 const MOD = "mods/fleet-view/";
 const WORKSPACE = "workspace.js";
@@ -142,9 +144,20 @@ export function pickPages(checkout: string, changed: string[]): Picked {
   const files: string[] = [];
   const everywhere: string[] = [];
   const on = new Set<string>();
+  // The files under src/ a page reads through. The frame is no page of its own, so it picks none.
+  const read = new Map(
+    gatedFiles(changed.filter((f) => f.startsWith("src/"))).map((g) => [
+      g.file,
+      g.pages.includes(ANY_PAGE)
+        ? PAGE_IDS
+        : PAGE_IDS.filter((p) => g.pages.includes(p)),
+    ]),
+  );
   for (const f of changed) {
-    const pages = list.get(f);
-    if (pages === undefined) continue;
+    const pages = [
+      ...new Set([...(list.get(f) ?? []), ...(read.get(f) ?? [])]),
+    ];
+    if (pages.length === 0) continue;
     if (pages.length > most) {
       everywhere.push(f);
       continue;
