@@ -38,17 +38,26 @@ export function mergedBranches(
   const own = new Set(lines(top, ["rev-list", "HEAD", "--not", base]));
   const found = new Map<string, string>();
   if (own.size === 0) return [];
-  const mine = `${BERTH_BRANCH_PREFIX}${task}`;
   const refs = lines(top, [
     "for-each-ref",
     "--format=%(refname)",
     `refs/heads/${BERTH_BRANCH_PREFIX}`,
     `refs/remotes/origin/${BERTH_BRANCH_PREFIX}`,
   ]);
+  const nameOf = (ref: string) =>
+    ref.slice(ref.indexOf(BERTH_BRANCH_PREFIX) + BERTH_BRANCH_PREFIX.length);
+  const tasks = new Set([task, ...refs.map(nameOf)]);
+  const named = new RegExp(`${BERTH_BRANCH_PREFIX}([^'\\s]+)'?$`);
+  /** The Task a commit says it is: `<task>: ...`, or a merge `into` its branch. */
+  const saysWhose = (subject: string): string | undefined => {
+    const start = subject.slice(0, subject.indexOf(":"));
+    if (tasks.has(start)) return start;
+    return subject.startsWith("Merge ") && subject.includes(" into ")
+      ? named.exec(subject)?.[1]
+      : undefined;
+  };
   for (const ref of refs) {
-    const other = ref.slice(
-      ref.indexOf(BERTH_BRANCH_PREFIX) + BERTH_BRANCH_PREFIX.length,
-    );
+    const other = nameOf(ref);
     if (other === task || found.has(other)) continue;
     // Its first parents alone: what it merged from this branch is not its own.
     const theirs = lines(top, [
@@ -62,9 +71,8 @@ export function mergedBranches(
     for (const l of theirs) {
       const commit = l.slice(0, l.indexOf(" "));
       const subject = l.slice(l.indexOf(" ") + 1);
-      // A branch that started from this one has this one's commits on its own line: they name this Task.
-      if (subject.startsWith(`${task}:`) || subject.endsWith(`into ${mine}`))
-        continue;
+      // Branches that started from one another share a line: a commit that names another Task is that Task's.
+      if ((saysWhose(subject) ?? other) !== other) continue;
       if (own.has(commit)) {
         found.set(other, commit);
         break;
@@ -72,7 +80,7 @@ export function mergedBranches(
     }
   }
   // A branch that has since been deleted is still named by the merge commit that took it in.
-  const named = new RegExp(`${BERTH_BRANCH_PREFIX}([^'\\s]+)'?(?= into |$)`);
+  const taken = new RegExp(`${BERTH_BRANCH_PREFIX}([^'\\s]+)'?(?= into |$)`);
   for (const l of lines(top, [
     "log",
     "--merges",
@@ -82,7 +90,7 @@ export function mergedBranches(
     base,
   ])) {
     const [parents = "", subject = ""] = l.split("\t");
-    const other = named.exec(subject)?.[1];
+    const other = taken.exec(subject)?.[1];
     const second = parents.split(" ")[1];
     if (other === undefined || other === task || found.has(other)) continue;
     if (second !== undefined && own.has(second)) found.set(other, second);

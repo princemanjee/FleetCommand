@@ -211,6 +211,25 @@ describe("another Task's branch merged in", () => {
     expect(text).not.toContain("src/two.ts");
   });
 
+  test("a third branch that also took the merged one in is not named", async () => {
+    const { repo, one, two } = await sample();
+    commit(two, "src/two.ts", "T2: work");
+    git(one, "merge", "--ff", "--no-edit", "fleet/cmd/T2");
+    await addItem(repo, {
+      level: "task",
+      id: "T3",
+      parent: "S1",
+      title: "T3",
+      desc: "Files: src/three.ts",
+    });
+    const three = getBerth(repo, "T3").berth.path;
+    git(three, "merge", "--ff", "--no-edit", "fleet/cmd/T2");
+    commit(three, "src/three.ts", "T3: work");
+    const text = (await doneScopeWarnings(one)).join("\n");
+    expect(text).toContain("fleetctl report order T1 T2");
+    expect(text).not.toContain("T3");
+  });
+
   test("a branch that took this one in is not one merged into it", async () => {
     const { one, two } = await sample();
     commit(one, "src/one.ts", "T1: work");
