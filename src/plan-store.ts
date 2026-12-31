@@ -1771,7 +1771,12 @@ export interface NewItem {
   feature?: string;
   machine?: string;
   findings?: string;
+  /** Its try-it steps were held to the rule of src/try-it-steps.ts as it was added. */
+  tryChecked?: boolean;
 }
+
+/** The `detail` key of a Task added under that rule; one without it was added before and is only warned. */
+export const TRY_CHECKED_KEY = "try_steps";
 
 /** Titles of the default epic, feature and sprint a task without a parent goes into. */
 export const DEFAULT_TITLES = {
@@ -1998,6 +2003,10 @@ export async function addItem(
         if (clean.length > 0) item.skills = clean;
       }
       if (input.machine) item.machine = input.machine;
+      if (input.tryChecked) {
+        item.detail = { [TRY_CHECKED_KEY]: "checked" };
+        item.detail_sources = { [TRY_CHECKED_KEY]: "recorded" };
+      }
       if (input.kind === "rea") {
         item.kind = "rea";
         if (input.program) item.program = input.program;

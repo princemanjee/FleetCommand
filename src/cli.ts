@@ -16,6 +16,7 @@ import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runSandboxCommand } from "./berth-sandbox.ts";
 import { runBoardCommand } from "./board-cli.ts";
+import { doneScopeWarnings } from "./branch-scope.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
@@ -217,6 +218,7 @@ const REPORT_USAGE = [
   "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
   "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
   "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
+  "       fleetctl report order <task> <other task> <the order>  (the supervisor's; lets the first Task's branch hold the other's)",
 ].join("\n");
 
 async function runReport(
@@ -327,6 +329,8 @@ async function runReport(
       err(`fleetctl report: warning: ${r.holdWarning}`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
+    for (const w of r.tryItWarnings ?? [])
+      err(`fleetctl report: warning: ${w}`);
     for (const w of r.heredocWrites ?? [])
       err(`fleetctl report: warning: ${w}`);
     if (r.onMain !== undefined)
@@ -344,6 +348,10 @@ async function runReport(
       out("the landing is stuck on this report; fleetctl land status shows it");
     if (r.landingWarning !== undefined)
       err(`fleetctl report: warning: ${r.landingWarning}`);
+    // Task P32.SS1.SH2.T7: a branch that holds more than its Task is warned of, never refused.
+    if (rest[0] === "done")
+      for (const w of await doneScopeWarnings(process.cwd()))
+        err(`fleetctl report: warning: ${w}`);
     // Keep .fleet/status.md current, so where things are is surfaced without asking. Best
     // effort: a digest that cannot be written never fails the report.
     try {
@@ -511,6 +519,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "report" && args[1] === "order")
+    return runReportQuery("order", args.slice(2), { out, err });
   if (args[0] === "usage" || args[0] === "stats")
     return runReportQuery(args[0], args.slice(1), {
       out,
