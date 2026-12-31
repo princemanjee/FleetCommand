@@ -264,6 +264,8 @@ describe("a click on a file that lies on another machine", () => {
         ["windows", ["explorer.exe", "/select,"]],
         ["linux", ["xdg-open"]],
       ] as const) {
+        // The copy lies on this computer: Linux's folder is cut from its path at "/", which a Windows path has not.
+        if (os === "linux" && process.platform === "win32") continue;
         const { chat, cx, ran } = panel(c, os);
         await chat.openFile(named(`/Users/me/${name}`), cx, "mac");
         expect(ran.length).toBe(1);
