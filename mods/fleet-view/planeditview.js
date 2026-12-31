@@ -17,7 +17,7 @@ import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX, startable, authOf, authorizedIn, saveAuthorized,
 } from "./planedit.js";
-import { newParts, partAt, partIs, partsGone, partsHere, partsLook, partsOff } from "./drawpace.js";
+import { newParts, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
 
 // What is open on screen; no plan data. It outlives a redraw, a page change and a reload of the page's code.
 const U = (globalThis.__fvPlanEditUi ??= { forms: new Map(), dropped: new Map(), menu: null, drag: null, dragged: 0, draftsAsked: false });
@@ -546,12 +546,27 @@ export const BLOCK = 10;
 export function rowBlocks(host, ns, cx) {
   if (!host?.navShow || !cx?.timer?.after || partsHere(cx)) return null;
   const name = `tree ${ns}`;
-  if (host.treeParts?.name !== name) { if (host.treeParts) partsGone(host.treeParts); host.treeParts = newParts(name); }
-  const b = host.treeParts;
+  const b = (host.treeParts ??= newParts(name));
+  if (b.name !== name) { restBlocks(b); b.name = name; }
   b.on = true;
   // A timer's `cx` is that of the view that set it, whoever uses it: a press in a block is the page's to answer (pageCx).
   partsLook(b, cx, (cx) => { b.pageCx = cx; });
   return b;
+}
+/**
+ * The plan these blocks showed is left: they hold nothing of it, and wait without a name for the next plan. Their views stay and are
+ * used again. The app frees no view that has drawn, so with new ones for every visit each visit's rows and cards stayed for good
+ * (task P31.SS1.SH1.T40: 14 places and as many copies more a round).
+ */
+export function restBlocks(blocks) {
+  // What is under way for them ends (a look, a wait for a picture), as when they are gone (drawpace.js partsGone).
+  blocks.turn = (blocks.turn ?? 0) + 1;
+  Object.assign(blocks, { name: "", on: false, looking: 0, again: false, pageCx: null });
+  blocks.queue.clear();
+  for (const p of blocks.places.values()) {
+    Object.assign(p, { want: { sig: null, draw: () => div() }, blank: null, front: -1, back: -1, shown: -1, asked: 0, off: true, over: false, stay: false, ms: 0, cutAt: 0, cutRow: 0, notBefore: 0 });
+    for (const c of p.copies) if (c) Object.assign(c, { sig: null, said: null, open: false, bad: false, old: false });
+  }
 }
 /** Of the blocks whose names begin with `kind`, those not in `names` are gone from the page; the others are not asked about. */
 export function blocksOff(blocks, kind, names) {
