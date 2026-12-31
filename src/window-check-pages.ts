@@ -1071,12 +1071,14 @@ const LINES: Record<string, string[][]> = {
     projectDone("sample-docs"),
     projectDone("sample-site"),
     ["Checkout sprint 1", "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}"],
-    // Each with its card's line before it: both say "decisions", and a row is compared wherever it is found.
+    // Each with its card's Ship before it: both say "decisions", and a row is compared wherever it is found.
     [
+      "Checkout sprint 1",
       "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}",
       "Waiting on you: {decisionsShop} decisions",
     ],
     [
+      "Intake",
       "{done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}",
       "Waiting on you: {decisionsSite} decisions",
     ],

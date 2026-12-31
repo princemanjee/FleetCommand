@@ -47,6 +47,45 @@ describe("a row that is checked only where it is drawn", () => {
   });
 });
 
+// The words of the two cards as the window drew them (run of 31 Dec): both say "decisions" after an "x of y".
+describe("each project card's line about what waits is held to its own project", () => {
+  const card = (ship: string, of: string, waiting: number) => [
+    "Ship",
+    ship,
+    of,
+    `Waiting on you: ${waiting} decisions`,
+  ];
+  test("both cards are right", () => {
+    const rows = pagesFor({ shop: "/s", here: "sample-mac" })
+      .find((p) => p.id === "projects")
+      ?.lines?.filter((r) => r.some((el) => el.startsWith("Waiting on you")));
+    const n = proveNumbers(
+      {
+        part: "view",
+        words: [
+          ...card("Intake", "0 of 1", 2),
+          ...card("Checkout sprint 1", "2 of 3", 3),
+        ],
+      },
+      {
+        truth: {
+          "done:P1.SS1.SH1": 2,
+          "tasks:P1.SS1.SH1": 3,
+          decisionsShop: 3,
+          "done:P1.SS1.SH1@sample-site": 0,
+          "tasks:P1.SS1.SH1@sample-site": 1,
+          decisionsSite: 2,
+        },
+        readings: [],
+        under: {},
+        fixed: [],
+        lines: rows,
+      },
+    );
+    expect({ wrong: n.wrong, open: n.open }).toEqual({ wrong: [], open: [] });
+  });
+});
+
 describe("a row that must stand above another", () => {
   test("in that order nothing is said", () => {
     expect(said(["P1.SS2", "Operations", "Earlier groundwork"])).toEqual([]);
