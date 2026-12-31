@@ -31,6 +31,8 @@ interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
+  /** The folder `report order` runs in (tests). Default: the current folder. */
+  cwd?: string;
 }
 
 function parse(args: string[], values: string[]) {
@@ -75,7 +77,8 @@ export async function runReportQuery(
       if (rest.length !== 3 || !task || !branch || !words?.trim())
         throw new Error("give the Task, the other Task and the order");
       if (at >= 0 && !repo) throw new Error("--repo needs a value");
-      await recordOrder(repo ?? process.cwd(), task, branch, words.trim());
+      const from = io.cwd ?? process.cwd();
+      await recordOrder(repo ?? from, task, branch, words.trim(), from);
       io.out(`recorded: ${task}'s branch may hold ${branch}'s`);
       return 0;
     }

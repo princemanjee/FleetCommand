@@ -218,6 +218,7 @@ const REPORT_USAGE = [
   "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
   "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
   "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
+  "       fleetctl report order <task> <other task> <the order>  (the supervisor's; lets the first Task's branch hold the other's)",
 ].join("\n");
 
 async function runReport(

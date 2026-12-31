@@ -79,6 +79,7 @@ async function order(repo: string, ...args: string[]) {
   const code = await runReportQuery("order", [...args, "--repo", repo], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
+    cwd: repo,
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
@@ -159,6 +160,25 @@ describe("the command line", () => {
     const r = fleetctl(one, "report", "working", "on it");
     expect(r.code).toBe(0);
     expect(r.err).not.toContain("src/extra.ts");
+  });
+
+  test("`report order` from a Task's isolated copy is refused", async () => {
+    const { repo, one, two } = await sample();
+    const words = ["report", "order", "T1", "T2", "merge T2 first"];
+    for (const r of [
+      fleetctl(one, ...words),
+      fleetctl(two, ...words),
+      // Naming the main folder does not get round it.
+      fleetctl(one, ...words, "--repo", repo),
+    ]) {
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("the supervisor records it");
+    }
+    expect(
+      readLedger(ledgerPath(repo)).records.filter(
+        (x) => x.kind === "branch.order",
+      ),
+    ).toEqual([]);
   });
 
   test("`report order` records the order", async () => {

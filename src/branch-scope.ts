@@ -181,15 +181,28 @@ export async function doneScopeWarnings(
   }
 }
 
-/** Record the order that lets `task`'s branch hold `branch`'s: `words` is the order in one line. */
+/**
+ * Record the order that lets `task`'s branch hold `branch`'s: `words` is the order in one line. Refused from a
+ * Task's isolated copy, whether it runs there (`from`) or names it (`cwd`): the one warned cannot allow itself.
+ */
 export async function recordOrder(
   cwd: string,
   task: string,
   branch: string,
   words: string,
+  from: string = cwd,
   o: LedgerOptions = {},
 ): Promise<void> {
   const { root, berth } = resolveSpacedock(cwd, o.platform, o.home);
+  // A folder outside every repository is no isolated copy.
+  const inside = lines(from, ["rev-parse", "--show-toplevel"]).length > 0;
+  const runner = inside
+    ? resolveSpacedock(from, o.platform, o.home).berth
+    : undefined;
+  if ([berth, runner].some((b) => b?.startsWith(BERTH_PREFIX)))
+    throw new Error(
+      "an order is not recorded from a Task's isolated copy: the supervisor records it",
+    );
   await appendEvent(
     root,
     { kind: ORDER_KIND, actor: berth, data: { task, branch, line: words } },
