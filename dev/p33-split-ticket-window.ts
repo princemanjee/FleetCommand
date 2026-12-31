@@ -583,7 +583,9 @@ async function splitOne() {
   );
   await click(lineIn(1, pier));
   await look("");
-  await click(lineIn(1, /^.{0,3}src\/rail\.ts$/));
+  // One line under the other file's: the text reader may miss the lower of the two "src/rail.ts" on the screen.
+  const above = lineIn(1, pier);
+  await click({ x: above.x, y: above.y + 27 });
   await look("6-filled");
 
   // 6.
@@ -592,6 +594,14 @@ async function splitOne() {
   say(!shows(now, "Ticket 2"), "6. the dialog closed");
   const was = inPlan(T(1));
   say(was.status === "done", "6. the original is closed", was.withdrawn?.why);
+  const files = [T(6), T(7)].map(
+    (id) => /^Files: (.*)$/m.exec(inPlan(id).desc ?? "")?.[1],
+  );
+  say(
+    files.join() === "src/pier.ts,src/rail.ts",
+    "6. each new one has the file it was given",
+    files.join(" | "),
+  );
   const y = (text: string | RegExp) => spot(text).y;
   say(
     y("Draw the pier") < y(/deck$/) &&
