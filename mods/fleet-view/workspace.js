@@ -1066,7 +1066,7 @@ export class Workspace {
       cell("mp-ag-p-model", "Model", f.model || (mate ? NOT_KNOWN : "model unknown"),`${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokGood ? (mate ? NOT_KNOWN : "none") : tokRead ? "not read" : "…",
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : mate && tokGood ? NOT_KNOWN : tokGood ? "none" : tokRead ? "not read" : "…",
         tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokGood ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
       cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : mate ? NOT_KNOWN : "none", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
