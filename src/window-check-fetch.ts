@@ -8,16 +8,32 @@
 //     compares its hash too, and only then keeps the record beside its own with a ledger entry of its own. The gate
 //     (src/window-proof.ts) then judges it like any other, with the known faults as this machine reads them.
 //   * A machine that is away, not in the fleet, or too slow is named in the refusal. It never passes and never hangs.
+//   * When the plan names no result of the head (the record has not arrived, or was never written), every machine that
+//     is on is asked for its results of that exact commit, the whole test's too (src/whole-test-result.ts), and the
+//     refusal says what each one answered (task P31.SS1.SH1.T39).
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fetchBase } from "./berth.ts";
-import { getFleetHome, thisSector } from "./fleet-home.ts";
+import { sameFolder } from "./clones.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  repoName,
+  thisSector,
+} from "./fleet-home.ts";
 import { appendEvent } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import { noteItem, readPlan } from "./plan-store.ts";
 import { pullFile } from "./sector-transfer.ts";
 import { openFleet, type ServicesFleet } from "./services-fleet.ts";
+import {
+  keepWholeRun,
+  type WholeGate,
+  type WholeRun,
+  wholeRuns,
+  wholeTestGate,
+} from "./whole-test-result.ts";
 import {
   type CheckRecord,
   checkRecordOf,
@@ -94,7 +110,7 @@ export const recordCheck = async (
   });
 
 export const RESULT_USAGE =
-  "Usage: fleetctl window result <commit> --root <path>   (the whole-app check's results on a commit that this machine recorded itself, as JSON; reads only)";
+  "Usage: fleetctl window result <commit> --root <path> | --project <name>   (the whole-app check's and the whole test's results on a commit that this machine recorded itself, as JSON; reads only)";
 
 interface Given {
   commit: string;
@@ -103,6 +119,8 @@ interface Given {
   runs: { name: string; sha256: string; text: string }[];
   /** The runs there that do not count, and why. */
   no: string[];
+  /** The whole test's results of the commit; absent from an older fleetctl. */
+  whole?: WholeRun[];
 }
 
 /** `fleetctl window result <commit> --root <path>`: what this machine's own ledger vouches for. */
@@ -111,14 +129,24 @@ export function runWindowResult(
   io: { out: (line: string) => void; err: (line: string) => void },
   o: FetchOptions = {},
 ): number {
-  const [commit = "", flag, root] = args;
+  const [commit = "", flag, value] = args;
   if (
     args.length !== 3 ||
-    flag !== "--root" ||
-    root === undefined ||
+    (flag !== "--root" && flag !== "--project") ||
+    value === undefined ||
     !/^[0-9a-f]{40,64}$/.test(commit)
   ) {
     io.err(RESULT_USAGE);
+    return 1;
+  }
+  const root =
+    flag === "--root"
+      ? value
+      : listSpacedocks(o).find(
+          (d) => d.exists && d.name.toLowerCase() === value.toLowerCase(),
+        )?.path;
+  if (root === undefined) {
+    io.err(`this machine has no project named ${value} registered`);
     return 1;
   }
   const runs = readRuns(root, commit, o);
@@ -131,6 +159,7 @@ export function runWindowResult(
         : [],
     ),
     no: runs.flatMap((r) => ("no" in r ? [r.no] : [])),
+    whole: wholeRuns(root, commit, o),
   };
   io.out(JSON.stringify(given));
   return 0;
@@ -162,31 +191,66 @@ async function bring(
         : "this machine reaches no other one now (its terminal core is not running, or it is alone in its fleet)",
     );
   if (at.away !== undefined) throw new Error(at.away);
-  const ask = async (args: string[]): Promise<string> => {
-    const r = await fleet.fleetctl(machine, args, { timeoutMs: CALL_MS });
-    if (r.code !== 0)
-      throw new Error(
-        r.code === 124
-          ? "it did not answer in time"
-          : `its fleetctl did not give it (${(r.err || r.out).trim().split(/\r?\n/)[0] || `exit ${r.code}`})`,
-      );
-    return r.out.trim();
-  };
-  let given: Given;
-  try {
-    given = JSON.parse(
-      await ask(["window", "result", commit, "--root", record.root]),
-    ) as Given;
-    if (!Array.isArray(given.runs)) throw new SyntaxError("no runs");
-  } catch (e) {
-    if (e instanceof SyntaxError)
-      throw new Error("its answer could not be read");
-    throw e;
-  }
+  const given = await resultsOn(fleet, machine, commit, [
+    "--root",
+    record.root,
+  ]);
   if (!given.runs.some((r) => r.sha256 === record.sha256))
     throw new Error(
       `it has no such result that it recorded itself${given.no?.length ? ` (${given.no[0]})` : ""}`,
     );
+  await keepRuns(fleet, machine, root, task, commit, given, o, over);
+}
+
+/** One call to another machine's fleetctl; what it printed. */
+async function askThere(
+  fleet: ServicesFleet,
+  machine: string,
+  args: string[],
+): Promise<string> {
+  const r = await fleet.fleetctl(machine, args, { timeoutMs: CALL_MS });
+  if (r.code !== 0)
+    throw new Error(
+      r.code === 124
+        ? "it did not answer in time"
+        : `its fleetctl did not give it (${(r.err || r.out).trim().split(/\r?\n/)[0] || `exit ${r.code}`})`,
+    );
+  return r.out.trim();
+}
+
+/** `fleetctl window result` there. */
+async function resultsOn(
+  fleet: ServicesFleet,
+  machine: string,
+  commit: string,
+  where: string[],
+): Promise<Given> {
+  const out = await askThere(fleet, machine, [
+    "window",
+    "result",
+    commit,
+    ...where,
+  ]);
+  try {
+    const given = JSON.parse(out) as Given;
+    if (!Array.isArray(given.runs)) throw new SyntaxError("no runs");
+    return given;
+  } catch {
+    throw new Error("its answer could not be read");
+  }
+}
+
+/** Compare what another machine gave and keep it here, each run with its pictures. Throws for what does not compare. */
+async function keepRuns(
+  fleet: ServicesFleet,
+  machine: string,
+  root: string,
+  task: string,
+  commit: string,
+  given: Given,
+  o: FetchOptions,
+  over: () => boolean,
+): Promise<void> {
   const have = new Set(
     readRuns(root, commit, o).flatMap((r) =>
       "result" in r ? [sha256Of(r.text)] : [],
@@ -218,7 +282,7 @@ async function bring(
             info: async () => ({ size: bytes, sha256 }),
             piece: async (offset, length) =>
               Buffer.from(
-                await ask([
+                await askThere(fleet, machine, [
                   "sector",
                   "send",
                   "piece",
@@ -275,13 +339,14 @@ async function bring(
   }
 }
 
-/** Bring the result `record` names here; why it could not be brought, or undefined. Never throws, never hangs. */
-async function brought(
-  root: string,
-  task: string,
-  record: CheckRecord,
+const whyOf = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
+
+/** Run `use` on the fleet, within the time limit; throws why it could not. Never hangs. */
+async function onFleet<T>(
   o: FetchOptions,
-): Promise<string | undefined> {
+  use: (fleet: ServicesFleet, over: () => boolean) => Promise<T>,
+): Promise<T> {
   let fleet: ServicesFleet | undefined;
   let over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -289,28 +354,113 @@ async function brought(
     const f = await otherMachines.open(getFleetHome(o));
     fleet = f;
     // Opened after the time was up: nobody waits for it any more.
-    if (over) return f.close();
-    await bring(f, root, task, record, o, () => over);
+    if (over) f.close();
+    return use(f, () => over);
   })();
   // What fails after the time was up has nobody to tell.
   work.catch(() => {});
   try {
-    await Promise.race([
+    return await Promise.race([
       work,
-      new Promise((_, no) => {
+      new Promise<never>((_, no) => {
         timer = setTimeout(
           () => no(new Error("it did not answer in time")),
           otherMachines.limitMs,
         );
       }),
     ]);
-    return undefined;
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e);
   } finally {
     over = true;
     clearTimeout(timer);
     fleet?.close();
+  }
+}
+
+/** Bring the result `record` names here; why it could not be brought, or undefined. Never throws, never hangs. */
+async function brought(
+  root: string,
+  task: string,
+  record: CheckRecord,
+  o: FetchOptions,
+): Promise<string | undefined> {
+  try {
+    await onFleet(o, (f, over) => bring(f, root, task, record, o, over));
+    return undefined;
+  } catch (e) {
+    return whyOf(e);
+  }
+}
+
+/** The name the other machines know this project by. */
+const projectName = (root: string, o: FetchOptions): string =>
+  listSpacedocks(o).find((d) => sameFolder(d.path, root))?.name ??
+  repoName(root);
+
+/** Keep what one machine gave, and say what that was. */
+type Take = (
+  fleet: ServicesFleet,
+  machine: string,
+  given: Given,
+  over: () => boolean,
+) => Promise<string>;
+
+/**
+ * Ask every machine that is on for its results of `commit`, all at once, and keep what compares. Says which machines
+ * were asked and what each answered. `record` gives the project's place on the machine that ran a check before.
+ * Never throws, never hangs.
+ */
+async function searched(
+  root: string,
+  commit: string,
+  record: CheckRecord | undefined,
+  o: FetchOptions,
+  take: Take,
+): Promise<string> {
+  const answers: string[] = [];
+  const waiting = new Set<string>();
+  try {
+    await onFleet(o, async (fleet, over) => {
+      const others = fleet.machines.filter((m) => !m.here);
+      for (const m of others) waiting.add(m.name);
+      await Promise.all(
+        others.map(async (m) => {
+          let said: string;
+          try {
+            if (m.away !== undefined) throw new Error(m.away);
+            const given = await resultsOn(
+              fleet,
+              m.name,
+              commit,
+              record?.machine === m.name
+                ? ["--root", record.root]
+                : ["--project", projectName(root, o)],
+            );
+            said = await take(fleet, m.name, given, over);
+          } catch (e) {
+            said = whyOf(e);
+          }
+          if (over()) return;
+          waiting.delete(m.name);
+          answers.push(`${m.name}: ${said}`);
+        }),
+      );
+    });
+  } catch (e) {
+    if (answers.length === 0 && waiting.size === 0)
+      return `No other machine could be asked for a result of this commit: ${whyOf(e)}`;
+    for (const name of waiting) answers.push(`${name}: ${whyOf(e)}`);
+  }
+  return answers.length === 0
+    ? "No other machine was asked for a result of this commit: this one reaches none now (its terminal core is not running, or it is alone in its fleet)"
+    : `Asked for results of this commit: ${answers.sort().join("; ")}`;
+}
+
+/** The plan home's plan: another machine's record is on the Task there. */
+async function freshPlan(root: string, o: FetchOptions): Promise<void> {
+  try {
+    await pullFromHome(root, { env: o.env ?? process.env });
+  } catch {
+    // What is known here stands.
   }
 }
 
@@ -336,36 +486,93 @@ export async function windowGateAnywhere(
       return undefined;
     }
   };
-  // The plan home's plan: another machine's record is on the Task there.
-  try {
-    await pullFromHome(root, { env: o.env ?? process.env });
-  } catch {
-    // What is known here stands.
-  }
+  await freshPlan(root, o);
   const record = recordNow();
-  if (record === undefined) return g;
   // That result is here already, and the gate has judged it.
   if (
-    record.commit === g.head &&
+    record?.commit === g.head &&
     readRuns(root, g.head, popts).some(
       (r) => "result" in r && sha256Of(r.text) === record.sha256,
     )
   )
     return g;
   let now = g;
-  if (record.commit !== now.head) {
+  if (record !== undefined && record.commit !== now.head) {
     // The branch may have moved on origin since it was read here.
     fetchBase(root, `${TASK_BRANCH_PREFIX}${task}`, BRANCH_FETCH_MS);
     const again = windowGate(root, task, popts);
-    if (again.state !== "refused" || record.commit !== again.head) return again;
+    if (again.state !== "refused") return again;
     now = again;
   }
-  const why = await brought(root, task, record, popts);
-  if (why === undefined) return windowGate(root, task, popts);
-  return {
-    ...now,
-    message: `${now.message}. The result on ${record.machine} could not be brought here: ${why}. Start ${record.machine} and try again, or run the check here`,
-  };
+  if (record?.commit === now.head) {
+    const why = await brought(root, task, record, popts);
+    if (why === undefined) return windowGate(root, task, popts);
+    return {
+      ...now,
+      message: `${now.message}. The result on ${record.machine} could not be brought here: ${why}. Start ${record.machine} and try again, or run the check here`,
+    };
+  }
+  const { head } = now;
+  const said = await searched(
+    root,
+    head,
+    record,
+    popts,
+    async (fleet, machine, given, over) => {
+      if (given.runs.length === 0)
+        return `it has none${given.no?.[0] ? ` (${given.no[0]})` : ""}`;
+      await keepRuns(fleet, machine, root, task, head, given, popts, over);
+      return `it has ${given.runs.length}, brought here`;
+    },
+  );
+  const after = windowGate(root, task, popts);
+  return after.state === "refused"
+    ? { ...after, message: `${after.message}. ${said}` }
+    : after;
+}
+
+/**
+ * The whole-test gate (src/whole-test-result.ts), with another machine's results brought here first when it would
+ * refuse and the plan names none of the head.
+ */
+export async function wholeTestGateAnywhere(
+  root: string,
+  task: string,
+  o: FetchOptions = {},
+): Promise<WholeGate> {
+  const popts = { platform: o.platform, home: o.home };
+  let g = wholeTestGate(root, task, popts);
+  if (g.refused === undefined) return g;
+  await freshPlan(root, o);
+  g = wholeTestGate(root, task, popts);
+  if (g.ask === undefined) return g;
+  const { task: subject, head } = g.ask;
+  let record: CheckRecord | undefined;
+  try {
+    record = checkRecordOf(
+      readPlan(root, popts)?.items.find((i) => i.id === subject),
+    );
+  } catch {
+    record = undefined;
+  }
+  const said = await searched(
+    root,
+    head,
+    record,
+    popts,
+    async (_fleet, machine, given) => {
+      if (given.whole === undefined)
+        return "its fleetctl does not give whole test results";
+      if (given.whole.length === 0) return "it has none";
+      for (const run of given.whole)
+        await keepWholeRun(root, head, run, machine, popts);
+      return `it has ${given.whole.length}, brought here`;
+    },
+  );
+  const after = wholeTestGate(root, task, popts);
+  return after.refused === undefined
+    ? after
+    : { ...after, refused: `${after.refused}. ${said}` };
 }
 
 /** `landingGate` (src/window-proof.ts) for a merge or the queue: the refusal, or undefined when the change may land. */

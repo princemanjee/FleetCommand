@@ -412,7 +412,7 @@ describe("what does not pass", () => {
     expect(asked).toEqual([]);
   });
 
-  test("a result of an older commit is not even asked for", async () => {
+  test("a result of an older commit is not taken: only the head is asked for", async () => {
     const t = await checkedOnB();
     git(t.b, "checkout", "-q", "fleet/cmd/T1");
     commit(t.b, "notes.txt", "x\n");
@@ -422,7 +422,13 @@ describe("what does not pass", () => {
     const r = await accept(t.a);
     expect(r.code).toBe(1);
     expect(r.err).toContain("the check has not run on this commit");
-    expect(asked).toEqual([]);
+    expect(r.err).toContain("pc: it has none");
+    const head = git(t.b, "rev-parse", "fleet/cmd/T1");
+    // An earlier test's copy of the pictures can still be asking for pieces.
+    const results = asked.filter((x) => x[0] === "window");
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.every((x) => x[1] === "result" && x[2] === head)).toBe(true);
+    expect(accepted(t.a)).toBe(false);
   });
 });
 

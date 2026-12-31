@@ -21,7 +21,10 @@ import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
 import { recordOwnerWord, wholeTestGate } from "./whole-test-result.ts";
-import { windowGateAnywhere } from "./window-check-fetch.ts";
+import {
+  wholeTestGateAnywhere,
+  windowGateAnywhere,
+} from "./window-check-fetch.ts";
 import { summary } from "./window-check-result.ts";
 import {
   AGENT_TERMINAL_ROLES,
@@ -190,7 +193,11 @@ async function passWholeTest(
   o: PlanCommandOptions,
 ): Promise<boolean> {
   const popts = { platform: o.platform, home: o.home };
-  let g = wholeTestGate(root, task, popts);
+  // The owner's word needs no result, so no other machine is asked for one.
+  let g =
+    override !== undefined
+      ? wholeTestGate(root, task, popts)
+      : await wholeTestGateAnywhere(root, task, { ...popts, env: o.env });
   // `passGate` has seen that the override is the owner's.
   if (g.refused !== undefined && override !== undefined) {
     await recordOwnerWord(root, task, override, popts);

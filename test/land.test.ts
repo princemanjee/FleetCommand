@@ -13,6 +13,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1910,5 +1911,108 @@ describe("a notes-only branch gets no catch-up worker", () => {
     const r = await runLandQueue(dir, s);
     expect(r.catchingUp.map((c) => c.task)).toEqual(["T1"]);
     expect(s.calls).toEqual(["catch-up T1"]);
+  });
+});
+
+// Task P31.SS1.SH1.T32: a failed step is said at once, and only the failed test files run on main.
+describe("a landing names the failed test at once and tries only its file on main", () => {
+  /**
+   * A repository checked by `bun test`: `a.test.ts` passes while `value.txt` says "good", `b.test.ts` always
+   * passes, and each writes its name to `ran` when it runs. The branch of T1 makes `value.txt` bad.
+   */
+  async function checked(): Promise<{ dir: string; ran: string }> {
+    const { repo: dir } = await repo(
+      '[merge]\npolicy = "merge-commit"\n\n[land]\nauto = true\npush = false\n',
+    );
+    const ran = join(base, `ran${n++}.txt`);
+    const file = (name: string, holds: string) =>
+      `import { expect, test } from "bun:test";\nimport { appendFileSync, readFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(ran)}, "${name}\\n");\ntest("${name} holds", () => {\n  ${holds}\n});\n`;
+    commitOnMain(dir, {
+      "package.json": `${JSON.stringify({ scripts: { check: "bun run test", test: "bun test" } })}\n`,
+      "value.txt": "good\n",
+      "a.test.ts": file(
+        "a",
+        'expect(readFileSync("value.txt", "utf8").trim()).toBe("good");',
+      ),
+      "b.test.ts": file("b", "expect(1).toBe(1);"),
+    });
+    commitOn(dir, "T1", { "work.txt": "w\n" });
+    const wt = join(base, `wt${n++}`);
+    git(dir, "worktree", "add", "-q", wt, "fleet/cmd/T1");
+    git(wt, "merge", "-q", "--no-edit", "main");
+    writeFileSync(join(wt, "value.txt"), "bad\n");
+    git(wt, "commit", "-q", "-am", "break a");
+    git(dir, "worktree", "remove", "--force", wt);
+    await acceptItem(dir, "T1", "good work");
+    return { dir, ran };
+  }
+  const runs = (ran: string) => readFileSync(ran, "utf8").trim().split("\n");
+
+  test("the status names the test while main is tried, and main runs that file alone", async () => {
+    const { dir, ran } = await checked();
+    const seen: string[] = [];
+    const s = stubs({
+      log: (l) => {
+        if (l.includes("the check failed"))
+          seen.push(...landStatus(dir).map(waitingLine));
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("`bun run test`");
+    expect(seen[0]).toContain("a.test.ts: (fail) a holds");
+    expect(seen[0]).toContain("trying only a.test.ts on main");
+    // The merged tree ran both files; plain main the failed one, then, as it passed, the whole step.
+    expect(runs(ran).slice(0, 2).sort()).toEqual(["a", "b"]);
+    expect(runs(ran)[2]).toBe("a");
+    expect(runs(ran).slice(3).sort()).toEqual(["a", "b"]);
+    expect(r.catchingUp[0]?.reason).toContain("the merged tree fails");
+    const entry = readLandQueue(dir)[0];
+    expect(entry?.failed?.tests).toEqual(["a.test.ts: (fail) a holds"]);
+    expect(entry?.failed?.output).toContain("a holds");
+    const pending = join(base, "home", "watcher", "wake", "pending");
+    const wakes = readdirSync(pending)
+      .map((f) => JSON.parse(readFileSync(join(pending, f), "utf8")))
+      .filter((w) => w.reason === "landing-step-failed");
+    expect(wakes.map((w) => w.line)).toEqual([
+      "landing of T1: the check failed at step `bun run test` (exit 1): a.test.ts: (fail) a holds; fleetctl land status",
+    ]);
+    const out: string[] = [];
+    await runLandCommand(["status", "--root", dir], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      land: s,
+      start: () => false,
+    });
+    expect(out.join("\n")).toContain("a holds");
+    expect(out.some((l) => l.startsWith("    | "))).toBe(true);
+  });
+
+  test("main broken in the same test too: the refusal says main fails it as well", async () => {
+    const { dir } = await checked();
+    commitOnMain(dir, { "value.txt": "bad\n" });
+    const s = stubs();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.stuck[0]?.reason).toContain("fails the check at the same step");
+    expect(r.stuck[0]?.reason).toContain("a holds");
+    expect(waitingLine(landStatus(dir)[0] as never)).toContain(
+      "a.test.ts: (fail) a holds",
+    );
+  });
+
+  test("main has a test that fails only after another one: the landing says main is at fault", async () => {
+    const { dir } = await checked();
+    // Whichever of the two runs second fails, as Bun does not run files in name order (task P31.SS1.SH1.T44).
+    const second = `import { expect, test } from "bun:test";\ntest("runs first", () => { const g = globalThis as { ran?: boolean }; const ran = g.ran; g.ran = true; expect(ran).toBeUndefined(); });\n`;
+    commitOnMain(dir, { "a.test.ts": second, "b.test.ts": second });
+    const s = stubs();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.stuck[0]?.reason).toContain("not the branch");
+    expect(r.stuck[0]?.reason).toContain("pass there alone");
   });
 });

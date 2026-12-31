@@ -24,6 +24,7 @@ import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
 import { readPlan, updatePlan } from "./plan-store.ts";
 import { copyState } from "./proof.ts";
+import { tasksAt } from "./window-check-result.ts";
 import { branchChange, WindowProofError } from "./window-proof.ts";
 
 export const WHOLE_TEST_EVENT = "task.whole_test";
@@ -33,7 +34,6 @@ export const WHOLE_TEST_KEY = "whole_test";
 /** The command that makes a result. */
 export const WHOLE_TEST_COMMAND = "bun run test";
 
-const TASK_BRANCH = "fleet/cmd/";
 /** More names than this are not kept on the plan; a run with more is never excused. */
 const KEPT = 50;
 const short = (sha: string): string => sha.slice(0, 7);
@@ -113,8 +113,19 @@ function mainCopy(checkout: string): string | undefined {
   return r.code === 0 ? dirname(r.out) : undefined;
 }
 
-/** The results of `commit` this machine recorded itself. */
-function localResults(root: string, commit: string, o: Options): WholeResult[] {
+/** One result as it is on the disk, with its hash: what another machine is given. */
+export interface WholeRun {
+  name: string;
+  sha256: string;
+  text: string;
+}
+
+/** The results of `commit` this machine's own ledger vouches for. */
+export function wholeRuns(
+  root: string,
+  commit: string,
+  o: Options = {},
+): WholeRun[] {
   const dir = resultsDir(root, commit);
   if (!existsSync(dir)) return [];
   const sealed = new Set(
@@ -124,15 +135,83 @@ function localResults(root: string, commit: string, o: Options): WholeResult[] {
   );
   return readdirSync(dir)
     .filter((n) => n.endsWith(".json"))
-    .flatMap((n) => {
+    .flatMap((name) => {
       try {
-        const text = readFileSync(join(dir, n), "utf8");
-        const r = JSON.parse(text) as WholeResult;
-        return r.commit === commit && sealed.has(sha256Of(text)) ? [r] : [];
+        const text = readFileSync(join(dir, name), "utf8");
+        const sha256 = sha256Of(text);
+        return wholeResultOf(text)?.commit === commit && sealed.has(sha256)
+          ? [{ name, sha256, text }]
+          : [];
       } catch {
         return [];
       }
     });
+}
+
+const localResults = (
+  root: string,
+  commit: string,
+  o: Options,
+): WholeResult[] =>
+  wholeRuns(root, commit, o).map((r) => JSON.parse(r.text) as WholeResult);
+
+/** A text as a finished result, or undefined when it is none. */
+function wholeResultOf(text: string): WholeResult | undefined {
+  try {
+    const r = JSON.parse(text) as WholeResult;
+    return typeof r.commit === "string" &&
+      typeof r.at === "string" &&
+      typeof r.machine === "string" &&
+      Array.isArray(r.failures) &&
+      Array.isArray(r.unnamed) &&
+      Array.isArray(r.main)
+      ? r
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keep a result another machine gave, with a ledger record of its own. Only one of this exact commit whose text is what
+ * its hash is of is kept; throws for any other.
+ */
+export async function keepWholeRun(
+  root: string,
+  commit: string,
+  run: WholeRun,
+  from: string,
+  o: Options = {},
+): Promise<void> {
+  const result = wholeResultOf(run.text);
+  if (
+    result === undefined ||
+    result.commit !== commit ||
+    sha256Of(run.text) !== run.sha256 ||
+    !/^[\w-]+\.json$/.test(run.name)
+  )
+    throw new Error("what it gave is not the result its own hash is of");
+  if (wholeRuns(root, commit, o).some((r) => r.sha256 === run.sha256)) return;
+  const dir = resultsDir(root, commit);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, run.name);
+  writeFileSync(file, run.text);
+  await appendEvent(
+    root,
+    {
+      kind: WHOLE_TEST_EVENT,
+      actor: "fleetctl",
+      data: {
+        commit,
+        machine: result.machine,
+        from,
+        file,
+        sha256: run.sha256,
+        failed: result.failures.length + result.unnamed.length,
+      },
+    },
+    o,
+  );
 }
 
 const newest = (all: WholeResult[]): WholeResult | undefined =>
@@ -230,18 +309,8 @@ async function putOnTasks(
   result: WholeResult,
   o: Options,
 ): Promise<void> {
-  const r = runGitHidden(root, [
-    "for-each-ref",
-    "--points-at",
-    result.commit,
-    "--format=%(refname:short)",
-    `refs/heads/${TASK_BRANCH}`,
-  ]);
-  if (r.code !== 0 || r.out === "") return;
-  const tasks = new Set(
-    r.out.split(/\r?\n/).map((b) => b.slice(TASK_BRANCH.length)),
-  );
-  if (readPlan(root, o) === undefined) return;
+  const tasks = new Set(tasksAt(root, result.commit));
+  if (tasks.size === 0 || readPlan(root, o) === undefined) return;
   const cut = result.failures.length > KEPT;
   const value = JSON.stringify(
     cut
@@ -352,6 +421,8 @@ export interface WholeGate {
   refused?: string;
   /** What to say when it goes on. */
   lines: string[];
+  /** Refused, and the plan names no result of the head: what to ask other machines for. */
+  ask?: { task: string; head: string };
 }
 
 const list = (all: string[]): string =>
@@ -387,6 +458,7 @@ export function wholeTestGate(
     return {
       refused: `no clean whole test stands on record for ${task} on its commit ${short(head)}. ${how}`,
       lines: [],
+      ask: { task: at.task, head },
     };
   const onMain = new Set([
     ...last.main,
@@ -402,6 +474,7 @@ export function wholeTestGate(
     return {
       refused: `no clean whole test stands on record for ${task} on its commit ${short(head)}: the last one, on ${last.machine}, was red: ${list(own)}. ${also === "" ? "" : `Not counted, ${also}. `}${how} (a test that fails on the default branch too is not counted once the same command has run there on ${last.machine})`,
       lines: [],
+      ...(carried?.commit === head ? {} : { ask: { task: at.task, head } }),
     };
   return {
     lines: [
