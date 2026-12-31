@@ -21,7 +21,8 @@ export interface MachineSet {
 }
 
 export type DirectorEdit =
-  | { kind: "cap"; target: string; value: number }
+  /** `value` null takes a model's cap away; a class always has one. */
+  | { kind: "cap"; target: string; value: number | null }
   | { kind: "machine"; name: string; set: MachineSet }
   | { kind: "order"; names: string[] }
   | { kind: "primary"; name: string }
@@ -226,7 +227,18 @@ export function applyDirectorEdit(text: string, edit: DirectorEdit): string {
 
   if (edit.kind === "cap") {
     const dot = edit.target.indexOf(".");
-    if (dot < 0) {
+    if (edit.value === null) {
+      if (dot < 0)
+        throw new DirectorEditError(
+          `a class always has a cap: give ${edit.target} a number; none is for a model (<class>.<model>)`,
+        );
+      for (;;) {
+        const s = tableSpan(headers(lines), lines, "director.model_caps");
+        const n = lines.length;
+        if (s !== undefined) removeKey(lines, s, edit.target);
+        if (lines.length === n) break;
+      }
+    } else if (dot < 0) {
       putKey(
         lines,
         need("director.caps"),
@@ -325,10 +337,13 @@ function expectedAfter(before: TomlTable, edit: DirectorEdit): TomlTable {
   if (edit.kind === "cap") {
     const dot = edit.target.indexOf(".");
     const key = dot < 0 ? "caps" : "model_caps";
-    d[key] = {
-      ...((d[key] as TomlTable | undefined) ?? {}),
-      [edit.target]: edit.value,
-    };
+    if (edit.value === null)
+      delete (d[key] as TomlTable | undefined)?.[edit.target];
+    else
+      d[key] = {
+        ...((d[key] as TomlTable | undefined) ?? {}),
+        [edit.target]: edit.value,
+      };
   } else if (edit.kind === "primary") {
     d.primary = edit.name;
   } else if (edit.kind === "wait") {

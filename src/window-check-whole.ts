@@ -45,6 +45,7 @@ export const LONG_PAGES = new Set([
   "project-board",
   "templates",
   "settings",
+  "limits",
   // Its lines scroll in a list of their own, which follows the same commands (mods/fleet-view/shipslog.js).
   "shipslog",
 ]);

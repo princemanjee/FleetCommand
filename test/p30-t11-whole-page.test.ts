@@ -338,6 +338,7 @@ describe("which pages", () => {
       expect(pages.some((p) => p.id === id)).toBe(true);
     for (const id of WIDE_PAGES) expect(LONG_PAGES.has(id)).toBe(true);
     expect(isLongPage("dashboard@dark")).toBe(true);
+    expect(isLongPage("limits@lcars")).toBe(true); // its model rows (task P31.SS1.SH1.T26)
     expect(isLongPage("project-tasks")).toBe(false);
     expect(isWidePage("project-plan@dark")).toBe(true);
     expect(isWidePage("project-board")).toBe(false);

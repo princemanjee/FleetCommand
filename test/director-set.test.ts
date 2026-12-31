@@ -192,6 +192,24 @@ describe("director set (command)", () => {
     ]);
   });
 
+  test("a model's cap is taken away with none, and only its line goes; a class keeps its cap (P31.SS1.SH1.T26)", async () => {
+    const before = readFileSync(file, "utf8");
+    const r = await run("set", "cap", "claude-code.opus", "none");
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(r.out).toContain("claude-code.opus has no cap");
+    const after = readFileSync(file, "utf8");
+    expect(after.split("\n")).toEqual(
+      before.split("\n").filter((l) => !l.startsWith('"claude-code.opus"')),
+    );
+    expect((await run("set", "cap", "claude-code.opus", "none")).out).toContain(
+      "already so",
+    );
+    const no = await run("set", "cap", "claude-code", "none");
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("a class always has a cap");
+    expect(readFileSync(file, "utf8")).toBe(after);
+  });
+
   test("a model cap above its class cap is refused and the file is unchanged", async () => {
     const before = readFileSync(file, "utf8");
     const r = await run("set", "cap", "claude-code.opus", "99");
