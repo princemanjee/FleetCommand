@@ -63,7 +63,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { withoutAgent } from "./agent-guard.ts";
 import { defaultBase, isClean } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
@@ -71,7 +71,11 @@ import { cancelChecks } from "./check-procs.ts";
 import { landingClash, passClash } from "./clashes.ts";
 import { SILO_DIR } from "./commission.ts";
 import { isSelfMachine } from "./director.ts";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  readFleetSettings,
+} from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
 import {
@@ -118,12 +122,13 @@ import {
   MainMovedError,
   type MergeResult,
   NotTheBranchError,
+  type StepFailure,
   TASK_BRANCH_PREFIX,
   takeOrigin,
 } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import { testLockPath, testQueueNow } from "./test-lock.ts";
-import type { WakeEntry } from "./wake-queue.ts";
+import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
 import { landingGateAnywhere } from "./window-check-fetch.ts";
 import {
   branchChange,
@@ -213,6 +218,8 @@ export interface LandEntry {
   steps: string[];
   /** The step it stopped at, for `stuck` and `catching-up`. */
   step?: string;
+  /** The step of the check that failed the last time the branch was merged; see {@link FailedStep}. */
+  failed?: FailedStep;
   /** Why it stopped, or why a catch-up worker was sent. */
   reason?: string;
   /** Catch-up workers sent so far. */
@@ -251,9 +258,26 @@ interface QueueFile {
   entries: LandEntry[];
 }
 
+/** A step of the landing's check that failed, kept the moment it failed. */
+export interface FailedStep {
+  step: string;
+  code: number;
+  /** The failing tests, each led by its file. */
+  tests: string[];
+  output: string;
+  at: string;
+  /** The test files main is tried with; absent when main runs the whole step. */
+  only?: string[];
+}
+
 /** What a step runs; tests pass stand-ins. Every one has a real default. */
 export interface LandDeps {
-  merge?: (root: string, task: string) => Promise<MergeResult>;
+  merge?: (
+    root: string,
+    task: string,
+    /** The merge's `onStepFailed` (src/ship-merge.ts). */
+    onStepFailed?: (failure: StepFailure) => Promise<void>,
+  ) => Promise<MergeResult>;
   /** Closes the Task's terminals and removes its berth; resolves with one line saying what it did. */
   teardown?: (root: string, task: string) => Promise<string>;
   /** Runs a program to completion; never rejects. */
@@ -682,9 +706,66 @@ function catchable(message: string): boolean {
   );
 }
 
-async function defaultMerge(root: string, task: string): Promise<MergeResult> {
+async function defaultMerge(
+  root: string,
+  task: string,
+  onStepFailed?: (failure: StepFailure) => Promise<void>,
+): Promise<MergeResult> {
   const { mergeTask } = await import("./ship-merge.ts");
-  return mergeTask(root, task, {});
+  return mergeTask(root, task, { onStepFailed });
+}
+
+/** More than this of a failed step's output, or more failing tests, is not kept on the queue. */
+const KEPT_OUTPUT = 20_000;
+const KEPT_TESTS = 50;
+
+/**
+ * A step of the landing's check failed: keep it on the Task's entry, which `land status` shows while main is still
+ * being tried, and wake the First Mate with one line (task P31.SS1.SH1.T32).
+ */
+async function stepFailed(
+  root: string,
+  task: string,
+  failure: StepFailure,
+  o: LandOptions,
+): Promise<void> {
+  const at = (o.now ?? (() => new Date()))();
+  const failed: FailedStep = {
+    step: failure.step,
+    code: failure.code,
+    tests: failure.tests
+      .slice(0, KEPT_TESTS)
+      .map((t) => t.replace(/ \[[\d.]+ ?m?s\]/, "")),
+    output: failure.output.slice(-KEPT_OUTPUT),
+    at: at.toISOString(),
+    ...(failure.only === undefined ? {} : { only: failure.only }),
+  };
+  await patchEntry(root, task, { failed }, at);
+  const words = `landing of ${task}: ${failedWords(failed)}`;
+  o.log?.(words);
+  const fleetHome = getFleetHome({ home: o.home });
+  const fold = (p: string) => p.replaceAll("\\", "/").toLowerCase();
+  const spacedock =
+    listSpacedocks({ fleetHome }).find((s) => fold(s.path) === fold(root))
+      ?.name ?? basename(root);
+  enqueueWake(wakeQueuePaths(fleetHome), {
+    id: `land-failed-${spacedock}-${task}-${failed.at}`,
+    ts: failed.at,
+    spacedock,
+    state: "blocked",
+    line: `${words}; fleetctl land status`,
+    reason: "landing-step-failed",
+  });
+}
+
+/** A failed step in one line: its name, its first failing tests and what runs on main. */
+export function failedWords(f: FailedStep, shown = 3): string {
+  const more = f.tests.length - shown;
+  const tests =
+    f.tests.length === 0
+      ? ""
+      : `: ${f.tests.slice(0, shown).join("; ")}${more > 0 ? ` (and ${more} more)` : ""}`;
+  return `the check failed at step \`${f.step}\` (exit ${f.code})${tests}`;
 }
 
 export const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
@@ -1228,7 +1309,10 @@ async function landOne(
             const t = takeOriginMain(root, task, warnings);
             if (t.conflict !== undefined) throw new Error(t.conflict);
           }
-          r = await (o.merge ?? defaultMerge)(root, task);
+          await patchEntry(root, task, { failed: undefined }, now());
+          r = await (o.merge ?? defaultMerge)(root, task, (f) =>
+            stepFailed(root, task, f, o),
+          );
           break;
         } catch (e) {
           if (!(e instanceof MainMovedError) || attempt >= MERGE_TRIES) throw e;
@@ -2418,7 +2502,13 @@ export function waitingLine(w: Waiting): string {
                 ? `${worker} idle without a report, its branch is ready: landing`
                 : `${worker} idle, ${w.worker_told_at === undefined ? "not told yet" : "told once"} what is missing: ${w.worker_lacks}`
         : `${w.caught_up_at !== undefined ? finished : w.state}${died}${w.tests === undefined ? "" : `: ${landTestsWords(w.tests)}`}`;
-  return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
+  const failed =
+    w.failed === undefined || w.state === "queued"
+      ? ""
+      : w.state === "landing"
+        ? `: ${failedWords(w.failed)}; trying ${w.failed.only === undefined ? "the step" : `only ${w.failed.only.join(", ")}`} on main`
+        : `; ${failedWords(w.failed)}`;
+  return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}${failed}`;
 }
 
 /**

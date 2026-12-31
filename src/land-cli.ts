@@ -57,6 +57,9 @@ import { isSectorName, pairedSectors } from "./sector-names.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 import { wholeTestGate } from "./whole-test-result.ts";
 
+/** The last lines of a failed step's output that `land status` prints; `--json` has all that is kept. */
+const SHOWN_OUTPUT = 60;
+
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
        fleetctl land queue <task> [--root DIR]
@@ -426,10 +429,15 @@ export async function runLandCommand(
             ? `${d.spacedock}:`
             : `${d.spacedock}: (${away}; fleetctl land cancel <task> drops an entry)`,
         );
-        for (const w of d.waiting)
+        for (const w of d.waiting) {
           o.out(
             `  ${waitingLine(w)}${d.resumed && w.idle ? "; taken up again now" : ""}`,
           );
+          // What the failed step printed, while main is tried and after (task P31.SS1.SH1.T32).
+          if (w.failed !== undefined && w.state !== "queued")
+            for (const l of w.failed.output.split(/\r?\n/).slice(-SHOWN_OUTPUT))
+              o.out(`    | ${l}`);
+        }
       }
       return 0;
     }
