@@ -15,6 +15,7 @@ import {
   takeTestLock,
   testLockPath,
 } from "../src/test-lock.ts";
+import { RECORD_ENV, SKIP_PASSED_ENV } from "../src/test-passed.ts";
 import { parallelFrom, runPool } from "./test-all.ts";
 
 const DAY = 86_400_000;
@@ -129,6 +130,9 @@ async function runFile(
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.BUN_OPTIONS;
   delete env.FLEET_TEST_CLOCK_DAYS;
+  // The landing's two words are for its own run only: a whole test that a test starts would take itself for a landing.
+  delete env[RECORD_ENV];
+  delete env[SKIP_PASSED_ENV];
   if (days) env.FLEET_TEST_CLOCK_DAYS = String(days(Date.now()));
   let output = "";
   const code = await new Promise<number | null>((done) => {
