@@ -257,6 +257,18 @@ describe("the dialog", () => {
     expect(p.off("fps-undo")).toBe(true);
   });
 
+  test("says what can be dragged: of a Ship only tickets", async () => {
+    const p = await open();
+    const says = () => texts(p.root()).find((x) => x.startsWith("Drag "));
+    expect(says()).toStartWith(
+      "Drag tickets, Ships and Space Stations to the Planet they",
+    );
+    p.d.s.root = { ...p.d.s.root, level: "feature" };
+    expect(says()).toStartWith("Drag tickets and Ships to the Space Station");
+    p.d.s.root = { ...p.d.s.root, level: "sprint" };
+    expect(says()).toStartWith("Drag tickets to the Ship they");
+  });
+
   test("Add a Planet asks for a title, and an empty column stands beside it", async () => {
     const p = await open();
     await p.press("fps-add");

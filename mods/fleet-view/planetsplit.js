@@ -108,6 +108,12 @@ export class PlanetSplit {
   scroll(col, by) { const most = Math.max(0, (this.rows.get(col)?.length ?? 0) * ROW - this.high + ROW); this.top.set(col, Math.max(0, Math.min(most, (this.top.get(col) ?? 0) + by))); }
   name(n = 1) { const l = this.s?.root?.level ?? "epic"; return plural(this.s?.names[l] ?? "Planet", n); }
 
+  /** What a column can hold, by its level: "tickets, Ships and Space Stations", of a Ship "tickets". */
+  inside() {
+    const { names, root } = this.s, ship = plural(names.sprint, 2), all = ["tickets", ...(root.level === "sprint" ? [] : [ship]), ...(root.level === "epic" ? [plural(names.feature, 2)] : [])];
+    return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0];
+  }
+
   // ------------------------------------------------------------ choosing, dragging, moving
   /** What is chosen, in the order it is shown. */
   picked() { return [...this.rows.values()].flat().map((r) => r.item.id).filter((id) => this.chosen.has(id)).concat([...this.chosen].filter((id) => ![...this.rows.values()].flat().some((r) => r.item.id === id))); }
@@ -328,7 +334,7 @@ export class PlanetSplit {
     root = root.child(h_flex().flex_none().px(T.pad.cardRoomy).py(T.sp.lg).gap(T.sp.lg).items_start().border_b_1().border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
         .child(div().text_size(T.text.lg).font_semibold().truncate().child(`Split ${this.id} · ${title}`))
-        .child(div().text_size(T.text.sm).text_color(t.muted).truncate().child(s ? `Drag tickets, Ships and Space Stations to the ${this.name()} they belong to. Nothing is saved before you press Save; everything moved keeps its id.` : this.err ? "" : "Reading the plan…")))
+        .child(div().text_size(T.text.sm).text_color(t.muted).truncate().child(s ? `Drag ${this.inside()} to the ${this.name()} they belong to. Nothing is saved before you press Save; everything moved keeps its id.` : this.err ? "" : "Reading the plan…")))
       .child(iconButton(t, "fps-close", "x", () => this.close(), "Close (Esc). Your changes are kept as they are here.")));
     if (!s) return this.err ? root.child(v_flex().p(T.pad.cardRoomy).gap(T.sp.md).items_start().child(this.box(t, "fps-err", BAD, this.err)).child(button(t, "fps-again", "Try again", (_e, cx) => cx.spawn((cx) => this.read(cx)), { small: true }))) : root;
     const cols = [...this.rows.keys()], room = this.wide - ADD_W - 2 * T.pad.cardRoomy - cols.length * T.sp.lg;
