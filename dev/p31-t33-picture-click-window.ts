@@ -1,12 +1,15 @@
-// Task P31.SS1.SH1.T33 proof (Windows): the real Herdr window, SHOWN, with this checkout's FleetView, on a throwaway fleet with a
-// private core, a Herdr home and a fleet home of its own. One chat line carries two pictures: one whose file is there, one
-// whose file is gone. All names and files are made up. The window is driven by a command file, so a reader can look at a
-// frame before each real click:
+// Task P31.SS1.SH1.T33 and T35 proof: the real Herdr window with this checkout's FleetView, on a throwaway fleet with a
+// private core, a Herdr home and a fleet home of its own. One chat line carries two pictures, both outside every folder
+// the mod was granted: one whose file is there, one whose file is gone. All names and files are made up. The window is
+// driven by a command file, so a reader can look at a frame before each real click:
 //   bun dev/p31-t33-picture-click-window.ts <out folder>
-// then write one line at a time to <out>/cmd.txt:  shot <name> | quit
-// The real clicks are made by dev/p31-t33-click.ps1 (it reads the idle time first and refuses when someone is at the machine).
+// then write one line at a time to <out>/cmd.txt:  shot <name> | click <x> <y> <frame width> | remove | quit
+// On Windows the window is SHOWN and the clicks are made by dev/p31-t33-click.ps1 (not by `click`). On a Mac the window
+// is hidden, `click` uses dev/p31-t35-click.swift, and `open` is a stand-in that writes what it was called with to
+// <out>/opened.txt, so no viewer comes up.
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -51,14 +54,14 @@ spawnSync("git", [
 ]);
 commission(proj);
 
-// A picture (a 64 x 64 red square) in the fleet home's chat-files, as staging keeps it; and the path of one that is not there.
+// A picture (a 64 x 64 red square) in a folder the mod was not granted; and the path of one that is not there.
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQ0AAAgEIPcvfRoYwwOa6Hr9JkA0JSEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhISHhA/wA7Twm6g6mS4wAAAAASUVORK5CYII=",
   "base64",
 );
-const there = join(home, "chat-files", "20261230-120000-abcdef01", "shot.png");
-const gone = join(home, "chat-files", "20261230-120001-abcdef02", "lost.png");
-mkdirSync(join(home, "chat-files", "20261230-120000-abcdef01"), {
+const there = join(tree, "outside", "shot.png");
+const gone = join(tree, "outside", "lost.png");
+mkdirSync(join(tree, "outside"), {
   recursive: true,
 });
 writeFileSync(there, png);
@@ -79,7 +82,24 @@ const hc = resolveProgram("hc", {
 }) as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, home);
-const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
+const env: Record<string, string | undefined> = {
+  ...core.env,
+  HERDR_APP_HOME: appHome,
+  HERDR_APP_PATH: app,
+};
+const win = process.platform === "win32";
+const opened = join(out, "opened.txt");
+writeFileSync(opened, "");
+if (!win) {
+  const bin = join(tree, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "open"),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${opened}'\n`,
+  );
+  chmodSync(join(bin, "open"), 0o755);
+  env.PATH = `${bin}:${env.PATH ?? ""}`;
+}
 const run = (a: string[]) =>
   spawnSync(app, a, {
     env,
@@ -113,7 +133,7 @@ try {
     env,
     appHome,
     name: `fc-proof-t33-${process.pid}`,
-    show: true,
+    show: win,
   });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
@@ -124,6 +144,19 @@ try {
   run(["do", "fleet-view.go:project:FleetDemo@overview"]);
   await sleep(8000);
   writeFileSync(join(out, "pid.txt"), String(pw.pid ?? ""));
+  if (!win) {
+    // The hidden instance is started by `open`, so its id is found by its own mark.
+    const ps = spawnSync("ps", ["-axEww", "-o", "pid=,command="], {
+      encoding: "utf8",
+    }).stdout.split("\n");
+    const line = ps.find(
+      (l) =>
+        l.includes(`HERDR_APP_HOME=${appHome}`) &&
+        l.includes("MacOS/herdr-app"),
+    );
+    pw.pid = Number(line?.trim().split(" ")[0]) || pw.pid;
+    writeFileSync(join(out, "pid.txt"), String(pw.pid ?? ""));
+  }
   console.log(
     `READY pid=${pw.pid} how=${pw.how} file-there=${there} file-gone=${gone}`,
   );
@@ -134,8 +167,27 @@ try {
     await sleep(500);
     const lines = readFileSync(cmdFile, "utf8").split(/\r?\n/).filter(Boolean);
     while (done < lines.length) {
-      const [verb, arg] = (lines[done++] as string).split(" ");
+      const [verb, arg, ...rest] = (lines[done++] as string).split(" ");
       if (verb === "quit") throw new Error("quit");
+      if (verb === "remove") {
+        rmSync(there);
+        console.log("removed the picture");
+      }
+      if (verb === "click" && !win) {
+        const r = spawnSync(
+          "swift",
+          [
+            resolve(import.meta.dir, "p31-t35-click.swift"),
+            String(pw.pid),
+            arg as string,
+            ...rest,
+          ],
+          { encoding: "utf8" },
+        );
+        console.log(`${r.stdout}${r.stderr}`.trim());
+        await sleep(3000);
+        console.log(`opened: ${JSON.stringify(readFileSync(opened, "utf8"))}`);
+      }
       if (verb === "shot") {
         run(["shot", join(out, `${arg}.png`)]);
         console.log(`frame ${arg}`);
