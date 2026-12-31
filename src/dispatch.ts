@@ -1684,6 +1684,8 @@ export interface HerdrAppOptions {
   run?: (args: string[]) => string;
   /** How long to wait for the window to show the terminal. Default 8000 ms. */
   waitMs?: number;
+  /** Rename the tab only while it is still called by a number: a name someone gave it stays. */
+  keepGivenTabNames?: boolean;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -1766,7 +1768,11 @@ export function herdrAppWindow(
     // Only the space and tab this dispatch named by id are touched.
     if (found.space.id === req.space.id && found.space.name !== req.space.name)
       rename("space.rename", req.space.id, req.space.name);
-    if (found.tab.id === req.tab.id && found.tab.name !== req.tab.name)
+    if (
+      found.tab.id === req.tab.id &&
+      found.tab.name !== req.tab.name &&
+      (!opts.keepGivenTabNames || /^\d+$/.test(found.tab.name ?? ""))
+    )
       rename("tab.rename", req.tab.id, req.tab.name);
     return warnings;
   };

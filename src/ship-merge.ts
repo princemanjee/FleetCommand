@@ -15,7 +15,8 @@
 // check (the charter's `verify.check`, else the package.json `check` script) in a worktree
 // at `<root>/.fleet/merge-check/<task>`, with the packages of its own lockfile. A step that fails
 // there is run on the plain target branch too: when it fails there as well, the refusal names that
-// branch or the machine, not the Task's branch (task P30.SS1.SH1.T49).
+// branch or the machine, not the Task's branch (task P30.SS1.SH1.T49). What failed is said before
+// that run, and where the failed test files are known, only they run there (task P31.SS1.SH1.T32).
 // `--skip-check "<the owner's words>"` skips both and records the words.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -43,6 +44,7 @@ import {
   dropStaleIndexLock,
   dropTrialCopies,
   type LockDeps,
+  onlyTheFiles,
   runRepoCheck,
 } from "./merge-guard.ts";
 import { type MergeTreeOutput, readMergeTree } from "./merge-tree.ts";
@@ -99,6 +101,19 @@ export interface MergeOptions extends PlanOptions {
   skipCheck?: string;
   /** Per-step time limit in milliseconds for the repository check; defaults to 30 minutes. */
   checkTimeoutMs?: number;
+  /** Told the moment a step of the check fails, before the target branch is tried; awaited. */
+  onStepFailed?: (failure: StepFailure) => Promise<void>;
+}
+
+/** A step of the repository's check that failed on the merged tree. */
+export interface StepFailure {
+  step: string;
+  code: number;
+  /** The failing tests, each led by its file; empty when the output names none. */
+  tests: string[];
+  output: string;
+  /** The test files the target branch is tried with; absent when it runs the whole step or is not tried. */
+  only?: string[];
 }
 
 export interface MergeResult {
@@ -376,8 +391,9 @@ async function guardCheck(
   skip: string | undefined,
   popts: { platform: Platform; home?: string },
   result: MergeResult,
-  checkTimeoutMs?: number,
+  o: Pick<MergeOptions, "checkTimeoutMs" | "onStepFailed">,
 ): Promise<void> {
+  const { checkTimeoutMs } = o;
   if (skip !== undefined) {
     result.warnings.push(
       `the check and the config guard were skipped on the owner's word: ${skip}`,
@@ -402,6 +418,23 @@ async function guardCheck(
       result.warnings.push(`the check: ${note}`);
     return;
   }
+  // The test files that failed, where main can be tried with them alone.
+  const narrow =
+    c.machine === true || c.cancelled === true || c.files === undefined
+      ? undefined
+      : onlyTheFiles(root, base, charterCheck, c.step, c.files);
+  if (c.cancelled !== true)
+    try {
+      await o.onStepFailed?.({
+        step: c.step,
+        code: c.code,
+        tests: c.tests ?? [],
+        output: c.output,
+        ...(narrow === undefined ? {} : { only: narrow.files }),
+      });
+    } catch {
+      // Saying it early must not change the verdict.
+    }
   if (c.machine === true)
     await refuse(
       root,
@@ -411,15 +444,24 @@ async function guardCheck(
       true,
     );
   if (c.cancelled !== true) {
-    const plain = await runRepoCheck(root, base, data.task, charterCheck, {
-      timeoutMs: checkTimeoutMs,
-      until: c.step,
-    });
-    if (plain.ran && !plain.ok && (plain.step === c.step || plain.machine))
+    const tryBase = (script: string | undefined, until: string) =>
+      runRepoCheck(root, base, data.task, script, {
+        timeoutMs: checkTimeoutMs,
+        until,
+      });
+    let until = narrow?.step ?? c.step;
+    let plain = await tryBase(narrow?.script ?? charterCheck, until);
+    // Files that pass alone can still fail after the others, so the whole step is tried before the branch is blamed.
+    const alone = narrow !== undefined && plain.ran && plain.ok;
+    if (alone) {
+      until = c.step;
+      plain = await tryBase(charterCheck, until);
+    }
+    if (plain.ran && !plain.ok && (plain.step === until || plain.machine))
       await refuse(
         root,
         data,
-        `${data.branch} itself (${base.slice(0, 12)}, without this branch) fails the check at the same step \`${c.step}\` (exit ${plain.code}), so ${data.branch} or this machine is at fault, not the branch; fix that, then merge again:\n${plain.output}`,
+        `${data.branch} itself (${base.slice(0, 12)}, without this branch) fails the check at the same step \`${c.step}\` (exit ${plain.code})${alone ? ", though the failed test files pass there alone" : ""}, so ${data.branch} or this machine is at fault, not the branch; fix that, then merge again:\n${plain.output}`,
         popts,
         true,
       );
@@ -592,9 +634,9 @@ async function mergeIntoDefault(
   popts: { platform: Platform; home?: string },
   via: "ship" | "berth" = "ship",
   desc = "",
-  skip?: string,
-  checkTimeoutMs?: number,
+  o: MergeOptions = {},
 ): Promise<MergeResult> {
+  const skip = o.skipCheck;
   let policy: MergePolicy;
   try {
     policy = loadCharter(root, popts).charter.merge.policy;
@@ -759,16 +801,7 @@ async function mergeIntoDefault(
     );
   }
 
-  await guardCheck(
-    root,
-    guard,
-    next,
-    old.out,
-    skip,
-    popts,
-    result,
-    checkTimeoutMs,
-  );
+  await guardCheck(root, guard, next, old.out, skip, popts, result, o);
 
   // The branch moves only while the owner's acceptance stands (ticket 13).
   const move = (): void => {
@@ -895,8 +928,7 @@ export async function mergeBerth(
     popts,
     "berth",
     item.desc,
-    o.skipCheck,
-    o.checkTimeoutMs,
+    o,
   );
 }
 
@@ -947,8 +979,7 @@ export async function mergeTask(
       popts,
       "ship",
       item.desc,
-      o.skipCheck,
-      o.checkTimeoutMs,
+      o,
     );
   }
   const branch = log.branch === shipBranchOf(sprint) ? log.branch : "";
@@ -1072,16 +1103,7 @@ export async function mergeTask(
     ],
     env,
   );
-  await guardCheck(
-    root,
-    guard,
-    commit,
-    old.out,
-    o.skipCheck,
-    popts,
-    result,
-    o.checkTimeoutMs,
-  );
+  await guardCheck(root, guard, commit, old.out, o.skipCheck, popts, result, o);
   // Move the branch only if nobody moved it meanwhile.
   const up = git(root, [
     "update-ref",

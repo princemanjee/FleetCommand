@@ -54,6 +54,7 @@ for (const name of [
   "on_item_click",
   "on_key_down",
   "on_action",
+  "track_focus",
 ])
   Object.defineProperty(El.prototype, name, {
     configurable: true,
@@ -291,6 +292,50 @@ describe("the press command", () => {
     expect(said.error).toContain("opens something on this computer");
     expect(opened).toBe(0);
   });
+
+  // Task P31.SS1.SH1.T30: a box is pressed as a person presses it before it is typed in.
+  it.each([
+    ["does not keep the press", false],
+    ["keeps the press", true],
+  ])(
+    "types in a box only where the keyboard stays in it: its frame %s",
+    async (_name, keeps) => {
+      const m = await checkWindow();
+      let keyboard = "";
+      const st = m.InputState.new({ placeholder: "number" } as Any);
+      st.focus = () => {
+        keyboard = "box";
+      };
+      const pane = {
+        focus: () => {
+          keyboard = "pane";
+        },
+        is_focused: () => keyboard === "pane",
+      };
+      const at = part("view limits", () => {
+        const frame = div();
+        if (keeps)
+          frame.on_mouse_down("left", (_e: Any, cx: Any) =>
+            cx.stop_propagation(),
+          );
+        return div()
+          .id("mp-view")
+          .track_focus(pane)
+          .on_mouse_down("left", () => pane.focus())
+          .child(frame.child((m.Input.new as Any)(st)));
+      });
+      at.draw();
+      const said = await press(at, {
+        part: "view",
+        name: "field:number",
+        text: "12",
+      });
+      expect(said.ok).toBe(keeps);
+      expect(st.value()).toBe(keeps ? "12" : "");
+      if (!keeps)
+        expect(said.error).toContain("the keyboard did not stay in the box");
+    },
+  );
 
   it("types in a field, gives it Enter, and gives a part a key", async () => {
     const m = await checkWindow();

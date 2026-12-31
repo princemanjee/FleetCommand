@@ -22,7 +22,7 @@ import { kbd } from "./ide.js";
 import {
   moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
   projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, planStopped, selectProject, showCenter,
-  colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
+  colorFor, iconEl, button, iconButton, meter, clear, barPicture, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
@@ -249,9 +249,9 @@ export const mapShipName = (name) => shortAgentName(name);
 const shipNo = (name, n = 4) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
 // An agent is a Federation ship, a fighter a Klingon one; the same name always gets the same ship.
 const isFighter = (a) => /fighter/i.test(String(a?.role ?? ""));
-const ghostImg = (a, sleepy) => `mods/${MOD}/icons/ships/${isFighter(a) ? "kli" : "fed"}-${shipNo(a?.name)}-${sleepy ? "sleep" : "awake"}.png`;
+const ghostImg = (a, sleepy) => barPicture(`ships/${isFighter(a) ? "kli" : "fed"}-${shipNo(a?.name)}-${sleepy ? "sleep" : "awake"}.png`);
 // A blocked target: a task is a Dominion or Romulan warship, a work item held for the owner a smaller raider.
-const targetImg = (key, item) => `mods/${MOD}/icons/ships/${item ? `item-${shipNo(key, 5)}` : `task-${shipNo(key, 3)}`}.png`;
+const targetImg = (key, item) => barPicture(`ships/${item ? `item-${shipNo(key, 5)}` : `task-${shipNo(key, 3)}`}.png`);
 const alpha = (c, a) => (typeof c === "string" && c.length === 7 ? `${c}${a}` : c);
 // Pointer positions arrive in window units, the map is drawn in units scaled by the app zoom.
 export const appZoom = () => { try { return Number(settings()?.zoom) || 1; } catch { return 1; } };
@@ -499,7 +499,7 @@ function ghostEl(t, G, f, dropOn) {
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
 // Each sector's frame: a darkened, bordered panel in its colour, with a gap to the next, so the six never run together.
-// Each sector has its own picture (icons/sectors/, cut from the old one-piece map), drawn to cover its frame.
+// Each sector has its own picture (icons/.bar/sectors/, cut from the old one-piece map), drawn to cover its frame.
 const SEC_PIC = { idle: [640, 370], working: [640, 370], waiting: [640, 370], blocked: [640, 370], review: [440, 400], rea: [640, 540] };
 function frames(G, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
@@ -510,7 +510,7 @@ function frames(G, dropZone) {
     const k = Math.max(w / pw, h / ph), iw = Math.round(pw * k), ih = Math.round(ph * k);
     return div().id(`mp-map-cell-${z}`).absolute().left(Math.round(G.ox + x0 * G.iw)).top(Math.round(G.oy + y0 * G.ih))
       .w(w).h(h).rounded(T.r.panel).overflow_hidden().bg("#05080c")
-      .child(image(`mods/${MOD}/icons/sectors/${z}.jpg`).absolute().left(Math.round((w - iw) / 2)).top(Math.round((h - ih) / 2)).w(iw).h(ih))
+      .child(image(barPicture(`sectors/${z}.jpg`)).absolute().left(Math.round((w - iw) / 2)).top(Math.round((h - ih) / 2)).w(iw).h(ih))
       .child(div().absolute().left(0).top(0).w(w).h(h).rounded(T.r.panel).bg(hot ? alpha(Z.color, "26") : "#00000026")
         .border_2().border_color(alpha(Z.color, hot ? "ff" : "aa")));
   });
@@ -519,7 +519,7 @@ function frames(G, dropZone) {
 export const reaMeaning = (assim = S.assim) => assim?.sector?.meaning ?? ZONES.rea.meaning;
 export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
 // Task P8.SS1.SH1.T65: each Assimilation is a Borg cube (lit until it is done), each of its Species a Borg sphere under it
-// (icons/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
+// (icons/.bar/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
 // while paused). A cube opens the Assimilation's page, a sphere its Species tab.
 export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "skipped", "paused", "failed", "declined", "blocked"].includes(st); };
 /** The room a cube's name gets in a cell `cw` wide: as wide as the cell allows, and high enough for the longest name whole. */
@@ -552,7 +552,7 @@ ${stageLabel(a.stage)} · ${a.project} · ${fleetLabel(a.fleet)}
 Click to open it`)
           .on_click(() => openAssimilations(key))
           .when(lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
-          .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
+          .child(image(barPicture("borg-cube.png")).w(s).h(s)))
         .child(h_flex().mt(4).gap(4).justify_center().flex_wrap().max_w(bw).children(sp.map((x, j) => {
           const on = sphereLit(x), paused = scanTone(x?.scan?.state) === "bad";
           return div().id(`mp-map-cube-${i}-s${j}`).relative().w(ss).h(ss).cursor_pointer().opacity(on ? 1 : 0.35)
@@ -563,7 +563,7 @@ Click to open it`)
             .on_click(() => openAssimilations(key, `species:${x.name}`))
             .when(on, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_1().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .when(paused, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_2().border_color("#e5484d")))
-            .child(image(`mods/${MOD}/icons/borg-sphere.png`).w(ss).h(ss));
+            .child(image(barPicture("borg-sphere.png")).w(ss).h(ss));
         })))
         .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
     }));
@@ -591,14 +591,14 @@ Click to open it`)
           .on_click((_e, cx) => { S.assimSel = S.assimSel === cubeKey(a) ? null : cubeKey(a); if(S.assimSel) { S.pastOpen = false; S.moreOpen = null; } cx.notify(); })
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
             .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
-            .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
+            .child(image(barPicture("borg-cube.png")).w(s).h(s)))
           .child(div().w(name.w).mt(2).text_center().whitespace_normal().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
       }));
   }
   const s = Math.round(Math.min(w, h) * 0.85);
   return div().id("mp-map-rea").absolute().left(Math.round(G.ox + x0 * G.iw + (w - s) / 2)).top(Math.round(G.oy + y0 * G.ih + (h - s) / 2)).w(s).h(s)
     .opacity(0.85).tooltip(`REA: ${reaMeaning().toLowerCase()}\nNo Assimilation yet.`)
-    .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s));
+    .child(image(barPicture("borg-cube.png")).w(s).h(s));
 }
 const assimOpen = () => arr(S.assim?.assimilations).find((a) => cubeKey(a) === S.assimSel) ?? null;
 // An Assimilation's own screen: program, feature, machine, project and state, then its report, or plainly "no report yet".

@@ -37,7 +37,11 @@ export function pagesFor(o: {
   here: string;
   /** What FleetView calls this kind of computer: "Mac" when left out, "PC" on Windows. */
   kind?: string;
+  /** When the check runs: now when left out. */
+  now?: Date;
 }): PageSpec[] {
+  // A day with no run has no heading on the Activity page.
+  const ranYesterday = runsOfToday(o.now ?? new Date()).least < RUNS.length;
   const named = (text: string) =>
     o.kind === undefined
       ? text
@@ -392,7 +396,11 @@ export function pagesFor(o: {
   return pages.map(inProject).map((p) => {
     const [view, head, app] = IDENT[p.id] ?? [];
     const must = MUST[p.id];
-    const lines = LINES[p.id]?.map((row) => row.map(named));
+    const rows =
+      p.id === "project-activity" && ranYesterday
+        ? [...(LINES[p.id] ?? []), ["Yesterday", "{made:runsYesterday} runs"]]
+        : LINES[p.id];
+    const lines = rows?.map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
     // Only beside something held against the page itself: with the chat's alone it would pass for a page that is checked.
     const held =
@@ -553,6 +561,23 @@ const axisTop = (highest: number) => {
 const EVENTS_LEAST = RECORDS.length + 2 + (LINES_SAID.length - REPORTS.length);
 const EVENTS_MOST = EVENTS_LEAST + RULES.length;
 
+/** The longest the check may take from writing its ledger to working out these figures. */
+const WRITTEN_WITHIN = 5 * MIN;
+
+/**
+ * How many runs are of the day of `now`; the rest are yesterday's. A run's day is that of its last line, and the driver
+ * moves the sample so that its last lines are written as it starts (dev/window-check.ts).
+ */
+function runsOfToday(now: Date): { least: number; most: number } {
+  const since = now.getTime() - new Date(now).setHours(0, 0, 0, 0);
+  const today = (slack: number) =>
+    RUNS.filter((r) => SAID_AT - r.last + slack <= since).length;
+  return { least: today(WRITTEN_WITHIN), most: today(0) };
+}
+/** One number, or the range it lies in. */
+const between = (least: number, most: number) =>
+  least === most ? least : `range:${least}..${most}`;
+
 /** Those figures by name ("made:…"). planFacts gives them with a plan's own, so they stand among the true values. */
 export function madeFacts(now = new Date(), up = uptime()): Truth {
   // Each Claude agent's tokens are written in seven equal days, the last of them today.
@@ -560,6 +585,7 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
     .filter((a) => a.class === "claude-code")
     .reduce((n, a) => n + a.tokens, 0);
   const highest = axisTop(tokens / 7);
+  const today = runsOfToday(now);
   const template = parseToml(
     EMBEDDED_AGENT_TEMPLATES.find(([slug]) => slug === "admiral")?.[1] ?? "",
   ) as { skills?: string[]; tools?: { allow?: string[]; mcp?: string[] } };
@@ -569,9 +595,12 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
   const waited = asks ? Math.floor((asks.last - asks.first) / MIN) : 0;
   const out: Truth = {
     "made:runs": RUNS.length,
-    // The records go back about four hours: in the first hours of a day some of them are yesterday's.
-    "made:runsToday":
-      now.getHours() >= 5 ? RUNS.length : `range:1..${RUNS.length}`,
+    // The records go back some hours: in the first hours of a day some of the runs are yesterday's.
+    "made:runsToday": between(today.least, today.most),
+    "made:runsYesterday": between(
+      RUNS.length - today.most,
+      RUNS.length - today.least,
+    ),
     "made:steps": LINES_SAID.length,
     // The records of the last 30 days grow while the check presses buttons: never fewer than were written, and never more
     // than one for each button of the check's list on top.

@@ -681,6 +681,10 @@ export type CheckOutcome =
       step: string;
       code: number;
       output: string;
+      /** The failing tests, one line each, led by their file (task P31.SS1.SH1.T32). */
+      tests?: string[];
+      /** The failing test files, when the whole output accounts for every failure ({@link failedTestFiles}). */
+      files?: string[];
       timedOut?: boolean;
       /** The machine could not run the check at all; the tree was never judged. */
       machine?: boolean;
@@ -836,6 +840,109 @@ export function testFailures(text: string): string[] {
     }
   }
   return [...new Set(out)];
+}
+
+/**
+ * The test files a failed step's whole output names as failing (task P31.SS1.SH1.T32), so plain main can be tried
+ * with those alone. Undefined when the output does not account for every failure: no totals, a failure under no
+ * file or with no name, or a failure `bun run test` (scripts/test-all.ts) says is not one test file's. A file that
+ * test-all says failed first and passed after is not one that failed.
+ */
+export function failedTestFiles(text: string): string[] | undefined {
+  const files = new Set<string>();
+  const plain = (f: string) => f.replaceAll("\\", "/").replace(/^\.\//, "");
+  let file: string | undefined;
+  let recap = false;
+  let seen = 0;
+  let counted = 0;
+  const passedAfter: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("=== ") || line.startsWith("bun test ")) {
+      file = undefined;
+      recap = false;
+      continue;
+    }
+    const total = /^\s*(\d+) fail$/.exec(line);
+    if (total) {
+      counted += Number(total[1]);
+      recap = false;
+      continue;
+    }
+    // Bun's list at the end names every failure a second time.
+    if (/^\d+ tests? (failed|skipped|todo):$/.test(line)) recap = true;
+    const passed = /^NOTE: (\S+) failed first and passed after \(/.exec(line);
+    if (passed) passedAfter.push(plain(passed[1] as string));
+    if (
+      line.startsWith("FAILED: ") &&
+      !/ failed again, run (alone|after the files before it) \(/.test(line) &&
+      !/^FAILED: group .* failed \(exit code \d+, [1-9]\d* failing tests\)$/.test(
+        line,
+      )
+    )
+      return undefined;
+    const header = FILE_HEADER.exec(line);
+    if (header) file = plain(header[1] as string);
+    else if (
+      !recap &&
+      (/^\s*\(fail\)/.test(line) || /^# Unhandled error/i.test(line))
+    ) {
+      if (file === undefined || line.includes("(unnamed)")) return undefined;
+      files.add(file);
+      seen++;
+    }
+  }
+  if (counted === 0 || seen < counted) return undefined;
+  for (const f of passedAfter) files.delete(f);
+  return files.size === 0 ? undefined : [...files].sort();
+}
+
+/** A script that runs test files and takes their names after it: one `bun test`, or `bun run test`'s runner. */
+const TAKES_FILES =
+  /^bun (test(\s+--[\w-]+(=\S+)?(\s+\d+)?)*|(run )?(\.\/)?scripts\/test-all\.ts)$/;
+
+/**
+ * The check of `commit` that runs the steps before `step` as they are and then `step` with only the test files of
+ * `files` that `commit` has (task P31.SS1.SH1.T32). Undefined where that cannot be done: the step is not a test
+ * run that takes file names, `commit` has none of the files, or a name would not pass through a command line.
+ */
+export function onlyTheFiles(
+  root: string,
+  commit: string,
+  charterCheck: string | undefined,
+  step: string,
+  files: string[],
+): { script: string; step: string; files: string[] } | undefined {
+  let scripts: Record<string, unknown> = {};
+  try {
+    const pkg = git(root, ["show", `${commit}:package.json`]);
+    if (pkg.status === 0)
+      scripts =
+        (JSON.parse(pkg.out) as { scripts?: Record<string, unknown> })
+          .scripts ?? {};
+  } catch {
+    return undefined;
+  }
+  const whole = charterCheck?.trim() ? charterCheck : scripts.check;
+  if (typeof whole !== "string") return undefined;
+  const steps = checkSteps(whole);
+  const at = steps.indexOf(step);
+  if (at < 0) return undefined;
+  const named = /^bun run ([\w:.-]+)$/.exec(step)?.[1];
+  const runs = named === undefined ? step : scripts[named];
+  if (typeof runs !== "string" || !TAKES_FILES.test(runs.trim()))
+    return undefined;
+  const here = files.filter(
+    (f) =>
+      /^[\w.@+/-]+$/.test(f) &&
+      git(root, ["cat-file", "-e", `${commit}:${f}`]).status === 0,
+  );
+  if (here.length === 0) return undefined;
+  const only = `${step} ${here.map((f) => `./${f}`).join(" ")}`;
+  return {
+    script: [...steps.slice(0, at), only].join(" && "),
+    step: only,
+    files: here,
+  };
 }
 
 /** A line Bun prints for a test that did not fail; its name can hold any word, "error" too. */
@@ -1472,6 +1579,7 @@ async function runSteps(
         step,
         code: 124,
         timedOut: true,
+        tests: testFailures(`${r.stdout}\n${r.stderr}`),
         output: [
           `step timed out after ${formatTimeout(timeoutMs)}; killed the process tree`,
           partial,
@@ -1487,6 +1595,8 @@ async function runSteps(
         step,
         code: r.code,
         output: failureOutput(`${r.stdout}\n${r.stderr}`),
+        tests: testFailures(`${r.stdout}\n${r.stderr}`),
+        files: failedTestFiles(`${r.stdout}\n${r.stderr}`),
       };
   }
   return { ran: true, ok: true, steps, ...(notes.length > 0 ? { notes } : {}) };

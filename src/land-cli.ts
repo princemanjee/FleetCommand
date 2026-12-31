@@ -55,6 +55,10 @@ import {
 } from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
+import { wholeTestGateAnywhere } from "./window-check-fetch.ts";
+
+/** The last lines of a failed step's output that `land status` prints; `--json` has all that is kept. */
+const SHOWN_OUTPUT = 60;
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
@@ -425,10 +429,15 @@ export async function runLandCommand(
             ? `${d.spacedock}:`
             : `${d.spacedock}: (${away}; fleetctl land cancel <task> drops an entry)`,
         );
-        for (const w of d.waiting)
+        for (const w of d.waiting) {
           o.out(
             `  ${waitingLine(w)}${d.resumed && w.idle ? "; taken up again now" : ""}`,
           );
+          // What the failed step printed, while main is tried and after (task P31.SS1.SH1.T32).
+          if (w.failed !== undefined && w.state !== "queued")
+            for (const l of w.failed.output.split(/\r?\n/).slice(-SHOWN_OUTPUT))
+              o.out(`    | ${l}`);
+        }
       }
       return 0;
     }
@@ -551,6 +560,15 @@ export async function runLandCommand(
         o.err(
           `not landing ${task} here: ${away}; run it on that machine, or fleetctl land cancel ${task} to drop it`,
         );
+        return 1;
+      }
+      const whole = await wholeTestGateAnywhere(root, task, {
+        home: o.home,
+        env: o.env,
+      });
+      for (const l of whole.lines) o.out(l);
+      if (whole.refused !== undefined) {
+        o.err(`not queued: ${whole.refused}`);
         return 1;
       }
       await enqueueLanding(root, task, {

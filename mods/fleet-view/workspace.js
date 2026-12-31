@@ -48,6 +48,7 @@ import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
 import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags, firstMatePage } from "./activityview.js";
+import { mateKnown, NOT_KNOWN } from "./agentview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
@@ -939,6 +940,13 @@ export class Workspace {
     }
     const f = agentFacts(this, p, a);
     const live = f.live;
+    const mate = isFirstMate(a) ? mateKnown(this.projects ?? [], p, a, live) : null;
+    // The spacedock its session logs are filed under: the First Mate's may be another than the page's.
+    const logs = mate?.p ?? p;
+    if (mate) {
+      const { now, last, lastT } = logs === p ? f : agentFacts(this, logs, a, live);
+      Object.assign(f, { model: mate.model, now, last, lastT });
+    }
     const W = this.contentW();
     const ref = p.loose ? { kind: "loose", slug: p.slug, label: name } : { kind: "agent", slug: p.slug, name };
     // Editable access state (kept while the page is open; saved on every change). Loose agents: every machine
@@ -1023,7 +1031,7 @@ export class Workspace {
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
           .child(h_flex().min_w(0).gap(T.sp.sm).items_center()
             .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
-            .child(tagChips(t, shownTags(p.slug, a, live), { size: T.text.sm }))
+            .child(tagChips(t, mate ? mate.tags : shownTags(p.slug, a, live), { size: T.text.sm }))
             .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)// Also the name its terminal goes by, where that is another: the bars and the side list call it so (T93).
             .child(`${f.engine}${a.role ? " · " + a.role : ""}${live?.name && live.name !== name ? " · " + live.name : ""}`))
             .child(badge))))
@@ -1031,9 +1039,9 @@ export class Workspace {
 
     // ---- property strip: every cell the same height, label above value.
     // A row read as the First Mate keeps its tab's name; its sessions are filed under the First Mate's.
-    const tk = actTokens(p.slug, own && !isFirstMate({ name }) ? "first-mate" : name), tokRead = demo() || actHasData(p.slug) || logsRead();
+    const tk = mate?.tokens ?? actTokens(p.slug, name), tokRead = demo() || actHasData(logs.slug) || logsRead();
     // "none" only after a read that worked: a round that failed leaves them unknown.
-    const tokGood = demo() || actHasData(p.slug) || Boolean(globalThis.__fvActivity?.polls);
+    const tokGood = demo() || actHasData(logs.slug) || Boolean(globalThis.__fvActivity?.polls);
     const sum =(v) => v[0] + v[1] + v[2] + v[3];
     const autoOn = autoRestartOn(p, a);
     const cell = (id, label, content, tip, grow = true) => {
@@ -1055,12 +1063,12 @@ export class Workspace {
         .child(autoRestartSwitch(t, p, a, (cx, on) => this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: on ? "on" : "off" }, undefined, `auto:${p.slug}:${name}`)))
         .child(div().text_size(T.text.sm).text_color(autoOn ? t.foreground : t.muted).child(autoOn ? "On" : "Off")),
         p.loose ? "Start it again when it stops while you wait for its answer" : "Start it again when it stops while it still has To Do / In Progress tasks", false),
-      cell("mp-ag-p-model", "Model", f.model || "model unknown",`${f.engine}${f.model ? " · " + f.model : ""}`),
+      cell("mp-ag-p-model", "Model", f.model || (mate ? NOT_KNOWN : "model unknown"),`${f.engine}${f.model ? " · " + f.model : ""}`),
       cell("mp-ag-p-vms", "Machines", machinesN ? `${machinesN}${machinesN === machinesNow(this.machines).length ? " (all)" : ""}` : "None",
         Object.keys(this.agentAccess ?? {}).filter((m) => this.agentAccess[m].on).join(", ") || "No machine access"),
-      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : tokGood ? "none" : tokRead ? "not read" : "…",
+      cell("mp-ag-p-tok", "Tokens today · 7d", tk.has ? `${fmtTok(sum(tk.today))} · ${fmtTok(sum(tk.d7))}` : mate && tokGood ? NOT_KNOWN : tokGood ? "none" : tokRead ? "not read" : "…",
         tk.has ? `Today ${fmtTok(sum(tk.today))} · 7 days ${fmtTok(sum(tk.d7))} · total ${fmtTok(sum(tk.total))}` : !demo() && logsWhy() ? `This computer's session logs could not be read: ${logsWhy()}` : tokGood ? "No session of it is in this computer's logs; one on another machine is counted there" : "Reading this computer's session logs…"),
-      cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "none", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
+      cell("mp-ag-p-last", "Last active", live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : mate ? NOT_KNOWN : "none", f.lastT ? new Date(f.lastT).toLocaleString() : "No activity recorded"),
     ];
     const per = W >= 1000 ? 6 : 3;
     const stripRows = [];
@@ -1077,7 +1085,7 @@ export class Workspace {
         .child(section(t, "Machine access", { count: `${machinesN} of ${Object.keys(this.agentAccess ?? {}).length}`,
           right: h_flex().pr(T.pad.card).gap(T.sp.md).text_size(T.text.xs).text_color(t.dim).child(div().w(52).text_center().child("Access")).child(div().w(52).text_center().child("Sudo")) }))
         .child(this.agentAccessList(t, p, saveAccess)))
-      .child(this.agentRuns(t, p, name));
+      .child(this.agentRuns(t, p, name, logs, Boolean(mate)));
   }
 
   // "Now": the current task (progress) and what the agent is doing this minute, then its queue.
@@ -1153,17 +1161,17 @@ export class Workspace {
   }
 
   // Recent activity: the agent's last 5 runs; "All runs" opens the project's Activity filtered to it.
-  agentRuns(t, p, name) {
+  agentRuns(t, p, name, logs = p, mate = false) {
     // Either of the First Mate's names: its steps and its messages may carry different ones.
     const names = namesOfAgent(p.agents.find((x) => x.name === name) ?? { name }).map((n) => n.toLowerCase());
-    const runs = projectRuns(this, p, null).filter((r) => (r.names ?? [r.a]).some((n) => names.includes(String(n).toLowerCase())));
+    const runs = projectRuns(this, logs, null).filter((r) => (r.names ?? [r.a]).some((n) => names.includes(String(n).toLowerCase())));
     return v_flex().w_full()
       .child(section(t, "Recent activity", { count: runs.length > 5 ? `5 latest of ${runs.length} runs` : runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}` : null,
-        right: runs.length ? h_flex().id("mp-ag-runs-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openProjectActivity(this, p.slug, { agent: name }); cx.notify(); })
+        right: runs.length ? h_flex().id("mp-ag-runs-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openProjectActivity(this, logs.slug, { agent: name }); cx.notify(); })
           .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).child("All runs")).child(iconEl("chevron-right", t.accent, 11)) : null }))
       .child(card(t, "mp-ag-runs").p(T.sp.xs)
-        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", this.eventsOf !== p.slug && !demo() ? "Reading the activity…" : chatUnread(p.slug) ?? "No activity yet.")))
-        .children(runList(this, t, p, runs.slice(0, 5), { showAgent: false, idp: "mp-ag-run" })));
+        .when(runs.length === 0, (e) => e.child(emptyLine(t, "mp-ag-runs-empty", this.eventsOf !== p.slug && !demo() ? "Reading the activity…" : chatUnread(p.slug) ?? (mate ? `Last activity ${NOT_KNOWN}.` : "No activity yet."))))
+        .children(runList(this, t, logs, runs.slice(0, 5), { showAgent: false, idp: "mp-ag-run" })));
   }
 
   // Agent detail: open tasks (in progress first; 15 unless expanded) and the 5 latest done.

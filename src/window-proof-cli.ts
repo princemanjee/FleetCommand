@@ -20,7 +20,11 @@ import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
-import { windowGateAnywhere } from "./window-check-fetch.ts";
+import { recordOwnerWord, wholeTestGate } from "./whole-test-result.ts";
+import {
+  wholeTestGateAnywhere,
+  windowGateAnywhere,
+} from "./window-check-fetch.ts";
 import { summary } from "./window-check-result.ts";
 import {
   AGENT_TERMINAL_ROLES,
@@ -181,6 +185,30 @@ export async function passGate(
   };
 }
 
+/** The whole-test gate before an accept (task P31.SS1.SH1.T28); false when it refused, and said why. */
+async function passWholeTest(
+  root: string,
+  task: string,
+  override: string | undefined,
+  o: PlanCommandOptions,
+): Promise<boolean> {
+  const popts = { platform: o.platform, home: o.home };
+  // The owner's word needs no result, so no other machine is asked for one.
+  let g =
+    override !== undefined
+      ? wholeTestGate(root, task, popts)
+      : await wholeTestGateAnywhere(root, task, { ...popts, env: o.env });
+  // `passGate` has seen that the override is the owner's.
+  if (g.refused !== undefined && override !== undefined) {
+    await recordOwnerWord(root, task, override, popts);
+    g = wholeTestGate(root, task, popts);
+  }
+  for (const l of g.lines) o.out(l);
+  if (g.refused === undefined) return true;
+  o.err(`fleetctl task: not accepted: ${g.refused}`);
+  return false;
+}
+
 /**
  * `fleetctl task accept <task> <words> [--owner-override "<words>"] [--proof-override "<why>"]`: the gate, then the
  * Task's proof run again (task P29.SS2.SH1.T1), then the accept. The First Mate passes a proof that does not hold with
@@ -227,6 +255,7 @@ export async function runTaskAccept(
         await (
           o.homePull ?? ((r) => pullFromHome(r, { env: o.env ?? process.env }))
         )(root);
+        if (!(await passWholeTest(root, task, override, o))) return 1;
         // The retro's rule first (task P29.SS3.SH1.T2): nothing is run for a refused accept.
         if (!args.some((a) => /^--(retro|owner)-override\b/.test(a))) {
           const unready = retroRefusal(
@@ -260,6 +289,7 @@ export async function runTaskAccept(
             for (const l of now.lines) o.err(`fleetctl task: ${l}`);
             return 1;
           }
+          if (!(await passWholeTest(root, task, override, o))) return 1;
         }
         commit = p.commit;
         kind = p.kind;

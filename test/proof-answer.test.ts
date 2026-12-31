@@ -187,12 +187,25 @@ describe("where an answer comes from", () => {
 });
 
 describe("the owner-input store", () => {
-  // A real home is any folder not under the temporary one: here in this checkout's ignored `.fleet/test-scratch/`,
-  // the one place outside the temporary folder a test may write (src/test-guard.ts).
-  const outside = join(import.meta.dir, "..", ".fleet", "test-scratch");
+  // A real home is any folder the rule does not call temporary. A test may write one in this checkout's ignored
+  // `.fleet/test-scratch/` (src/test-guard.ts), but a copy of the repository may itself lie in the temporary folder
+  // (task P31.SS1.SH1.T43). Then it is `/var/tmp`, which the guard lets a test write and the rule takes as real; on
+  // Windows, a `.fleet/test-scratch/` beside the temporary folder.
+  const checkout = realpathSync(join(import.meta.dir, ".."));
+  const elsewhere =
+    process.platform === "win32"
+      ? join(tmpdir(), "..", ".fleet", "test-scratch")
+      : "/var/tmp";
+  const outside = temporaryFolder(checkout)
+    ? elsewhere
+    : join(checkout, ".fleet", "test-scratch");
   mkdirSync(outside, { recursive: true });
-  const realTree = mkdtempSync(join(outside, "t21-test-"));
+  const realTree = realpathSync(mkdtempSync(join(outside, "t21-test-")));
   afterAll(() => rmSync(realTree, { recursive: true, force: true }));
+  // Without this the tests below would try the rule on a throwaway home, where it keeps everything.
+  test("the home these tests call real is not a temporary folder", () => {
+    expect([realTree, temporaryFolder(realTree)]).toEqual([realTree, false]);
+  });
   const KINDS = ["decision", "chat", "message", "mailbox", "dialog:text"];
   const at = "2026-12-24T10:00:00.000Z";
   const input = (id: string, kind = "chat", extra = {}) => ({
