@@ -1736,6 +1736,12 @@ export async function runPlanCommand(
       }
       case "regroup": {
         expectPositional(p, verb, 0);
+        // Only when the owner asks for it, as `task split`: no agent splits or regroups by itself.
+        await refuseAgent("moves items to other Planets", {
+          ...o,
+          cwd,
+          platform,
+        });
         const file = str(p, "file");
         if (file === undefined)
           throw new PlanError("regroup needs --file <json>");

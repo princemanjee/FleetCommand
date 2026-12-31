@@ -538,6 +538,8 @@ async function levels() {
       placeIn(`${FIRST}.T1`) === "tower / Cabins / First shore",
     "the Space Station has its id, in the new Planet",
   );
+  await onThePage("the-page-after-save");
+  say(shows("tower"), "the page shows the new Planet with the Space Station");
 }
 
 /** Steps 10 and 11. */
