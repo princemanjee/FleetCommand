@@ -286,7 +286,7 @@ function checkPlaces<T>(
   const lost = all.filter((x) => !places.has(x.id));
   if (lost.length > 0)
     throw new PlanError(
-      `${lost.map((x) => x.name).join("; ")}: no new ticket has ${lost.length === 1 ? "it" : "them"}; put each in one, or in not_needed`,
+      `${lost.map((x) => x.name).join("; ")}: no new ticket has ${lost.length === 1 ? "it; put it" : "them; put each"} in one, or in not_needed`,
     );
 }
 
