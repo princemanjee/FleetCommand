@@ -200,4 +200,38 @@ describe("a branch with two merge bases", () => {
     const p = mergedProof(repo, "T1", { since: Date.parse("2020-01-01") });
     expect(p).toMatchObject({ merged: false });
   });
+
+  test("merge bases that conflict: the file they conflict in reads as changed, main's other files do not", () => {
+    const repo = init({ "tsconfig.json": "{}\n" });
+    git(repo, "checkout", "-q", "-b", BRANCH);
+    commit(repo, { "own.txt": "o\n" });
+    git(repo, "checkout", "-q", "-b", "other", "main");
+    commit(repo, { "tsconfig.json": '{"a":1}\n', "biome.json": "{}\n" });
+    git(repo, "checkout", "-q", "main");
+    commit(repo, { "tsconfig.json": '{"b":1}\n', Makefile: "all:\n" });
+    const before = git(repo, "rev-parse", "main");
+    /** Merge `other` into `into`, settling the conflict the same way each time. */
+    const settle = (into: string) => {
+      git(repo, "checkout", "-q", into);
+      expect(run(repo, ["merge", "-q", "--no-ff", "other"]).status).not.toBe(0);
+      writeFileSync(join(repo, "tsconfig.json"), '{"a":1,"b":1}\n');
+      git(repo, "add", "tsconfig.json");
+      git(repo, "commit", "-q", "--no-edit");
+    };
+    git(repo, "checkout", "-q", BRANCH);
+    git(repo, "merge", "-q", "--no-edit", before);
+    settle(BRANCH);
+    settle("main");
+    const bases = git(repo, "merge-base", "--all", "main", BRANCH).split("\n");
+    expect(bases).toHaveLength(2);
+    expect(run(repo, ["merge-tree", "--write-tree", ...bases]).status).toBe(1);
+    expect(configTampering(repo, "main", BRANCH, "")).toEqual([
+      "changes tsconfig.json",
+    ]);
+    git(repo, "checkout", "-q", BRANCH);
+    expect(branchChanges(repo, repo)?.files).toEqual([
+      "own.txt",
+      "tsconfig.json",
+    ]);
+  });
 });
