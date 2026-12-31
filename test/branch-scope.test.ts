@@ -353,7 +353,8 @@ describe("an order on every machine (P32.SS1.SH2.T13)", () => {
       git(pc, "remote", "add", "origin", origin);
       push(pc);
       const mac = join(base, `mac${n}`);
-      git(base, "clone", "-q", origin, mac);
+      // As the fleet's checkouts keep them: Windows' own line ending change would leave the plan changed.
+      git(base, "clone", "-q", "-c", "core.autocrlf=false", origin, mac);
       git(mac, "config", "user.name", "t");
       git(mac, "config", "user.email", "t@x.invalid");
       commission(mac);
