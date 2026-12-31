@@ -184,7 +184,17 @@ export function proveWhole(
     if (gone.length > 0 && details[text] !== undefined)
       details[text] = `${details[text]}; ${how}`;
   return {
-    wrong: every((p) => p.wrong),
+    // The header does not scroll and the first picture has judged it: a further part whose one reading missed it says
+    // nothing of the page (task P31.SS1.SH1.T27).
+    wrong: [
+      ...new Set(
+        proofs.flatMap((p, i) =>
+          i === 0
+            ? p.wrong
+            : p.wrong.filter((w) => !w.startsWith("the picture's header ")),
+        ),
+      ),
+    ],
     // What a further part leaves open (few lines, few texts) is no fault: its texts were judged in the others.
     open: top.open,
     proven: [

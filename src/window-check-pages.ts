@@ -1071,8 +1071,15 @@ const LINES: Record<string, string[][]> = {
     projectDone("sample-docs"),
     projectDone("sample-site"),
     ["Checkout sprint 1", "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}"],
-    ["Waiting on you: {decisionsShop} decisions"],
-    ["Waiting on you: {decisionsSite} decision"],
+    // Each with its card's line before it: both say "decisions", and a row is compared wherever it is found.
+    [
+      "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}",
+      "Waiting on you: {decisionsShop} decisions",
+    ],
+    [
+      "{done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}",
+      "Waiting on you: {decisionsSite} decisions",
+    ],
   ],
   "project-overview": [
     SINCE,
@@ -1095,6 +1102,8 @@ const LINES: Record<string, string[][]> = {
     ["Activity", "{made:runsToday} runs today"],
     // "Today" says what the tile says, and the agent that asks apart from it.
     ["{blockedShop} asks a question", "{needYouShop} needs you"],
+    // The question about a refused step is one line more than "Today" lists (task P31.SS1.SH1.T27).
+    ["+1 more"],
     ASKS_RUN,
   ],
   "project-machines": [
@@ -1120,6 +1129,11 @@ const LINES: Record<string, string[][]> = {
     ["{plan:item:done}/{plan:item}", "Targets done"],
     ["{made:locked}", "Targets locked"],
     ["{ready:sprint}/{plan:sprint}", "Ships ready"],
+    [
+      "P1.SS0.SH1",
+      "Groundwork sprint",
+      "0/day · {done:P1.SS0.SH1}/{tasks:P1.SS0.SH1} Tasks",
+    ],
     ["P2", "Bugs"],
     ...BUG_STATIONS,
     ...[
@@ -1154,6 +1168,7 @@ const LINES: Record<string, string[][]> = {
     ["Sample Shop: launch the new checkout", "{done:P1}/{tasks:P1}"],
     ["Checkout", "{done:P1.SS1}/{tasks:P1.SS1}"],
     ["Operations", "{done:P1.SS2}/{tasks:P1.SS2}"],
+    [DONE_PARENT, "{done:P1.SS0}/{tasks:P1.SS0}"],
     ["Planet", "Bugs", "{done:P2}/{tasks:P2}"],
     ...BUG_STATIONS.map(([id, title]) => [
       "Space Station",
@@ -1329,6 +1344,11 @@ const LINES: Record<string, string[][]> = {
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ["{plan:epic:open} Planets open"],
+    [
+      "Set up the shop's repository",
+      "↳ #P1 Sample Shop: launch the new checkout",
+      "#{ref:P1.SS0.SH1.T1}",
+    ],
     // A card of a Task in progress ends with how far it is.
     ...SAMPLE_TASKS.map(([id, title], i) => [
       title,

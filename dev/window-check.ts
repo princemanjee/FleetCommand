@@ -1136,7 +1136,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
         level: "sprint",
         parent: "P1.SS0",
         title: "Groundwork sprint",
-        status: "doing",
+        // Done itself: the app calls a Ship ready only when its own status is done (src/vice-admiral.ts).
+        status: "done",
         desc: "",
       },
     );
@@ -2522,7 +2523,10 @@ local_allowed = false
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
       // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.
-      ended: allTasks.filter((t) => t.status === "done").length,
+      // The finished Space Station's Task had none (task P31.SS1.SH1.T27).
+      ended: allTasks.filter(
+        (t) => t.status === "done" && t.id !== "P1.SS0.SH1.T1",
+      ).length,
       tasksOpen: allTasks.filter((t) => t.status !== "done").length,
       tasksShop: shopTasks.length,
       tasksShopDone: shopTasks.filter((t) => t.status === "done").length,

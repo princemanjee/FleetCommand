@@ -92,6 +92,12 @@ describe("a page read in parts", () => {
       "the pictures of the page's 2 parts show 56 of its 56 texts",
     );
   });
+  // Task P31.SS1.SH1.T27: the header does not scroll, and the first picture has judged it. One reading of a further part
+  // that missed it made "the picture is of another page" of a page whose every picture shows its name.
+  test("a header the reader missed in a further part says nothing of the page", () => {
+    const p = prove(view("first"), view("second", { Board: "" }));
+    expect(p.wrong.filter((w) => w.includes("another page"))).toEqual([]);
+  });
   test("a text cut in the further part is red", () => {
     const p = prove(
       view("first"),
