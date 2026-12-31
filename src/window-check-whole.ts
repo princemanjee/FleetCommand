@@ -2,6 +2,7 @@
 // long page's first screen only, and every text further down was "not shown": not proven. The page is scrolled
 // (`page:bottom`), a picture is taken of each part, and a text is judged in the part that shows it. A text that stands
 // in no part, of a page read from its top to its bottom, is covered, crushed or off its side: a fault of the page.
+import type { EverywhereOptions } from "./new-tests-everywhere.ts";
 import {
   type PictureProof,
   provePicture,
@@ -10,6 +11,18 @@ import {
   secondLook,
   textsInPicture,
 } from "./window-check-proof.ts";
+
+/**
+ * Why the window check of `checkout` may not start: its new and changed test files do not pass on every machine that is
+ * on (task P32.SS1.SH2.T3). Undefined when it may.
+ */
+export async function refuseWindowStart(
+  checkout: string,
+  o: EverywhereOptions = {},
+): Promise<string | undefined> {
+  const { longCheckRefusal } = await import("./new-tests-everywhere.ts");
+  return longCheckRefusal(checkout, o);
+}
 
 /** A further picture of one page, scrolled down from the one before it. */
 export interface PagePart {
