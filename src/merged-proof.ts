@@ -558,11 +558,11 @@ function ownChange(
   tip: string,
   base: string,
 ): string | undefined {
-  const fork = git(root, ["merge-base", base, tip]);
-  if (!fork.ok || fork.out === "") return undefined;
+  const fork = forkPoint(root, base, tip);
+  if (fork === undefined) return undefined;
   const d = git(
     root,
-    ["diff", "--no-ext-diff", "--no-color", "-U0", fork.out, tip],
+    ["diff", "--no-ext-diff", "--no-color", "-U0", fork, tip],
     60_000,
   );
   if (!d.ok) return undefined;

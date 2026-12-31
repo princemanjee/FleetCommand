@@ -191,4 +191,13 @@ describe("a branch with two merge bases", () => {
     expect(p).toMatchObject({ merged: false, unknown: true });
     expect(p.why).toContain("may be a squash");
   });
+
+  test("a branch that took its own work back is not merged for what came in with main", () => {
+    const repo = twoBases({ "own.txt": "o\n" });
+    git(repo, "checkout", "-q", BRANCH);
+    commit(repo, { "own.txt": null });
+    git(repo, "checkout", "-q", "main");
+    const p = mergedProof(repo, "T1", { since: Date.parse("2020-01-01") });
+    expect(p).toMatchObject({ merged: false });
+  });
 });
