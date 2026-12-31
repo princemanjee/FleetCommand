@@ -3,8 +3,9 @@
 // Nothing a proof opens appears on the owner's screen or takes focus:
 //
 //   Windows  a desktop of its own that is never shown (dev/hidden-desktop.ps1).
-//   macOS    a new instance launched hidden and never brought to the front (`open -n -g -j`), with the window
-//            placed off every screen; `herdr-app shot` still draws its frame.
+//   macOS    a new instance never brought to the front (`open -n -g -j`), with dev/proof-window-helper.m loaded into it
+//            alone: its windows have no opacity and take no click, and it is in no Dock; `herdr-app shot` still draws
+//            its frame. Without the helper Herdr puts the window on the screen, so such a window is ended at once.
 //   Linux    a virtual display (`xvfb-run -a`); with none installed the proof refuses rather than show a window.
 //
 // A worker that must show a window asks first; once the owner said yes it passes `show: true` (a dev script's
@@ -12,7 +13,7 @@
 // a dev script or test starts herdr-app's window any other way.
 
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -20,8 +21,11 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 /** In a hidden Mac window's environment: which window it is, so that it is never taken for another. */
@@ -44,6 +48,8 @@ export interface ProofWindowOptions {
   platform?: NodeJS.Platform;
   spawnSync?: typeof spawnSync;
   spawn?: typeof spawn;
+  /** Tests: the helper of a hidden Mac window, and whether it says that it is in. */
+  helper?: { file: string; isIn: (said: string) => boolean };
 }
 
 export interface ProofWindow {
@@ -91,7 +97,9 @@ export function macOpenArgs(
   const keep = Object.entries(env).filter(
     ([k, v]) =>
       typeof v === "string" &&
-      /^(HERDR_|HC_|FLEET_|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
+      /^(HERDR_|HC_|FLEET_|XDG_STATE_HOME$|PATH$|HOME$|DYLD_INSERT_LIBRARIES$)/.test(
+        k,
+      ),
   ) as [string, string][];
   return [
     "-n",
@@ -104,6 +112,40 @@ export function macOpenArgs(
     ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
   ];
 }
+
+/**
+ * dev/proof-window-helper.m as a library, made once for each state of its text, in a folder of the system's temp
+ * folder. Throws where it cannot be made: without it the window would be on the owner's screen.
+ */
+export function macHelper(run: typeof spawnSync = spawnSync): string {
+  const source = resolve(import.meta.dir, "proof-window-helper.m");
+  const of = createHash("sha256").update(readFileSync(source)).digest("hex");
+  const dir = join(tmpdir(), "fleetctl-proof-window");
+  const file = join(dir, `helper-${of.slice(0, 16)}-${process.arch}.dylib`);
+  if (existsSync(file)) return file;
+  mkdirSync(dir, { recursive: true });
+  // Windows side by side may make it at once: each its own, and the last one put in place is as good as the first.
+  const mine = `${file}.${randomUUID()}`;
+  const r = run(
+    "clang",
+    ["-dynamiclib", "-framework", "AppKit", "-o", mine, source],
+    { encoding: "utf8", windowsHide: true, timeout: 60_000 },
+  );
+  if (r.status !== 0)
+    throw new Error(
+      `the helper that keeps a proof's window off the screen could not be made with clang (xcode-select --install has it): ${r.error?.message ?? r.stderr}`,
+    );
+  renameSync(mine, file);
+  return file;
+}
+
+const saidIn = (said: string): boolean => {
+  try {
+    return readFileSync(said, "utf8") === "in";
+  } catch {
+    return false;
+  }
+};
 
 function pidsOf(program: string, run: typeof spawnSync): Set<number> {
   const r = run("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
@@ -233,14 +275,25 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
     try {
       exe = realpathSync(o.app);
     } catch {}
+    const helper = o.helper ?? { file: macHelper(run), isIn: saidIn };
     const before = pidsOf(exe, run);
     // `open` does not say which program it started. "The one that was not there before" may be another window opened
     // in the same second, and close() then ended that one (28 Dec 2026, two checks side by side). So the window
     // carries a mark of its own; where no program carries it, no pid is known and close() only asks it to quit.
     const mark = `${o.name}-${randomUUID()}`;
+    const said = join(tmpdir(), `fleetctl-proof-window-${mark}`);
     const r = run(
       "open",
-      macOpenArgs(bundle, { ...env, [WINDOW_MARK]: mark }, o.log),
+      macOpenArgs(
+        bundle,
+        {
+          ...env,
+          [WINDOW_MARK]: mark,
+          HERDR_PROOF_HELPER: said,
+          DYLD_INSERT_LIBRARIES: helper.file,
+        },
+        o.log,
+      ),
       { encoding: "utf8" },
     );
     if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
@@ -254,6 +307,20 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
     for (let i = 0; i < 40 && pid === undefined; i++) {
       pid = [...pidsOf(exe, run)].find((p) => !before.has(p) && marked(p));
       if (pid === undefined) run("sleep", ["0.25"]);
+    }
+    // The helper says so before the program's own code runs, so it has by the time the program is found.
+    let isIn = helper.isIn(said);
+    for (let i = 0; i < 8 && !isIn; i++) {
+      run("sleep", ["0.25"]);
+      isIn = helper.isIn(said);
+    }
+    rmSync(said, { force: true });
+    if (!isIn) {
+      quit();
+      end(pid);
+      throw new Error(
+        "the helper that keeps a proof's window off the screen did not get into Herdr (dev/proof-window-helper.m), so the window was ended",
+      );
     }
     return {
       how: "hidden-app",

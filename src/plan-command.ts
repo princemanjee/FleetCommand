@@ -778,7 +778,12 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   lines.push(`desc: ${item.desc}`);
   if (item.authorized !== undefined && isAuthorized(item))
     lines.push(
-      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (${waitingWords(item, Date.now())})`}`,
+      `authorized: ${item.authorized.at}${
+        item.authorized.waits !== undefined &&
+        ["backlog", "todo", "blocked"].includes(item.status)
+          ? ` (${waitingWords(item, Date.now())})`
+          : ""
+      }`,
     );
   if (item.go !== undefined && item.go.off !== true)
     lines.push(`start work: pressed ${item.go.at}; a Task added here has it`);
