@@ -2506,7 +2506,7 @@ export function waitingLine(w: Waiting): string {
     w.failed === undefined || w.state === "queued"
       ? ""
       : w.state === "landing"
-        ? `: ${failedWords(w.failed)}; trying ${w.failed.only === undefined ? "the step" : `only ${w.failed.only.join(", ")}`} on main`
+        ? `: ${failedWords(w.failed)}; trying ${w.failed.only === undefined ? "the step" : `only ${w.failed.only.join(", ")}`} on main${w.failed.only === undefined ? "" : ", then the step if they pass"}`
         : `; ${failedWords(w.failed)}`;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}${failed}`;
 }
