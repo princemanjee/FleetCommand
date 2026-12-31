@@ -269,18 +269,32 @@ function rowsOf(out: string, dir: string, run: string): ResultRow[] {
   });
 }
 
-/** The Tasks whose branch is at `commit` here: one branch may carry several. */
-function tasksAt(root: string, commit: string): string[] {
+/**
+ * The Tasks whose branch is at `commit`, the local one or origin's (a branch built on another machine is often here
+ * only as origin's): one branch may carry several.
+ */
+export function tasksAt(root: string, commit: string): string[] {
+  const heads = [
+    `refs/heads/${TASK_BRANCH}`,
+    `refs/remotes/origin/${TASK_BRANCH}`,
+  ];
   const r = runGitHidden(root, [
     "for-each-ref",
     "--points-at",
     commit,
-    "--format=%(refname:short)",
-    `refs/heads/${TASK_BRANCH}`,
+    "--format=%(refname)",
+    ...heads,
   ]);
-  return r.code !== 0 || r.out === ""
-    ? []
-    : r.out.split(/\r?\n/).map((b) => b.slice(TASK_BRANCH.length));
+  if (r.code !== 0 || r.out === "") return [];
+  return [
+    ...new Set(
+      r.out
+        .split(/\r?\n/)
+        .map((ref) =>
+          ref.slice((heads.find((h) => ref.startsWith(h)) as string).length),
+        ),
+    ),
+  ];
 }
 
 /**

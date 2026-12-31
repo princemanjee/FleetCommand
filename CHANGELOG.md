@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- A landing whose check fails names the failed step and tests at once, in `fleetctl land status` and one line to the supervisor, and tries only the failed test files on main instead of the whole step (P31.SS1.SH1.T32).
 - The side list draws its mode icons apart.
 - **The window reads this machine's ledger far less often, which was filling its memory until it crashed (P30.SS2.SH2.T8).** One read serves every page, a new read happens only when something new can be there, and after the first one only the newest records are asked for.
 - Chat: a project that was in view keeps its older lines, a second quick line shows at once, and another machine's lines still on their way are said to be "reading", not "could not be read" (P30.SS2.SH2.T8, P30.SS2.SH1.T11).
