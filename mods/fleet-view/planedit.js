@@ -8,6 +8,7 @@
 
 const E = (globalThis.__fvPlanEdits ??= { fields: new Map(), orders: new Map(), queues: new Map(), notes: new Map(), full: new Map(), last: new Map(), ver: 0 });
 E.marks ??= new Map(); // the owner's authorizations given or taken back here (task P30.SS1.SH1.T109), as `fields`
+E.said ??= new Map(); // what the Director answered to Start work NOW (task P33.SS1.SH2.T9): { at, started, words } by item
 
 export const SORTS = [["mine", "My order"], ["priority", "Priority"]];
 export const PRIORITY_IDS = ["urgent", "high", "normal", "low"];
@@ -26,8 +27,8 @@ export const editVersion = () => E.ver;
  * change is drawn over a copy, as HOLD_MS ends one: without that a plan of thousands of items was laid out anew every minute,
  * in a draw (task P30.SS1.SH1.T101).
  */
-export const editSign = (sort, now = Date.now()) => `${E.ver}|${sort}|${E.fields.size || E.orders.size || E.marks.size ? Math.floor(now / 60000) : ""}`;
-export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks"]) E[k].clear(); bump(); }
+export const editSign = (sort, now = Date.now()) => `${E.ver}|${sort}|${E.fields.size || E.orders.size || E.marks.size || E.said.size ? Math.floor(now / 60000) : ""}`;
+export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks", "said"]) E[k].clear(); bump(); }
 
 /**
  * Where a page's plan is written: { key, name, fleet, root }, or null when the page's tree is no plan of a project. `key`
@@ -94,16 +95,18 @@ export function inMyOrder(list) {
 }
 
 // ------------------------------------------------------------ changes drawn over the copy
-const FIELDS = ["title", "desc", "priority", "status"];
+// `closed` is a Planet's switch for new Tasks (src/planet-closed.ts): the id of the Planet they go to, "" while it is open.
+const FIELDS = ["title", "desc", "priority", "status", "closed"];
+const valueOf = (row, name) => (name === "closed" ? row.detail?.closed_next : row[name]);
 /** The longest title a save takes; more belongs in the details. */
 export const TITLE_MAX = 200;
 function fieldNow(o, name, row, now) {
   const f = o[name];
   if (!f) return undefined;
-  const cur = row[name];
+  const cur = valueOf(row, name);
   if (f.saved) {
     // A short row (a project's summary) says nothing of its details.
-    const silent = name === "desc" && cur === undefined;
+    const silent = row.desc === undefined && (name === "desc" || name === "closed") && cur === undefined;
     // A copy with an earlier change of ours is only behind: taken for a change from elsewhere, it undid the last one on the page
     // until the next reading (task P30.SS2.SH1.T11). Changed back, the value is also the one before it all, so it is held still.
     const past = f.past ?? [], back = past.length > 0 && str(f.value) === str(f.was);
@@ -115,12 +118,14 @@ function fieldNow(o, name, row, now) {
 /** `item` with the changes made here that its copy does not have yet. */
 export function edited(key, item, now = Date.now()) {
   if (E.marks.size) item = withMark(key, item, now);
+  if (E.said.size) item = withAnswer(key, item, now);
   const o = E.fields.get(at(key, item.id));
   if (!o) return item;
   let out = item;
   for (const name of FIELDS) {
     const v = fieldNow(o, name, item, now);
-    if (v !== undefined && v !== item[name]) out = { ...out, [name]: v };
+    if (v === undefined || str(v) === str(valueOf(item, name))) continue;
+    out = name === "closed" ? { ...out, detail: { ...out.detail, closed_next: v || undefined } } : { ...out, [name]: v };
   }
   if (!FIELDS.some((n) => o[n])) E.fields.delete(at(key, item.id));
   return out;
@@ -130,6 +135,16 @@ function withMark(key, item, now) {
   if (!m) return item;
   if (m.saved && (str(item.authorized?.at) !== m.was || now - m.saved > HOLD_MS)) { E.marks.delete(k); return item; }
   return { ...item, authorized: m.value };
+}
+/** How long the row of a Task started by Start work NOW says "Started". */
+export const STARTED_MS = 60000;
+// The Director's answer stands until the plan has a newer word of it, the Task runs, or the word to start is another one.
+function withAnswer(key, item, now) {
+  const k = at(key, item.id), a = item.authorized, said = E.said.get(k);
+  if (!said) return item;
+  if (!a?.at || a.off || now - said.at > HOLD_MS) { E.said.delete(k); return item; }
+  if (said.started) return now - said.at < STARTED_MS && !["review", "done"].includes(item.status) ? { ...item, authorized: { ...a, said: "started" } } : item;
+  return a.first && !(Date.parse(a.checked ?? "") > said.at) ? { ...item, authorized: { ...a, waits: said.words } } : item;
 }
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 function ordered(key, parent, list, now) {
@@ -151,7 +166,7 @@ function ordered(key, parent, list, now) {
  * between equal ones as work is picked (pickPlaces), an item standing where the first Task under it does. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
-  const list = key == null || !(E.fields.size || E.marks.size) ? items : items.map((x) => edited(key, x, now));
+  const list = key == null || !(E.fields.size || E.marks.size || E.said.size) ? items : items.map((x) => edited(key, x, now));
   const byId = new Map(list.map((x) => [x.id, x]));
   const kids = new Map();
   for (const x of list) {
@@ -190,10 +205,23 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
   }
   // In either sort, what is not done stands above what is done; inside each half the order chosen stays. `mine` is left alone:
   // work is picked, and a move is placed, by the owner's order.
-  for (const [k, l] of kids) if (l.some((x) => x.status === "done") && l.some((x) => x.status !== "done")) kids.set(k, [...l.filter((x) => x.status !== "done"), ...l.filter((x) => x.status === "done")]);
+  // A ticket closed by a split stands over the new ones it became while one of them is open (task P33.SS1.SH2.T9).
+  for (const [k, l] of kids) if (l.some((x) => x.status === "done") && l.some((x) => x.status !== "done")) {
+    const done = l.filter((x) => x.status === "done"), first = new Map(), stays = new Set();
+    for (const x of done) {
+      const into = splitInto(x), y = into.length ? l.find((z) => z.status !== "done" && into.includes(z.id)) : null;
+      if (y) { stays.add(x.id); first.set(y.id, [...(first.get(y.id) ?? []), x]); }
+    }
+    kids.set(k, [...l.filter((x) => x.status !== "done").flatMap((x) => [...(first.get(x.id) ?? []), x]), ...done.filter((x) => !stays.has(x.id))]);
+  }
   return { items: list, byId, kids, mine, placed };
 }
 const isTask = (x) => x.level === "task" || !x.level;
+/** The tickets a ticket was split into and closed for (`task split`), by the reason it was closed with; none for any other. */
+export function splitInto(x) {
+  const m = /^split into (.+)$/.exec(x.withdrawn?.why ?? "");
+  return m ? m[1].split(/,\s*/) : [];
+}
 /**
  * Each Task's place as work is picked among equally urgent ones (workOrder of src/plan-order.ts): what the owner put in
  * order first, from the epic down, then the rest by number. A Map of id to place; `v` is a planView.
@@ -272,6 +300,15 @@ function tasksIn(view, item) {
  * to start and not authorized yet.
  */
 export const startable = (view, item) => (item.level === "item" && item.status === "done" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x)));
+/** The Tasks Start work NOW covers: those of Start work, and those authorized already that no agent has started on. */
+export const startableNow = (view, item) => (item.level === "item" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !authOf(view, x)?.started));
+// The latest press of Start work NOW goes first (byPress of src/director.ts); of an earlier one it is not said.
+const PRESSED = new WeakMap();
+function lastPress(view) {
+  if (!view.items) return "";
+  if (!PRESSED.has(view.items)) PRESSED.set(view.items, view.items.reduce((m, x) => (isAuthorized(x) && x.authorized.first && toStart(x) && x.authorized.at > m ? x.authorized.at : m), ""));
+  return PRESSED.get(view.items);
+}
 /** With no word from the Director for this long, a Task is not said to be starting. */
 export const DIRECTOR_MS = 5 * 60 * 1000;
 /**
@@ -280,7 +317,9 @@ export const DIRECTOR_MS = 5 * 60 * 1000;
  */
 export function authOf(view, x, now = Date.now()) {
   if (x.level !== "task" || !isAuthorized(x) || x.status === "review" || x.status === "done") return null;
-  const a = x.authorized, of = (state, words, started = false) => ({ at: a.at, state, words, started });
+  const a = x.authorized, now1 = a.first === true, line = now1 && a.at >= lastPress(view) ? "First in line. " : "";
+  const of = (state, words, started = false) => ({ at: a.at, state, words: state === "waiting" && !started ? line + words : words, started, ...(now1 ? { now: true } : {}) });
+  if (a.said === "started") return of("working", "Started", true);
   if (x.status === "doing") return of("working", "Working", true);
   if (x.status === "blocked" && str(x.started) > a.at) return of("waiting", "Blocked", true);
   const first = (Array.isArray(x.after) ? x.after : []).map((id) => view.byId.get(id)).filter((y) => y && y.status !== "done");
@@ -336,7 +375,7 @@ export function dropAt(rows, id, y) {
 
 // ------------------------------------------------------------ writing
 /** A priority of "" is taken off (`none`): the item then shows its parent's. */
-export const setCall = (ctx, id, changes) => ["plan", "set", str(id), ...FIELDS.filter((n) => changes[n] !== undefined).flatMap((n) => [`--${n}`, n === "priority" ? str(changes[n]) || "none" : str(changes[n])]), "--root", ctx.root];
+export const setCall = (ctx, id, changes) => ["plan", "set", str(id), ...FIELDS.filter((n) => changes[n] !== undefined).flatMap((n) => [`--${n}`, n === "priority" || n === "closed" ? str(changes[n]) || "none" : str(changes[n])]), "--root", ctx.root];
 export const moveCall = (ctx, id, how) => ["plan", "move", str(id), ...how.map(String), "--root", ctx.root];
 
 /** Why a change was not saved, in plain words. `where` names the machine that holds the plan ("" for this one). */
@@ -386,7 +425,7 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
   const o = E.fields.get(k) ?? {};
   E.fields.set(k, o);
   // What the plan's copy says now: a second change before the first is in the copy still replaces the copy's value.
-  for (const n of names) o[n] = mine[n] = { value: changes[n], was: o[n] ? o[n].was : item[n], past: o[n] ? [...(o[n].past ?? []), str(o[n].value)] : [], before: o[n] ?? null, saved: 0 };
+  for (const n of names) o[n] = mine[n] = { value: changes[n], was: o[n] ? o[n].was : valueOf(item, n), past: o[n] ? [...(o[n].past ?? []), str(o[n].value)] : [], before: o[n] ?? null, saved: 0 };
   note(ctx.key, item.id, { state: "saving", what: names });
   redraw();
   const r = await inTurn(ctx.key, () => send(setCall(ctx, item.id, changes))).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
@@ -405,8 +444,9 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
  * Authorizes `tasks`, the ones inside `item` that are to start (`on`), or takes that back. Shown at once, as saveFields; what
  * is saved needs no word of its own, since the panel then says the authorization itself.
  */
-export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", redraw = () => {} } = {}) {
-  const value = { at: new Date().toISOString(), ...(on ? {} : { off: true }) };
+export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", redraw = () => {}, now = false, written = null } = {}) {
+  const value = { at: new Date().toISOString(), ...(on ? {} : { off: true }), ...(on && now ? { first: true } : {}) };
+  for (const x of tasks) E.said.delete(at(ctx.key, x.id));
   const mine = tasks.map((x) => {
     const k = at(ctx.key, x.id), before = E.marks.get(k) ?? null;
     const m = { value, was: before ? before.was : str(x.authorized?.at), before, saved: 0 };
@@ -415,7 +455,20 @@ export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", r
   });
   note(ctx.key, item.id, { state: "saving", what: ["authorized"] });
   redraw();
-  const r = await inTurn(ctx.key, () => send(["task", "authorize", str(item.id), ...(on ? [] : ["--off"]), "--root", ctx.root])).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
+  let r;
+  const sent = () => send(["task", "authorize", str(item.id), ...(on ? (now ? ["--now"] : []) : ["--off"]), "--root", ctx.root]).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
+  if (on && now) {
+    // The command writes the press first and then waits for the Director, a minute where an agent starts: the plan's next change
+    // waits for the press only (`written`).
+    let run;
+    await inTurn(ctx.key, () => { run = sent(); return Promise.race([run, ...(written ? [written(value.at).then(() => { E.notes.delete(at(ctx.key, item.id)); bump(); redraw(); })] : [])]); });
+    r = await run;
+    if (r.ok) for (const [id, a] of nowAnswers(r.out)) {
+      // Taken back, or pressed again, while the Director looked: this answer is of the press before.
+      const k = at(ctx.key, id);
+      if (mine.some(([q, m]) => q === k && (!E.marks.has(k) || E.marks.get(k) === m))) E.said.set(k, { at: Date.now(), ...a });
+    }
+  } else r = await inTurn(ctx.key, sent);
   for (const [k, m] of mine) {
     if (r.ok) m.saved = Date.now();
     else if (E.marks.get(k) === m) { if (m.before?.saved) E.marks.set(k, m.before); else E.marks.delete(k); }
@@ -425,6 +478,16 @@ export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", r
   else { E.notes.delete(at(ctx.key, item.id)); bump(); }
   redraw();
   return why;
+}
+
+/** What `task authorize --now` said of each Task: [id, { started, words }]. */
+export function nowAnswers(out) {
+  const all = [];
+  for (const l of str(out).split(/\r?\n/)) {
+    const m = /^(\S+) ".*": (started|its start is under way|first in line: waits for)(?: (.*))?$/.exec(l.trim());
+    if (m) all.push([m[1], { started: !m[2].startsWith("first"), words: m[3] ?? "" }]);
+  }
+  return all;
 }
 
 /** Puts an item elsewhere among its siblings (`move` from stepMove or slotMove; `was` their ids as they stood). */

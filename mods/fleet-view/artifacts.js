@@ -15,7 +15,7 @@ import { isClosedDuplicate, taskTally } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, isShort, fullPlan, heldPlan, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit, rowTitle, seeSplit } from "./planeditview.js";
 
 import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere,liveListed, liveRevNow, liveValues } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
@@ -503,6 +503,7 @@ const doneText = (d, n) => `${d} of ${n} ${n === 1 ? "task" : "tasks"} done`;
 export function planTree(t, items, ns, labels = null, edit = {}) {
   const part = edit.part ?? null; // the words in place of every count while `items` are a part of the plan (task P30.SS1.SH1.T60)
   const o = planObj(items, ns, labels, edit), { host, ctx } = o;
+  seeSplit(o, edit.cx);
   o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
   if (ctx && !edit.lazy && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details

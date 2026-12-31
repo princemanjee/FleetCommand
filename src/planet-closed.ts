@@ -4,7 +4,7 @@
 import type { Plan, PlanItem } from "./plan-store.ts";
 
 export const CLOSED_KEY = "closed_next";
-/** The `detail` key of a Task that went into a closed Planet all the same: which of the three it is. */
+/** The `detail` key of a Task that went into a closed Planet all the same: which of the three it is, or "split" (src/task-split.ts). */
 export const EXCEPTION_KEY = "closed_exception";
 export const CLOSED_EXCEPTIONS = [
   "crash",
@@ -49,6 +49,26 @@ export function setClosed(
   return { item: out };
 }
 
+/** Why `planet` takes no new work, with the open Planet it goes to; undefined when it is not closed. */
+export function closedWords(plan: Plan, planet: string): string | undefined {
+  const nextOf = (id: string) => {
+    const item = plan.items.find((i) => i.id === id);
+    return item && closedNext(item);
+  };
+  let next = nextOf(planet);
+  if (next === undefined) return undefined;
+  // The next one may have been closed since: follow on to the open one.
+  const seen = new Set([planet]);
+  while (!seen.has(next)) {
+    seen.add(next);
+    const further = nextOf(next);
+    if (further === undefined) break;
+    next = further;
+  }
+  const to = plan.items.find((i) => i.id === next);
+  return `${planet} is closed for new Tasks: add it under ${next}${to ? ` (${to.title})` : ""} instead`;
+}
+
 /**
  * Why the change from `before` to `after` may not be saved: it makes a new Task under a Planet that was closed. A
  * decision held for the owner is a question, not a find, and goes in.
@@ -67,20 +87,9 @@ export function closedRefusal(before: Plan, after: Plan): string | undefined {
       if (parent === undefined) break;
       top = parent;
     }
-    const planet = was.get(top.id);
-    let next = planet && closedNext(planet);
-    if (planet === undefined || next === undefined) continue;
-    // The next one may have been closed since: follow on to the open one.
-    const seen = new Set([planet.id]);
-    while (!seen.has(next)) {
-      seen.add(next);
-      const item = was.get(next);
-      const further = item && closedNext(item);
-      if (further === undefined) break;
-      next = further;
-    }
-    const to = was.get(next);
-    return `${planet.id} is closed for new Tasks: add it under ${next}${to ? ` (${to.title})` : ""} instead. A crash, a lost message or an approval given in the owner's name still goes in, with --exception ${CLOSED_EXCEPTIONS.join("|")}`;
+    const words = was.has(top.id) ? closedWords(before, top.id) : undefined;
+    if (words === undefined) continue;
+    return `${words}. A crash, a lost message or an approval given in the owner's name still goes in, with --exception ${CLOSED_EXCEPTIONS.join("|")}`;
   }
   return undefined;
 }

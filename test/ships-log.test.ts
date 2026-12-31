@@ -15,6 +15,7 @@ import { repoName } from "../src/fleet-home.ts";
 import { type InboxCore, listInbox, sendInbox } from "../src/inbox.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { inbox, say } from "../src/mailbox.ts";
+import { importPlan } from "../src/plan-store.ts";
 import {
   agentRank,
   nameOf,
@@ -155,6 +156,64 @@ describe("the log", () => {
     // the ship's Commander now sits under its Captain
     expect(log.nodes.find((x) => x.id === "P9.SS1.SH2.T5")?.parent).toBe(
       "captain-P9.SS1.SH2",
+    );
+  });
+
+  test("the Commander of a moved ticket reports to the Captain of the Ship it is in now", async () => {
+    const root = sampleRepo();
+    // P1.SS1.SH1.T1 keeps its id in the Ship P2.SS1.SH1 (task P33.SS1.SH2.T5).
+    await importPlan(
+      root,
+      JSON.stringify({
+        title: "t",
+        project: "p",
+        labels: {
+          epic: "Planet",
+          feature: "Space Station",
+          sprint: "Ship",
+          task: "Task",
+          item: "Target",
+        },
+        items: [
+          ["P1", "epic", null],
+          ["P1.SS1", "feature", "P1"],
+          ["P1.SS1.SH1", "sprint", "P1.SS1"],
+          ["P2", "epic", null],
+          ["P2.SS1", "feature", "P2"],
+          ["P2.SS1.SH1", "sprint", "P2.SS1"],
+          ["P1.SS1.SH1.T1", "task", "P2.SS1.SH1"],
+          ["P1.SS1.SH1.T2", "task", "P1.SS1.SH1"],
+        ].map(([id, level, parent], i) => ({
+          ...{ id, level, parent, title: id, status: "todo", desc: "" },
+          ...(level === "task" ? { ref: i, after: [] } : {}),
+        })),
+      }),
+    );
+    for (const ship of ["P1.SS1.SH1", "P2.SS1.SH1"])
+      await appendEvent(
+        root,
+        {
+          kind: "ship.status",
+          actor: `captain-${ship}`,
+          data: { ship, officer: "captain", state: "working", line: "ok" },
+        },
+        o,
+      );
+    // T3 is not in the plan: its id says where it was.
+    for (const k of [1, 2, 3])
+      await report(root, `cmd-P1.SS1.SH1.T${k}`, "working", `go ${k}`);
+    const log = readShipsLog(root, o);
+    expect(
+      [1, 2, 3].map(
+        (k) => log.nodes.find((x) => x.id === `P1.SS1.SH1.T${k}`)?.parent,
+      ),
+    ).toEqual([
+      "captain-P2.SS1.SH1",
+      "captain-P1.SS1.SH1",
+      "captain-P1.SS1.SH1",
+    ]);
+    expect(log.entries.find((e) => e.text === "go 1")?.to).toBe(
+      "captain-P2.SS1.SH1",
     );
   });
 
