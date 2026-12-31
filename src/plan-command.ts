@@ -117,6 +117,7 @@ import {
   withdrawTask,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
+import { CLOSED_EXCEPTIONS, closedNext } from "./planet-closed.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
@@ -374,6 +375,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "feature",
     "machine",
     "files",
+    "exception",
   ],
   set: [
     "title",
@@ -388,6 +390,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "machine",
     "no-items",
     "files",
+    "closed",
   ],
   move: ["above", "below"],
   next: [],
@@ -459,11 +462,12 @@ export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>] [--exception <crash|lost-message|owner-approval>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>] [--closed <next planet|none>]",
+  "         (--closed, Planets only, closes it for new Tasks and names the next Planet they go to; none opens it again; a crash, a lost message or an approval given in the owner's name still goes in, with task add --exception)",
   "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
@@ -775,6 +779,9 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
       `verification: windows=${item.verification.windows ?? "none"}, macos=${item.verification.macos ?? "none"}`,
     );
   }
+  const next = closedNext(item);
+  if (next !== undefined)
+    lines.push(`closed for new Tasks: they go to ${next}`);
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
   if (item.authorized !== undefined && isAuthorized(item))
@@ -1796,6 +1803,7 @@ export async function runPlanCommand(
             skills: skillsOf(p),
             agent: named ?? suggestion?.slug,
             machine: machineOf(p),
+            exception: pick(p, "exception", CLOSED_EXCEPTIONS),
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
           // and a task without --parent goes into the default sprint.
@@ -1864,6 +1872,7 @@ export async function runPlanCommand(
           agent: agentOf(p, true),
           machine: machineOf(p, true),
           noItems: str(p, "no-items"),
+          closed: str(p, "closed") === "none" ? "" : str(p, "closed"),
         };
         if (changes.title !== undefined && changes.title.trim() === "")
           throw new PlanError("--title cannot be empty");

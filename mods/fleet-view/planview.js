@@ -17,7 +17,7 @@ import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
-  waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
+  waitingOn, pathNames, childrenOf, countsOf, isCounted,chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
@@ -669,8 +669,23 @@ function itemPanelView(host, o, t, p, s, x, cx, reading) {
       .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label)))))
     .child(tabBody(host, t, p, s, x, cx));
   const c = countsOf(s.view, x.id);
+  const growth = x.level === "epic" && countWhole(p, s, x, reading) ? growthWords(s.view, x) : "";
   return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
-    progress: extra ? "" : !countWhole(p, s, x, reading) ? partWord() : !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
+    progress: extra ? "" : !countWhole(p, s, x, reading) ? partWord() : !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`,
+    extra: growth ? div().id("mp-plan-growth").text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(growth) : extra });
+}
+// How much a Planet has grown, and whether it is closed for new tasks (task P32.SS1.SH2.T6). It started with the tasks
+// it had when work on the first of them began; before that, with all it has.
+function growthWords(view, planet) {
+  const tasks = [], walk = (id) => { for (const x of childrenOf(view, id)) { if (isCounted(x)) tasks.push(x); walk(x.id); } };
+  walk(planet.id);
+  const begun = Math.min(...tasks.map((x) => Date.parse(x.started)).filter(Number.isFinite));
+  const first = tasks.filter((x) => !(Date.parse(x.created) > begun)).length;
+  const next = planet.detail?.closed_next;
+  return [
+    tasks.length ? `Started with ${first} ${first === 1 ? "task" : "tasks"}, now ${tasks.length}` : "",
+    next ? `Closed for new tasks: they go to ${next}` : "",
+  ].filter(Boolean).join(" · ");
 }
 
 // ---------------------------------------------------------------- the tab
