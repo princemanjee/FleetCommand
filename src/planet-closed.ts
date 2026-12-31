@@ -4,7 +4,7 @@
 import type { Plan, PlanItem } from "./plan-store.ts";
 
 export const CLOSED_KEY = "closed_next";
-/** The `detail` key of a Task that went into a closed Planet all the same: which of the three it is. */
+/** The `detail` key of a Task that went into a closed Planet all the same: which of the three it is, or "split" (src/task-split.ts). */
 export const EXCEPTION_KEY = "closed_exception";
 export const CLOSED_EXCEPTIONS = [
   "crash",

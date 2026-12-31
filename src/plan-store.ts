@@ -873,12 +873,17 @@ export function validatePlan(value: unknown): string[] {
 const WRITES_ACCEPTANCE = Symbol("writes acceptance");
 /** Set only through `answeringDecision`: the write that answers a decision. */
 const WRITES_ANSWER = Symbol("writes answer");
-/** Set only by `withdrawTask`: the write that closes a Task with nothing merged. */
+/** Set only through `withdrawingTask`: the write that closes a Task with nothing merged. */
 const WRITES_WITHDRAWAL = Symbol("writes withdrawal");
 
 /** The options for the write that answers a decision (`fleetctl hold answer`, src/hold.ts). */
 export function answeringDecision(o: PlanOptions): PlanOptions {
   return { ...o, [WRITES_ANSWER]: true };
+}
+
+/** The options for the write that closes a Task with nothing merged (`withdrawTask`, and a split: src/task-split.ts). */
+export function withdrawingTask(o: PlanOptions): PlanOptions {
+  return { ...o, [WRITES_WITHDRAWAL]: true };
 }
 
 export interface PlanOptions
@@ -2310,7 +2315,7 @@ export function stampStatus(
 }
 
 /** A new mark on `i`, always later than the one it has, even when a clock is behind. */
-function markAt(i: PlanItem, at: string, off: boolean): Authorization {
+export function markAt(i: PlanItem, at: string, off: boolean): Authorization {
   const was = i.authorized?.at;
   const later =
     was !== undefined && was >= at
@@ -2332,7 +2337,7 @@ function notAuthorizable(i: PlanItem): string | undefined {
 }
 
 /** Whether an agent has started on `i` since its authorization. */
-const startedSince = (i: PlanItem): boolean =>
+export const startedSince = (i: PlanItem): boolean =>
   ["doing", "review", "done"].includes(i.status) ||
   (i.status === "blocked" && (i.started ?? "") > (i.authorized?.at ?? ""));
 
@@ -2463,6 +2468,18 @@ export async function giveGo(root: string, o: PlanOptions = {}): Promise<void> {
   });
 }
 
+/** `before` closed with nothing merged: no acceptance and no carrier stays, and the owner's word to start it ends. */
+export function withdrawn(before: PlanItem, why: string, at: string): PlanItem {
+  const item: PlanItem = {
+    ...stampStatus(before, "done", at),
+    withdrawn: { why: why.trim(), at },
+  };
+  delete item.accepted;
+  delete item.lands_with;
+  if (isAuthorized(before)) item.authorized = markAt(before, at, true);
+  return item;
+}
+
 /**
  * Close a Task with nothing merged (`fleetctl task withdraw`, task P30.SS2.SH1.T18). Its branch is not touched, and
  * no acceptance stays, so no landing takes it. Returns the Tasks that come after it and are still open.
@@ -2476,38 +2493,28 @@ export async function withdrawTask(
   if (why.trim() === "")
     throw new PlanError("withdraw needs the reason, in plain words");
   type Done = { changed: boolean; followers: string[] };
-  return updatePlan<Done>(
-    root,
-    { ...o, [WRITES_WITHDRAWAL]: true },
-    (current) => {
-      if (current === undefined) throw new PlanError(NO_PLAN);
-      const before = requireTaskItem(current, id);
-      if (before.withdrawn !== undefined)
-        return { plan: undefined, result: { changed: false, followers: [] } };
-      if (before.hold !== undefined)
-        throw new PlanError(`${id} is a decision; it is answered or closed`);
-      if (before.status === "done")
-        throw new PlanError(`${id} is done; there is nothing to withdraw`);
-      const at = (o.planNow?.() ?? new Date()).toISOString();
-      const item: PlanItem = {
-        ...stampStatus(before, "done", at),
-        withdrawn: { why: why.trim(), at },
-      };
-      delete item.accepted;
-      delete item.lands_with;
-      if (isAuthorized(before)) item.authorized = markAt(before, at, true);
-      const followers = current.items
-        .filter((i) => i.status !== "done" && i.after?.includes(id))
-        .map((i) => i.id);
-      return {
-        plan: {
-          ...current,
-          items: current.items.map((i) => (i.id === id ? item : i)),
-        },
-        result: { changed: true, followers },
-      };
-    },
-  );
+  return updatePlan<Done>(root, withdrawingTask(o), (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    if (before.withdrawn !== undefined)
+      return { plan: undefined, result: { changed: false, followers: [] } };
+    if (before.hold !== undefined)
+      throw new PlanError(`${id} is a decision; it is answered or closed`);
+    if (before.status === "done")
+      throw new PlanError(`${id} is done; there is nothing to withdraw`);
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const item = withdrawn(before, why, at);
+    const followers = current.items
+      .filter((i) => i.status !== "done" && i.after?.includes(id))
+      .map((i) => i.id);
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: { changed: true, followers },
+    };
+  });
 }
 
 /**

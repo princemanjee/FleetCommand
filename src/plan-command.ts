@@ -411,6 +411,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   authorize: [],
   activate: [],
   withdraw: [],
+  split: ["file"],
   accept: ["despite-clash", "retro-override"],
   reject: [],
   assign: ["for"],
@@ -465,6 +466,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
   authorize: ["off", "now"],
+  split: ["json"],
 };
 
 export const PLAN_USAGE = [
@@ -493,6 +495,8 @@ export const PLAN_USAGE = [
   "       fleetctl task authorize <id> [--now | --off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --now also puts it before everything else authorized, asks the Director for a pass at once and says for each Task whether it started or what it waits for, and passes over no limit, clash or dependency; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task activate <id>   (puts a Backlog Task, or every Backlog Task in a Ship, Space Station or Planet, in To do, where the Director starts it in its turn; never from an agent's isolated copy or terminal)",
   '       fleetctl task withdraw <id> "<why>"   (close a Task that is not wanted: nothing is merged, its branch stays, and its open questions are closed; never from an agent\'s isolated copy or terminal)',
+  "       fleetctl task split <id> --file <json> [--json]   (a Task nobody is working on becomes two or more new ones right after it, in one save or none of it; it is closed as split, or stays open when its branch or isolated copy holds work; never from an agent's isolated copy or terminal)",
+  '         (the file: {"was": {"title", "desc", "status", "prepared": "<its prepared time, when it is prepared>"}, "tickets": [{"title": "<t>", "desc": "<t>", "steps": [1, "<new step>"], "files": ["<file or folder>"], "targets": ["<id>"], "after_previous": true}], "not_needed": {"steps": [2], "targets": ["<id>"]}, "close_questions": true}; a number is one of its try-it steps by its place, from 1; every step and every open Target goes to one ticket or to not_needed; was is how it stood when the file was made: a Task that changed since is refused)',
   "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
@@ -1214,6 +1218,7 @@ export async function runPlanCommand(
     "authorize",
     "activate",
     "withdraw",
+    "split",
     "accept",
     "reject",
   ];
@@ -2154,6 +2159,28 @@ export async function runPlanCommand(
           o.out(
             `its agent may still run: fleetctl teardown ${id} ends it and keeps the branch`,
           );
+        return 0;
+      }
+      case "split": {
+        expectPositional(p, verb, 1);
+        await refuseAgent("splits a Task", { ...o, cwd, platform });
+        const file = str(p, "file");
+        if (file === undefined)
+          throw new PlanError("split needs --file <json>");
+        let text: string;
+        try {
+          text = readFileSync(resolve(file), "utf8");
+        } catch (e) {
+          throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
+        }
+        const { splitLines, splitTask } = await import("./task-split.ts");
+        const r = await splitTask(root, p.positional[0] as string, text, {
+          ...so,
+          core: o.core,
+        });
+        for (const w of r.warnings) o.err(`${name} ${verb}: warning: ${w}`);
+        if (p.flags.get("json") === true) o.out(JSON.stringify(r, null, 2));
+        else for (const l of splitLines(r)) o.out(l);
         return 0;
       }
       case "note": {

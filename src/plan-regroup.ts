@@ -98,12 +98,12 @@ const WORDS: Record<Level, [string, string]> = {
   item: ["work item", "work items"],
 };
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string =>
+export const isText = (v: unknown): v is string =>
   typeof v === "string" && v.trim() !== "";
 
-function noOtherKeys(v: object, keys: string[], what: string): void {
+export function noOtherKeys(v: object, keys: string[], what: string): void {
   for (const k of Object.keys(v))
     if (!keys.includes(k))
       throw new PlanError(
@@ -198,7 +198,7 @@ const moveName = (i: number, of: number, id: string | undefined): string =>
   `move ${i + 1} of ${of}${id === undefined ? "" : `, ${id}`}`;
 
 /** Say which entry of the file a refusal is about. */
-function about<T>(what: string, fn: () => T): T {
+export function about<T>(what: string, fn: () => T): T {
   try {
     return fn();
   } catch (e) {
