@@ -5,7 +5,8 @@
 //   bun dev/p32-t17-idle-window.ts [--mod <another copy's mods/fleet-view>] [--off] [--minimized] [--seconds 60] [--settle 200]
 //       [--machines 10] [--image fleetcommand/linux-ubuntu] [--app <Linux herdr-app> | --from <container with one>]
 //       [--shot <file.png>]
-//   --mod        measures another build (main's, for the number before)
+//   --mod        measures another build
+//   --ref        measures FleetView as it is at a git ref (main, for the number before)
 //   --off        FleetView is not installed: the window program's own screens
 //   --minimized  the window is minimized before it is measured
 // The Linux herdr-app is copied (read only) out of --from, fc-ubuntu when not given.
@@ -72,6 +73,22 @@ try {
     });
     if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
     const mod = join(appHome, "mods", "fleet-view");
+    if (flag("ref")) {
+      run("git", [
+        "-C",
+        root,
+        "archive",
+        "-o",
+        join(work, "ref.tar"),
+        flag("ref"),
+        "mods/fleet-view",
+      ]);
+      run("tar", ["xf", join(work, "ref.tar"), "-C", work]);
+      cpSync(join(work, "mods", "fleet-view"), mod, {
+        recursive: true,
+        force: true,
+      });
+    }
     if (flag("mod"))
       cpSync(resolve(flag("mod")), mod, { recursive: true, force: true });
     // Each draw is named on the window's log, so the draws can be counted.
