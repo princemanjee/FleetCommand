@@ -164,7 +164,7 @@
 <ul>
   <li><a href="#what-a-template-is">What a template is</a></li>
   <li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
-  <li><a href="#the-20-built-in-templates">The 20 built-in templates</a></li>
+  <li><a href="#the-28-built-in-templates">The 28 built-in templates</a></li>
   <li><a href="#the-8-starter-kits">The 8 starter kits</a></li>
   <li><a href="#index">Index</a></li>
 </ul>
@@ -182,7 +182,7 @@
   <li>To see the templates in force for a repo, run <code class="language-plaintext highlighter-rouge">fleetctl agent template check</code>.</li>
 </ul>
 
-<h2 id="the-20-built-in-templates">The 20 built-in templates</h2>
+<h2 id="the-28-built-in-templates">The 28 built-in templates</h2>
 
 <table>
   <thead>
@@ -261,6 +261,18 @@
       <td>The plan written, its Tasks dispatched and their reports read, with each Task’s Try it steps stated. Checked by its Commodore when its Space Station has one, else the next rank up.</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">agent-builder</code></td>
+      <td>commander</td>
+      <td>Agent builder: finds repetitive work in the records for {task} and suggests how to design, plan and build an agent for it.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:writing-for-agents</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl search:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl usage:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent template list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent template show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent template draft:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent template new --dry-run:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent kit list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent kit show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>Each kind of repeated work with its Tasks and its count; for each one worth an agent, its six fields, a draft that passes the check, and the Task to prove it on; nothing saved. Checked by the First Mate.</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">back-end</code></td>
       <td>commander</td>
       <td>Back-end agent: builds the services, APIs and logic for {task} test-first.</td>
@@ -297,6 +309,18 @@
       <td>The Task’s Try it steps, run in the berth against the local database; only the test files that cover the changed lines (at most 15, one run at a time, named in the report), lint and the type check pass. The landing runs the whole check. Checked by the First Mate.</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">deregister-project</code></td>
+      <td>commander</td>
+      <td>De-register agent: gets the project of {task} ready to leave service: asks its agents to commit and stop, and lists what the First Mate must stop, merge or keep; deletes nothing.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:handoff</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl berth ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl berth diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl clashes:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl spacedock ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git branch --list:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>A list of every agent and every branch of the project: stopped or not, its work committed or not, and merged, ready to merge or kept with the reason; nothing deleted. Checked by the First Mate.</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">docker-compose</code></td>
       <td>commander</td>
       <td>Docker and Compose agent: builds the images and Compose files for {task} and proves they start.</td>
@@ -321,6 +345,18 @@
       <td>The Task’s Try it steps: every command in the docs run and seen to work; only the test files that cover the changed lines (at most 15, one run at a time, named in the report), lint and the type check pass. The landing runs the whole check. Checked by the First Mate.</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet-architect</code></td>
+      <td>commander</td>
+      <td>FleetCommand architect: studies the design, processes and infrastructure of FleetCommand for {task} and suggests improvements; changes no code.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:codebase-design</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl retro show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl events --kind:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl search:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl usage:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl waste:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl stats:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl services list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>At most ten suggestions, the most useful first, each with what is wrong now and the file or record that shows it, what to change, what it costs and what could go wrong; no file changed. Checked by the First Mate.</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">front-end</code></td>
       <td>commander</td>
       <td>Front-end agent: builds the screens and components for {task} and checks them in a real browser.</td>
@@ -331,6 +367,18 @@
       <td><code class="language-plaintext highlighter-rouge">chrome-devtools</code></td>
       <td>any</td>
       <td>The Task’s Try it steps, run in a browser and seen working; only the test files that cover the changed lines (at most 15, one run at a time, named in the report), lint and the type check pass. The landing runs the whole check. Checked by the First Mate.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">hindsight</code></td>
+      <td>commander</td>
+      <td>Hindsight agent: runs and checks Hindsight, the memory service that keeps the fleet’s lessons, for {task}.</td>
+      <td>claude-code, sonnet</td>
+      <td>medium</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:diagnosing-bugs</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl services list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl lesson list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl lesson recall:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl lesson queue:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl lesson flush:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl lesson config show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>Whether Hindsight answers, how many lessons wait to be sent, and a lesson recalled from it, each with the command’s own output; what is wrong and what would put it right. Checked by the First Mate.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">iam</code></td>
@@ -357,6 +405,42 @@
       <td>The Task’s Try it steps: the finished copy or plan in the named file, in the owner’s voice where it speaks as him. Checked by the First Mate.</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">new-project</code></td>
+      <td>commander</td>
+      <td>New Project agent: grills, then writes the spec and the tickets for {task}; builds nothing.</td>
+      <td>claude-code, fable</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:grilling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:grill-with-docs</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-tickets</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Edit</code><br /><code class="language-plaintext highlighter-rouge">Write</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan add:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan tickets:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl spacedock ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git add:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git commit:*)</code></td>
+      <td>none</td>
+      <td>any</td>
+      <td>The open questions answered, the spec committed, and the tickets in the plan’s backlog, each with plain Try it steps; nothing built. Checked by the First Mate.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">omniroute</code></td>
+      <td>commander</td>
+      <td>OmniRoute agent: runs and checks OmniRoute, the gateway to the models, for {task}.</td>
+      <td>claude-code, sonnet</td>
+      <td>medium</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:diagnosing-bugs</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl route status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl route detect:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl route provider ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl route sync --dry-run:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl services list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>Whether the gateway answers, which providers it reaches and what a sync would change, each with the command’s own output; what is wrong and what would put it right. Checked by the First Mate.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">register-project</code></td>
+      <td>commander</td>
+      <td>Register agent: scans the existing project of {task} and shows what is done, what is there and what is left; changes nothing.</td>
+      <td>claude-code, fable</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:grilling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:grill-with-docs</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-tickets</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan add:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl spacedock ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>Three lists put to the owner on the Decisions page: what is done, what is there and what is left, each line with the file or commit that shows it; no file of the project changed. Checked by the First Mate.</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">release-devops</code></td>
       <td>commander</td>
       <td>Release and DevOps agent: builds, packages and publishes {task} from local builds.</td>
@@ -379,6 +463,18 @@
       <td><code class="language-plaintext highlighter-rouge">context7</code></td>
       <td>any</td>
       <td>A written report that answers the question, with a source for every claim. Checked by the First Mate.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">retrospective</code></td>
+      <td>commander</td>
+      <td>Retrospective agent: looks back over the whole Planet or project of {task} and says what went well, what went wrong and what to do differently.</td>
+      <td>claude-code, fable</td>
+      <td>medium</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:retro</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl retro show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl retro epic:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl task comments:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl events --kind:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl search:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl usage:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl hold:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br />read-only</td>
+      <td>none</td>
+      <td>any</td>
+      <td>What went well, what went wrong and why, and at most ten improvements, the most useful first, each with the records that show it; no file changed. Checked by the First Mate.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">security-review</code></td>
@@ -526,13 +622,13 @@
 <ul>
   <li><strong>agent template</strong> — <a href="#what-a-template-is">What a template is</a></li>
   <li><strong>Commander</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
-  <li><strong>done steps</strong> — <a href="#the-20-built-in-templates">The 20 built-in templates</a></li>
-  <li><strong>effort</strong> — <a href="#the-20-built-in-templates">The 20 built-in templates</a></li>
+  <li><strong>done steps</strong> — <a href="#the-28-built-in-templates">The 28 built-in templates</a></li>
+  <li><strong>effort</strong> — <a href="#the-28-built-in-templates">The 28 built-in templates</a></li>
   <li><strong>First Mate</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
   <li><strong>kit</strong> — <a href="#the-8-starter-kits">The 8 starter kits</a></li>
-  <li><strong>MCP servers</strong> — <a href="#the-20-built-in-templates">The 20 built-in templates</a></li>
+  <li><strong>MCP servers</strong> — <a href="#the-28-built-in-templates">The 28 built-in templates</a></li>
   <li><strong>repo templates</strong> — <a href="#what-a-template-is">What a template is</a></li>
-  <li><strong>skills</strong> — <a href="#the-20-built-in-templates">The 20 built-in templates</a></li>
+  <li><strong>skills</strong> — <a href="#the-28-built-in-templates">The 28 built-in templates</a></li>
 </ul>
 
   </main>
