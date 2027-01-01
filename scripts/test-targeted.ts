@@ -8,6 +8,7 @@
 // `--everywhere` instead runs the branch's committed new and changed test files on every machine of the fleet, as a
 // done report does (src/new-tests-everywhere.ts).
 import { spawnSync } from "node:child_process";
+import { forkPoint } from "../src/fork-point.ts";
 
 /** The plain-words test: the same file `bun run check:plain-words` runs. */
 export const PLAIN_WORDS_TEST = "test/agent-contract.test.ts";
@@ -26,20 +27,21 @@ export function targetedTests(named: string[], changed: string[]): string[] {
   return out;
 }
 
-function git(args: string[]): string[] {
-  const r = spawnSync("git", args, { encoding: "utf8" });
+function git(root: string, args: string[]): string[] {
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
   if (r.status !== 0) return [];
   return r.stdout.split(/\r?\n/).filter((l) => l.length > 0);
 }
 
 /** Files changed on this branch since it left `main`, plus uncommitted and new files. */
-export function changedFiles(): string[] {
-  const base = git(["merge-base", "HEAD", "main"])[0] ?? "main";
+export function changedFiles(root = "."): string[] {
+  // Two-dot from the fork: a fork made of two merge bases is on no branch, so `...` would look for a base again.
+  const base = forkPoint(root, "main", "HEAD") ?? "main";
   return [
     ...new Set([
-      ...git(["diff", "--name-only", `${base}...HEAD`]),
-      ...git(["diff", "--name-only", "HEAD"]),
-      ...git(["ls-files", "--others", "--exclude-standard"]),
+      ...git(root, ["diff", "--name-only", base, "HEAD"]),
+      ...git(root, ["diff", "--name-only", "HEAD"]),
+      ...git(root, ["ls-files", "--others", "--exclude-standard"]),
     ]),
   ];
 }

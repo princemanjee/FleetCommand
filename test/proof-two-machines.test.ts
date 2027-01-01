@@ -453,6 +453,33 @@ describe("done with no proof, and the automatic accepts", () => {
     expect((await accept(t.a)).code).toBe(0);
   });
 
+  test("a quiet run whose branch has two merge bases with main changes no files (P32.SS1.SH2.T19)", async () => {
+    const t = await two();
+    await appendEvent(t.b, { kind: "loop.run", data: { task: "T1" } });
+    await appendEvent(t.b, {
+      kind: "ship.dispatch",
+      data: { task: "T1", kind: "scout" },
+    });
+    await done(t.berth, undefined, "quiet: nothing found");
+    commit(t.berth, "own.txt", "o\n");
+    git(t.b, "checkout", "-q", "-b", "other");
+    commit(t.b, "other.txt", "o\n");
+    git(t.b, "checkout", "-q", "main");
+    commit(t.b, "main.txt", "m\n");
+    git(t.berth, "merge", "-q", "--no-edit", "main");
+    git(t.berth, "merge", "-q", "--no-edit", "other");
+    git(t.b, "merge", "-q", "--no-ff", "--no-edit", "other");
+    git(t.b, "push", "-q", "origin", "main");
+    git(t.berth, "rm", "-q", "own.txt");
+    git(t.berth, "commit", "-q", "-m", "taken back");
+    t.push();
+    t.toA();
+    git(t.a, "fetch", "-q", "origin");
+    const r = await accept(t.a);
+    expect(r.err).not.toContain("its branch changes files");
+    expect(r.code).toBe(0);
+  });
+
   test("a Task proven on B lacks no proof on A, and is accepted there by itself only once its proof held", async () => {
     const t = await provenOnB();
     const was = process.env.FLEETCTL_NO_AUTO_APPROVE;

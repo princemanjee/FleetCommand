@@ -63,6 +63,19 @@ export function forkPoint(
   return step.value;
 }
 
+/** Whether `tip` changed no file since it left `base`; false when git cannot tell. */
+export function changesNothing(
+  dir: string,
+  base: string,
+  tip: string,
+): boolean {
+  const from = forkPoint(dir, base, tip);
+  return (
+    from !== undefined &&
+    runGitHidden(dir, ["diff", "--quiet", from, tip]).code === 0
+  );
+}
+
 /** {@link forkPoint} for a caller that must not hold up the process while git runs. */
 export async function forkPointAsync(
   dir: string,

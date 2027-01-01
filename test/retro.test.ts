@@ -176,6 +176,29 @@ describe("the watcher's pass", () => {
   });
 });
 
+describe("the diff the retro reads", () => {
+  test("holds no file that came in with main when there are two merge bases (P32.SS1.SH2.T19)", async () => {
+    const { repo, berth } = await sample();
+    const commit = (file: string) => {
+      writeFileSync(join(repo, file), `${file}\n`);
+      git(repo, "add", file);
+      git(repo, "commit", "-qm", file);
+    };
+    git(repo, "checkout", "-qb", "other");
+    commit("came-with-other.txt");
+    git(repo, "checkout", "-q", "main");
+    commit("came-with-main.txt");
+    git(berth, "merge", "-q", "--no-edit", "main");
+    git(berth, "merge", "-q", "--no-edit", "other");
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "other");
+    await done(berth);
+    const seen: string[] = [];
+    await runRetro(repo, "T1", { ask: standIn(reply(), seen) });
+    expect(seen[0]).toContain("work.txt");
+    expect(seen[0]).not.toContain("came-with");
+  });
+});
+
 describe("the fixes", () => {
   test("a template fix saves a trial; a task fix adds nothing to the plan", async () => {
     const { repo, berth } = await sample();

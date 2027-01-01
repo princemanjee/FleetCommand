@@ -209,6 +209,33 @@ describe("--added", () => {
     expect(addedTests(root)).toEqual(["test/new.test.ts"]);
   }, 30_000);
 
+  test("counts no test file that came in with main when there are two merge bases (P32.SS1.SH2.T19)", () => {
+    const root = repo({ "old.test.ts": `test("old", () => {});\n` });
+    const must = (...args: string[]) =>
+      expect(git(root, ...args).status).toBe(0);
+    const add = (name: string) => {
+      writeFileSync(join(root, "test", name), "// new\n");
+      must("add", "-A");
+      must("commit", "-qm", name);
+    };
+    must("init", "-q", "-b", "main");
+    must("add", "-A");
+    must("commit", "-qm", "one");
+    must("checkout", "-qb", "work");
+    add("mine.test.ts");
+    must("checkout", "-qb", "other", "main");
+    add("other.test.ts");
+    must("checkout", "-q", "main");
+    add("main.test.ts");
+    must("checkout", "-q", "work");
+    must("merge", "-q", "--no-edit", "main");
+    must("merge", "-q", "--no-edit", "other");
+    must("checkout", "-q", "main");
+    must("merge", "-q", "--no-ff", "--no-edit", "other");
+    must("checkout", "-q", "work");
+    expect(addedTests(root)).toEqual(["test/mine.test.ts"]);
+  }, 30_000);
+
   test("says there is no main to compare with, and passes", () => {
     const { root } = branch();
     expect(addedTests(root)).toBeUndefined();
