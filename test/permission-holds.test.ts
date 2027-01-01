@@ -28,7 +28,7 @@ import { commission } from "../src/commission.ts";
 import { readDecisionFiles } from "../src/decision-files.ts";
 import { listSpacedocks } from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { answerHold, openHolds } from "../src/hold.ts";
+import { answerHold, holdTask, openHolds } from "../src/hold.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { SAY_KIND } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -51,6 +51,7 @@ import {
   askedAtPrompt,
   createSupervisorRuntime,
   runSupervisorPass,
+  SUPERVISOR_HELD_KIND,
 } from "../src/supervisor.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
@@ -647,8 +648,12 @@ describe("a notice about a permission prompt", () => {
     ].join("\n");
   const GONE = "● Done.\n\n❯ \n";
 
-  function watched(role: "first-mate" | "commander", shown: string) {
-    const home = joinPath(p, base, `watch-home${n++}`);
+  function watched(
+    role: "first-mate" | "commander",
+    shown: string,
+    at: { home?: string; cwd?: string } = {},
+  ) {
+    const home = at.home ?? joinPath(p, base, `watch-home${n++}`);
     process.env.FLEET_HOME = home;
     const other = repo();
     const own = repo();
@@ -658,7 +663,7 @@ describe("a notice about a permission prompt", () => {
     const terminal = {
       address: "t1",
       argv: ["claude"],
-      cwd: own,
+      cwd: at.cwd ?? own,
       created: 1_000,
       state: "running",
       status: { state: "idle" },
@@ -760,5 +765,44 @@ describe("a notice about a permission prompt", () => {
     expect(s.holds().map((h) => h.state)).toEqual(["answered", "answered"]);
     expect(s.holds()[1]?.answer?.words).toContain("has closed");
     expect(s.holds()[1]?.answer?.option).toBe("custom");
+  });
+
+  test("a lead whose folder is in no project: its notice goes to FleetCommand's chat", async () => {
+    const command = joinPath(p, base, `command${n++}`, "FleetCommand");
+    mkdirSync(command, { recursive: true });
+    spawnSync("git", ["init", "-q"], { cwd: command });
+    const nowhere = joinPath(p, base, `nowhere${n++}`);
+    mkdirSync(nowhere);
+    const s = watched("first-mate", prompt("made-up-one"), {
+      home: joinPath(p, command, ".fleet", "home"),
+      cwd: nowhere,
+    });
+    await s.pass();
+    expect(s.lines(command)).toHaveLength(1);
+    expect(s.lines(s.other)).toEqual([]);
+    expect(s.lines(s.own)).toEqual([]);
+  });
+
+  test("an old notice with no sector closes when its terminal is not listed; another machine's stays", async () => {
+    const s = watched("commander", GONE);
+    // As written before the sector was recorded.
+    for (const terminal of ["gone-1", "other/t9"]) {
+      const source = `held-back:made-up:${terminal}:abc`;
+      await holdTask(s.own, {
+        origin: TASK,
+        prompt: `waits in ${terminal}`,
+        options: ["a", "b"],
+        reasons: "made up",
+        noAuto: true,
+        source,
+      });
+      await appendEvent(s.own, {
+        kind: SUPERVISOR_HELD_KIND,
+        actor: "made-up",
+        data: { why: "permission", terminal, source, line: "made up" },
+      });
+    }
+    await s.pass();
+    expect(s.holds().map((h) => h.state)).toEqual(["answered", "open"]);
   });
 });

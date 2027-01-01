@@ -1304,8 +1304,13 @@ async function closeGonePrompts(
         const source = String(r.data?.source);
         const t = terminals.find((x) => x.address === r.data?.terminal);
         if (t === undefined) {
-          // Not listed: gone only when it was this machine's.
-          if (r.data?.sector !== sector) continue;
+          // Not listed: gone only when it was this machine's. A notice from before the sector was recorded says so by
+          // its address, which names a machine (`mac/t7`) only for another's.
+          const theirs =
+            r.data?.sector === undefined
+              ? String(r.data?.terminal).includes("/")
+              : r.data.sector !== sector;
+          if (theirs) continue;
         } else if (t.state !== "finished") {
           const held = await heldAt(client, t);
           if (held?.why === "unreadable") continue;
