@@ -10,8 +10,14 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { REPO_ENV } from "../scripts/pages-publish.ts";
-import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
+import * as checks from "../scripts/private-files.ts";
 import { scratchDir } from "../src/scratch.ts";
+
+// No names of this machine: its account name may be a word of a text below (task P32.SS1.SH2.T42).
+const privateInCommit = (repo: string, at: string) =>
+  checks.privateInCommit(repo, at, []);
+const privateInSite = (repo: string, at: string, site: string) =>
+  checks.privateInSite(repo, at, site, []);
 
 const dirs: string[] = [];
 afterAll(() => {
