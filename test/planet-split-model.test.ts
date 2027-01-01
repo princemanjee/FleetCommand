@@ -14,6 +14,11 @@ const m: Any = await import(
     join(import.meta.dir, "..", "mods", "fleet-view", "planetsplitmodel.js"),
   ).href
 );
+const planPage: Any = await import(
+  pathToFileURL(
+    join(import.meta.dir, "..", "mods", "fleet-view", "planmodel.js"),
+  ).href
+);
 
 const LEVEL = ["epic", "feature", "sprint", "task", "item"];
 const item = (id: string, title: string, more = {}): PlanItem =>
@@ -223,6 +228,64 @@ describe("where a thing lands", () => {
     expect(p.s.byId.get(D).parent).toBe(B);
     expect(m.changesIn(p.s).moved.map((x: Any) => x.id)).toEqual([T(1)]);
     expect(p.saved().plan.items.find((x) => x.id === D)?.parent).toBe(B);
+  });
+});
+
+describe("decisions", () => {
+  const D1 = `${T(1)}.D1`;
+  const D4 = `${T(4)}.D1`;
+  const ask = (of: string, state: string) =>
+    ({
+      ...item(T(9), `Question on ${of}`),
+      id: `${of}.D1`,
+      status: state === "open" ? "blocked" : "done",
+      hold: { origin: of, state },
+    }) as unknown as PlanItem;
+  const items = () => [...plan(), ask(T(1), "open"), ask(T(4), "answered")];
+  const row = (p: Any, id: string) =>
+    m.rowsOf(p.s, "P1", new Set()).find((r: Any) => r.item.id === id);
+
+  test("none is a row, and none is counted: each count is the Plan page's", () => {
+    const p = dialog(items());
+    const ids = m.rowsOf(p.s, "P1", new Set()).map((r: Any) => r.item.id);
+    expect(ids).toContain(T(1));
+    expect(ids).not.toContain(D1);
+    expect(ids).not.toContain(D4);
+    const page = planPage.buildPlanModel(p.items);
+    for (const id of ["P1", "P1.SS1", A, B]) {
+      const { done, total } = planPage.countsOf(page, id);
+      expect([id, m.doneOf(p.s, id)]).toEqual([id, { done, total }]);
+    }
+    expect(m.headWords(p.s, A)).toBe("4 tickets (1 done)");
+    expect(row(p, A).n).toBe(4);
+  });
+
+  test("a moved ticket takes its decision along, still unseen", () => {
+    const p = dialog(items());
+    p.drop(T(1), B);
+    expect(p.s.byId.get(D1).parent).toBe(B);
+    expect(p.tree("P1").join()).not.toContain("Question");
+    expect(m.doneOf(p.s, B)).toEqual({ done: 0, total: 3 });
+    expect(m.changeWords(p.s)).toBe("1 change not saved: 1 ticket");
+    expect(p.saved().plan.items.find((x) => x.id === D1)?.parent).toBe(B);
+  });
+
+  test("a Ship with only a decision left reads empty", () => {
+    const ship = "P1.SS2.SH1";
+    const p = dialog([
+      ...plan().filter((x) => x.id !== `${ship}.T1`),
+      { ...ask(`${ship}.T1`, "open"), parent: ship },
+    ]);
+    expect([row(p, ship).n, row(p, ship).open]).toEqual([0, false]);
+    expect(m.doneOf(p.s, ship)).toEqual({ done: 0, total: 0 });
+  });
+
+  test("a ticket closed as a duplicate is a row but is not counted", () => {
+    const words = "Closed as a word-for-word duplicate of T1";
+    const p = dialog(plan({ [T(4)]: { accepted: { words } } }));
+    expect(p.tree("P1")).toContain("    Light");
+    expect(m.doneOf(p.s, A)).toEqual({ done: 0, total: 3 });
+    expect(m.headWords(p.s, A)).toBe("3 tickets");
   });
 });
 
