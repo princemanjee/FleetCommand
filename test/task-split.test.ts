@@ -1,4 +1,5 @@
-// Task P33.SS1.SH2.T8: a ticket nobody is working on is split into new ones in one save, or not at all.
+// Task P33.SS1.SH2.T8: a ticket is split into new ones in one save, or not at all; with an agent at work on it (T3) the
+// agent keeps one of them and each other one is to start on a copy of its conversation.
 // The same command on macOS and Windows: bun test test/task-split.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -12,19 +13,24 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SHIP_CLASSES } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
 import { loadCharter } from "../src/charter.ts";
 import { taskFiles } from "../src/clashes.ts";
 import { commission } from "../src/commission.ts";
 import { spacedockNameOf } from "../src/dispatch.ts";
+import { thisSector } from "../src/fleet-home.ts";
+import { copyOrder } from "../src/fork.ts";
 import { holdTask } from "../src/hold.ts";
-import type { InboxCore } from "../src/inbox.ts";
+import { type InboxCore, listInbox } from "../src/inbox.ts";
+import { appendEvent } from "../src/ledger.ts";
 import type { Platform } from "../src/paths.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { mergePlans } from "../src/plan-merge.ts";
 import {
   authorizeItems,
   findItem,
+  isAuthorized,
   type Plan,
   type PlanItem,
   planPath,
@@ -36,6 +42,7 @@ import {
   validatePlan,
 } from "../src/plan-store.ts";
 import { judgedSteps } from "../src/proof.ts";
+import { keepsLine } from "../src/task-split.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-split-")));
@@ -103,6 +110,7 @@ const DESC =
 function git(repo: string, ...a: string[]) {
   const r = spawnSync("git", a, { cwd: repo, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
 }
 
 let n = 0;
@@ -463,33 +471,252 @@ describe("refused, with nothing written", () => {
   });
 });
 
-describe("an agent on it", () => {
-  const agent = (repo: string, state = "live"): StandIn => ({
-    address: "t7",
-    state,
-    labels: {
-      "fleet.task": T(2),
-      "fleet.spacedock": spacedockNameOf(
-        loadCharter(repo).charter,
-        repo,
-        process.platform as Platform,
-      ),
-      "fleet.role": "commander",
+const SESSION = "11111111-2222-3333-4444-555555555555";
+const agent = (repo: string, state = "live", address = "t7"): StandIn => ({
+  address,
+  state,
+  labels: {
+    "fleet.task": T(2),
+    "fleet.spacedock": spacedockNameOf(
+      loadCharter(repo).charter,
+      repo,
+      process.platform as Platform,
+    ),
+    "fleet.role": "commander",
+  },
+});
+
+/** The project with a stand-in agent at work on T2: its isolated copy, its records and its conversation. */
+async function atWork(
+  o: { cls?: string; push?: boolean; dirty?: boolean } = {},
+) {
+  const { cls = "claude-code", push = true, dirty = false } = o;
+  const repo = await project();
+  const origin = join(base, `origin${n}.git`);
+  git(base, "init", "-q", "--bare", origin);
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".fleet/\n");
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  const { berth } = getBerth(repo, T(2));
+  git(berth.path, "commit", "-q", "--allow-empty", "-m", "work");
+  if (push) git(berth.path, "push", "-q", "origin", `HEAD:fleet/cmd/${T(2)}`);
+  if (dirty) writeFileSync(join(berth.path, "new.txt"), "x\n");
+  const home = join(base, `user${n}`);
+  const dir = berth.path.replace(/[^A-Za-z0-9]/g, "-");
+  mkdirSync(join(home, ".claude", "projects", dir), { recursive: true });
+  writeFileSync(
+    join(home, ".claude", "projects", dir, `${SESSION}.jsonl`),
+    `${JSON.stringify({ type: "user", uuid: "u", message: { content: "Remember ALPHA." } })}\n${JSON.stringify({ type: "assistant", uuid: "a", message: { id: "m", content: [{ type: "text", text: "OK" }] } })}\n`,
+  );
+  const data = { task: T(2), class: cls, berth: berth.path, model: "opus" };
+  const log = (kind: string, more: object) =>
+    appendEvent(repo, { kind, data: { ...data, ...more } });
+  await log("ship.session", { session: SESSION, sector: thisSector() });
+  await log("ship.dispatch", { terminal: "t7", kind: "build" });
+  await setItem(repo, T(2), { status: "doing", machine: "mac" });
+  const asked: string[] = [];
+  const more: Deps = {
+    core: standIn([agent(repo)]),
+    split: {
+      fork: {
+        home,
+        probe: () => "--resume --fork-session --session-id",
+        classes: SHIP_CLASSES.map((c) => ({
+          ...c,
+          requireProgram: false,
+          versionFlags: undefined,
+        })),
+      },
     },
+    directorNow: async (root) => {
+      asked.push(root);
+      return {
+        words: [
+          { spacedock: "x", id: T(5), state: "starting", words: "on mac" },
+        ],
+      };
+    },
+  };
+  const { a, b, file } = halves(repo);
+  const c: Part = {
+    title: "The rest",
+    steps: ["Run `bun test c.test.ts`"],
+    files: ["src/c.ts"],
+    targets: [],
+  };
+  const three = { ...file, tickets: [{ ...a, stays: true }, b, c] };
+  return { repo, berth: berth.path, more, asked, a, b, c, file, three };
+}
+const inbox = (repo: string) => listInbox(repo, T(2)).map((m) => m.line);
+
+describe("an agent at work on it", () => {
+  test("keeps one piece under the ticket's own id; the others are ordered to start on a copy of its conversation", async () => {
+    const { repo, berth, more, asked, three } = await atWork();
+    const pushed = git(berth, "rev-parse", "HEAD");
+    const r = await split(repo, three, more);
+    expect([r.code, r.err]).toEqual([0, ""]);
+    const kept = item(repo, T(2));
+    expect(kept).toMatchObject({ title: "Half a", status: "doing" });
+    expect(kept.withdrawn).toBeUndefined();
+    expect(kept.desc).toStartWith("Split on ");
+    expect(kept.desc).toContain("The first half.");
+    expect(kept.desc).not.toContain("Build both halves");
+    expect(taskFiles(kept.desc)).toEqual(["src/a.ts"]);
+    expect(judgedSteps(kept).map((s) => s.text.trim())).toEqual([
+      "Run `bun test a.test.ts`",
+    ]);
+    expect(kept.notes?.at(-1)?.text).toContain(`Both halves\n${DESC}`);
+    expect(item(repo, `${T(2)}.TG1`).parent).toBe(T(2));
+    expect(item(repo, `${T(2)}.TG2`).parent).toBe(T(5));
+    for (const k of [5, 6]) {
+      const i = item(repo, T(k));
+      expect(copyOrder(i)).toEqual({
+        from: T(2),
+        commit: pushed,
+        class: "claude-code",
+        model: "opus",
+      });
+      expect(i).toMatchObject({ status: "backlog", machine: "mac" });
+      expect(isAuthorized(i)).toBe(true);
+    }
+    expect(item(repo, T(5)).authorized?.at).not.toBe(
+      item(repo, T(6)).authorized?.at as string,
+    );
+    // Only two agents are ordered, and not one for all that is in the Ship.
+    expect(item(repo, T(4)).authorized).toBeUndefined();
+    expect(item(repo, T(3)).after).toEqual([T(2), T(5), T(6)]);
+    expect(validatePlan(requirePlan(repo))).toEqual([]);
+    expect(asked).toEqual([repo]);
+    expect(r.out).toContain(`${T(5)} "Half b": its start is under way on mac`);
+    expect(r.out).toContain(`${T(6)} "The rest": waits for`);
+    // Its own work is as it was.
+    expect(git(berth, "rev-parse", "HEAD")).toBe(pushed);
   });
 
-  test("is refused, and says an agent is working on it", async () => {
+  test("the agent is told what it keeps and what is not its own any more", async () => {
+    const { repo, more, three } = await atWork();
+    await split(repo, three, more);
+    const [line = "", ...rest] = inbox(repo);
+    expect(rest).toEqual([]);
+    for (const w of ["Half a", T(5), "Half b", T(6), "The rest"])
+      expect(line).toContain(w);
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      id: T(i),
+      title: "x".repeat(200),
+    }));
+    for (const l of [1, 3, 9, 40])
+      expect(
+        keepsLine({ id: T(2), made: many.slice(0, l) }, "y".repeat(200)).length,
+      ).toBeLessThanOrEqual(500);
+  });
+
+  test("with none marked as staying, or one marked and no agent there, it is refused", async () => {
+    const { repo, more, file, three } = await atWork();
+    await refused(
+      repo,
+      file,
+      ["an agent is working on", "t7", '"stays"'],
+      more,
+    );
+    const gone = { ...more, core: standIn([agent(repo, "finished")]) };
+    await refused(repo, three, ["no agent is working on"], gone);
+    const [a, b] = three.tickets;
+    const both = { ...three, tickets: [a, { ...b, stays: true }] };
+    await refused(repo, both, ["one ticket stays"], more);
+    const late = { ...three, tickets: [b, { ...a, after_previous: true }] };
+    await refused(repo, late, ["cannot wait"], more);
+    expect(inbox(repo)).toEqual([]);
+  });
+
+  test("only the owner splits: every agent and the First Mate are refused, with an agent at work too", async () => {
+    const { repo, more, asked, three } = await atWork();
+    for (const role of ["commander", "captain", "first-mate", "orchestrator"]) {
+      const io = { ...more, callerRole: async () => role };
+      await refused(repo, three, ["refused", "only the owner"], io);
+      const check = await run(repo, "task", ["split", T(2), "--check"], io);
+      expect([check.code, check.out]).toEqual([1, ""]);
+    }
+    expect([asked, inbox(repo)]).toEqual([[], []]);
+  });
+
+  test("work that is not pushed is said before the save, with what the others start from", async () => {
+    const { repo, more, three } = await atWork({ dirty: true });
+    const before = text(repo);
+    const check = await run(repo, "task", ["split", T(2), "--check"], more);
+    expect(check.out).toContain("not pushed yet");
+    expect(check.out).toContain("its last pushed commit");
+    expect(text(repo)).toBe(before);
+    await refused(repo, three, ["not pushed yet", "start_as_said"], more);
+    const r = await split(repo, { ...three, start_as_said: true }, more);
+    expect([r.code, r.err]).toEqual([0, ""]);
+
+    const none = await atWork({ push: false });
+    await refused(none.repo, none.three, ["from main"], none.more);
+    await split(none.repo, { ...none.three, start_as_said: true }, none.more);
+    expect(copyOrder(item(none.repo, T(5)))?.commit).toBeUndefined();
+  });
+
+  test("a program whose conversation cannot be copied is said too, and the others start with their brief", async () => {
+    const { repo, more, three } = await atWork({ cls: "hermes" });
+    await refused(repo, three, ["cannot be copied", "ACP"], more);
+    await split(repo, { ...three, start_as_said: true }, more);
+    const order = copyOrder(item(repo, T(5)));
+    expect(order?.fresh).toContain("ACP");
+    expect(order?.class).toBeUndefined();
+  });
+
+  test("on another machine it is that machine that says what the others start from", async () => {
+    const { repo, more, three } = await atWork();
+    const core = standIn([agent(repo, "live", "rog/t3")]);
+    const asked: string[] = [];
+    const there = {
+      agent: {
+        address: "t3",
+        machine: "rog",
+        order: { from: T(2), class: "codex" },
+        says: [],
+      },
+    };
+    const checkOn = async (m: string) => {
+      asked.push(m);
+      return JSON.stringify(there);
+    };
+    const io = { ...more, core, split: { ...more.split, checkOn } };
+    expect((await split(repo, three, io)).err).toBe("");
+    expect(asked).toEqual(["rog"]);
+    expect(item(repo, T(5)).machine).toBe("rog");
+    expect(copyOrder(item(repo, T(5)))?.class).toBe("codex");
+  });
+
+  test("a Director that does not answer leaves the split and the orders as they are", async () => {
+    const { repo, more, three } = await atWork();
+    const directorNow = async () => {
+      throw new Error("no core");
+    };
+    const r = await split(repo, three, { ...more, directorNow });
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("no core");
+    expect(isAuthorized(item(repo, T(5)))).toBe(true);
+  });
+
+  test("a prepared one keeps only the steps that stay with it", async () => {
+    const { repo, more, three } = await atWork();
+    const steps = ["Run `bun test p.test.ts`", "Run `bun test q.test.ts`"];
+    await patch(repo, T(2), {
+      prepared: { at: "2026-12-30T00:00:00.000Z", try: steps },
+    });
+    await split(repo, { ...three, was: wasOf(item(repo, T(2))) }, more);
+    expect(item(repo, T(2)).prepared?.try).toEqual(steps.slice(0, 1));
+    expect(judgedSteps(item(repo, T(5)))[0]?.text).toContain("q.test.ts");
+  });
+
+  test("a live terminal is an agent whatever the status says; a finished one is none", async () => {
     const repo = await project();
-    const before = halves(repo).file;
-    await setItem(repo, T(2), { status: "doing" });
+    const { file } = halves(repo);
     const core = standIn([agent(repo)]);
-    await refused(repo, before, ["an agent is working on it", "t7"], { core });
-    // Its status alone does not decide: a live terminal is an agent, a finished one is none.
-    await setItem(repo, T(2), { status: "backlog" });
-    const now = halves(repo).file;
-    await refused(repo, now, ["an agent is working on it"], { core });
+    await refused(repo, file, ["an agent is working on"], { core });
     const gone = { core: standIn([agent(repo, "finished")]) };
-    expect((await split(repo, now, gone)).code).toBe(0);
+    expect((await split(repo, file, gone)).code).toBe(0);
   });
 
   test("when it was started and nobody can say whether one is, it is refused", async () => {
@@ -521,7 +748,11 @@ describe("a branch with work and no agent", () => {
     expect(old.status).toBe("backlog");
     expect(old.withdrawn).toBeUndefined();
     expect(old.authorized?.off).toBe(true);
+    // Started again, it says no more than what is left of it: the rest is in the new ones.
     expect(old.desc).toStartWith("Split on ");
+    expect(old.desc).not.toContain("Build both halves");
+    expect(judgedSteps(old)).toEqual([]);
+    expect(old.notes?.at(-1)?.text).toContain(DESC);
     expect(item(repo, T(3)).after).toEqual([T(2), T(5), T(6)]);
   });
 

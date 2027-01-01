@@ -8,7 +8,11 @@ import type { AgentTemplate } from "./agent-templates.ts";
 import { agentsInWindow } from "./agent-window.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
-import type { DispatchDeps, DispatchedLimits } from "./dispatch.ts";
+import type {
+  DispatchDeps,
+  DispatchedLimits,
+  DispatchInput,
+} from "./dispatch.ts";
 import {
   DispatchError,
   dispatchTask,
@@ -25,6 +29,7 @@ import {
   sourceWords,
   type TemplateSource,
 } from "./dispatch-template.ts";
+import { copyOrder, type ForkDeps, startPiece } from "./fork.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -52,7 +57,7 @@ import {
   type PluginInstaller,
 } from "./template-skills.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--owner-override "<the owner's words>"] [--despite-clash "<why>"] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--owner-override "<the owner's words>"] [--despite-clash "<why>"] [--new-conversation] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -80,6 +85,8 @@ export interface DispatchCommandOptions {
   env?: Record<string, string | undefined>;
   callerRole?: () => Promise<string | undefined>;
   cwd?: string;
+  /** What a start on a copied conversation uses in place of the real program and session files; tests. */
+  fork?: Pick<ForkDeps, "classes" | "probe" | "ledger" | "preflight">;
   /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
   installPlugin?: PluginInstaller | false;
 }
@@ -116,7 +123,15 @@ const VALUE_FLAGS = new Set([
   "local-on",
   "local-program",
 ]);
-const SWITCHES = new Set(["json", "no-window", "local", "show", "headless"]);
+const SWITCHES = new Set([
+  "json",
+  "no-window",
+  "local",
+  "show",
+  "headless",
+  // A piece of a split ticket starts with its brief, not on a copy of the first agent's conversation.
+  "new-conversation",
+]);
 
 /**
  * The template a dispatch is built from (task P23.SS1.SH1.T5): `--agent`, else the Task's `agent`
@@ -350,63 +365,74 @@ export async function runDispatchCommand(
         : o.window === null
           ? undefined
           : (o.window ?? herdrAppWindow());
-    const r = await dispatchTask(
-      client,
-      {
-        task: positional[0] as string,
-        repo: repoArg,
-        kind,
-        kindNamed: str("kind") !== undefined,
-        shipClass,
-        // On a local route the model is the route's, picked by --local-model.
-        model:
-          localRoute === null
-            ? run === undefined
-              ? str("model")
-              : run.model
-            : undefined,
-        ...(localRoute === null ? {} : { localRoute }),
-        ...(picked === undefined || template === undefined
-          ? {}
-          : {
-              template: {
-                template,
-                source: picked.source,
-                tryIt: picked.source !== "fallback",
-                warnings: picked.warnings,
-                missingSkills: picked.missingSkills,
-                installedPlugins: picked.installedPlugins,
-              },
-              limits: {
-                template: template.slug,
-                effort: template.effort,
-                tools: template.tools.allow,
-                mcp: template.tools.mcp,
-                readOnly: template.tools.read_only,
-              },
-            }),
-        ...(readySeconds === undefined
-          ? {}
-          : { readyTimeoutMs: Number(readySeconds) * 1000 }),
-        ...(ownerOverride === undefined ? {} : { ownerOverride }),
-        ...(str("despite-clash") === undefined
-          ? {}
-          : { clashReason: str("despite-clash") }),
-        show,
-      },
-      {
-        home: o.home,
-        window,
-        // A Commander route that names a local model is checked first: when its server is
-        // away the charter says whether the next model is used or the Ship is held.
-        routeGate: commanderGate({ home: o.home, probe: o.probe }),
-        routing: makeRouting({ client, home: o.home }),
-        ...(o.local === undefined ? {} : { local: o.local }),
-        ...(o.sandbox === undefined ? {} : { sandbox: o.sandbox }),
-        ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
-        ...(o.disk === undefined ? {} : { disk: o.disk }),
-      },
+    const input: DispatchInput = {
+      task: positional[0] as string,
+      repo: repoArg,
+      kind,
+      kindNamed: str("kind") !== undefined,
+      shipClass,
+      // On a local route the model is the route's, picked by --local-model.
+      model:
+        localRoute === null
+          ? run === undefined
+            ? str("model")
+            : run.model
+          : undefined,
+      ...(localRoute === null ? {} : { localRoute }),
+      ...(picked === undefined || template === undefined
+        ? {}
+        : {
+            template: {
+              template,
+              source: picked.source,
+              tryIt: picked.source !== "fallback",
+              warnings: picked.warnings,
+              missingSkills: picked.missingSkills,
+              installedPlugins: picked.installedPlugins,
+            },
+            limits: {
+              template: template.slug,
+              effort: template.effort,
+              tools: template.tools.allow,
+              mcp: template.tools.mcp,
+              readOnly: template.tools.read_only,
+            },
+          }),
+      ...(readySeconds === undefined
+        ? {}
+        : { readyTimeoutMs: Number(readySeconds) * 1000 }),
+      ...(ownerOverride === undefined ? {} : { ownerOverride }),
+      ...(str("despite-clash") === undefined
+        ? {}
+        : { clashReason: str("despite-clash") }),
+      show,
+    };
+    const deps: DispatchDeps = {
+      home: o.home,
+      window,
+      // A Commander route that names a local model is checked first: when its server is
+      // away the charter says whether the next model is used or the Ship is held.
+      routeGate: commanderGate({ home: o.home, probe: o.probe }),
+      routing: makeRouting({ client, home: o.home }),
+      ...(o.local === undefined ? {} : { local: o.local }),
+      ...(o.sandbox === undefined ? {} : { sandbox: o.sandbox }),
+      ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
+      ...(o.disk === undefined ? {} : { disk: o.disk }),
+    };
+    // A piece of a ticket split while its agent worked starts on a copy of that agent's conversation (P33.SS1.SH2.T3).
+    const root = findRepoRoot(repoArg, { home: o.home });
+    const order = copyOrder(
+      findItem(requirePlan(root, { home: o.home }), input.task),
     );
+    const r =
+      order === undefined
+        ? await dispatchTask(client, input, deps)
+        : await startPiece(client, input, order, {
+            ...(o.home === undefined ? {} : { home: o.home }),
+            ...o.fork,
+            fresh: flags.has("new-conversation") || localRoute !== null,
+            dispatchDeps: deps,
+          });
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
     if (json) o.out(JSON.stringify(r, null, 2));
     else {

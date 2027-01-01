@@ -20,27 +20,35 @@ import { join } from "node:path";
 import { findShipClass, type ShipClass } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
+import { readyForDirector } from "../src/director.ts";
 import { DISPATCH_EVENT } from "../src/dispatch.ts";
 import { thisSector } from "../src/fleet-home.ts";
 import {
+  type CopyOrder,
   checkForkOptions,
+  copyOrder,
   FORK_EVENT,
   ForkError,
   forkLaunchArgs,
   forkPoints,
   forkRefusal,
   forkTask,
+  orderDetail,
   resolveForkPoint,
+  startPiece,
 } from "../src/fork.ts";
 import { runForkCommand } from "../src/fork-cli.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { recordDetail } from "../src/item-detail.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
   acceptItem,
   addItem,
+  authorizeItems,
   findItem,
   requirePlan,
+  setItem,
 } from "../src/plan-store.ts";
 import {
   sessionsOf,
@@ -521,6 +529,142 @@ describe("forking a Claude Code Task", () => {
         },
       ),
     ).rejects.toThrow(/no pushed commit/);
+  });
+});
+
+describe("a ticket of its own that starts on a copy (a piece of a split ticket, task P33.SS1.SH2.T3)", () => {
+  const PIECE = "S1.T2";
+  /** The source with a piece beside it, whose order is `more`. */
+  async function withPiece(more: Record<string, string> = {}, files = "p.txt") {
+    const r = await forkableRepo();
+    await addItem(r.repo, {
+      level: "task",
+      id: PIECE,
+      parent: "S1",
+      title: "The piece",
+      desc: `Do the piece.\nFiles: ${files}`,
+    });
+    await setItem(r.repo, TASK, { status: "doing" });
+    const order = { from: TASK, commit: r.pushed, class: "claude-code" };
+    await recordDetail(
+      r.repo,
+      PIECE,
+      {
+        values: { split_from: TASK, ...orderDetail({ ...order, ...more }) },
+        sources: {},
+      },
+      {},
+    );
+    return r;
+  }
+  const start = (repo: string) => ({
+    task: PIECE,
+    repo,
+    kind: "build" as const,
+    shipClass: standIn("claude-code"),
+  });
+  const order = (repo: string) =>
+    copyOrder(findItem(requirePlan(repo), PIECE)) as CopyOrder;
+  const typed = (core: ReturnType<typeof fakeCore>) =>
+    JSON.stringify(
+      core.calls
+        .filter((c) => c.method === "terminal.send")
+        .map((c) => c.params),
+    );
+
+  test("it runs on the whole conversation from the last push, and is told what is its own and what is not", async () => {
+    const { repo, pushed } = await withPiece();
+    const count = requirePlan(repo).items.length;
+    const core = fakeCore();
+    const r = await startPiece(core.client, start(repo), order(repo), {
+      ...forkDeps([standIn("claude-code")]),
+    });
+    expect(requirePlan(repo).items.length).toBe(count);
+    expect(r.task).toBe(PIECE);
+    expect(git(r.berth.path, "rev-parse", "HEAD")).toBe(pushed);
+    expect(core.argv()).toContain("--fork-session");
+    expect(core.argv()).toContain("haiku");
+    const copy = readFileSync(
+      join(claudeDir(r.berth.path), `${SRC}.jsonl`),
+      "utf8",
+    );
+    expect(copy).toContain("Remember BETA.");
+    for (const w of [PIECE, "Do the piece.", "Not yours", TASK, "Source task"])
+      expect(typed(core)).toContain(w);
+    // The order is used up; where it came from stays.
+    expect(order(repo)).toBeUndefined();
+    expect(findItem(requirePlan(repo), PIECE).detail?.split_from).toBe(TASK);
+  });
+
+  test("the shared-file rule holds for it, and a start that fails keeps the order", async () => {
+    const { repo } = await withPiece({}, "work.txt");
+    const core = fakeCore();
+    await expect(
+      startPiece(
+        core.client,
+        start(repo),
+        order(repo),
+        forkDeps([standIn("claude-code")]),
+      ),
+    ).rejects.toThrow(/work\.txt/);
+    expect(core.argv()).toEqual([]);
+    expect(order(repo).from).toBe(TASK);
+  });
+
+  test("the source's branch gone, it starts from the commit of the split", async () => {
+    const { repo, pushed } = await withPiece();
+    const r = await startPiece(fakeCore().client, start(repo), order(repo), {
+      ...forkDeps([standIn("claude-code")]),
+      pushed: () => null,
+    });
+    expect(git(r.berth.path, "rev-parse", "HEAD")).toBe(pushed);
+  });
+
+  test("a conversation that cannot be copied: a new one with the brief, from the same commit", async () => {
+    const { repo, pushed } = await withPiece({ fresh: "it is an ACP program" });
+    const core = fakeCore();
+    const r = await startPiece(
+      core.client,
+      start(repo),
+      order(repo),
+      forkDeps([standIn("claude-code")]),
+    );
+    expect(core.argv()).not.toContain("--resume");
+    expect(git(r.berth.path, "rev-parse", "HEAD")).toBe(pushed);
+    for (const w of ["Do the piece.", "Not yours"])
+      expect(typed(core)).toContain(w);
+  });
+
+  test("a conversation that is gone says how to start without it", async () => {
+    const { repo, transcript } = await withPiece();
+    rmSync(transcript);
+    await expect(
+      startPiece(
+        fakeCore().client,
+        start(repo),
+        order(repo),
+        forkDeps([standIn("claude-code")]),
+      ),
+    ).rejects.toThrow(/no session file.*--new-conversation/);
+  });
+
+  test("the Director counts it as an agent of the source's program and model", async () => {
+    const { repo } = await withPiece({ model: "opus" });
+    const [t] = readyForDirector(
+      requirePlan(repo),
+      "dock",
+      repo,
+      () => false,
+    ).filter((x) => x.id === PIECE);
+    expect(t).toBeUndefined(); // in Backlog, with no word to start it
+    await authorizeItems(repo, PIECE, true);
+    const now = readyForDirector(requirePlan(repo), "dock", repo, () => false);
+    expect(now.find((x) => x.id === PIECE)).toMatchObject({
+      namesClass: "claude-code",
+      model: "opus",
+      modelClass: "claude-code",
+      askedModel: "opus",
+    });
   });
 });
 
