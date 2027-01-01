@@ -17,6 +17,7 @@ import {
 } from "./agent-templates.ts";
 import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
+import { toolName } from "./harness-limits.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
@@ -529,26 +530,30 @@ export interface BuiltBlock {
   title: string;
   /** Template skills not on this machine: the run started without them (task P10.SS1.SH1.T177). */
   missingSkills?: readonly string[];
-  /** Whose skills are looked up for `{skill_files}`; default: this user's. */
+  /** Whose skills are looked up, and the library folder in place of their own; default: this user's. */
   home?: string;
+  skillsDir?: string | string[];
 }
 
-/** In a template's brief line: the SKILL.md of each of its skills on this machine. */
+/**
+ * In a template's brief line: the SKILL.md of each of its skills on this machine. For a template that says when to
+ * read them; any other gets the files in field 4.
+ */
 export const SKILL_FILES = "{skill_files}";
 
 /**
- * Each skill of a template with its SKILL.md on this machine (task P32.SS1.SH2.T35). A Commander has no Skill tool
- * (`--tools` names only the template's tools) and some skills refuse to be started by a model at all, so a template
- * whose work is a skill's gives the files to read.
+ * Each skill of a template with its SKILL.md on this machine, if it is here (tasks P32.SS1.SH2.T35 and T39). A
+ * Commander has no Skill tool (`--tools` names only the template's tools) and some skills refuse to be started by a
+ * model at all, so every agent is given the files to read.
  */
-function skillFiles(t: AgentTemplate, home?: string): string {
-  return t.skills
-    .map((name) => {
-      const at = home === undefined ? {} : { home };
-      const file = resolveTemplateSkills([{ name, sources: [] }], at).found[0];
-      return `${name.split(":").pop()}: ${file ?? "not on this machine"}`;
-    })
-    .join("; ");
+function skillFiles(
+  t: AgentTemplate,
+  lib: SkillsLibraryOptions,
+): { name: string; file: string | undefined }[] {
+  return t.skills.map((name) => ({
+    name,
+    file: resolveTemplateSkills([{ name, sources: [] }], lib).found[0],
+  }));
 }
 
 /**
@@ -583,7 +588,21 @@ export function builtBlockLines(b: BuiltBlock): string[] {
   const role = t.role.replace(/\{task\}/g, b.title);
   const tools = t.tools.allow.length > 0 ? t.tools.allow.join(", ") : "none";
   const mcp = t.tools.mcp.length > 0 ? t.tools.mcp.join(", ") : "none";
-  const missing = b.missingSkills ?? [];
+  const skills = skillFiles(t, {
+    ...(b.home === undefined ? {} : { home: b.home }),
+    ...(b.skillsDir === undefined ? {} : { skillsDir: b.skillsDir }),
+  });
+  const missing = skills
+    .filter((s) => s.file === undefined || b.missingSkills?.includes(s.name))
+    .map((s) => s.name);
+  const files = skills.flatMap((s) => s.file ?? []);
+  const canRead = t.tools.allow.some((a) => toolName(a) === "Read");
+  const ownLine = t.brief.lines.some((l) => l.includes(SKILL_FILES));
+  let howToUse = "";
+  if (files.length > 0 && !canRead)
+    howToUse = "; you cannot read files, so work from this brief";
+  else if (files.length > 0 && !ownLine)
+    howToUse = `; read a skill's file when its work starts: ${files.join(", ")}`;
   const lines = [
     "How you are built",
     `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
@@ -600,13 +619,17 @@ export function builtBlockLines(b: BuiltBlock): string[] {
       missing.length > 0
         ? `; not on this machine, so you start without: ${missing.join(", ")}`
         : ""
-    }`,
+    }${howToUse}`,
     `  5. tools and MCP: tools ${tools}; MCP servers ${mcp}${t.tools.read_only ? "; read-only" : ""}`,
     `  6. done means: ${t.done.steps}${t.done.checked_by === "" ? "" : ` Accepted by ${t.done.checked_by}.`}`,
   ];
+  const list = skills
+    .map(
+      (s) => `${s.name.split(":").pop()}: ${s.file ?? "not on this machine"}`,
+    )
+    .join("; ");
   for (const l of t.brief.lines)
-    lines.push(
-      `  ${l.includes(SKILL_FILES) ? l.replace(SKILL_FILES, () => skillFiles(t, b.home)) : l}`,
-    );
+    if (canRead || !l.includes(SKILL_FILES))
+      lines.push(`  ${l.replace(SKILL_FILES, () => list)}`);
   return lines;
 }
