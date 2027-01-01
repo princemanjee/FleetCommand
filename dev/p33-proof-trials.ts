@@ -15,6 +15,8 @@ async function trial(script: string, ...args: string[]) {
   const p = Bun.spawn([process.execPath, resolve("dev", script), ...args], {
     stdout: "pipe",
     stderr: "inherit",
+    // A window guesses the fleet home from HOME until fleetctl has named it: never the real one.
+    env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), "fc-p33-user-")) },
     timeout: LIMIT - 5_000,
   });
   const said = await new Response(p.stdout).text();

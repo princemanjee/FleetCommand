@@ -123,16 +123,14 @@ const hc = resolveProgram("hc", {
 });
 if (hc === undefined) throw new Error("no hc on PATH");
 const app = findHerdrApp({ includeDefault: true }) as string;
-// The commands run in the core, so the stand-in agent's conversation is looked for under this home, never under the real one. The
-// window keeps the real HOME: it tells from it that it is on a Mac, and only reads.
+// The core and the window have a home of their own: the stand-in agent's conversation is looked for there, and the window guesses the
+// fleet home from it until fleetctl has named it. With the real one it showed the real First Mate's messages.
 const user = join(root, "user");
-const realHome = process.env.HOME;
-if (part === "agent") process.env.HOME = user;
+mkdirSync(user);
+process.env.HOME = user;
 const core = startCore(hc, home);
-process.env.HOME = realHome;
 const env: Record<string, string | undefined> = {
   ...core.env,
-  HOME: realHome,
   HERDR_APP_HOME: appHome,
   HERDR_APP_PATH: app,
 };
@@ -695,6 +693,10 @@ async function splitAtWork() {
   await openWindow();
   const at = await menuOn("Draw the pier");
   await look("agent-0-menu");
+  say(
+    !shows(now, /director|Earlier \(/),
+    "the window shows nothing of the real fleet",
+  );
   say(
     shows(now, /\b1 agent\b/),
     "4. the bar at the bottom counts the agent at work",
