@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,7 +149,7 @@ describe("project runs", () => {
     await start();
 
     const plain = (await fleetctl("runs")).out;
-    const [run] = JSON.parse((await fleetctl("runs", "--json")).out);
+    const [run] = JSON.parse((await fleetctl("runs", "--json")).out).runs;
 
     for (const fact of [
       run.id,
@@ -235,7 +236,7 @@ describe("project runs", () => {
     expect(child.exitCode).toBe(7);
     secondStepPasses = true;
 
-    const [run] = JSON.parse((await fleetctl("runs", "--json")).out);
+    const [run] = JSON.parse((await fleetctl("runs", "--json")).out).runs;
     expect(run.state).toBe("stopped");
     expect(run.steps[1].result).toContain("ended before the step did");
 
@@ -263,7 +264,7 @@ describe("project runs", () => {
       project: "demo",
       projectPath: null,
     });
-    const [run] = JSON.parse((await fleetctl("runs", "--json")).out);
+    const [run] = JSON.parse((await fleetctl("runs", "--json")).out).runs;
     expect(run.state).toBe("running");
 
     const r = await fleetctl("go-on", run.id);
@@ -275,9 +276,47 @@ describe("project runs", () => {
     expect(times).toBe(1);
   });
 
+  test("a run record that cannot be read is named with why, by runs and go-on", async () => {
+    const good = await start();
+    const bad = join(home, "project-runs", "broken.json");
+    writeFileSync(bad, "{ not json");
+
+    const plain = await fleetctl("runs");
+    const json = JSON.parse((await fleetctl("runs", "--json")).out);
+    const on = await fleetctl("go-on", "broken");
+
+    expect(plain.out).toContain(good.id);
+    expect(plain.out).toContain(`cannot read ${bad}: `);
+    expect(json.runs.map((r: { id: string }) => r.id)).toEqual([good.id]);
+    expect(json.unreadable).toEqual([
+      { file: bad, why: expect.stringContaining("JSON") },
+    ]);
+    expect(on.code).toBe(1);
+    expect(on.err).toContain(`cannot read ${bad}: `);
+  });
+
+  test("a runs folder that cannot be read is named with why, not called empty", async () => {
+    const folder = join(home, "project-runs");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(folder, "a file where the folder belongs");
+
+    const plain = await fleetctl("runs");
+    const json = JSON.parse((await fleetctl("runs", "--json")).out);
+
+    expect(plain.out).toStartWith(`cannot read ${folder}: `);
+    expect(plain.out).not.toContain("no project runs");
+    expect(json).toEqual({
+      runs: [],
+      unreadable: [{ file: folder, why: expect.stringContaining("ENOTDIR") }],
+    });
+  });
+
   test("no runs, a run that is not there, and arguments nothing takes are said", async () => {
     expect((await fleetctl("runs")).out).toBe("no project runs");
-    expect((await fleetctl("runs", "--json")).out).toBe("[]");
+    expect(JSON.parse((await fleetctl("runs", "--json")).out)).toEqual({
+      runs: [],
+      unreadable: [],
+    });
     for (const args of [
       ["go-on", "nothing"],
       ["go-on", "../x"],

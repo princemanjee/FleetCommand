@@ -46,10 +46,15 @@ export function runProjectRuns(
 
   if (verb === "runs") {
     if (p.positional.length > 0) return fail("takes no name");
-    const runs = listRuns();
-    if (p.flags.has("json")) io.out(JSON.stringify(runs.map(facts), null, 2));
-    else if (runs.length === 0) io.out("no project runs");
-    else for (const run of runs) print(run, io.out);
+    const { runs, unreadable } = listRuns();
+    if (p.flags.has("json"))
+      io.out(JSON.stringify({ runs: runs.map(facts), unreadable }, null, 2));
+    else {
+      if (runs.length === 0 && unreadable.length === 0)
+        io.out("no project runs");
+      for (const run of runs) print(run, io.out);
+      for (const u of unreadable) io.out(`cannot read ${u.file}: ${u.why}`);
+    }
     return 0;
   }
 

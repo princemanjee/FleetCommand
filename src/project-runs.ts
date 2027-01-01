@@ -92,11 +92,34 @@ function save(run: ProjectRun): void {
   }
 }
 
+/** A record, or the runs folder, that is there and cannot be read. */
+export interface Unreadable {
+  file: string;
+  why: string;
+}
+
+export class UnreadableError extends RunError {
+  readonly unreadable: Unreadable;
+  constructor(file: string, cause: unknown) {
+    const why = oneLine(cause instanceof Error ? cause.message : String(cause));
+    super(`cannot read ${file}: ${why}`);
+    this.unreadable = { file, why };
+  }
+}
+
+const isAbsent = (e: unknown): boolean =>
+  (e as NodeJS.ErrnoException).code === "ENOENT";
+
+/** The record of a run, undefined when there is none. */
 function read(id: string): ProjectRun | undefined {
+  const file = recordFile(id);
   try {
-    return JSON.parse(readFileSync(recordFile(id), "utf8")) as ProjectRun;
-  } catch {
-    return undefined;
+    const run = JSON.parse(readFileSync(file, "utf8")) as ProjectRun | null;
+    if (!Array.isArray(run?.steps)) throw new Error("not a run record");
+    return run;
+  } catch (e) {
+    if (isAbsent(e)) return undefined;
+    throw new UnreadableError(file, e);
   }
 }
 
@@ -241,20 +264,33 @@ function asItStands(run: ProjectRun): ProjectRun {
   return last;
 }
 
-/** Every run, the oldest first. */
-export function listRuns(): ProjectRun[] {
-  let names: string[];
+export interface RunList {
+  /** The oldest first. */
+  runs: ProjectRun[];
+  unreadable: Unreadable[];
+}
+
+/** Every run, and what could not be read. */
+export function listRuns(): RunList {
+  const list: RunList = { runs: [], unreadable: [] };
+  let names: string[] = [];
   try {
     names = readdirSync(runsDir());
-  } catch {
-    return [];
+  } catch (e) {
+    if (!isAbsent(e))
+      list.unreadable.push(new UnreadableError(runsDir(), e).unreadable);
   }
-  return names
-    .filter((n) => n.endsWith(".json"))
-    .map((n) => read(n.slice(0, -".json".length)))
-    .filter((r): r is ProjectRun => r !== undefined)
-    .map(asItStands)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const name of names.filter((n) => n.endsWith(".json")).sort()) {
+    try {
+      const run = read(name.slice(0, -".json".length));
+      if (run) list.runs.push(asItStands(run));
+    } catch (e) {
+      if (!(e instanceof UnreadableError)) throw e;
+      list.unreadable.push(e.unreadable);
+    }
+  }
+  list.runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return list;
 }
 
 export type RunState = "waiting" | "running" | "stopped" | "done";
