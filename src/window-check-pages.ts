@@ -1039,6 +1039,23 @@ const LINES: Record<string, string[][]> = {
     ],
     // The board's cards of the Tasks in progress. It holds no finished Task, and the bugs' are under "+4 more".
     ...SAMPLE_TASKS.slice(2, 5).map(([id, title]) => [title, `#{ref:${id}}`]),
+    // And the first four To Do cards, of the projects drawn from their summaries (P39.SS2.SH1.T1).
+    [
+      "Grill, spec and tickets: Write the getting-started page",
+      "#{ref:P1.SS1.SH1.T1@sample-docs}",
+    ],
+    [
+      "Grill, spec and tickets: Check every link in the manual",
+      "#{ref:P1.SS2.SH1.T1@sample-docs}",
+    ],
+    [
+      "Scan old-shop: How the old shop takes payments",
+      "#{ref:P2.SS1.SH1.T1@sample-docs}",
+    ],
+    [
+      "Grill, spec and tickets: Move the home page to the new layout",
+      "#{ref:P1.SS1.SH1.T1@sample-site}",
+    ],
   ],
   projects: [
     ["{projectsWaiting}", "waiting on you ({decisions} items)"],
