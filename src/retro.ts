@@ -56,6 +56,7 @@ import {
   type Decided,
   decidedFindings,
   madeDesc,
+  proposalShip,
   propose,
   proposedText,
   tasksFrom,
@@ -576,8 +577,8 @@ export async function decideProposal(
   n: number,
   what: "make" | "drop",
   o: RetroOptions = {},
-): Promise<{ text: string; task?: string }> {
-  const { item, text, task } = await updatePlan(
+): Promise<{ text: string; task?: string; sent?: string }> {
+  const { item, text, task, sent } = await updatePlan(
     root,
     planOptions(o),
     (current) => {
@@ -600,11 +601,15 @@ export async function decideProposal(
         );
       const items = [...plan.items];
       let task: string | undefined;
+      let sent: string | undefined;
       if (what === "make") {
         const from = p.from === undefined ? item : itemOf(plan, p.from);
-        const parent = shipOf(from);
-        if (parent === undefined)
-          throw new RetroError(`${from.id} is in no Ship`);
+        const own = shipOf(from);
+        if (own === undefined) throw new RetroError(`${from.id} is in no Ship`);
+        const to = proposalShip(plan, own);
+        if ("problem" in to) throw new RetroError(to.problem);
+        const parent = to.ship;
+        sent = to.sent;
         task = nextId(plan, "task", parent);
         items.push({
           id: task,
@@ -635,7 +640,7 @@ export async function decideProposal(
           : withEpicRetro(item, epic);
       return {
         plan: { ...plan, items: items.map((i) => (i.id === id ? next : i)) },
-        result: { item: next, text: p.text, task },
+        result: { item: next, text: p.text, task, sent },
       };
     },
   );
@@ -649,7 +654,7 @@ export async function decideProposal(
   );
   // A message still waiting here names what was just decided: it goes, or names only what is left.
   await tellOfProposals(root, id, o).catch(() => {});
-  return { text, ...(task === undefined ? {} : { task }) };
+  return { text, ...(task === undefined ? {} : { task }), sent };
 }
 
 /** Tell the First Mate of the proposals that wait, once (src/retro-proposals.ts). */

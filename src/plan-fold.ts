@@ -12,6 +12,7 @@
 //     next free one beside it. Every move is recorded with the old and the new id.
 //   * A task or work item added from the other machine carries that machine in `machine` (when it named none), so
 //     the plans page shows where the work was assigned.
+//   * A Task added under a Planet that the one plan has closed for new Tasks is kept, and its notes say so.
 //   * Nothing is dropped: every item of the other plan either joins an item of the one plan or is added.
 //
 // Pure: no files, no git. The records go in the shared plan's `conflicts` list, where `fleetctl plan conflicts`
@@ -25,6 +26,7 @@ import {
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
+import { closedFor, EXCEPTION_KEY, OTHER_MACHINE } from "./planet-closed.ts";
 import { EDIT_FIELDS, sameButRetitled, withNewerEdits } from "./plan-order.ts";
 import { joinSeals, sealOf, sealRecord } from "./plan-seal.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
@@ -282,6 +284,22 @@ export function foldPlan(
       y.lands_with = map.get(y.lands_with) ?? y.lands_with;
     if (y.hold !== undefined)
       y.hold = { ...y.hold, origin: map.get(y.hold.origin) ?? y.hold.origin };
+  }
+
+  // A closed Planet's check is on saves, which a fold is not: what it lets in is kept and said (task P32.SS1.SH2.T15).
+  for (const y of fresh) {
+    const closed = closedFor(home, byId, y);
+    if (closed === undefined) continue;
+    y.detail = { ...y.detail, [EXCEPTION_KEY]: OTHER_MACHINE };
+    y.detail_sources = { ...y.detail_sources, [EXCEPTION_KEY]: "recorded" };
+    y.notes = [
+      ...(y.notes ?? []),
+      {
+        ts: now,
+        by: "fleetctl",
+        text: `Exception: ${o.from} put this Task under a closed Planet; it is kept. ${closed}.`,
+      },
+    ];
   }
 
   // Keys this fleetctl does not know are kept (task P30.SS1.SH1.T73): the home's, then any only the other has.
