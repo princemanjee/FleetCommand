@@ -71,8 +71,9 @@ export const NOTICE_WAIT_MS = 150;
 export const FOLLOW_GAP_MS = 1000;
 /**
  * Task P32.SS1.SH2.T17: every machine's watcher puts its state each 5 s, changed or not, and each one taken was a draw of
- * the whole window: about three a second with ten machines, half a processor core on a Linux desktop. A state that differs
- * from the one shown only in its time and figures waits this long, or for the next real change, and they go in together.
+ * the whole window: about three a second with ten machines. In the trial this took 0.21 of a processor core before and
+ * 0.09 after. A state that differs from the one shown only in its time and figures waits this long, or for the next real
+ * change, and they go in together.
  * Well under the 60 s and more after which a page calls a machine quiet.
  */
 export const BEAT_HOLD_MS = 15000;
