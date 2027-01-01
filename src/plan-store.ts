@@ -267,6 +267,8 @@ export interface Authorization {
   /** When it was given, or taken back (ISO 8601). */
   at: string;
   off?: true;
+  /** Start work NOW (`task authorize --now`, task P33.SS1.SH2.T2): before the other authorized Tasks, the latest press first. */
+  first?: true;
   /** What the Task waits for, in the Director's words; none while nothing is known to hold it. */
   waits?: string;
   /** When the Director last changed `waits`. */
@@ -795,11 +797,12 @@ export function validatePlan(value: unknown): string[] {
         !isObject(a) ||
         !time(a.at) ||
         (a.off !== undefined && a.off !== true) ||
+        (a.first !== undefined && a.first !== true) ||
         (a.waits !== undefined && typeof a.waits !== "string") ||
         (a.checked !== undefined && !time(a.checked))
       )
         out.push(
-          `${at}.authorized: expected { at } with a time, and off, waits or checked`,
+          `${at}.authorized: expected { at } with a time, and off, first, waits or checked`,
         );
     }
     if (isTask && it.prepared !== undefined && !isPreparation(it.prepared))
@@ -870,12 +873,17 @@ export function validatePlan(value: unknown): string[] {
 const WRITES_ACCEPTANCE = Symbol("writes acceptance");
 /** Set only through `answeringDecision`: the write that answers a decision. */
 const WRITES_ANSWER = Symbol("writes answer");
-/** Set only by `withdrawTask`: the write that closes a Task with nothing merged. */
+/** Set only through `withdrawingTask`: the write that closes a Task with nothing merged. */
 const WRITES_WITHDRAWAL = Symbol("writes withdrawal");
 
 /** The options for the write that answers a decision (`fleetctl hold answer`, src/hold.ts). */
 export function answeringDecision(o: PlanOptions): PlanOptions {
   return { ...o, [WRITES_ANSWER]: true };
+}
+
+/** The options for the write that closes a Task with nothing merged (`withdrawTask`, and a split: src/task-split.ts). */
+export function withdrawingTask(o: PlanOptions): PlanOptions {
+  return { ...o, [WRITES_WITHDRAWAL]: true };
 }
 
 export interface PlanOptions
@@ -2225,9 +2233,43 @@ export async function setItem(
 }
 
 /**
- * Put item `id` at `place` among its siblings (task P30.SS1.SH1.T61): the items under the same parent, or the
- * Planets. Its id never changes. Returns the siblings in their order and whether anything moved.
+ * `plan` with item `id` at `place` among its siblings (task P30.SS1.SH1.T61): the items under the same parent, or the
+ * Planets. Its id never changes. Undefined when it stands there already.
  */
+export function placeAmong(
+  plan: Plan,
+  id: string,
+  place: Place,
+  at: string,
+): Plan | undefined {
+  const before = findItem(plan, id);
+  const siblings = siblingsOf(plan, before);
+  const beside =
+    "above" in place ? place.above : "below" in place ? place.below : undefined;
+  if (beside !== undefined) {
+    if (beside === id)
+      throw new PlanError(`${id} cannot be moved next to itself`);
+    findItem(plan, beside);
+    if (!siblings.some((i) => i.id === beside))
+      throw new PlanError(
+        `${beside} is not a sibling of ${id}: an item moves among ${before.parent === null ? "the epics" : `the items under ${before.parent}`}; list them with fleetctl plan list ${before.parent === null ? "--level epic" : `--parent ${before.parent}`}`,
+      );
+  }
+  const orders = ordersFor(siblings, id, place);
+  if (orders.size === 0) return undefined;
+  return {
+    ...plan,
+    items: plan.items.map((i) => {
+      const order = orders.get(i.id);
+      if (order === undefined) return i;
+      const next = { ...i, order };
+      // Only the moved item is the owner's edit: a sibling numbered on the way gives way to a real move of it.
+      return i.id === id ? markEdited(next, ["order"], at) : tidyKeys(next);
+    }),
+  };
+}
+
+/** `placeAmong`, saved. Returns the siblings in their order and whether anything moved. */
 export async function placeItem(
   root: string,
   id: string,
@@ -2239,41 +2281,10 @@ export async function placeItem(
     o,
     (current) => {
       if (current === undefined) throw new PlanError(NO_PLAN);
-      const before = findItem(current, id);
-      const siblings = siblingsOf(current, before);
-      const beside =
-        "above" in place
-          ? place.above
-          : "below" in place
-            ? place.below
-            : undefined;
-      if (beside !== undefined) {
-        if (beside === id)
-          throw new PlanError(`${id} cannot be moved next to itself`);
-        findItem(current, beside);
-        if (!siblings.some((i) => i.id === beside))
-          throw new PlanError(
-            `${beside} is not a sibling of ${id}: an item moves among ${before.parent === null ? "the epics" : `the items under ${before.parent}`}; list them with fleetctl plan list ${before.parent === null ? "--level epic" : `--parent ${before.parent}`}`,
-          );
-      }
-      const orders = ordersFor(siblings, id, place);
-      if (orders.size === 0)
-        return { plan: undefined, result: { siblings, changed: false } };
       const at = (o.planNow?.() ?? new Date()).toISOString();
-      const plan: Plan = {
-        ...current,
-        items: current.items.map((i) => {
-          const order = orders.get(i.id);
-          if (order === undefined) return i;
-          const next = { ...i, order };
-          // Only the moved item is the owner's edit: a sibling numbered on the way gives way to a real move of it.
-          return i.id === id ? markEdited(next, ["order"], at) : tidyKeys(next);
-        }),
-      };
-      return {
-        plan,
-        result: { siblings: siblingsOf(plan, before), changed: true },
-      };
+      const plan = placeAmong(current, id, place, at);
+      const siblings = siblingsOf(plan ?? current, findItem(current, id));
+      return { plan, result: { siblings, changed: plan !== undefined } };
     },
   );
 }
@@ -2304,7 +2315,7 @@ export function stampStatus(
 }
 
 /** A new mark on `i`, always later than the one it has, even when a clock is behind. */
-function markAt(i: PlanItem, at: string, off: boolean): Authorization {
+export function markAt(i: PlanItem, at: string, off: boolean): Authorization {
   const was = i.authorized?.at;
   const later =
     was !== undefined && was >= at
@@ -2326,7 +2337,7 @@ function notAuthorizable(i: PlanItem): string | undefined {
 }
 
 /** Whether an agent has started on `i` since its authorization. */
-const startedSince = (i: PlanItem): boolean =>
+export const startedSince = (i: PlanItem): boolean =>
   ["doing", "review", "done"].includes(i.status) ||
   (i.status === "blocked" && (i.started ?? "") > (i.authorized?.at ?? ""));
 
@@ -2457,6 +2468,18 @@ export async function giveGo(root: string, o: PlanOptions = {}): Promise<void> {
   });
 }
 
+/** `before` closed with nothing merged: no acceptance and no carrier stays, and the owner's word to start it ends. */
+export function withdrawn(before: PlanItem, why: string, at: string): PlanItem {
+  const item: PlanItem = {
+    ...stampStatus(before, "done", at),
+    withdrawn: { why: why.trim(), at },
+  };
+  delete item.accepted;
+  delete item.lands_with;
+  if (isAuthorized(before)) item.authorized = markAt(before, at, true);
+  return item;
+}
+
 /**
  * Close a Task with nothing merged (`fleetctl task withdraw`, task P30.SS2.SH1.T18). Its branch is not touched, and
  * no acceptance stays, so no landing takes it. Returns the Tasks that come after it and are still open.
@@ -2470,51 +2493,42 @@ export async function withdrawTask(
   if (why.trim() === "")
     throw new PlanError("withdraw needs the reason, in plain words");
   type Done = { changed: boolean; followers: string[] };
-  return updatePlan<Done>(
-    root,
-    { ...o, [WRITES_WITHDRAWAL]: true },
-    (current) => {
-      if (current === undefined) throw new PlanError(NO_PLAN);
-      const before = requireTaskItem(current, id);
-      if (before.withdrawn !== undefined)
-        return { plan: undefined, result: { changed: false, followers: [] } };
-      if (before.hold !== undefined)
-        throw new PlanError(`${id} is a decision; it is answered or closed`);
-      if (before.status === "done")
-        throw new PlanError(`${id} is done; there is nothing to withdraw`);
-      const at = (o.planNow?.() ?? new Date()).toISOString();
-      const item: PlanItem = {
-        ...stampStatus(before, "done", at),
-        withdrawn: { why: why.trim(), at },
-      };
-      delete item.accepted;
-      delete item.lands_with;
-      if (isAuthorized(before)) item.authorized = markAt(before, at, true);
-      const followers = current.items
-        .filter((i) => i.status !== "done" && i.after?.includes(id))
-        .map((i) => i.id);
-      return {
-        plan: {
-          ...current,
-          items: current.items.map((i) => (i.id === id ? item : i)),
-        },
-        result: { changed: true, followers },
-      };
-    },
-  );
+  return updatePlan<Done>(root, withdrawingTask(o), (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    if (before.withdrawn !== undefined)
+      return { plan: undefined, result: { changed: false, followers: [] } };
+    if (before.hold !== undefined)
+      throw new PlanError(`${id} is a decision; it is answered or closed`);
+    if (before.status === "done")
+      throw new PlanError(`${id} is done; there is nothing to withdraw`);
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const item = withdrawn(before, why, at);
+    const followers = current.items
+      .filter((i) => i.status !== "done" && i.after?.includes(id))
+      .map((i) => i.id);
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: { changed: true, followers },
+    };
+  });
 }
 
 /**
  * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
  * anything above one every Task inside that is not done. A work item stands for its Task, which is then also given back
  * as `of`. Returns the Tasks whose mark changed. Only the owner or the supervisor runs this (`task authorize` refuses an
- * agent).
+ * agent). With `first` (Start work NOW, task P33.SS1.SH2.T2) a Task authorized already takes the new press too, which
+ * puts it in front.
  */
 export async function authorizeItems(
   root: string,
   id: string,
   on: boolean,
-  o: PlanOptions = {},
+  o: PlanOptions & { first?: boolean } = {},
 ): Promise<{ tasks: string[]; of?: { id: string; title: string } }> {
   type Done = { tasks: string[]; of?: { id: string; title: string } };
   return updatePlan<Done>(root, o, (current) => {
@@ -2546,7 +2560,7 @@ export async function authorizeItems(
       );
       if (open.length === 0 && !standing && !pressed)
         throw new PlanError(`${id} has no Task to start`);
-      wanted = open.filter((i) => !isAuthorized(i));
+      wanted = open.filter((i) => o.first === true || !isAuthorized(i));
     } else {
       const given = inside.filter(isAuthorized);
       wanted = given.filter((i) => !startedSince(i));
@@ -2559,7 +2573,11 @@ export async function authorizeItems(
     const goes = group && standing !== on;
     if (tasks.length === 0 && !goes)
       return { plan: undefined, result: { tasks, ...of } };
-    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const now = (o.planNow?.() ?? new Date()).toISOString();
+    // The Tasks of one press share its time, also when a clock is behind.
+    const at = wanted
+      .map((i) => markAt(i, now, !on).at)
+      .reduce((a, b) => (a > b ? a : b), now);
     // Later than any press it answers, even when a clock is behind.
     const goAt =
       over !== undefined && over.at >= at
@@ -2575,11 +2593,76 @@ export async function authorizeItems(
               go: on ? { at: goAt } : { at: goAt, off: true as const },
             };
           return wanted.includes(i)
-            ? { ...i, authorized: markAt(i, at, !on) }
+            ? {
+                ...i,
+                authorized: {
+                  at,
+                  ...(on ? {} : { off: true as const }),
+                  ...(on && o.first === true ? { first: true as const } : {}),
+                },
+              }
             : i;
         }),
       },
       result: { tasks, ...of },
+    };
+  });
+}
+
+/** Why `i` cannot be put in To do by hand, or undefined when it can. */
+function notActivatable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.kind === "rea")
+    return "is a REA task, which the Director never starts; start it with fleetctl dispatch";
+  if (i.status === "done") return "is done";
+  if (i.status === "blocked")
+    return "is blocked; it goes to To do when what it waits for is gone";
+  if (i.status !== "backlog" && i.status !== "todo")
+    return "is already being worked";
+  return undefined;
+}
+
+/**
+ * Put a Backlog Task in To do, or every Backlog Task inside a Planet, Space Station or Ship, in one save (`fleetctl task
+ * activate`, task P33.SS1.SH2.T2). It is ready then and starts in its turn; it is not the owner's word to start.
+ * Decisions and REA tasks inside are left as they are. Returns the Tasks it moved, in the plan's order.
+ */
+export async function activateItems(
+  root: string,
+  id: string,
+  o: PlanOptions = {},
+): Promise<string[]> {
+  return updatePlan<string[]>(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const top = findItem(current, id);
+    if (top.level === "item")
+      throw new PlanError(
+        `${id} is a work item, which has no turn of its own; activate its Task ${top.parent}`,
+      );
+    const why = top.level === "task" ? notActivatable(top) : undefined;
+    if (why !== undefined) throw new PlanError(`${id} ${why}`);
+    const kids = kidsOf(current);
+    const inside = new Set<string>();
+    const walk = (i: PlanItem): void => {
+      if (i.level === "task") {
+        if (i.status === "backlog" && notActivatable(i) === undefined)
+          inside.add(i.id);
+      } else for (const k of kids.get(i.id) ?? []) walk(k);
+    };
+    walk(top);
+    if (inside.size === 0) return { plan: undefined, result: [] };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) =>
+          inside.has(i.id) ? stampStatus(i, "todo", at) : i,
+        ),
+      },
+      result: planOrder(current.items)
+        .filter((i) => inside.has(i.id))
+        .map((i) => i.id),
     };
   });
 }
@@ -2705,6 +2788,7 @@ export async function sayWaits(
         ...i,
         authorized: {
           at: i.authorized.at,
+          ...(i.authorized.first === true ? { first: true as const } : {}),
           ...(waits === undefined ? {} : { waits }),
           ...(typeof word === "object" ? { since: word.since } : {}),
           checked,

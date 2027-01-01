@@ -12,6 +12,7 @@ import {
   type ButtonsRow,
   badRules,
   buttonFindings,
+  DIALOGS,
   judgePress,
   named,
   RULES,
@@ -668,6 +669,18 @@ describe("the written lines themselves", () => {
   it("each says what it is, what to see and what is held against it", () => {
     expect(RULES.length).toBeGreaterThan(0);
     expect(badRules()).toEqual([]);
+  });
+
+  it("the check closes every dialog the app has before the next press", () => {
+    // One it does not know stays open, and all later presses of the page sit under it.
+    const views = readFileSync(
+      join(import.meta.dir, "..", "mods", "fleet-view", "views.js"),
+      "utf8",
+    );
+    const roles = /OVERLAY_ROLES = new Set\((\[[^\]]*\])\)/.exec(views)?.[1];
+    const inApp: string[] = JSON.parse(roles ?? "[]");
+    expect(inApp).toContain("ticketsplit");
+    expect([...DIALOGS].sort()).toEqual(inApp.sort());
   });
 
   it("the lines of an agent that ended first open what they look for", () => {

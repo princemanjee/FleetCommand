@@ -85,6 +85,8 @@ export const herdrReads = {
 export const notifyCalls: Array<Record<string, unknown>> = [];
 export const runCalls: Array<{ name: string; args: unknown }> = [];
 export const openOverlayCalls: Array<Record<string, unknown>> = [];
+/** The overlays the mod closed, by the id `openOverlay` gave. */
+export const closeOverlayCalls: unknown[] = [];
 export const writeTextFileCalls: Array<{
   path: string;
   text: string;
@@ -443,6 +445,7 @@ export function keepModState(): () => void {
     notifyCalls,
     runCalls,
     openOverlayCalls,
+    closeOverlayCalls,
     writeTextFileCalls,
     hcThrough,
   ])
@@ -735,7 +738,9 @@ mock.module("herdr", () => ({
     openOverlayCalls.push(spec);
     return `overlay-${openOverlayCalls.length}`;
   },
-  closeOverlay: () => {},
+  closeOverlay: (id: unknown) => {
+    closeOverlayCalls.push(id);
+  },
   settings: () => ({ zoom: currentZoom }),
   keys: () => {
     herdrReads.keys++;

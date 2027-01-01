@@ -20,6 +20,9 @@
 //   - A Task the owner authorized (`fleetctl task authorize`, task P30.SS1.SH1.T109) goes before every other, starts from
 //     backlog too, and starts in a project whose charter has start = false, where nothing else does. Every rule above
 //     holds for it. While it waits, its mark in the plan says for what.
+//   - One pressed Start work NOW (`task authorize --now`, task P33.SS1.SH2.T2) goes before the other authorized ones, the
+//     latest press first and the Tasks of one press in the plan's order. That is all it changes: every rule holds for it
+//     too. The press also asks for a pass at once (src/director-now.ts).
 //   - Of the others only one its Captain prepared (`fleetctl task prepare`, task P28.SS4.SH1.T1) starts. One left
 //     unprepared too long wakes its Captain once (src/director-prepare.ts). The owner's word needs no preparing.
 // Standard library only.
@@ -126,7 +129,7 @@ import { ROUTE_LABEL } from "./local-route.ts";
 import { type Standing, tellOfStanding } from "./orchestrator-tell.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
-import { countedPriority, priorityRank } from "./plan-order.ts";
+import { countedPriority, planOrder, priorityRank } from "./plan-order.ts";
 import {
   findItem,
   giveGo,
@@ -224,6 +227,8 @@ export interface ReadyTask {
   files?: string[];
   /** The owner authorized its start (task P30.SS1.SH1.T109). */
   authorized?: true;
+  /** The owner pressed Start work NOW on it (task P33.SS1.SH2.T2): when, and its place in the plan's order. */
+  first?: { at: string; place: number };
 }
 
 /**
@@ -318,12 +323,24 @@ interface Route {
   model?: string;
 }
 
-/** Sort ready Tasks of every spacedock together: what the owner authorized, then priority, then the order each plan gave. */
+/** The Tasks of Start work NOW before all others: the latest press first, those of one press in the plan's order. */
+function byPress(a: ReadyTask, b: ReadyTask): number {
+  if (a.first === undefined || b.first === undefined)
+    return Number(b.first !== undefined) - Number(a.first !== undefined);
+  if (a.first.at !== b.first.at) return a.first.at > b.first.at ? -1 : 1;
+  return a.first.place - b.first.place;
+}
+
+/**
+ * Sort ready Tasks of every spacedock together: what the owner wants started NOW, what the owner authorized, then
+ * priority, then the order each plan gave.
+ */
 export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
   return tasks
     .map((t, i) => ({ t, i }))
     .sort(
       (a, b) =>
+        byPress(a.t, b.t) ||
         Number(b.t.authorized === true) - Number(a.t.authorized === true) ||
         priorityRank(a.t.priority) - priorityRank(b.t.priority) ||
         a.i - b.i,
@@ -812,6 +829,10 @@ export function readyForDirector(
   ) => templateModelOf(root, slug, prepared),
 ): ReadyTask[] {
   const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const now = (i: PlanItem) => isAuthorized(i) && i.authorized?.first === true;
+  const place = new Map(
+    plan.items.some(now) ? planOrder(plan.items).map((i, n) => [i.id, n]) : [],
+  );
   const asked: Plan = {
     ...plan,
     items: plan.items.map((i) =>
@@ -855,6 +876,14 @@ export function readyForDirector(
         ...(cls === undefined ? {} : { namesClass: cls }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
         ...(isAuthorized(i) ? { authorized: true as const } : {}),
+        ...(now(i)
+          ? {
+              first: {
+                at: i.authorized?.at as string,
+                place: place.get(i.id) ?? 0,
+              },
+            }
+          : {}),
       };
     });
 }
@@ -1467,11 +1496,23 @@ export interface DirectorDeps {
   /** Types a line into an orchestrator's terminal while it is idle, and says whether it did (task P28.SS4.SH1.T1). */
   wakeAgent?: (terminal: Terminal, line: string) => Promise<boolean>;
   log?: (line: string) => void;
+  /** Told what becomes of each authorized Task, once it is decided and before the first start, which takes a minute. */
+  planned?: (words: readonly AuthorizedWord[]) => void;
   /** Puts one line in the owner's chat (task P10.SS1.SH1.T185); default: the FleetCommand spacedock's chat. */
   postOwner?: (line: string) => Promise<void>;
 }
 
+/** What a pass did with one authorized Task: `words` say where it starts, or follow "waits for". */
+export interface AuthorizedWord {
+  spacedock: string;
+  id: string;
+  state: "started" | "starting" | "waits";
+  words: string;
+}
+
 export interface PassResult {
+  /** What was done with each authorized Task that was looked at (task P33.SS1.SH2.T2). */
+  authorized?: AuthorizedWord[];
   /** The charter `[director]` used, and which spacedock it came from. */
   from?: string;
   started: Start[];
@@ -2005,7 +2046,13 @@ export async function runDirectorPass(
       const item = findItem(plan, t.id);
       if (isStandingTask(item, plan)) continue;
       const failed = rt.failedAt.get(taskKey(t));
-      if (failed !== undefined && now - failed < START_RETRY_MS) continue;
+      // Start work NOW pressed since the failure tries again at once.
+      if (
+        failed !== undefined &&
+        now - failed < START_RETRY_MS &&
+        !(t.first !== undefined && Date.parse(t.first.at) > failed)
+      )
+        continue;
       // Dispatch would refuse it (task P30.SS1.SH1.T40): said once as a skip, never tried pass after pass.
       const refusal = startRefusal(d.root, plan, item, {
         kind: "build",
@@ -2120,7 +2167,36 @@ export async function runDirectorPass(
     const shared = sharesWith(plans.get(root) as Plan, id, files ?? [], beside);
     say(root, id, shared ?? placeWords(k));
   }
+  // What the pass says of each authorized Task, for whoever asked for it (src/director-now.ts). Room comes with its limit.
+  const words = new Map<string, AuthorizedWord>();
+  for (const [root, of] of said) {
+    const spacedock = docks.find((d) => d.root === root)?.name ?? "";
+    for (const [id, w] of of) {
+      const s = starts.find((x) => x.task.root === root && x.task.id === id);
+      const full = waiting.find(
+        (k) => k.task.root === root && k.task.id === id,
+      );
+      const waits = waitsText(w);
+      words.set(`${spacedock}#${id}`, {
+        spacedock,
+        id,
+        ...(s === undefined
+          ? {
+              state: "waits" as const,
+              words:
+                full !== undefined && waits?.startsWith("room for ")
+                  ? `${waits}: ${full.why.replace(/, so its .* agent waits$/, "")}`
+                  : (waits ?? "the Director, which has not started it yet"),
+            }
+          : {
+              state: "starting" as const,
+              words: `on ${s.machine} as ${s.class}`,
+            }),
+      });
+    }
+  }
   const result: PassResult = {
+    authorized: [...words.values()],
     ...(from === undefined ? {} : { from }),
     started: [],
     failed: [],
@@ -2255,6 +2331,7 @@ export async function runDirectorPass(
   }
 
   // Before the starts, which take a minute each: the owner reads it now.
+  deps.planned?.(result.authorized ?? []);
   await writeSaid();
   said.clear();
   result.prepareWakes = await wakeForUnprepared({
@@ -2301,7 +2378,13 @@ export async function runDirectorPass(
   };
   for (const s of starts) {
     // Taken back while the ones before it started.
+    const word = words.get(taskKey(s.task));
     if (s.task.authorized === true && !stillAuthorized(s.task)) {
+      if (word !== undefined)
+        Object.assign(word, {
+          state: "waits",
+          words: "a new press: it was taken back",
+        });
       deps.log?.(`director: ${s.task.id} was taken back; not started`);
       continue;
     }
@@ -2321,6 +2404,7 @@ export async function runDirectorPass(
     }
     if (r.ok) {
       result.started.push(s);
+      if (word !== undefined) word.state = "started";
       rt.skipNoted.delete(taskKey(s.task));
       await note(
         s.task.root,
@@ -2350,11 +2434,12 @@ export async function runDirectorPass(
       rt.failedAt.set(taskKey(s.task), now);
       if (s.task.authorized === true) {
         const why = r.error.replace(/\s+/g, " ").trim().slice(0, 200);
-        await sayWaits(
-          s.task.root,
-          new Map([[s.task.id, `another try: its start failed (${why})`]]),
-          { planNow: () => new Date(now) },
-        ).catch(() => {}); // the ledger has it below
+        const waits = `another try: its start failed (${why})`;
+        if (word !== undefined)
+          Object.assign(word, { state: "waits", words: waits });
+        await sayWaits(s.task.root, new Map([[s.task.id, waits]]), {
+          planNow: () => new Date(now),
+        }).catch(() => {}); // the ledger has it below
       }
       await note(
         s.task.root,

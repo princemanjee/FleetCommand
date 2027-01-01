@@ -112,6 +112,19 @@ export interface ButtonRule {
 /** The part of a step that runs a command of the window. */
 export const WINDOW = "window";
 
+/** The app's dialogs (OVERLAY_ROLES in mods/fleet-view/views.js): the check closes them before each press. */
+export const DIALOGS = [
+  "form",
+  "palette",
+  "pmenu",
+  "termpeek",
+  "termshell",
+  "waste",
+  "tour",
+  "ticketsplit",
+  "planetsplit",
+];
+
 /** Seconds after a press at which the window is recorded. */
 export const SETTLE = 1;
 
@@ -3965,7 +3978,379 @@ const planPanel = (
     },
   ),
 ];
+/**
+ * The menu a right press opens on a line or a card of a plan (planmenu.js, task P33.SS1.SH2.T1): `on` are its lines as
+ * [name, what it is], `task` opens it on a Task that has another after it.
+ */
+const planMenu = (
+  page: string,
+  ns: string,
+  lines: [string, string][],
+  task: Step[],
+  /** Opens it on a Task that no agent works on; without it, "Split…" is greyed on the page's Task. */
+  free?: Step[],
+): ButtonRule[] => {
+  const item = (key: string) => `mp-pe-${ns}-ctx-${key}`;
+  const roll = (key: string) => [...task, at("view", item(key))];
+  // Up and To top are greyed on the first of its own, and a greyed line is no control: it is moved down first. A hidden
+  // window draws only when it is looked at: with too few looks the next press goes to the old menu, still on the picture.
+  const lower = [
+    ...roll("move"),
+    at("view", item("move-down"), { maybe: true, wait: 3, looks: 4 }),
+    ...roll("move"),
+  ];
+  return [
+    ...many(page, "view", [
+      ...lines.map(
+        ([name, what]): Short => [
+          `right:${name}`,
+          `${what}, pressed with the right button`,
+          "The menu of what can be done with it.",
+          undefined,
+          { at: "view", changes: "view", shows: ["Change priority"] },
+        ],
+      ),
+      [
+        item("open"),
+        '"Open" in the menu of a line',
+        "It opens beside the plan.",
+        task,
+        { at: "view", changes: "view", shows: ["Details"] },
+      ],
+      [
+        item("prio"),
+        '"Change priority" in the menu of a line',
+        "The priorities beside it, with the one of the line above.",
+        task,
+        { at: "view", changes: "view", shows: ["Urgent", "Same as"] },
+      ],
+      [
+        item("prio-*"),
+        "A priority beside the menu",
+        "The menu closes and it stands on the line.",
+        roll("prio"),
+      ],
+      [
+        item("status"),
+        '"Change status" in the menu of a Task',
+        "The states beside it.",
+        task,
+        { at: "view", changes: "view", shows: ["In Progress", "Blocked"] },
+      ],
+      [
+        item("move"),
+        '"Move" in the menu of a line',
+        "Up, Down and To top beside it.",
+        task,
+        { at: "view", changes: "view", shows: ["To top"] },
+      ],
+      [
+        item("move-down"),
+        '"Down" beside the menu',
+        "The menu closes and the line moves one place down.",
+        roll("move"),
+      ],
+      [
+        item("move-up"),
+        '"Up" beside the menu',
+        "The menu closes and the line moves one place up.",
+        lower,
+      ],
+      [
+        item("move-top"),
+        '"To top" beside the menu',
+        "The menu closes and the line is the first of its own.",
+        lower,
+      ],
+      [
+        item("edit"),
+        '"Edit…" in the menu of a line',
+        "The title and the details can be written.",
+        task,
+        { at: "view", shows: ["Save"] },
+      ],
+    ]),
+    on(page)(
+      "view",
+      item("split"),
+      '"Split…" in the menu of a Task',
+      "The dialog that splits it, with two empty tickets.",
+      free
+        ? { opens: "ticketsplit", at: "ticketsplit", shows: ["Ticket 2"] }
+        : {},
+      free
+        ? { first: free }
+        : {
+            skip: "it is greyed, and so no control, on a Task an agent works on; the page project-plan presses it on another",
+            notDrawn: true,
+          },
+    ),
+    on(page)(
+      "view",
+      item("now"),
+      '"Start work NOW" in the menu of a line',
+      "Agents start on it before anything else.",
+      {},
+      { skip: AGENT },
+    ),
+    on(page)(
+      "view",
+      item("close"),
+      '"Close for new Tasks" in the menu of a Planet',
+      "The Planets new Tasks can go to, beside it.",
+      {},
+      {
+        skip: "it stands on a Planet only, and the menu is opened here on a Task; dev/p33-split-ticket-window.ts presses it, on a made-up fleet",
+        notDrawn: true,
+      },
+    ),
+    on(page)(
+      "view",
+      item("close-*"),
+      "A Planet beside the menu, or Open again",
+      "The menu closes and the Planet's panel says where new Tasks go.",
+      {},
+      {
+        skip: "it changes where the other pages' new Tasks go; dev/p33-split-ticket-window.ts picks one, on a made-up fleet",
+        notDrawn: true,
+      },
+    ),
+    on(page)(
+      "view",
+      item("status-*"),
+      "A state beside the menu",
+      "The menu closes and the Task has that state.",
+      {},
+      {
+        skip: "it changes the state of a Task that the other pages' numbers are held against; dev/p33-menu-window.ts picks one, on a made-up fleet",
+      },
+    ),
+    on(page)(
+      "view",
+      item("start"),
+      '"Start work" in the menu of a line',
+      "Agents start on what is under it.",
+      {},
+      { skip: AGENT },
+    ),
+    on(page)(
+      "view",
+      item("back"),
+      '"Take back" in the menu of a line',
+      "The owner's word to start is taken back.",
+      {},
+      {
+        skip: "it is greyed, and so no control, where no Task was started by hand, and none of the made-up fleet was; dev/p33-menu-window.ts presses it",
+        notDrawn: true,
+      },
+    ),
+  ];
+};
 const CARD = at("view", "mp-plan-card-P2.SS1.SH1.T1");
+// ---- the dialog that splits a ticket (ticketsplit.js, task P33.SS1.SH2.T9), opened on a Task no agent works on
+const SPLIT_MENU = [at("view", "right:mp-plan-card-P2.SS1.SH1.T1")];
+const SPLIT = [...SPLIT_MENU, at("view", "mp-pe-plan-ctx-split")];
+const splitPart = (name: string, what: string, see: string, skip: string) =>
+  on("project-plan")(
+    "ticketsplit",
+    name,
+    what,
+    see,
+    {},
+    { skip, notDrawn: true },
+  );
+const SPLIT_ELSEWHERE =
+  "the made-up Task has none of these; dev/p33-split-ticket-window.ts presses it, on a ticket that has";
+const SPLIT_DIALOG: ButtonRule[] = [
+  ...many("project-plan", "ticketsplit", [
+    [
+      "fsp-t1-after",
+      '"After ticket 1" on the second new ticket',
+      "It has the tick.",
+      SPLIT,
+    ],
+    [
+      "fsp-add",
+      '"Add another"',
+      "A third empty ticket.",
+      SPLIT,
+      { at: "ticketsplit", shows: ["Ticket 3"] },
+    ],
+    [
+      "fsp-t2-drop",
+      "The cross on the third new ticket",
+      "Two are left.",
+      [...SPLIT, at("ticketsplit", "fsp-add", { maybe: true })],
+      { at: "ticketsplit", lacks: ["Ticket 3"] },
+    ],
+    [
+      "fsp-cancel",
+      '"Cancel"',
+      "Only the page is there.",
+      SPLIT,
+      { closes: "ticketsplit" },
+    ],
+    [
+      "fsp-close",
+      "The cross at the top",
+      "Only the page is there.",
+      SPLIT,
+      { closes: "ticketsplit" },
+    ],
+  ]),
+  on("project-plan")(
+    "ticketsplit",
+    "field:*",
+    "A field of a new ticket",
+    "The words stand in the field.",
+    { opens: "ticketsplit" },
+    { first: SPLIT, text: "Half of it" },
+  ),
+  ...(
+    [
+      ["fsp-t*-after", "The same tick on a third new ticket"],
+      ["fsp-t*-drop", "The cross on a fourth new ticket"],
+      ["fsp-t*-step-*", "A try-it step on a new ticket"],
+      ["fsp-t*-file-*", "A file on a new ticket"],
+      ["fsp-t*-target-*", "A Target on a new ticket"],
+      ["fsp-none-*", '"Not needed" at a step or a Target'],
+      ["fsp-questions", '"Close as not needed" at the open questions'],
+    ] as const
+  ).map(([name, what]) =>
+    splitPart(name, what, "It has the tick.", SPLIT_ELSEWHERE),
+  ),
+  splitPart(
+    "fsp-over",
+    '"Start over" at words from before',
+    "Two empty tickets.",
+    "it is there only when words were typed before; dev/p33-split-ticket-window.ts opens the dialog so",
+  ),
+  splitPart(
+    "fsp-again",
+    '"Try again" when the plan could not be read',
+    "The ticket is there.",
+    "it is there only when the plan cannot be read",
+  ),
+  splitPart(
+    "fsp-save",
+    '"Split into 2 tickets"',
+    "The dialog closes and the new tickets stand after the original.",
+    "it is greyed, and so no control, until all is filled in, and it would change the plan the other pages are held against; dev/p33-split-ticket-window.ts presses it, on a made-up fleet",
+  ),
+];
+// ---- the dialog that splits a Planet, a Space Station or a Ship (planetsplit.js, task P33.SS1.SH2.T6), opened on a Planet. What
+// leaves a change in it is not pressed: the draft would stand in the dialog at every press after it.
+const PLANET = [
+  at("view", "right:mp-plan-P1"),
+  at("view", "mp-pe-plan-ctx-split"),
+];
+const PLANET_ADD = [...PLANET, at("planetsplit", "fps-add")];
+const PLANET_BRING = [...PLANET, at("planetsplit", "fps-bring")];
+const PLANET_DIALOG: ButtonRule[] = [
+  ...many("project-plan", "planetsplit", [
+    [
+      "fps-fold-*",
+      "The arrow before a Space Station or a Ship",
+      "What is in it is hidden.",
+      PLANET,
+    ],
+    [
+      "fps-row-*",
+      "A row of a column",
+      "It is chosen, and the foot says so.",
+      PLANET,
+      { at: "planetsplit", shows: ["1 chosen"] },
+    ],
+    [
+      "fps-add",
+      '"Add a Planet"',
+      "A field for its title.",
+      PLANET,
+      { at: "planetsplit", shows: ["Add"], changes: "planetsplit" },
+    ],
+    [
+      "fps-name-no",
+      '"Cancel" under that field',
+      "The button is back in its place.",
+      PLANET_ADD,
+      { at: "planetsplit", shows: ["Add a Planet"] },
+    ],
+    ["fps-bring", '"Bring in a Planet…"', "The plan's other Planets.", PLANET],
+    [
+      "fps-bring-*",
+      "A Planet in that list",
+      "It stands beside the first as a column.",
+      PLANET_BRING,
+    ],
+    [
+      "fps-away-*",
+      "The cross on a Planet brought in",
+      "Its column is gone.",
+      [...PLANET_BRING, at("planetsplit", "fps-bring-P2")],
+    ],
+    [
+      "fps-cancel",
+      '"Cancel" with nothing changed',
+      "Only the page is there.",
+      PLANET,
+      { closes: "planetsplit" },
+    ],
+    [
+      "fps-close",
+      "The cross at the top",
+      "Only the page is there.",
+      PLANET,
+      { closes: "planetsplit" },
+    ],
+  ]),
+  on("project-plan")(
+    "planetsplit",
+    "field:Title of the new Planet",
+    "The title of a new Planet",
+    "The words stand in the field.",
+    { opens: "planetsplit" },
+    { first: PLANET_ADD, text: "Lighthouse" },
+  ),
+  on("project-plan")(
+    "planetsplit",
+    "keys:FvPlanetSplit",
+    "The keys of the dialog: Down",
+    "The first row has the outline.",
+    { changes: "planetsplit" },
+    { first: PLANET, key: "down" },
+  ),
+  ...(
+    [
+      ["fps", "The dialog itself: a press gives it the keyboard"],
+      ["fps-name-ok", '"Add" under the title of a new Planet'],
+      ["fps-name-*", "The pencil on a new Planet"],
+      ["fps-here-*", '"Move here" on a column, a Space Station or a Ship'],
+      ["fps-open-*", '"Move the open ones only" on a Ship'],
+      ["fps-undo", '"Undo"'],
+      ["fps-redo", '"Redo"'],
+      ["fps-undo-all", '"Undo all"'],
+      ["fps-save", '"Save"'],
+      ["fps-drop", '"Drop them" when Cancel asks'],
+      ["fps-stay", '"Go on" when Cancel asks'],
+      ["fps-go-on", '"Go on" at changes from before'],
+      ["fps-drop-old", '"Drop" at changes from before'],
+      ["fps-read-again", '"Read the plan again and keep my other changes"'],
+      ["fps-again", '"Try again" when the plan could not be read'],
+    ] as const
+  ).map(([name, what]) =>
+    on("project-plan")(
+      "planetsplit",
+      name,
+      what,
+      "The columns stand as it says.",
+      {},
+      {
+        skip: "it is there, or live, only with changes in the dialog, which would stand in it at every press after; dev/p33-split-planet-window.ts and test/planet-split-dialog.test.ts press it, on a made-up plan",
+        notDrawn: true,
+      },
+    ),
+  ),
+];
 const MORE_OF_PAGES: ButtonRule[] = [
   on("project-plan")(
     "view",
@@ -3986,6 +4371,18 @@ const MORE_OF_PAGES: ButtonRule[] = [
     }),
     at("view", "mp-plan-card-P1.SS2.SH1.T1"),
   ]),
+  ...planMenu(
+    "project-plan",
+    "plan",
+    [
+      ["mp-plan-P*", "A line of the plan"],
+      ["mp-plan-card-*", "A Task's card"],
+    ],
+    [at("view", "right:mp-plan-card-P1.SS2.SH1.T1")],
+    SPLIT_MENU,
+  ),
+  ...SPLIT_DIALOG,
+  ...PLANET_DIALOG,
   on("project-plan")(
     "view",
     "field:Comment on this card…",
@@ -4134,6 +4531,15 @@ const MORE_OF_PAGES: ButtonRule[] = [
       at("view", "mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
     ],
   ),
+  ...planMenu(
+    "project-epics",
+    "p:local:sample-shop",
+    [["mp-pt-p:local:sample-shop-P*", "A line of the plan"]],
+    [
+      at("view", "mp-pt-p:local:sample-shop-exp"),
+      at("view", "right:mp-pt-p:local:sample-shop-P1.SS2.SH1.T1"),
+    ],
+  ),
   ...many("project-epics", "view", [
     [
       "mp-pt-p:local:sample-shop-P*",
@@ -4141,6 +4547,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
       "It opens beside the plan.",
     ],
   ]),
+  // Before the panel's lines: "mp-pe-a:*-down" fits the menu's "mp-pe-a:…-ctx-move-down" too, and the first that fits has it.
+  ...planMenu(
+    "plan-tree",
+    "a:*",
+    [["mp-pt-a:*-P*", "A line of the plan"]],
+    [at("view", "mp-pt-a:*-exp"), at("view", "right:mp-pt-a:*-P1.SS2.SH1.T1")],
+  ),
   ...planPanel(
     "plan-tree",
     "a:*",
