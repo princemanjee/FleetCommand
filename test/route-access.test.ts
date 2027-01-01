@@ -27,6 +27,7 @@ import {
   ENV,
   hardenDataFolder,
   parseEnv,
+  restrictToOwner,
   windowsWhoami,
 } from "../src/route-access.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
@@ -435,6 +436,31 @@ describe("a shared StarFleet Command", () => {
   });
 });
 
+/** The user's SID and the file's entries as `sid|inherited|rights`, read from Windows. */
+function realRights(file: string): { sid: string; entries: string[] } {
+  const sid = spawnSync(windowsWhoami(), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+  }).stdout.match(/S-1-[\d-]+/)?.[0];
+  if (sid === undefined) throw new Error("this user's number is not known");
+  // Started from PowerShell 7, the run's PSModulePath names that one's modules, and Windows PowerShell then cannot
+  // load Get-Acl (task P30.SS1.SH1.T97). Without the variable it makes its own.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) => k.toLowerCase() !== "psmodulepath",
+    ),
+  );
+  const acl = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      "(Get-Acl -LiteralPath $env:F).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + '|' + $_.IsInherited + '|' + $_.FileSystemRights }",
+    ],
+    { encoding: "utf8", env: { ...env, F: file } },
+  );
+  return { sid, entries: acl.stdout.trim().split(/\r?\n/) };
+}
+
 describe("owner-only file (B16)", () => {
   test("on Windows the inherited permissions are removed with icacls", () => {
     const dir = mkdtempSync(join(tmpdir(), "fc-acl-"));
@@ -443,13 +469,57 @@ describe("owner-only file (B16)", () => {
       platform: "win32",
       run: (p, a) => void calls.push([p, a]),
     });
-    expect(calls.length).toBe(1);
+    expect(calls.length).toBe(2);
     expect(calls[0]?.[0]).toBe("icacls");
     expect(calls[0]?.[1][0]).toBe(r.file);
     expect(calls[0]?.[1]).toContain("/inheritance:r");
     expect(calls[0]?.[1]).toContain("/grant:r");
+    // SYSTEM and Administrators can stay as the file's own entries after that (task P32.SS1.SH2.T43).
+    expect(calls[1]).toEqual([
+      "icacls",
+      [r.file, "/remove:g", "*S-1-5-18", "*S-1-5-32-544"],
+    ]);
     rmSync(dir, { recursive: true, force: true });
   });
+
+  test("on Windows an entry that is this user is not taken out", () => {
+    const calls: string[][] = [];
+    restrictToOwner("f", {
+      platform: "win32",
+      sid: "S-1-5-18",
+      run: (_p, a) => void calls.push(a),
+    });
+    expect(calls).toEqual([
+      ["f", "/inheritance:r", "/grant:r", "*S-1-5-18:(F)"],
+      ["f", "/remove:g", "*S-1-5-32-544"],
+    ]);
+  });
+
+  test.skipIf(process.platform !== "win32")(
+    "on Windows a file with its own SYSTEM and Administrators entries ends up its owner's only",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "fc-acl-own-"));
+      try {
+        const file = join(dir, "made-here.txt");
+        writeFileSync(file, "nothing secret\n");
+        const g = spawnSync("icacls", [
+          file,
+          "/grant",
+          "*S-1-5-18:(F)",
+          "*S-1-5-32-544:(F)",
+        ]);
+        expect(g.status).toBe(0);
+        const before = realRights(file).entries;
+        expect(before).toContain("S-1-5-18|False|FullControl");
+        expect(before).toContain("S-1-5-32-544|False|FullControl");
+        restrictToOwner(file);
+        const { sid, entries } = realRights(file);
+        expect(entries).toEqual([`${sid}|False|FullControl`]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   // Task P30.SS1.SH1.T79: over OpenSSH on the ROG, USERDOMAIN is WORKGROUP, and WORKGROUP\prince names no
   // account, so icacls refused and `route harden` (and every move) failed. The grant names the user's SID.
@@ -465,30 +535,8 @@ describe("owner-only file (B16)", () => {
       process.env.USERNAME = userInfo().username.toLowerCase();
       try {
         const r = hardenDataFolder(dir);
-        const sid = spawnSync(windowsWhoami(), ["/user", "/fo", "csv", "/nh"], {
-          encoding: "utf8",
-        }).stdout.match(/S-1-[\d-]+/)?.[0];
-        // Started from PowerShell 7, the run's PSModulePath names that one's modules, and Windows PowerShell then cannot
-        // load Get-Acl (task P30.SS1.SH1.T97). Without the variable it makes its own.
-        const env = Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([k]) => k.toLowerCase() !== "psmodulepath",
-          ),
-        );
-        const acl = spawnSync(
-          "powershell",
-          [
-            "-NoProfile",
-            "-Command",
-            "(Get-Acl -LiteralPath $env:F).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + '|' + $_.IsInherited + '|' + $_.FileSystemRights }",
-          ],
-          { encoding: "utf8", env: { ...env, F: r.file } },
-        );
-        expect(sid).toBeDefined();
-        const entries = acl.stdout.trim().split(/\r?\n/);
-        // No inherited entry is left, and the user who ran it holds full control.
-        expect(entries.filter((e) => e.split("|")[1] !== "False")).toEqual([]);
-        expect(entries).toContain(`${sid}|False|FullControl`);
+        const { sid, entries } = realRights(r.file);
+        expect(entries).toEqual([`${sid}|False|FullControl`]);
       } finally {
         for (const [k, v] of Object.entries(was))
           if (v === undefined) delete process.env[k];

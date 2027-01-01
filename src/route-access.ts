@@ -150,19 +150,21 @@ export interface HardenOptions {
   platform?: Platform;
   /** Runs a program with an argument list (for `icacls`); defaults to a real run. */
   run?: (program: string, args: string[]) => void;
+  /** This user's SID on Windows; defaults to what `whoami /user` says on a real run. */
+  sid?: string;
 }
 
-/** Make `file` readable by its owner only: mode 0600, or on Windows no inherited entries and one grant to the current user. */
+/** Make `file` readable by its owner only: mode 0600, or on Windows one entry, a grant to the current user. */
 export function restrictToOwner(
   file: string,
-  o: Pick<HardenOptions, "platform" | "run"> = {},
+  o: Pick<HardenOptions, "platform" | "run" | "sid"> = {},
 ): void {
   const platform = o.platform ?? (process.platform as Platform);
   if (platform !== "win32") {
     chmodSync(file, 0o600);
     return;
   }
-  const user = o.run === undefined ? currentUserSid() : undefined;
+  const user = o.sid ?? (o.run === undefined ? currentUserSid() : undefined);
   const who =
     user !== undefined
       ? `*${user}`
@@ -182,6 +184,10 @@ export function restrictToOwner(
         );
     });
   run("icacls", [file, "/inheritance:r", "/grant:r", `${who}:(F)`]);
+  // SYSTEM and Administrators can stay as the file's own entries after that (seen on the ROG, task
+  // P32.SS1.SH2.T43), so they are taken out by name; one that is this user stays.
+  const others = ["S-1-5-18", "S-1-5-32-544"].filter((s) => s !== user);
+  run("icacls", [file, "/remove:g", ...others.map((s) => `*${s}`)]);
 }
 
 /**
