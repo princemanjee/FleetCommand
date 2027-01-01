@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { writeSpacedockRegistry } from "../src/fleet-home.ts";
+import { normalizePath, type Platform } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 
 test("--version prints the package.json version and exits 0", () => {
@@ -175,7 +176,10 @@ test("spacedock ls and project ls print what they printed before", async () => {
   const before = process.env.FLEET_HOME;
   process.env.FLEET_HOME = join(scratch, "home");
   try {
-    const repo = join(scratch, "alpha").replaceAll("\\", "/");
+    // The listing prints paths in the machine's own form.
+    const repo = normalizePath(join(scratch, "alpha"), {
+      platform: process.platform as Platform,
+    });
     mkdirSync(repo);
     writeSpacedockRegistry(process.env.FLEET_HOME, [
       { name: "alpha", path: repo, status: "paused" },
