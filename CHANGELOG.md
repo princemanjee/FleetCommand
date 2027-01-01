@@ -4,6 +4,13 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- **Right-click a ticket, Planet, Space Station or Ship for a menu:** Open, Activate, Start work, Start work NOW, Take back, Change priority, Change status (a ticket), Move, Edit… and Split…, and on a Planet Close for new Tasks. A line that cannot be used is greyed and says why. It is on the Plan tab, a plan under Artifacts, and for a ticket also on a project's Tasks tab and the Tasks page; the Menu key and Shift+F10 open it on the keyboard's row (P33.SS1.SH2.T1, T4, T9, T7).
+- Activate, and Activate N Tasks on a Planet, Space Station or Ship, puts Backlog Tasks in To do in one save (`fleetctl task activate`). They start in their turn; where `[director] start` is not true, the menu and the notice say the First Mate starts them. It is not an order to start at once (P33.SS1.SH2.T2, T4).
+- Start work NOW (`fleetctl task authorize --now`) starts work first in line and at once, within every limit, and says what each Task waits for (P33.SS1.SH2.T2, T9).
+- Split one ticket into several in one save, from Split… in its menu or with `fleetctl task split`. Only you split a ticket; no agent does (P33.SS1.SH2.T8, T9).
+- Split a ticket while an agent is working on it: the agent keeps one part, and every other part gets its own agent with a copy of the conversation (P33.SS1.SH2.T3).
+- Right-click a Planet, a Space Station or a Ship and pick Split… to spread its work: add a Planet or bring one in, then drag tickets, Ships or Space Stations across, or choose them and press Move here. Undo, Redo and Undo all go step by step, unsaved changes are kept when the window closes, and Save writes everything at once. Everything moved keeps its id (P33.SS1.SH2.T6).
+- `fleetctl plan regroup` moves many tickets, Ships and Space Stations to other or new Planets in one save; each keeps its id (P33.SS1.SH2.T5).
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
 - Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
 - A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
