@@ -3,8 +3,25 @@
 // is said again only after 30 minutes. What was said is kept in `<fleet home>/director/orchestrator-told.json`.
 // Standard library only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { waitsForOwner } from "./hold-fields.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+
+/** Whether a decision of this Task, or of a Target under it, waits for the owner. */
+export function heldForOwner(plan: Plan, item: PlanItem): boolean {
+  const under = new Set([
+    item.id,
+    ...plan.items.filter((i) => i.parent === item.id).map((i) => i.id),
+  ]);
+  return plan.items.some(
+    (q) =>
+      q.hold !== undefined &&
+      q.hold.state !== "answered" &&
+      waitsForOwner(q.hold) &&
+      under.has(q.hold.origin),
+  );
+}
 
 export const TELL_AFTER_MS = 30 * 60_000;
 /** The most Tasks one line names; the rest are counted. */
