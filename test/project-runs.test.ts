@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { runProjectCommand } from "../src/project-cli.ts";
+import { main } from "../src/cli.ts";
 import { defineWorkflow, type RunStep, startRun } from "../src/project-runs.ts";
 
 const repo = join(import.meta.dir, "..");
@@ -72,10 +72,11 @@ const start = () =>
 async function fleetctl(...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runProjectCommand(args, {
-    out: (l) => out.push(l),
-    err: (l) => err.push(l),
-  });
+  const code = await main(
+    ["project", ...args],
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
