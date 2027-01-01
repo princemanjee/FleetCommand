@@ -12,7 +12,6 @@ import {
   readFleetSettings,
   readSpacedockRegistry,
   registryKey,
-  repoName,
   type SpacedockEntry,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
@@ -85,9 +84,12 @@ export function readProjectMarks(homeDir: string): ProjectMark[] {
 const fold = (s: string) => s.toLowerCase();
 const portable = (e: SpacedockEntry, homeDir: string) =>
   toPortable(String(e.path), { fleetHome: homeDir });
-/** A name and folder name: what is left to know a project by where machines lay folders out differently. */
+/**
+ * A name and folder name: what is left to know a project by where machines lay folders out
+ * differently. The folder name is read as text: a portable `~/…` path cannot be normalised here.
+ */
 const label = (name: string, path: string) =>
-  fold(`${name}\n${repoName(path)}`);
+  fold(`${name}\n${path.split(/[\\/]/).filter(Boolean).pop() ?? ""}`);
 const newer = (a: ProjectMark, b: ProjectMark) =>
   a.changed_ms !== b.changed_ms
     ? a.changed_ms > b.changed_ms
