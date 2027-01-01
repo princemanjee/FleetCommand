@@ -73,7 +73,7 @@ function registered(repo: string): boolean {
 }
 
 describe("decommission", () => {
-  test("removes berths, the silo, the exclude entry, the registry entry and the mirror", async () => {
+  test("removes berths, the registry entry and the mirror, and keeps the silo", async () => {
     const repo = sampleRepo();
     commission(repo);
     const b = getBerth(repo, "t37").berth;
@@ -85,10 +85,8 @@ describe("decommission", () => {
 
     const res = decommission(repo);
     expect(res.removed.join("\n")).toContain("removed berth cmd-t37");
-    expect(res.removed.join("\n")).toContain("removed .fleet/");
-    expect(res.removed.join("\n")).toContain(
-      "removed the exclude entry /.fleet/",
-    );
+    expect(res.removed.join("\n")).not.toContain("removed .fleet/");
+    expect(res.removed.join("\n")).not.toContain("exclude entry");
     expect(res.removed.join("\n")).toContain(
       "removed the spacedock from the fleet home registry",
     );
@@ -96,7 +94,7 @@ describe("decommission", () => {
       "removed the spacedock mirror from the fleet home",
     );
 
-    expect(existsSync(join(repo, ".fleet"))).toBe(false);
+    expect(existsSync(join(repo, ".fleet", "ledger", LEDGER_FILE))).toBe(true);
     expect(existsSync(b.path)).toBe(false);
     // The worktree record is gone; the branch the Commander worked on stays.
     expect(git(repo, "worktree", "list", "--porcelain")).not.toContain(
@@ -107,7 +105,7 @@ describe("decommission", () => {
     ).toBe("");
     expect(
       readFileSync(join(repo, ".git", "info", "exclude"), "utf8"),
-    ).not.toContain(EXCLUDE_ENTRY);
+    ).toContain(EXCLUDE_ENTRY);
     expect(registered(repo)).toBe(false);
     expect(existsSync(mirrorDir)).toBe(false);
     // Nothing outside the spacedock was touched.
@@ -136,7 +134,7 @@ describe("decommission", () => {
     // --force takes it, and the working file goes with the berth.
     const out: string[] = [];
     expect(main(["decommission", repo, "--force"], (l) => out.push(l))).toBe(0);
-    expect(existsSync(join(repo, ".fleet"))).toBe(false);
+    expect(registered(repo)).toBe(false);
     expect(existsSync(b.path)).toBe(false);
   }, 30000);
 
@@ -157,8 +155,8 @@ describe("decommission", () => {
     // Land the work on the default branch and the berth may go without force.
     git(repo, "merge", "-q", "--no-edit", "fleet/cmd/t37");
     const res = decommission(repo);
-    expect(res.removed.length).toBeGreaterThan(0);
-    expect(existsSync(join(repo, ".fleet"))).toBe(false);
+    expect(res.removed.join("\n")).toContain("removed berth cmd-t37");
+    expect(existsSync(b.path)).toBe(false);
   }, 30000);
 
   test("decommissions what is left after a git clean took the silo", async () => {
@@ -211,6 +209,66 @@ describe("decommission", () => {
   });
 });
 
+function run(...args: string[]): string {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  expect(err).toEqual([]);
+  expect(code).toBe(0);
+  return out.join("\n");
+}
+
+/** A commissioned repository with one plan item, then decommissioned. */
+async function decommissionedWithPlan(...flags: string[]): Promise<string> {
+  const repo = sampleRepo();
+  commission(repo);
+  expect(await main(["plan", "init", "--root", repo], () => {})).toBe(0);
+  const add = ["--level", "epic", "--title", "Kept planet"];
+  expect(await main(["plan", "add", "--root", repo, ...add], () => {})).toBe(0);
+  run("decommission", repo, ...flags);
+  return repo;
+}
+
+describe("decommission and the plan", () => {
+  test("keeps the plan, out of git, and takes the project off the list", async () => {
+    const repo = await decommissionedWithPlan();
+    expect(existsSync(join(repo, ".fleet", "ledger", "plan.json"))).toBe(true);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(run("spacedock", "ls")).not.toContain(repo);
+  }, 30000);
+
+  test("commission again brings the plan item back", async () => {
+    const repo = await decommissionedWithPlan();
+    run("commission", repo);
+    const out: string[] = [];
+    await main(["plan", "list", "--root", repo], (l) => out.push(l));
+    expect(out.join("\n")).toContain("Kept planet");
+  }, 30000);
+
+  test("--remove-plan removes .fleet/ and the exclude entry", async () => {
+    const repo = await decommissionedWithPlan("--remove-plan");
+    expect(existsSync(join(repo, ".fleet"))).toBe(false);
+    expect(
+      readFileSync(join(repo, ".git", "info", "exclude"), "utf8"),
+    ).not.toContain(EXCLUDE_ENTRY);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  }, 30000);
+
+  test("a kept .fleet/ in the main worktree stays out of git when a linked one is pointed at", () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const linked = join(base, `linked${n++}`);
+    git(repo, "worktree", "add", "-q", "--detach", linked);
+    run("decommission", linked, "--remove-plan");
+    expect(existsSync(join(repo, ".fleet"))).toBe(true);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  }, 30000);
+});
+
 describe("decommission command", () => {
   test("prints one line per thing removed and exits zero", async () => {
     const repo = sampleRepo();
@@ -219,7 +277,7 @@ describe("decommission command", () => {
     const out: string[] = [];
     expect(main(["decommission", repo], (l) => out.push(l))).toBe(0);
     expect(out.join("\n")).toContain("removed berth cmd-t37");
-    expect(out.join("\n")).toContain("removed .fleet/");
+    expect(out.join("\n")).not.toContain("removed .fleet/");
   }, 30000);
 
   test("a refusal exits non-zero with the reasons on stderr", () => {
