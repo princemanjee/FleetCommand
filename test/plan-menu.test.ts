@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   closeOverlayCalls,
+  notifyCalls,
   openOverlayCalls,
   type RecordedElement,
   type RecordedOp,
@@ -72,7 +73,10 @@ beforeAll(async () => {
   Workspace = (await load("workspace.js")).Workspace;
   setExecHandler(async (_c, args = []) => {
     const i = args.findIndex((x) => x === "plan" || x === "task");
-    if (i >= 0 && ["set", "move", "authorize"].includes(args[i + 1] ?? "")) {
+    if (
+      i >= 0 &&
+      ["set", "move", "authorize", "activate"].includes(args[i + 1] ?? "")
+    ) {
       calls.push(args.slice(i));
       return { code: 0, stdout: "", stderr: "" };
     }
@@ -169,6 +173,7 @@ describe("what stands in the menu", () => {
     const lines = linesOf(plan(), T1);
     expect(said(lines)).toEqual({
       open: "Open",
+      activate: "Activate",
       start: "Start work",
       now: "Start work NOW",
       back: "Take back (It is not authorized)",
@@ -178,8 +183,6 @@ describe("what stands in the menu", () => {
       edit: "Edit…",
       split: "Split…",
     });
-    // Nothing that does not work yet is offered.
-    expect(JSON.stringify(lines)).not.toMatch(/Activate/);
     const prio = lines.find((x) => x.key === "prio").rows;
     expect(prio.map((x: Any) => x.label)).toEqual([
       "Urgent",
@@ -249,6 +252,7 @@ describe("what stands in the menu", () => {
     const at = new Date().toISOString();
     expect(said(linesOf(plan(), "P1"))).toEqual({
       open: "Open",
+      activate: "Activate 3 Tasks",
       start: "Start work on 3 Tasks",
       now: "Start work NOW on 3 Tasks",
       back: "Take back (No Task inside is authorized and still to start)",
@@ -327,6 +331,7 @@ describe("what stands in the menu", () => {
     );
     const off = linesOf(items, T1).filter((x) => x.off === "Being saved");
     expect(off.map((x) => x.key)).toEqual([
+      "activate",
       "start",
       "now",
       "back",
@@ -358,29 +363,29 @@ describe("the keys in the menu", () => {
     walk(m, "down", "down");
     expect(m.at).toBe(2);
     walk(m, "up", "up", "up");
-    expect(m.at).toBe(8);
+    expect(m.at).toBe(9);
     walk(m, "down");
     expect(m.at).toBe(0);
     walk(m, "end");
-    expect(m.at).toBe(8);
+    expect(m.at).toBe(9);
     walk(m, "home");
     expect(m.at).toBe(0);
   });
 
   test("Right opens a roll-out, Left closes it, Enter picks in it", () => {
-    const m = menu.newMenu({ at: 4 });
+    const m = menu.newMenu({ at: 5 });
     expect(walk(m, "right")).toEqual({});
     expect([m.sub, m.inSub, m.subAt]).toEqual(["prio", true, 0]);
     walk(m, "left");
-    expect([m.sub, m.inSub, m.at]).toEqual([null, false, 4]);
+    expect([m.sub, m.inSub, m.at]).toEqual([null, false, 5]);
     const { pick } = walk(m, "right", "down", "enter");
     expect([pick[0].key, pick[1].value]).toEqual(["prio", "high"]);
   });
 
   test("Enter on a line picks it, on a greyed one nothing; Esc closes; another key is not the menu's", () => {
     expect(walk(menu.newMenu({ at: 0 }), "enter").pick[0].key).toBe("open");
-    expect(walk(menu.newMenu({ at: 3 }), "enter")).toEqual({});
-    expect(walk(menu.newMenu({ at: 6 }), "right", "enter")).toEqual({}); // Up, of the first
+    expect(walk(menu.newMenu({ at: 4 }), "enter")).toEqual({});
+    expect(walk(menu.newMenu({ at: 7 }), "right", "enter")).toEqual({}); // Up, of the first
     expect(walk(menu.newMenu(), "escape")).toEqual({ close: true });
     expect(walk(menu.newMenu(), "x")).toBeNull();
   });
@@ -563,8 +568,8 @@ describe("on a plan's page", () => {
     const p = page().keyboardOn("P2").press("menu");
     expect(byId(p.row("P2"), `mp-pe-${p.ns}-ctx`)).toBeDefined();
     p.press("escape", "shift-f10");
-    // Open, Start work, Start work NOW, Take back, Change priority.
-    p.press("down", "down", "down");
+    // Open, Activate, Start work, Start work NOW, Take back, Change priority.
+    p.press("down", "down", "down", "down");
     expect(texts(p.part("-why"))).toEqual([
       "No Task inside is authorized and still to start",
     ]);
@@ -725,9 +730,8 @@ describe("Split…", () => {
   const split = (more: Any) => said(linesOf(plan(more), T1)).split;
   test("is greyed, and says why, where a ticket cannot be split", () => {
     expect(split({})).toBe("Split…");
-    expect(split({ status: "doing" })).toBe(
-      "Split… (An agent is working on it: it can be split when the agent is done or stopped)",
-    );
+    // With an agent at work too: it keeps one of the tickets.
+    expect(split({ status: "doing" })).toBe("Split…");
     expect(split({ status: "done" })).toBe("Split… (Its work is finished)");
     const why = `split into ${T2}, P1.SS1.SH1.T3`;
     expect(split({ status: "done", withdrawn: { at: "x", why } })).toBe(
@@ -901,4 +905,93 @@ let plain: () => unknown;
 beforeAll(async () => {
   const base = (await import(GPUI)) as Any;
   plain = () => base.v_flex().id("card");
+});
+
+// Task P33.SS1.SH2.T4.
+describe("Activate", () => {
+  const IN_TURN = "Ready: it starts in its turn, after the ones you started.";
+  const FIRST_MATE = "Ready; the First Mate starts it in its turn.";
+  const starts = (start?: boolean) => [
+    { path: "C:\\M\\", fleet: "local", director: { start } },
+  ];
+  const line = (items: Any[], id: string, more = {}) =>
+    linesOf(items, id, more).find((x) => x.key === "activate");
+
+  test("is greyed, and says why, where a Task is not in Backlog", () => {
+    const why = (more: Any) => line(plan(more), T1)?.off;
+    expect(why({})).toBe("");
+    expect(why({ status: "todo" })).toBe("It is already To do");
+    expect(why({ status: "done" })).toBe("It is done");
+    expect(why({ status: "doing" })).toBe("It is being worked on");
+    expect(why({ status: "blocked" })).toBe(
+      "It is blocked: it goes to To do when what it waits for is gone",
+    );
+    // Answered or not, the command refuses a Task that holds a decision.
+    for (const state of ["open", "answered"])
+      expect(why({ hold: { state } })).toBe(
+        "It is a decision: it is answered, not started",
+      );
+    expect(why({ kind: "rea" })).toBe(
+      "It is a REA task: no agent is started for it",
+    );
+    expect(line(plan(), `${T1}.TG1`)).toBeUndefined();
+  });
+
+  test("of a level above, names how many Tasks in Backlog it takes", () => {
+    const items = plan({}, { status: "todo" });
+    expect(line(items, "P1")?.label).toBe("Activate 2 Tasks");
+    const none = { status: "todo" };
+    expect(line(plan(none, none, none), "P1")?.off).toBe(
+      "No Task inside is in Backlog",
+    );
+  });
+
+  test("says it starts by itself only where the project's automatic starts are on", () => {
+    const tip = (projects: Any[]) => line(plan(), T1, { projects })?.tip;
+    expect(tip(starts(true))).toBe(IN_TURN);
+    expect(tip(starts(false))).toBe(FIRST_MATE);
+    // A project whose charter was not read is not promised a start.
+    expect(tip([])).toBe(FIRST_MATE);
+    expect(line(plan(), "P1", { projects: [] })?.tip).toBe(
+      "Ready; the First Mate starts them in their turn.",
+    );
+  });
+
+  test("the words are shown when the line is pointed at", () => {
+    const p = page().right("P1");
+    expect(arg(p.part("-activate"), "tooltip")).toBe(
+      "Ready; the First Mate starts them in their turn.",
+    );
+  });
+
+  test("a press is one save of the item, and every Backlog Task inside says To do", async () => {
+    const p = page(plan({}, { status: "done" })).right("P1");
+    notifyCalls.length = 0;
+    click(p.part("-activate"));
+    await Bun.sleep(30);
+    expect(calls).toEqual([["task", "activate", "P1", "--root", "C:/m"]]);
+    const v = edit.planView(CTX.key, plan({}, { status: "done" }));
+    expect(
+      [T1, T2, "P1.SS1.SH1.T3"].map((id) => v.byId.get(id).status),
+    ).toEqual(["todo", "done", "todo"]);
+    expect(notifyCalls.map((n) => [n.title, n.body])).toEqual([
+      ["2 Tasks are ready", "The First Mate starts them in turn."],
+    ]);
+    p.right("P1");
+    expect(arg(p.part("-activate"), "on_click")).toBeUndefined();
+  });
+
+  test("a save that fails is said, and the Task stays where it was", async () => {
+    const items = plan();
+    notifyCalls.length = 0;
+    const why = await edit.saveActivate(
+      CTX,
+      items[3],
+      [items[3]],
+      async () => ({ ok: false, err: "cannot reach" }),
+    );
+    expect(why).toBeTruthy();
+    const v = edit.planView(CTX.key, items);
+    expect(v.byId.get(T1).status).toBe("backlog");
+  });
 });

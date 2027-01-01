@@ -3,7 +3,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentCaller, refuseAgent } from "./agent-guard.ts";
+import { agentCaller, leadCaller, refuseAgent } from "./agent-guard.ts";
 import {
   type BackfillRow,
   backfillPlan,
@@ -15,6 +15,7 @@ import {
 import { CLASS_MODELS } from "./agent-templates.ts";
 import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
 import { ClashError, passClash, taskFiles, withFilesLine } from "./clashes.ts";
+import type { DirectorAnswer } from "./director-now.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { closeNotNeeded } from "./hold.ts";
 import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
@@ -34,7 +35,6 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import type { DirectorAnswer } from "./director-now.ts";
 import {
   runPlanDetail,
   runPlanMine,
@@ -125,6 +125,7 @@ import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
 import { waitingWords } from "./stuck.ts";
+import type { SplitOptions } from "./task-split.ts";
 import { addRefusal } from "./try-it-steps.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
@@ -172,6 +173,8 @@ export interface PlanCommandOptions {
   spacedocks?: () => string[];
   /** `task authorize --now` asks the supervisor's Director for a pass this way; default src/director-now.ts. Tests. */
   directorNow?: (root: string) => Promise<DirectorAnswer>;
+  /** Where `task split` looks for the conversation of the agent at work; tests. */
+  split?: Pick<SplitOptions, "fork" | "checkOn">;
   /** What `plan swap` reads the new plan from; default: this process's standard input. */
   readStdin?: () => Uint8Array;
 }
@@ -466,7 +469,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
   authorize: ["off", "now"],
-  split: ["json"],
+  split: ["json", "check", "no-wait"],
 };
 
 export const PLAN_USAGE = [
@@ -495,7 +498,8 @@ export const PLAN_USAGE = [
   "       fleetctl task authorize <id> [--now | --off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --now also puts it before everything else authorized, asks the Director for a pass at once and says for each Task whether it started or what it waits for, and passes over no limit, clash or dependency; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task activate <id>   (puts a Backlog Task, or every Backlog Task in a Ship, Space Station or Planet, in To do, where the Director starts it in its turn; never from an agent's isolated copy or terminal)",
   '       fleetctl task withdraw <id> "<why>"   (close a Task that is not wanted: nothing is merged, its branch stays, and its open questions are closed; never from an agent\'s isolated copy or terminal)',
-  "       fleetctl task split <id> --file <json> [--json]   (a Task nobody is working on becomes two or more new ones right after it, in one save or none of it; it is closed as split, or stays open when its branch or isolated copy holds work; never from an agent's isolated copy or terminal)",
+  "       fleetctl task split <id> --file <json> [--no-wait] [--json]   (a Task becomes two or more right after it, in one save or none of it; it is closed as split, or stays open when its branch or isolated copy holds work; the agent at work on it keeps the one marked \"stays\", and each other one gets an agent on a copy of its conversation, at once, or with --no-wait at the Director's next look, within a minute; only the owner's: never an agent's, the First Mate's or the Orchestrator's)",
+  "       fleetctl task split <id> --check [--json]   (changes nothing: whether an agent is at work on it, and what the new agents would start from)",
   '         (the file: {"was": {"title", "desc", "status", "prepared": "<its prepared time, when it is prepared>"}, "tickets": [{"title": "<t>", "desc": "<t>", "steps": [1, "<new step>"], "files": ["<file or folder>"], "targets": ["<id>"], "after_previous": true}], "not_needed": {"steps": [2], "targets": ["<id>"]}, "close_questions": true}; a number is one of its try-it steps by its place, from 1; every step and every open Target goes to one ticket or to not_needed; was is how it stood when the file was made: a Task that changed since is refused)',
   "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -870,7 +874,6 @@ async function noteAuthor(
   words: string,
   berth?: string,
 ): Promise<string> {
-  const { agentCaller, leadCaller } = await import("./agent-guard.ts");
   const { commentKind, reservedName } = await import("./task-comments.ts");
   const given = str(p, "by");
   const input = str(p, "input");
@@ -1163,15 +1166,16 @@ function standingLines(
 }
 
 /**
- * Start work NOW (task P33.SS1.SH2.T2): one Director pass on the supervisor's machine at once, and one line for each of
- * `tasks`. The press stands whatever comes of the asking: the Director looks again within a minute.
+ * Start work NOW (task P33.SS1.SH2.T2), and a split with an agent at work (T3): one Director pass on the supervisor's
+ * machine at once, and one line for each of `tasks`. The press stands whatever comes of the asking: the Director looks again within a minute.
  */
 async function startNow(
   root: string,
   tasks: readonly string[],
   so: { platform: Platform; home?: string },
   o: PlanCommandOptions,
-): Promise<void> {
+  place = "first in line: ",
+): Promise<{ id: string; started: boolean; line: string }[]> {
   let answer: DirectorAnswer;
   try {
     const { askDirectorNow } = await import("./director-now.ts");
@@ -1180,7 +1184,7 @@ async function startNow(
     answer = { words: [], problem: (e as Error).message };
   }
   const plan = requirePlan(root, so);
-  for (const id of tasks) {
+  const lines = tasks.map((id) => {
     const item = findItem(plan, id);
     const said = answer.words.find((w) => w.id === id);
     const line =
@@ -1188,13 +1192,15 @@ async function startNow(
         ? `started ${said.words}`
         : said?.state === "starting"
           ? `its start is under way ${said.words}`
-          : `first in line: waits for ${said?.words ?? "the Director, which has not started it yet"}`;
-    o.out(`${id} "${item.title}": ${line}`);
-  }
+          : `${place}waits for ${said?.words ?? "the Director, which has not started it yet"}`;
+    const started = said !== undefined && said.state !== "waits";
+    return { id, started, line: `${id} "${item.title}": ${line}` };
+  });
   if (answer.problem !== undefined)
     o.err(
       `fleetctl task: no word from the Director: ${answer.problem}. The press stands, and the Director looks at its Tasks each minute`,
     );
+  return lines;
 }
 
 /** Run one `plan` or `task` command; returns the exit code. */
@@ -2117,7 +2123,8 @@ export async function runPlanCommand(
         // A second press changes nothing: it says what each Task waits for (task P30.SS2.SH1.T18).
         if (!off && tasks.length === 0)
           for (const line of standingLines(root, of?.id ?? id, so)) o.out(line);
-        if (first && tasks.length > 0) await startNow(root, tasks, so, o);
+        if (first && tasks.length > 0)
+          for (const s of await startNow(root, tasks, so, o)) o.out(s.line);
         return 0;
       }
       case "activate": {
@@ -2175,7 +2182,32 @@ export async function runPlanCommand(
       }
       case "split": {
         expectPositional(p, verb, 1);
-        await refuseAgent("splits a Task", { ...o, cwd, platform });
+        const io = { ...o, cwd, platform };
+        await refuseAgent("splits a Task", io);
+        // Never on a supervisor's own account either (the owner, 31 Dec 2026: "but only if i ask it to split").
+        const lead = await leadCaller(io);
+        if (lead !== undefined && lead !== "unknown")
+          throw new PlanError(
+            `refused: this runs in the terminal of the ${lead}, and only the owner splits a Task: with Split in its menu, or with this command in a terminal of their own`,
+          );
+        const splitOpts = { ...so, core: o.core, ...o.split };
+        if (p.flags.get("check") === true) {
+          const { checkSplit } = await import("./task-split.ts");
+          const c = await checkSplit(
+            root,
+            p.positional[0] as string,
+            splitOpts,
+          );
+          if (p.flags.get("json") === true) o.out(JSON.stringify(c, null, 2));
+          else if (c.agent === null) o.out(`no agent is working on ${c.id}`);
+          else
+            for (const l of [
+              `an agent is working on ${c.id} (${c.agent.address}): it keeps one of the tickets, and each other one gets an agent`,
+              ...c.agent.says,
+            ])
+              o.out(l);
+          return 0;
+        }
         const file = str(p, "file");
         if (file === undefined)
           throw new PlanError("split needs --file <json>");
@@ -2192,13 +2224,24 @@ export async function runPlanCommand(
           throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
         }
         const { splitLines, splitTask } = await import("./task-split.ts");
-        const r = await splitTask(root, p.positional[0] as string, text, {
-          ...so,
-          core: o.core,
-        });
+        const id = p.positional[0] as string;
+        const r = await splitTask(root, id, text, splitOpts);
         for (const w of r.warnings) o.err(`${name} ${verb}: warning: ${w}`);
-        if (p.flags.get("json") === true) o.out(JSON.stringify(r, null, 2));
-        else for (const l of splitLines(r)) o.out(l);
+        const json = p.flags.get("json") === true;
+        if (!json) for (const l of splitLines(r)) o.out(l);
+        // --no-wait: the dialog's, which closes at the save. The pieces are authorized, so the Director starts them at its next look.
+        const starts =
+          r.agent === undefined || p.flags.get("no-wait") === true
+            ? []
+            : await startNow(
+                root,
+                r.made.map((m) => m.id),
+                so,
+                o,
+                "",
+              );
+        if (json) o.out(JSON.stringify({ ...r, starts }, null, 2));
+        else for (const s of starts) o.out(s.line);
         return 0;
       }
       case "note": {

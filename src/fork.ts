@@ -13,6 +13,10 @@
 // reason. `--fresh` forks the work and not the talk: same Berth start, a new conversation with the
 // brief. Nothing of the source Task or its Berth is changed; its session file is only read.
 //
+// A ticket split while its agent works (src/task-split.ts, task P33.SS1.SH2.T3) gives each new ticket an order to start
+// this way (`CopyOrder`, in its `detail`): `startPiece` runs the same fork on that ticket, which exists already, when
+// dispatch starts it, and drops the order once it runs. Its first message says what the ticket is and what is not its own.
+//
 // The ledger gets `ship.session` for the new Task (from dispatch, with `forkOf`: the token counter's
 // first reading of a forked session only sets the base) and `ship.fork { from, to, at, session }`.
 
@@ -25,10 +29,13 @@ import { probeProgram, SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   type DispatchDeps,
+  DispatchError,
   type Dispatched,
+  type DispatchInput,
   dispatchTask,
 } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
+import { emptyFound, recordDetail } from "./item-detail.ts";
 import {
   appendEvent,
   type LedgerOptions,
@@ -37,7 +44,14 @@ import {
 } from "./ledger.ts";
 import { LOCAL_RUN_EVENT } from "./local-route.ts";
 import type { Platform } from "./paths.ts";
-import { addItem, findItem, findRepoRoot, requirePlan } from "./plan-store.ts";
+import {
+  addItem,
+  findItem,
+  findRepoRoot,
+  type Plan,
+  type PlanItem,
+  requirePlan,
+} from "./plan-store.ts";
 import { lastDispatch, sameTaskOn } from "./resume.ts";
 import {
   dispatchSession,
@@ -353,6 +367,50 @@ export function lastPushedCommit(root: string, task: string): string | null {
   return r.status === 0 && /^[0-9a-f]{7,64}$/.test(sha) ? sha : null;
 }
 
+/** The keys of a `CopyOrder` in a ticket's `detail`. */
+const ORDER = {
+  from: "copy_of",
+  commit: "copy_commit",
+  class: "copy_class",
+  model: "copy_model",
+  fresh: "copy_not",
+} as const;
+
+/** That a new ticket starts on a copy of the conversation of the agent on the ticket it was split from. */
+export interface CopyOrder {
+  /** The ticket whose agent's conversation is copied. */
+  from: string;
+  /** That agent's last pushed commit at the split; none when it had pushed nothing. */
+  commit?: string;
+  /** The program and model that agent runs on, which its copy runs on too. */
+  class?: string;
+  model?: string;
+  /** Why the conversation cannot be copied: the ticket then starts a new one, with its brief. */
+  fresh?: string;
+}
+
+/** `order` as it stands in a ticket's `detail`. */
+export const orderDetail = (order: CopyOrder): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(ORDER).flatMap(([k, key]) => {
+      const v = order[k as keyof CopyOrder];
+      return v === undefined ? [] : [[key, v]];
+    }),
+  );
+
+/** The order a ticket carries, or undefined when it has none or has started on it. */
+export function copyOrder(
+  item: Pick<PlanItem, "detail">,
+): CopyOrder | undefined {
+  const found = Object.fromEntries(
+    Object.entries(ORDER).flatMap(([k, key]) => {
+      const v = item.detail?.[key];
+      return typeof v === "string" ? [[k, v]] : [];
+    }),
+  );
+  return found.from === undefined ? undefined : (found as unknown as CopyOrder);
+}
+
 export interface ForkInput {
   /** The source Task. */
   task: string;
@@ -363,6 +421,14 @@ export interface ForkInput {
   /** A new conversation with the brief, on a Berth from the source's last push. */
   fresh?: boolean;
   readyTimeoutMs?: number;
+  /** Start this ticket, which exists, and make no Ad hoc Task. */
+  into?: {
+    /** How dispatch would start it: its template and limits. The program and the model are the source's. */
+    start: DispatchInput;
+    /** Where its branch starts when the source has no pushed commit any more; omitted: as any other Task's. */
+    commit?: string;
+    note: NonNullable<NonNullable<DispatchInput["fork"]>["note"]>;
+  };
 }
 
 export interface ForkDeps {
@@ -398,12 +464,28 @@ export interface Forked {
   warnings: string[];
 }
 
-/** Fork a Task's conversation into a new Ad hoc Task. Refuses before anything is made. */
-export async function forkTask(
-  client: Pick<HcClient, "call">,
-  input: ForkInput,
+/** What a fork of a Task starts from. */
+export interface ForkSource {
+  root: string;
+  /** The Task's id as its dispatch recorded it. */
+  task: string;
+  cls: ShipClass;
+  model: string | undefined;
+  kind: "build" | "scout";
+  /** The Berth its conversation names. */
+  berth: string | null;
+  /** The native session and its file; none with `fresh`. */
+  session: string | null;
+  file: string | undefined;
+  at: string | null;
+  warnings: string[];
+}
+
+/** Everything a fork of `input.task` needs, or a ForkError that says why it cannot be forked. Only reads. */
+export function forkSource(
+  input: Pick<ForkInput, "task" | "repo" | "at" | "fresh">,
   deps: ForkDeps = {},
-): Promise<Forked> {
+): ForkSource {
   const platform = deps.platform ?? (process.platform as Platform);
   const popts = { platform, home: deps.home };
   const home = deps.home ?? homedir();
@@ -414,7 +496,6 @@ export async function forkTask(
       "--fresh starts a new conversation, so it takes no --at",
     );
 
-  // --- Read: nothing is made until all of this has passed.
   let root: string;
   try {
     root = findRepoRoot(input.repo, popts);
@@ -510,45 +591,87 @@ export async function forkTask(
     }
     if (srcBerth === null) warnings.push(`${task}'s Berth was not recorded`);
   }
-  const commit = (deps.pushed ?? lastPushedCommit)(root, task);
-  if (commit === null)
+  return {
+    root,
+    task,
+    cls,
+    model,
+    kind,
+    berth: srcBerth,
+    session: source,
+    file: sourceFile,
+    at,
+    warnings,
+  };
+}
+
+/** Fork a Task's conversation into a new Ad hoc Task, or into `input.into`. Refuses before anything is made. */
+export async function forkTask(
+  client: Pick<HcClient, "call">,
+  input: ForkInput,
+  deps: ForkDeps = {},
+): Promise<Forked> {
+  const platform = deps.platform ?? (process.platform as Platform);
+  const popts = { platform, home: deps.home };
+  const home = deps.home ?? homedir();
+  // --- Read: nothing is made until all of this has passed.
+  const {
+    root,
+    task,
+    cls,
+    model,
+    kind,
+    berth: srcBerth,
+    session: source,
+    file: sourceFile,
+    at,
+    warnings,
+  } = forkSource(input, deps);
+  const lp = ledgerPath(root, deps.ledger ?? popts);
+  const { into } = input;
+  const commit = (deps.pushed ?? lastPushedCommit)(root, task) ?? into?.commit;
+  if (commit === undefined && into === undefined)
     throw new ForkError(
       "not_pushed",
       `${task} has no pushed commit (no origin/${BERTH_BRANCH_PREFIX}${task}): report from its Berth to push it, then fork`,
     );
 
   // --- Act: the new Ad hoc Task, then its dispatch with the copied conversation.
-  let title = "";
-  let desc = "";
-  try {
-    const src = findItem(requirePlan(root, popts), task);
-    title = src.title;
-    desc = src.desc;
-  } catch {
-    // a Task the plan no longer holds is still forked; its title is the id
-  }
-  const where = at === null ? "" : ` at message ${at}`;
-  const item = await addItem(
-    root,
-    {
-      level: "task",
-      title: `Fork of ${task}${where}${title === "" ? "" : `: ${title}`}`.slice(
-        0,
-        200,
-      ),
-      desc: [
-        `Forked from ${task}${where}, on a Berth from its last pushed commit ${commit.slice(0, 12)}.`,
-        input.fresh === true
-          ? "The conversation was not copied (--fresh)."
-          : "The conversation was copied up to that point.",
-        desc === "" ? "" : `\n${task}'s task:\n${desc}`,
-      ]
-        .filter((l) => l !== "")
-        .join("\n"),
-      status: "todo",
-    },
-    { ...popts, adhoc: true },
-  );
+  const adHoc = async (): Promise<PlanItem> => {
+    let title = "";
+    let desc = "";
+    try {
+      const src = findItem(requirePlan(root, popts), task);
+      title = src.title;
+      desc = src.desc;
+    } catch {
+      // a Task the plan no longer holds is still forked; its title is the id
+    }
+    const where = at === null ? "" : ` at message ${at}`;
+    return addItem(
+      root,
+      {
+        level: "task",
+        title:
+          `Fork of ${task}${where}${title === "" ? "" : `: ${title}`}`.slice(
+            0,
+            200,
+          ),
+        desc: [
+          `Forked from ${task}${where}, on a Berth from its last pushed commit ${String(commit).slice(0, 12)}.`,
+          input.fresh === true
+            ? "The conversation was not copied (--fresh)."
+            : "The conversation was copied up to that point.",
+          desc === "" ? "" : `\n${task}'s task:\n${desc}`,
+        ]
+          .filter((l) => l !== "")
+          .join("\n"),
+        status: "todo",
+      },
+      { ...popts, adhoc: true },
+    );
+  };
+  const { id } = into === undefined ? await adHoc() : { id: into.start.task };
 
   const sessionFrom = source;
   const prepare =
@@ -578,16 +701,18 @@ export async function forkTask(
   const dispatched = await (deps.dispatch ?? dispatchTask)(
     client,
     {
-      task: item.id,
+      ...into?.start,
+      task: id,
       repo: root,
       kind,
       shipClass: cls,
-      ...(model === undefined ? {} : { model }),
+      model,
       ...(input.readyTimeoutMs === undefined
         ? {}
         : { readyTimeoutMs: input.readyTimeoutMs }),
       fork: {
-        base: commit,
+        ...(commit === undefined ? {} : { base: commit }),
+        ...(into === undefined ? {} : { note: into.note }),
         ...(sessionFrom === null ? {} : { session: sessionFrom }),
         ...(prepare === undefined ? {} : { prepare }),
       },
@@ -607,8 +732,8 @@ export async function forkTask(
   let session: string | null = null;
   for (let i = after.length - 1; i >= 0; i--) {
     const r = after[i];
-    if (r?.kind === "ship.session" && r.data?.task === item.id) {
-      session = str(r.data.session);
+    if (r?.kind === "ship.session" && r.data?.task === id) {
+      session = typeof r.data.session === "string" ? r.data.session : null;
       break;
     }
   }
@@ -620,11 +745,11 @@ export async function forkTask(
         kind: FORK_EVENT,
         data: {
           from: task,
-          to: item.id,
+          to: id,
           at,
           session,
           ...(sessionFrom === null ? {} : { source: sessionFrom }),
-          commit,
+          commit: commit ?? dispatched.berth.commit,
           class: cls.name,
           fresh: input.fresh === true,
         },
@@ -637,13 +762,123 @@ export async function forkTask(
   }
   return {
     from: task,
-    to: item.id,
+    to: id,
     at,
     source: sessionFrom,
-    commit,
+    commit: commit ?? dispatched.berth.commit,
     class: cls.name,
     dispatched,
     event,
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// A piece of a split ticket
+
+const quoted = (i: PlanItem): string => `${i.id} "${i.title}"`;
+
+/** What the agent of a piece is told: its ticket, where its copy starts, and what is not its own. */
+export function pieceNote(
+  plan: Plan,
+  item: PlanItem,
+  order: CopyOrder,
+  copied: boolean,
+): (berth: { path: string; branch: string | null; head: string }) => string {
+  const others = plan.items.filter(
+    (i) =>
+      i.level === "task" &&
+      i.id !== item.id &&
+      (i.id === order.from || i.detail?.split_from === order.from),
+  );
+  return (berth) =>
+    [
+      copied
+        ? `You are the agent of ${quoted(item)} from now on, and of nothing else. The owner split ${order.from}, and you are a copy of its agent: the conversation above is that agent's, and that agent goes on without you.`
+        : `The owner split ${order.from} while its agent was at work, and this ticket is one piece of it.`,
+      `Your isolated copy is ${berth.path}, on the branch ${berth.branch ?? "(none)"}, from commit ${berth.head.slice(0, 12)}. What the agent of ${order.from} had not pushed is not in it. Work only there.`,
+      ...(copied
+        ? [
+            `Your ticket, in place of the one above:\n${item.title}\n${item.desc}`,
+          ]
+        : []),
+      `Not yours, so do not work on them: ${others.map(quoted).join("; ")}. Each has its own agent.`,
+      ...(copied
+        ? [
+            `The rules you were given still hold, now for ${item.id}: its branch, its inbox (fleetctl inbox list ${item.id}) and its reports, sent with fleetctl report from your isolated copy. Begin with it now.`,
+          ]
+        : []),
+    ].join("\n\n");
+}
+
+/** `sha` when this repository has that commit. */
+function commitHere(root: string, sha: string | undefined): string | undefined {
+  if (sha === undefined) return undefined;
+  const r = spawnSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+    cwd: root,
+    windowsHide: true,
+  });
+  return r.status === 0 ? sha : undefined;
+}
+
+/**
+ * Start a ticket that carries a `CopyOrder`, `start` being how dispatch would start it. The order is dropped once its
+ * agent runs; a start that fails leaves it, so the next one is on a copy again. `fresh`: a new conversation all the same.
+ */
+export async function startPiece(
+  client: Pick<HcClient, "call">,
+  start: DispatchInput,
+  order: CopyOrder,
+  deps: ForkDeps & { fresh?: boolean } = {},
+): Promise<Dispatched> {
+  const platform = deps.platform ?? (process.platform as Platform);
+  const popts = { platform, home: deps.home };
+  const root = findRepoRoot(start.repo, popts);
+  const plan = requirePlan(root, popts);
+  const copied = order.fresh === undefined && deps.fresh !== true;
+  const note = pieceNote(plan, findItem(plan, start.task), order, copied);
+  const commit = commitHere(root, order.commit);
+  let done: Dispatched;
+  if (copied)
+    try {
+      const r = await forkTask(
+        client,
+        {
+          task: order.from,
+          repo: root,
+          into: { start, note, ...(commit === undefined ? {} : { commit }) },
+        },
+        deps,
+      );
+      done = { ...r.dispatched, warnings: r.warnings };
+    } catch (e) {
+      if (!(e instanceof ForkError)) throw e;
+      throw new DispatchError(
+        "copy",
+        `${start.task} starts on a copy of ${order.from}'s conversation: ${e.message}. To start it on a new conversation: fleetctl dispatch ${start.task} --new-conversation`,
+      );
+    }
+  else {
+    const base = (deps.pushed ?? lastPushedCommit)(root, order.from) ?? commit;
+    done = await (deps.dispatch ?? dispatchTask)(
+      client,
+      { ...start, fork: { note, ...(base === undefined ? {} : { base }) } },
+      {
+        platform,
+        ...(deps.home === undefined ? {} : { home: deps.home }),
+        ...(deps.ledger === undefined ? {} : { ledger: deps.ledger }),
+        ...(deps.probe === undefined ? {} : { probe: deps.probe }),
+        ...deps.dispatchDeps,
+      },
+    );
+  }
+  try {
+    const keys = Object.values(ORDER);
+    await recordDetail(root, start.task, emptyFound(), popts, true, keys);
+  } catch (e) {
+    done.warnings.push(
+      `${start.task} runs, but its order to start on a copy is still in the plan: ${problem(e)}`,
+    );
+  }
+  return done;
 }

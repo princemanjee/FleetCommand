@@ -3,7 +3,8 @@
 // the menu of a plan's row or card (planeditview.js openSplit).
 //
 // Nothing is in the plan before Split is pressed. What is typed is kept as a draft on this computer, so closing the dialog or the
-// window loses none of it. The save is one `fleetctl task split`, all or nothing.
+// window loses none of it. The save is one `fleetctl task split`, all or nothing. For a ticket that was started, `--check` says first
+// whether an agent is at work on it, and what the agents that the save starts would start from (task P33.SS1.SH2.T3).
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { appHome, closeOverlay, props, theme, writeTextFile } from "herdr";
@@ -13,12 +14,12 @@ import { draftsStore } from "./drafts.js";
 import { splitInto, whyNot } from "./planedit.js";
 import { placeOf as machineOf, planSaved, readPlan, splitSaved } from "./planeditview.js";
 import {
-  addTicket, changes, dropTicket, factsOf, fileOf, isEmpty, listed, newDraft, pack, placeOf, problems, put, rebase, sharedWith, splitKey, statusWord,
-  tickFile, unpack, whatHappens,
+  addTicket, agentNews, agentsStarted, changes, dropTicket, factsOf, fileOf, isEmpty, listed, newDraft, pack, placeOf, problems, put, rebase, sharedWith,
+  splitKey, statusWord, staysAt, tickFile, unpack, whatHappens,
 } from "./ticketsplitmodel.js";
 import * as fs from "./safefs.js";
 
-const SAVE_MS = 120000;
+const SAVE_MS = 120000, CHECK_MS = 60000;
 const stop = (_e, cx) => cx.stop_propagation();
 let files = 0;
 
@@ -34,6 +35,8 @@ export class TicketSplit {
     this.note = null; // what changed in the ticket meanwhile
     this.back = false; // the draft came back from before
     this.saving = false;
+    this.asking = false; // whether an agent is at work is being asked
+    this.noWord = ""; // why that could not be told
     cx.spawn((cx) => this.read(cx));
   }
 
@@ -58,7 +61,24 @@ export class TicketSplit {
     this.follow();
     cx.notify();
     cx.timer?.after?.(60, () => { try { this.boxes[0]?.title.focus(); } catch {} });
+    if (this.asks(facts)) await this.ask(cx);
   }
+  /** Only a ticket that was started can have an agent: for any other nothing is asked. */
+  asks(f) { return !demo() && (f.item.status === "doing" || Boolean(f.item.started) || Boolean(f.agent)); }
+  /** Whether an agent is at work on it, and what the others would start from. */
+  async ask(cx) {
+    this.asking = true;
+    this.noWord = "";
+    cx.notify();
+    try {
+      const r = await fleetctlUrgent(this.ctx.fleet, ["task", "split", this.id, "--check", "--json", "--root", this.ctx.root], { timeout: CHECK_MS, write: false });
+      if (r.ok) this.facts.agent = JSON.parse(r.out).agent ?? null;
+      else this.noWord = `Whether an agent is at work on it cannot be told: ${this.why(r.err)}`;
+    } catch (e) { this.noWord = `Whether an agent is at work on it cannot be told: ${String(e?.message ?? e)}.`; }
+    this.asking = false;
+    cx.notify();
+  }
+  why(err) { return whyNot(String(err ?? "").replace(/^(error: )?fleetctl task( split)?: /i, ""), machineOf(this.ctx)); }
   /** The boxes of `d`. Never in a draw: a box cannot be made in one. */
   begin(d) {
     this.d = d;
@@ -97,7 +117,7 @@ export class TicketSplit {
     if (!x) return "";
     const into = splitInto(x);
     if (into.length) return `It was split into ${listed(into)}.`;
-    return x.withdrawn ? "It is withdrawn." : ["done", "review"].includes(x.status) ? "Its work is finished." : x.status === "doing" ? "An agent is working on it: it can be split when the agent is done or stopped." : "";
+    return x.withdrawn ? "It is withdrawn." : ["done", "review"].includes(x.status) ? "Its work is finished." : this.asking ? "Asking whether an agent is at work on it…" : this.noWord;
   }
 
   async save(cx) {
@@ -113,21 +133,30 @@ export class TicketSplit {
     const r = await readPlan(this.ctx), now = r?.items ? factsOf(r.items, this.id) : null;
     if (r?.items && !now) { this.err = `Not split: ${this.id} is no longer in the plan. What you typed is kept.`; return; }
     if (now) {
-      this.facts = now;
-      if (this.follow() || this.refused()) return;
+      const was = this.facts.agent;
+      this.facts = { ...now, agent: was };
+      if (this.asks(this.facts)) await this.ask(cx);
+      const news = this.noWord ? "" : agentNews(was, this.facts.agent), other = this.follow();
+      if (news && !other) this.note = `${this.id} changed meanwhile: ${news}. What you typed is kept: look at it again, then save.`;
+      if (other || news || this.refused()) return;
     }
     const file = `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/ticket-split-${Date.now()}-${++files}.json`;
-    await writeTextFile(file, JSON.stringify(fileOf(this.d)), null);
-    let ran;
-    try { ran = await fleetctlUrgent(this.ctx.fleet, ["task", "split", this.id, "--file", file, "--json", "--root", this.ctx.root], { timeout: SAVE_MS }); } finally { fs.unlink?.(file)?.catch?.(() => {}); }
+    await writeTextFile(file, JSON.stringify(fileOf(this.d, this.facts)), null);
+    const { agent } = this.facts;
+    // Nothing may still run when the dialog closes: a call of a closed view never gives its place back, and the page's own reads
+    // then wait behind it. So the command saves and ends; the Director starts the other agents.
+    const ran = await fleetctlUrgent(this.ctx.fleet, ["task", "split", this.id, "--file", file, ...(agent ? ["--no-wait"] : []), "--json", "--root", this.ctx.root], { timeout: SAVE_MS })
+      .finally(() => { fs.unlink?.(file)?.catch?.(() => {}); });
     if (!ran.ok) {
-      this.err = `Not split: ${whyNot(String(ran.err ?? "").replace(/^(error: )?fleetctl task( split)?: /i, ""), machineOf(this.ctx))} What you typed is kept.`;
+      this.err = `Not split: ${this.why(ran.err)} What you typed is kept.`;
+      // An agent the plan did not show: it is asked for, so that the ticket that stays can be marked.
+      if (!agent && /agent is working on/i.test(String(ran.err))) await this.ask(cx);
       return;
     }
     let made = null;
     try { made = JSON.parse(ran.out); } catch {}
     const ids = (made?.made ?? []).map((x) => x.id);
-    toast(`${this.id} is split${ids.length ? ` into ${listed(ids)}` : ""}`, made?.closed === false ? `${this.id} stays open: its branch or isolated copy holds work.` : "", "success");
+    toast(`${this.id} is split${ids.length ? ` into ${listed(ids)}` : ""}`, agent ? "The other agents start within a minute, or their tickets say what they wait for." : made?.closed === false ? `${this.id} stays open: its branch or isolated copy holds work.` : "", "success");
     planSaved(this.ctx, cx);
     splitSaved(this.ctx);
     this.done();
@@ -142,7 +171,7 @@ export class TicketSplit {
     const head = h_flex().flex_none().px(T.pad.cardRoomy).py(T.sp.lg).gap(T.sp.lg).items_start().border_b_1().border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
         .child(div().text_size(T.text.lg).font_semibold().whitespace_normal().child(`Split ${this.id} · ${x?.title ?? this.p.title ?? ""}`))
-        .child(div().id("fsp-state").text_size(T.text.sm).text_color(t.muted).child(!x ? "Reading the ticket…" : `${statusWord(x.status)} · ${x.started ? "it was started before" : "no agent has started"}`)))
+        .child(div().id("fsp-state").text_size(T.text.sm).text_color(t.muted).child(!x ? "Reading the ticket…" : `${statusWord(x.status)} · ${f.agent ? "an agent is at work on it" : x.started ? "it was started before" : "no agent has started"}`)))
       .child(iconButton(t, "fsp-close", "x", () => this.close(), "Close (Esc). What you typed is kept."));
     if (!f || !d) return shell(head, this.err ? v_flex().p(T.pad.cardRoomy).gap(T.sp.md).items_start().child(this.box(t, "fsp-err", BAD, this.err)).child(button(t, "fsp-again", "Try again", (_e, cx) => cx.spawn((cx) => this.read(cx)), { small: true })) : null);
     const no = this.refused();
@@ -194,7 +223,7 @@ export class TicketSplit {
       part("Try it", f.steps.length ? f.steps.map((s, i) => v_flex().id(`fsp-step-${i + 1}`).pb(T.sp.sm).child(text(`${i + 1}. ${s}`)).child(place("steps", i + 1, `step-${i + 1}`))) : text("It has no steps.")),
       f.targets.length || f.done.length ? part("Targets", f.targets.map((x) => v_flex().id(`fsp-target-${x.id}`).pb(T.sp.sm).child(text(x.title)).child(place("targets", x.id, `target-${x.id}`))),
         f.done.map((x) => h_flex().gap(T.sp.sm).items_start().text_color(t.dim).child(div().flex_none().pt(T.sp.xxs).child(iconEl("check", OK, 11))).child(div().flex_1().min_w(0).child(text(x.title))))) : null,
-      f.questions.length ? part("Open questions", f.questions.map((x) => text(`${x.id} ${x.title}`)), this.tick(t, "fsp-questions", d.closeQuestions, "Close as not needed", () => { d.closeQuestions = !d.closeQuestions; })) : null,
+      f.questions.length ? part("Open questions", f.questions.map((x) => text(`${x.id} ${x.title}`)), f.agent ? null : this.tick(t, "fsp-questions", d.closeQuestions, "Close as not needed", () => { d.closeQuestions = !d.closeQuestions; })) : null,
     ];
   }
 
@@ -204,11 +233,13 @@ export class TicketSplit {
     const field = (el, tall) => el.w_full().px(T.sp.md).py(tall ? T.sp.sm : 0).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground);
     const part = (title, ...kids) => v_flex().gap(T.sp.xs).child(this.label(t, title)).children(kids.flat().filter(Boolean));
     const elsewhere = (key, y) => { const p = placeOf(d, key, y); return p == null || p === k ? "" : p === "none" ? "not needed" : `in ticket ${p + 1}`; };
+    const mine = Boolean(f.agent) && staysAt(d) === k;
     const shares = sharedWith(d, k), oneLine = (s) => s.replace(/\s+/g, " ");
-    return v_flex().id(at).flex_none().gap(T.sp.lg).p(T.pad.card).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
+    return v_flex().id(at).flex_none().gap(T.sp.lg).p(T.pad.card).rounded(T.r.panel).bg(t.surface).border_1().border_color(mine ? t.accent : t.border)
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(div().flex_1().text_size(T.text.sm).font_semibold().child(`Ticket ${k + 1}`))
-        .when(k > 0, (el) => el.child(this.tick(t, `${at}-after`, x.after, `After ticket ${k}`, () => { x.after = !x.after; }, { tip: `It waits until ticket ${k} is done` })))
+        .child(div().flex_1().text_size(T.text.sm).font_semibold().child(mine ? `Ticket ${k + 1} · stays ${this.id}` : `Ticket ${k + 1}`))
+        .when(Boolean(f.agent), (el) => el.child(this.tick(t, `${at}-stays`, mine, "Stays with the agent", () => { d.stays = k; }, { tip: mine ? "The agent at work goes on with this one" : "It gets an agent of its own. Press to leave this one with the agent at work instead" })))
+        .when(k > 0 && !mine, (el) => el.child(this.tick(t, `${at}-after`, x.after, `After ticket ${k}`, () => { x.after = !x.after; }, { tip: `It waits until ticket ${k} is done` })))
         .when(k > 1, (el) => el.child(iconButton(t, `${at}-drop`, "x", (_e, cx) => { if (this.saving) return; dropTicket(d, k); this.boxes.splice(k, 1); this.keep(); cx.notify(); }, "Take this ticket away"))))
       .child(part("Title", field(Input.new(b.title), false).h(T.h.inputLg)))
       .child(part("Details", field(Textarea.new(b.desc), true).h(84)))
@@ -227,10 +258,12 @@ export class TicketSplit {
     const small = (s, color) => div().text_size(T.text.xs).text_color(color).whitespace_normal().child(s);
     return v_flex().flex_none().border_t_1().border_color(t.border).px(T.pad.cardRoomy).py(T.sp.lg).gap(T.sp.md)
       .when(Boolean(this.err), (el) => el.child(this.box(t, "fsp-err", BAD, this.err)))
+      .when(Boolean(f.agent?.says.length), (el) => el.child(this.box(t, "fsp-start", WARN, f.agent.says.join(" "))))
       .child(h_flex().gap(T.sp.xl).items_end()
         .child(v_flex().id("fsp-what").flex_1().min_w(0).gap(T.sp.xxs).child(this.label(t, `What happens to ${this.id}`)).children(no ? [small(no, t.muted)] : whatHappens(d, f).map((s) => small(s, t.muted))))
         .child(v_flex().flex_none().w(300).gap(T.sp.md).items_end()
           .when(lacks.length > 0 && !no, (el) => el.child(v_flex().id("fsp-lacks").w_full().gap(T.sp.xxs).children(lacks.map((s) => small(s, WARN)))))
+          .when(Boolean(f.agent), (el) => el.child(div().id("fsp-agents").text_size(T.text.sm).font_medium().child(`Starts ${agentsStarted(d, f)} ${agentsStarted(d, f) === 1 ? "agent" : "agents"}; 1 stays`)))
           .child(h_flex().gap(T.sp.md).items_center()
             .child(button(t, "fsp-cancel", "Cancel", () => this.close(), { ghost: true }))
             .child(button(t, "fsp-save", this.saving ? "Splitting…" : `Split into ${n} tickets`, (_e, cx) => cx.spawn((cx) => this.save(cx)), { primary: true, disabled: this.saving || lacks.length > 0 })))));
