@@ -297,7 +297,7 @@ describe("the Director and a refused route", () => {
 describe("a whole Director pass on a stand-in fleet", () => {
   test("a refused route gets no new build Task until the owner turns it back on", async () => {
     const { makeStandinFleet } = await import("../scripts/director-standin.ts");
-    const fleet = await makeStandinFleet({ tasks: 20 });
+    const fleet = await makeStandinFleet({ tasks: 20, scouts: true });
     try {
       countRefusal(
         fleet.fleetHome,
