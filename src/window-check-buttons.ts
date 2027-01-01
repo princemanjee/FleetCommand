@@ -4096,6 +4096,17 @@ const planMenu = (
     ),
     on(page)(
       "view",
+      item("activate"),
+      '"Activate" in the menu of a line',
+      "The Task says To do.",
+      {},
+      {
+        skip: "it is greyed, and so no control, on a Task that is not in Backlog, as the one the menu is opened on here; dev/p33-menu-window.ts presses it, on a made-up fleet",
+        notDrawn: true,
+      },
+    ),
+    on(page)(
+      "view",
       item("now"),
       '"Start work NOW" in the menu of a line',
       "Agents start on it before anything else.",
