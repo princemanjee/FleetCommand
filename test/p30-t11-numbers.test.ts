@@ -1,7 +1,15 @@
 // Task P30.SS2.SH1.T11: the numbers of FleetView's pages have an expected value from the made-up fleet. Each page here
 // is written as the window draws it, with the made-up fleet's numbers: nothing is wrong and nothing is left without an
 // expected value. Then one number at a time is made wrong, and the check must say so.
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -457,7 +465,19 @@ const CASES: [string, string[], [number, string][], string?][] = [
 ];
 
 describe("each number of a page has its expected value, and a wrong one is caught", () => {
-  // In the first hours of a day the sample's older runs are yesterday's: "today" is then a range that starts at 1.
+  // The words below are midday's. In the first hours of a day some of the sample's runs are yesterday's, so the clock
+  // is midday here, and the figures that were made from the real one are made again.
+  const real = { ...truth };
+  beforeAll(() => {
+    setSystemTime(new Date(new Date().setHours(12, 0, 0, 0)));
+    for (const [k, v] of Object.entries(madeFacts()))
+      for (const key of Object.keys(truth))
+        if (key === k || key.startsWith(`${k}@`)) truth[key] = v;
+  });
+  afterAll(() => {
+    setSystemTime();
+    Object.assign(truth, real);
+  });
   for (const [id, words, breaks, part] of CASES)
     test(`${id}${part ? `, ${part}` : ""}`, () => {
       expect(said(id, words, part)).toEqual({ wrong: [], open: [] });
