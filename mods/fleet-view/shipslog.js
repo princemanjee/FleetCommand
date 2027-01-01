@@ -16,7 +16,8 @@ import {
   needsYouNow,
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel, fleetReturns, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
+ fleetLabel, fleetReturns, liveJoined, livePageReady, liveShipsLogNow, liveNews } from "./lib.js";
+import { drawRead, drawn, revOf } from "./drawpace.js";
 import { returnLines } from "./fleetroster.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
@@ -430,7 +431,13 @@ function applyScope() {
   const missingFleet = wantedFleets.some((f) => !S.fleetSources.has(f));
   S.partial = !S.pickedSd && (scopeErrors.length > 0 || missingFleet);
   if (S.selected !== OWNER && !S.log.nodes.some((n) => n.id === S.selected)) S.selected = OWNER;
+  S.logRev = revOf(S, "log", JSON.stringify(S.log));
 }
+
+// Task P32.SS1.SH2.T41: all the page shows of its read; whom the owner picked to read is a press.
+const pageNews = () => liveNews(Boolean(S.at), S.failed ?? null, S.partial, S.errors, S.projectsFailed ?? false, S.logRev ?? 0,
+  S.sd?.sourceKey ?? null, S.choices, arr(S.projects).map((p) => [p.sourceKey, p.name, p.fleetLabel]), needsYouNow() ?? null);
+export const shipslogDraw = (cx) => drawRead(S, cx, pageNews());
 
 // The header's number (shared "mp.shipslogN"): the badge's own, lib.js needsYouNow (task P30.SS2.SH3.T1), and none
 // while it is not read. The log's own unanswered lines are not it: they hold every notice to the owner (P31.SS1.SH1.T9).
@@ -486,7 +493,7 @@ export async function loadShipsLog() {
 function refresh(cx) {
   runRefresh(S, cx, async (cx) => {
     try { await loadShipsLog(); } catch (e) { S.failed = String(e?.message ?? e); S.at = now(); }
-    cx.notify();
+    shipslogDraw(cx);
   });
 }
 
@@ -794,6 +801,7 @@ export function shipslogView(ws, t, cx) {
   } else if (!busy(S) && (now() - S.at > REFRESH_MS || (S.readWhole === false && livePageReady()))) {
     refresh(cx);
   }
+  drawn(S, pageNews());
   const scopeBar = h_flex().id("mp-sl-scope").flex_none().px(16).py(8).gap(T.sp.lg).items_center().flex_wrap().border_b_1().border_color(t.border)
     .child(fleetBar(t, cx, "mp-sl-fleet"))
     .child(spacedockPicker(t));

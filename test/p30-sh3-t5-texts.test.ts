@@ -598,7 +598,8 @@ describe("Topology, when the live store cannot be reached", () => {
     // @ts-expect-error plain JS module of the FleetView mod
     const view = await import("../mods/fleet-view/topologyview.js");
     const S = (globalThis as Any).__fvTopology;
-    const was = { ...S };
+    // `down` is named: the state has no such key until a read sets it, and a key not there is not restored.
+    const was = { down: false, ...S };
     Object.assign(S, {
       at: Date.now(),
       loading: 0,

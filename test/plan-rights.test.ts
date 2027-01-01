@@ -202,7 +202,9 @@ describe("each rank changes what it holds and what is under it", () => {
       expect(inCopy.err).toContain("refused: the Commander of T1 runs this");
       const own = await run("task", ["start", "T1"], { ...io, cwd: copy });
       expect(own.err).toBe("");
-      const outside = await run("task", ["note", "T5", "x"], {
+      // The variable names the agent; a terminal the core does not know names none, so the writer does.
+      const by = "FLEET_COMMANDER_TASK" in env ? [] : ["--by", "alice"];
+      const outside = await run("task", ["note", "T5", "x", ...by], {
         ...io,
         cwd: repo,
       });

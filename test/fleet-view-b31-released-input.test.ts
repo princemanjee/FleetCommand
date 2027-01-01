@@ -222,10 +222,8 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
 
   it("the view's reload tick repairs the Ship's Log field, outside render", () => {
     const ws = src("workspace.js");
-    const reload = ws.slice(
-      ws.indexOf("  reload(cx) {"),
-      ws.indexOf("  reload(cx) {") + 600,
-    );
+    // The method by its name, whatever it takes, to the brace that closes it.
+    const reload = /^ {2}reload\(.*\) \{$[\s\S]*?^ {2}\}$/m.exec(ws)?.[0] ?? "";
     expect(reload).toContain("shipslogRepair(this)");
     expect(ws).toContain("shipslogInput(this)");
   });

@@ -57,7 +57,7 @@ export default class MacProjects extends View {
     const Role = ROLES[role];
     this.roleName = role;
     viewBegins(role);
-    if (role === "status") { try { cx.timer.every(5000, () => { sayDraws(); flushNotes(); nameHqTabs(); }); } catch {} }
+    if (role === "status") { try { cx.timer.every(5000, () => { sayDraws(); flushNotes({ late: true }); nameHqTabs(); }); } catch {} }
     this.part = Role ? new Role() : null;
     if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); nameHqTabs();startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startWatcherLook(cx); startLiveStore(cx); startBeacon(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
