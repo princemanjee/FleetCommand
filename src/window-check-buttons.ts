@@ -4087,6 +4087,16 @@ const planMenu = (
     ),
     on(page)(
       "view",
+      item("activate"),
+      '"Activate" in the menu of a line',
+      "The Task says To do.",
+      {},
+      {
+        skip: "it changes the state of a Task that the other pages' numbers are held against; dev/p33-menu-window.ts presses it, on a made-up fleet",
+      },
+    ),
+    on(page)(
+      "view",
       item("now"),
       '"Start work NOW" in the menu of a line',
       "Agents start on it before anything else.",

@@ -302,6 +302,8 @@ function tasksIn(view, item) {
 export const startable = (view, item) => (item.level === "item" && item.status === "done" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x)));
 /** The Tasks Start work NOW covers: those of Start work, and those authorized already that no agent has started on. */
 export const startableNow = (view, item) => (item.level === "item" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !authOf(view, x)?.started));
+/** The Tasks Activate covers (`fleetctl task activate`, task P33.SS1.SH2.T4): those still to start that are in Backlog. */
+export const activatable = (view, item) => (item.level === "item" ? [] : tasksIn(view, item).filter((x) => toStart(x) && x.status === "backlog" && x.hold == null && !x.held));
 // The latest press of Start work NOW goes first (byPress of src/director.ts); of an earlier one it is not said.
 const PRESSED = new WeakMap();
 function lastPress(view) {
@@ -436,6 +438,30 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
   }
   const why = r.ok ? null : whyNot(r.err, where);
   note(ctx.key, item.id, r.ok ? { state: "saved", what: names } : { state: "failed", what: names, why });
+  redraw();
+  return why;
+}
+
+/**
+ * Activates `item`: one command puts `tasks`, the Backlog Tasks it is or holds, in To do in one save. Shown at once, as
+ * saveFields. Resolves as saveFields does.
+ */
+export async function saveActivate(ctx, item, tasks, send, { where = "", redraw = () => {} } = {}) {
+  const mine = tasks.map((x) => {
+    const k = at(ctx.key, x.id), o = E.fields.get(k) ?? {}, had = o.status;
+    E.fields.set(k, o);
+    o.status = { value: "todo", was: had ? had.was : x.status, past: had ? [...(had.past ?? []), str(had.value)] : [], before: had ?? null, saved: 0 };
+    return [o, o.status];
+  });
+  note(ctx.key, item.id, { state: "saving", what: ["status"] });
+  redraw();
+  const r = await inTurn(ctx.key, () => send(["task", "activate", str(item.id), "--root", ctx.root])).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
+  for (const [o, m] of mine) {
+    if (r.ok) m.saved = Date.now();
+    else if (o.status === m) { if (m.before?.saved) o.status = m.before; else delete o.status; }
+  }
+  const why = r.ok ? null : whyNot(r.err, where);
+  note(ctx.key, item.id, why ? { state: "failed", what: ["status"], why } : { state: "saved", what: ["status"] });
   redraw();
   return why;
 }
