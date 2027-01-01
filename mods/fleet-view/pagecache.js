@@ -48,7 +48,18 @@ export function decisionsNamed(values) {
     for (const id of v.recent ?? []) recent.push(`${p.machine}.${p.spacedock}.${id}`);
   }
   const leftover = [...summed].filter((m) => !keepsSummaries(values, m)).sort();
-  return { open, recent, without: [...listed].filter((m) => !summed.has(m) || leftover.includes(m)).sort(), leftover };
+  // Each open one is read from every machine that lists the project too: another copy may hold its answer.
+  const asked = new Set(open);
+  for (const k of [...asked]) {
+    const [m, sd, ...id] = k.split(".");
+    for (const o of listed) {
+      const twin = [o, sd, ...id].join(".");
+      if (o === m || asked.has(twin) || !values.has("spacedocks", `${o}.${sd}.listing`)) continue;
+      asked.add(twin);
+      open.push(twin);
+    }
+  }
+  return { open, recent, without:[...listed].filter((m) => !summed.has(m) || leftover.includes(m)).sort(), leftover };
 }
 
 /**

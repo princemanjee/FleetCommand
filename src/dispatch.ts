@@ -842,6 +842,9 @@ export async function dispatchTask(
               model,
               title: item.title,
               ...(deps.home === undefined ? {} : { home: deps.home }),
+              ...(deps.skillsDir === undefined
+                ? {}
+                : { skillsDir: deps.skillsDir }),
               ...(input.template.missingSkills === undefined
                 ? {}
                 : { missingSkills: input.template.missingSkills }),

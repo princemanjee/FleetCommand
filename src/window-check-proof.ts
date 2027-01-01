@@ -698,6 +698,17 @@ export interface PictureProof {
 }
 
 /**
+ * The reader takes the round icon before a name for a bullet, and the name's box then has the icon's height and reaches
+ * into the line under it. Such a box, taller than the text it is held against, counts with its middle only, where the
+ * name stands beside its icon.
+ */
+function withoutIcon(l: ReadLine, other: ReadLine): ReadLine {
+  if (!/^\s*[•●]\s/.test(l.text) || l.h <= 1.3 * other.h) return l;
+  const h = 0.55 * l.h;
+  return { ...l, y: l.y + (l.h - h) / 2, h };
+}
+
+/**
  * Read against the picture: the page asked for is the one in the picture (its title is in the top band and most of its
  * words are in the picture), no two texts lie over each other, and no text is cut short.
  */
@@ -813,8 +824,10 @@ export function provePicture(
       .sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0];
   const over = new Map<string, string[]>();
   const seenAtOnce = read.whole ?? lines;
-  seenAtOnce.forEach((a, i) => {
-    for (const b of seenAtOnce.slice(i + 1)) {
+  seenAtOnce.forEach((first, i) => {
+    for (const second of seenAtOnce.slice(i + 1)) {
+      const a = withoutIcon(first, second);
+      const b = withoutIcon(second, first);
       const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
       const iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
       if (ix <= 2 || iy <= 2) continue;
