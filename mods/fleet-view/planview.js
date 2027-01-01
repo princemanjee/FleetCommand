@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner, projectAsked } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
@@ -85,12 +85,6 @@ export function reloadPlan(host, p, cx) {
   s.loading = true;
   cx.spawn(async (cx) => {
     const r = await loadPlan(p, s);
-    // Task P21.SS4.SH1.T3: the project's workflow runs, with their phases and calls (none to show in a demo).
-    if (!demo()) {
-      const w = await fc(p, workflowViewCall(rootOf(p)));
-      s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
-    } else s.workflows = [];
-    await loadTerminals(p, s);
     s.loading = false;
     s.error = r.error;
     if (r.model || !s.model) {
@@ -101,7 +95,27 @@ export function reloadPlan(host, p, cx) {
     keepLabels(planCtx(p), s.labels);
     openPlanets(s);
     cx.notify();
+    await readBeside(p, s); // the plan waits for neither
+    cx.notify();
   });
+}
+/** The project's workflow runs, with their phases and calls (task P21.SS4.SH1.T3; none to show in a demo), and its terminals. */
+async function readBeside(p, s) {
+  const w = demo() ? null : await fc(p, workflowViewCall(rootOf(p)));
+  s.workflows = w?.ok && Array.isArray(w.json) ? w.json : [];
+  await loadTerminals(p, s);
+}
+/**
+ * Refresh. A page that holds a copy of its plan has the copy read again: reloadPlan would build the same old rows once more, so
+ * a Task that had started went on saying "First in line" until the page's own next turn (task P33.SS1.SH2.T10).
+ */
+export function refreshPlan(host, p, cx) {
+  if (demo() || !Array.isArray(p?.planItems)) return reloadPlan(host, p, cx);
+  const ctx = planCtx(p);
+  projectAsked(p.slug);
+  state(host, p).extras = false; // the next draw reads what stands beside the plan again too
+  if (ctx) planSaved(ctx, cx);
+  host.reload?.(cx);
 }
 const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of childrenOf(s.model, null)) s.open.add(e.id); };
 
@@ -152,9 +166,7 @@ function planExtras(host, p, s, cx) {
       const r = await fc(p, planLabelsCall(rootOf(p)));
       if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) renamed(s, levelNames(s.labels)); cx.notify(); }
     }
-    const w = await fc(p, workflowViewCall(rootOf(p)));
-    s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
-    await loadTerminals(p, s);
+    await readBeside(p, s);
     cx.notify();
   });
 }
@@ -394,7 +406,7 @@ function delegate(host, p, s, id, cx) {
       s.delegate = null;
       toast("Delegated", `${id} handed to ${d.cls}${d.model ? ` (${d.model})` : ""}`, "success");
       s.loading = false;
-      reloadPlan(host, p, cx);
+      refreshPlan(host, p, cx);
     } else { d.busy = false; d.error = String(r.err ?? "not delegated").replace(/^fleetctl task delegate: /, ""); }
     cx.notify();
   });
@@ -823,7 +835,7 @@ export function planTab(host, t, p, cx) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child(head))
         .child(div().flex_1())
         .child(sortSwitch(t, "plan"))
-        .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => { if (s.gone) { forgetPlan(planCtx(p)?.key); s.gone = false; } reloadPlan(host, p, c); }, { small: true, ghost: true })))
+        .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => { if (s.gone) { forgetPlan(planCtx(p)?.key); s.gone = false; } refreshPlan(host, p, c); }, { small: true, ghost: true })))
       .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
       .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, s, reading)))

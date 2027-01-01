@@ -293,6 +293,83 @@ describe("the draft", () => {
   });
 });
 
+describe("with an agent at work on it", () => {
+  const agent = (more = {}) => ({
+    address: "t7",
+    machine: "mac",
+    order: { from: ID, class: "claude-code", commit: "abcdef0123456789" },
+    says: [],
+    ...more,
+  });
+  /** Three tickets, the second of which stays with the agent. */
+  function three(more = {}) {
+    const items = plan({ status: "doing", started: "2026-12-31T10:00:00Z" });
+    const { d } = filled(items);
+    const f = m.factsOf(items, ID, agent(more));
+    m.addTicket(d);
+    d.tickets[2].title = "Paint";
+    d.tickets[1].after = true;
+    d.stays = 1;
+    return { items, d, f };
+  }
+
+  test("the first stays unless another is marked, and one taken away moves the mark", () => {
+    const { d } = filled();
+    expect(m.staysAt(d)).toBe(0);
+    expect(m.staysAt({ ...d, stays: undefined })).toBe(0);
+    const t = three().d;
+    m.dropTicket(t, 0);
+    expect(m.staysAt(t)).toBe(0);
+    const u = three().d;
+    m.dropTicket(u, 1);
+    expect([u.tickets[m.staysAt(u)].title, u.tickets.length]).toEqual([
+      "Deck",
+      2,
+    ]);
+  });
+
+  test("the file is taken by the real split: the marked one is the original's, the others are to start", () => {
+    const { items, d, f } = three({ says: ["Something is not pushed."] });
+    const file = m.fileOf(d, f);
+    expect(file.start_as_said).toBe(true);
+    const r = split(
+      { project: "x", items } as unknown as Plan,
+      ID,
+      parseSplit(JSON.stringify(file)),
+      { commits: 1, uncommitted: 0 },
+      "2026-12-31T21:00:00.000Z",
+      f.agent,
+    );
+    expect(r.agent?.keeps).toBe("Rail");
+    expect(r.made.map((x) => x.title)).toEqual(["Deck", "Paint"]);
+    expect(m.agentsStarted(d, f)).toBe(r.made.length);
+    // Without an agent nothing of it is in the file.
+    const plainFile = JSON.stringify(m.fileOf(d, { ...f, agent: null }));
+    expect(plainFile).not.toMatch(/stays|start_as_said/);
+  });
+
+  test("what happens says who goes on with what, how many start, and from where", () => {
+    const { d, f } = three();
+    const said = m.whatHappens(d, f).join("\n");
+    expect(said).toContain(`goes on with ticket 2, as ${ID}`);
+    expect(said).toContain("starts 2 agents");
+    expect(said).toContain("copy of its conversation, from commit abcdef0");
+    expect(said).not.toContain("closed as split");
+    const fresh = three({ order: { from: ID, fresh: "it is ACP" } });
+    expect(m.whatHappens(fresh.d, fresh.f).join("\n")).not.toContain("copy of");
+  });
+
+  test("a change of the agent is news only when the owner has to see it", () => {
+    const says = agent({ says: ["x"] });
+    expect(m.agentNews(null, null)).toBe("");
+    expect(m.agentNews(null, agent())).toContain("at work on it now");
+    expect(m.agentNews(agent(), null)).toContain("any more");
+    expect(m.agentNews(agent(), says)).toContain("not the same");
+    expect(m.agentNews(says, says)).toBe("");
+    expect(m.agentNews(says, agent())).toBe("");
+  });
+});
+
 test("what happens to the original, from its state", () => {
   const { d, f } = filled(
     plan({ authorized: { at: "2026-12-31T10:00:00Z" }, status: "blocked" }),

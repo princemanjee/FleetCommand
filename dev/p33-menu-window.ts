@@ -486,6 +486,41 @@ async function half(part: string): Promise<number> {
         (inPlan(`${SHIP}.T3`).authorized as { off?: boolean })?.off === true,
         "Take back takes it back",
       );
+
+      // Task P33.SS1.SH2.T4: Activate. This project's automatic starts are off, and the words say who starts it.
+      const t4 = `${SHIP}.T4`;
+      await right(row(t4));
+      now = await look("activate-menu");
+      const act = spot(now, "Activate", row(t4));
+      await rest(act, 1500);
+      now = await look("activate-words");
+      say(
+        shows(now, "First Mate") && !shows(now, "starts in its turn, after"),
+        "Activate says that the First Mate starts it",
+      );
+      await click(act);
+      now = await look("activated");
+      say(inPlan(t4).status === "todo", "Activate puts the ticket in To do");
+      say(shows(now, "is ready"), "and says it is ready");
+      await right(row(t4));
+      // The greyed line's faint word is not read from the picture: it stands where it stood.
+      await rest(act, 1500);
+      now = await look("activate-again");
+      say(
+        shows(now, "already To do"),
+        "the next time Activate is greyed, and says why",
+      );
+      await send("key escape");
+      await right(row("P1"));
+      now = await look("activate-planet");
+      say(shows(now, "Activate 2 Tasks"), "a Planet names its 2 Backlog Tasks");
+      await click(spot(now, "Activate 2 Tasks", row("P1")));
+      now = await look("activated-planet");
+      say(
+        [1, 3, 4].every((n) => inPlan(`${SHIP}.T${n}`).status === "todo") &&
+          inPlan(`${SHIP}.T2`).status === "done",
+        "each of its Backlog Tasks says To do",
+      );
     } else {
       // A press beside a menu, on the row that is moved next: nothing of it may be left when that row has gone elsewhere.
       await right(row("P2"));
@@ -534,7 +569,8 @@ async function half(part: string): Promise<number> {
       await send("key escape", "move 5 5", "key f10 shift");
       now = await look("8-shift-f10");
       say(shows(now, MENU), "8. Shift+F10 opens it on the keyboard's row");
-      await send("key down", "key down", "key down", "key right");
+      // Open, Activate, Start work, Start work NOW, Take back, Change priority.
+      await send(...Array(5).fill("key down"), "key right");
       now = await look("8-right");
       say(shows(now, "Same as"), "8. Right opens the priorities");
       await send("key enter");
@@ -545,7 +581,8 @@ async function half(part: string): Promise<number> {
       );
       // A Mac has no Menu key, and macOS gives Herdr none: test/plan-menu.test.ts holds that one.
       await send("key f10 shift");
-      await send("key end", "key enter");
+      // Edit… stands above Split…, the last line.
+      await send("key end", "key up", "key enter");
       now = await look("8-edit");
       say(
         shows(now, "Save") && shows(now, "Cancel"),

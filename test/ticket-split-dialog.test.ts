@@ -55,6 +55,16 @@ const plan = (more = {}) => [
 ];
 const calls: string[][] = [];
 let answer = { code: 0, stdout: "", stderr: "" };
+/** What `task split --check` says: the agent at work on the ticket. */
+let atWork: Any = null;
+/** What the command waits for before it answers. */
+let wait: Promise<void> | undefined;
+const AGENT = {
+  address: "t7",
+  machine: "mac",
+  order: { from: ID, commit: "abcdef0123" },
+  says: [],
+};
 /** The makers of text boxes, whose values a test can type. */
 const boxes: Any[] = [];
 const old: Record<string, Any> = {};
@@ -97,7 +107,12 @@ beforeAll(async () => {
   setExecHandler(async (_c, args = []) => {
     const i = args.indexOf("split");
     if (i < 1) return { code: 1, stdout: "", stderr: "none" };
+    if (args.includes("--check"))
+      return atWork === "?"
+        ? { code: 1, stdout: "", stderr: "fleetctl task: cannot tell" }
+        : { code: 0, stdout: JSON.stringify({ agent: atWork }), stderr: "" };
     calls.push(args.slice(i - 1));
+    await wait;
     return answer;
   });
   setRecordElements(true);
@@ -111,6 +126,8 @@ afterAll(async () => {
 beforeEach(() => {
   items = plan();
   calls.length = 0;
+  atWork = null;
+  wait = undefined;
   writeTextFileCalls.length = 0;
   answer = { code: 0, stdout: JSON.stringify({ made: [] }), stderr: "" };
   drafts.set(`ticket-split|${CTX.key}|${ID}`, "");
@@ -249,13 +266,73 @@ describe("the dialog", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("an agent that started meanwhile stops it", async () => {
+  test("an agent that started meanwhile is said first; the next save leaves it the first ticket", async () => {
     const p = await filled();
+    expect(p.says("fsp-agents")).toEqual([]);
     items = plan({ status: "doing" });
+    atWork = AGENT;
     await p.press("fsp-save");
     expect(calls).toEqual([]);
-    expect(p.says("fsp-what").join(" ")).toContain("An agent is working on it");
+    expect(p.says("fsp-note").join(" ")).toContain("In Progress now");
+    expect(p.says("fsp-agents")).toEqual(["Starts 1 agent; 1 stays"]);
+    await p.press("fsp-save");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("with an agent at work: the one that stays is marked, another can be, and the agents are counted", async () => {
+    items = plan({ status: "doing" });
+    atWork = { ...AGENT, says: ["Its agent has work that is not pushed yet."] };
+    const p = await filled();
+    await p.press("fsp-add");
+    p.type(2, 0, "Third");
+    expect(p.says("fsp-state").join(" ")).toContain("an agent is at work");
+    expect(p.says("fsp-t0")).toContain(`Ticket 1 · stays ${ID}`);
+    expect(p.says("fsp-t1")).toContain("Ticket 2");
+    expect(p.says("fsp-agents")).toEqual(["Starts 2 agents; 1 stays"]);
+    expect(p.says("fsp-start").join(" ")).toContain("not pushed yet");
+    await p.press("fsp-t1-stays");
+    expect(p.says("fsp-t0")).toContain("Ticket 1");
+    expect(p.says("fsp-t1")).toContain(`Ticket 2 · stays ${ID}`);
+    await p.press("fsp-save");
+    const [call = []] = calls;
+    const file = call[call.indexOf("--file") + 1];
+    const sent = parseSplit(
+      writeTextFileCalls.find((x) => x.path === file)?.text ?? "",
+    );
+    expect(sent.tickets.map((x: Any) => x.stays)).toEqual([false, true, false]);
+    expect(sent.startAsSaid).toBe(true);
+    expect(p.closed()).toBe(true);
+  });
+
+  test("its command does not wait for the other agents, and the dialog stays until it has ended", async () => {
+    // A call that outlives the dialog keeps one of the window's two places, and the page cannot read the plan again.
+    items = plan({ status: "doing" });
+    atWork = AGENT;
+    const p = await filled();
+    let end = () => {};
+    wait = new Promise<void>((go) => {
+      end = go;
+    });
+    await p.press("fsp-save");
+    expect(calls[0]).toContain("--no-wait");
+    await Bun.sleep(50);
+    expect(p.closed()).toBe(false);
+    end();
+    await Bun.sleep(20);
+    expect(p.closed()).toBe(true);
+  });
+
+  test("whether an agent is at work cannot be told: it says so and does not save", async () => {
+    items = plan({ status: "doing" });
+    atWork = "?";
+    const p = await filled();
+    expect(p.says("fsp-what").join(" ")).toContain("cannot be told");
     expect(p.off()).toBe(true);
+    // One whose agent is gone is split as any other.
+    atWork = null;
+    const q = await open();
+    expect(q.off()).toBe(false);
+    expect(q.says("fsp-agents")).toEqual([]);
   });
 
   test("a refusal is said in the dialog, and the words are kept", async () => {

@@ -8,14 +8,14 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { closeOverlay, openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, liveProjectsNow, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
 import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, changesWait, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
-  fullPlan, readFull, FULL_MS, TITLE_MAX, startable, startableNow, authOf, authorizedIn, saveAuthorized, STARTED_MS, splitInto,
+  fullPlan, readFull, FULL_MS, TITLE_MAX, startable, startableNow, activatable, saveActivate, planCtx, authOf, authorizedIn, saveAuthorized, STARTED_MS, splitInto,
 } from "./planedit.js";
 import { isDecision } from "./counts.js";
 import { MENU_KEYS, MENU_W, ROLL_W, menuEl, menuKey, menuLines, menuSign, newMenu } from "./planmenu.js";
@@ -384,6 +384,34 @@ function authorize(o, item, tasks, on, cx) {
   });
 }
 const sentence = (s) => s[0].toUpperCase() + s.slice(1);
+/**
+ * What Activate says of `n` Tasks: `tip` on the menu's line, `said` after the press, under "... is ready" (short, as a
+ * notice cuts a longer line off). A start by itself is said only where the plan's project is known to have them on
+ * (`[director] start = true`): elsewhere nothing starts until the First Mate does it.
+ */
+function activatedWords(o, n) {
+  const key = planCtx(o.ctx)?.key, auto = (o.projects ?? liveProjectsNow()).some((p) => p?.director?.start === true && planCtx(p)?.key === key);
+  const [it, its] = n > 1 ? ["them", "their"] : ["it", "its"];
+  if (!auto) return { tip: `Ready; the First Mate starts ${it} in ${its} turn.`, said: `The First Mate starts ${it} in ${n > 1 ? "" : "its "}turn.` };
+  const starts = n > 1 ? "they start" : "it starts";
+  return { tip: `Ready: ${starts} in ${its} turn, after the ones you started.`, said: `${sentence(starts)} after the ones you started.` };
+}
+/** Activate (task P33.SS1.SH2.T4): ready, to start in its turn. It is not the owner's word to start, and changes no setting. */
+function activate(o, item, tasks, cx) {
+  if (!o.ctx || !tasks.length || saveNote(o.ctx.key, item.id)?.state === "saving") return;
+  o = { ...o }; // as it is now: a plan that is left meanwhile empties the page's own (planview.js letPlansGo)
+  const words = activatedWords(o, tasks.length).said;
+  cx.spawn(async (cx) => {
+    const why = await saveActivate(o.ctx, item, tasks, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
+    if (why) toast(failTitle(item, ["status"]), sentence(why), "error");
+    else {
+      toast(tasks.length > 1 ? `${tasks.length} ${plural(o.names("task"), tasks.length)} are ready` : `${item.level === "task" ? item.id : tasks[0].id} is ready`, words, "info");
+      o.refresh(cx);
+    }
+    cx.notify();
+    if (!why) await fadeSaved(cx);
+  });
+}
 const siblingsOf = (o, item) => (o.view.kids.get(item.parent != null && o.view.byId.has(item.parent) ? item.parent : "") ?? []).map((x) => x.id);
 function moveTo(o, item, move, cx) {
   if (!o.ctx || !move) return;
@@ -510,7 +538,6 @@ export function agentTasks(ctx) {
   const low = (x) => String(x ?? "").toLowerCase();
   try { return new Set(terminals().filter((x) => x?.state !== "finished" && x?.labels?.["fleet.task"] && low(x.labels["fleet.spacedock"]) === low(ctx?.name)).map((x) => low(x.labels["fleet.task"]))); } catch { return new Set(); }
 }
-const agentOn = (ctx, id) => agentTasks(ctx).has(String(id).toLowerCase());
 /** Why it cannot be split; "" when it can. Of a Task src/task-split.ts refuses the same. */
 function notToSplit(o, x) {
   if (x.level !== "task") return (o.view.kids.get(x.id) ?? []).some((y) => y.level !== "item") ? "" : "It has nothing inside";
@@ -518,7 +545,7 @@ function notToSplit(o, x) {
   if (x.status === "done" || x.status === "review") return "Its work is finished";
   if (isDecision(x)) return "It is a decision: it is answered, not split";
   if (x.kind === "rea") return "It is a REA task: it is not split";
-  return x.status === "doing" || agentOn(o.ctx, x.id) ? "An agent is working on it: it can be split when the agent is done or stopped" : "";
+  return ""; // with an agent at work too: it keeps one of the tickets (task P33.SS1.SH2.T3)
 }
 /** The Planets another can send its new Tasks to: open ones that are not done, and the one it names. */
 function closeLine(o, item) {
@@ -544,6 +571,7 @@ function openSplit(o, item) {
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {
   const task = o.names("task"), fresh = startable(o.view, item), all = authorizedIn(o.view, item), back = all.filter((x) => !x.started);
+  const ready = activatable(o.view, item), act = { label: "Activate", off: "", tip: activatedWords(o, ready.length).tip };
   const start = { label: "Start work", off: "" }, now = { label: "Start work NOW", off: "" }, take = { label: "Take back", off: "" };
   if (item.level === "task" || item.level === "item") {
     const x = item.level === "task" ? item : o.view.byId.get(item.parent), a = all[0];
@@ -551,10 +579,12 @@ export function menuOf(o, item) {
     start.off = item.status === "done" ? "It is done" : x ? notToStart(x, it) : `It has no ${task}`;
     // One authorized that waits can still be put in front.
     now.off = start.off || (a?.started ? "An agent has started" : "");
+    if (item.level === "task" && !ready.length) act.off = item.status === "todo" ? "It is already To do" : item.hold != null || item.held ? "It is a decision: it is answered, not started" : notToStart(item, "It") || "It is blocked: it goes to To do when what it waits for is gone";
     if (a && !start.off) { start.label = `${authorizedAt(a.at)} · ${a.words}`; start.off = `${authorizedAt(a.at)}. ${a.words}`; }
     if (!back.length) take.off = a ? "An agent has started" : "It is not authorized";
   } else {
     const some = (n) => `${n} ${plural(task, n)}`, first = startableNow(o.view, item).length;
+    if (ready.length) act.label = `Activate ${some(ready.length)}`; else act.off = `No ${task} inside is in Backlog`;
     if (first) now.label = `Start work NOW on ${some(first)}`; else now.off = `No ${task} inside is still to start`;
     if (fresh.length) start.label = `Start work on ${some(fresh.length)}`;
     else start.off = back.length ? `Every ${task} inside that is still to start is authorized` : `No ${task} inside is still to start`;
@@ -562,7 +592,7 @@ export function menuOf(o, item) {
   }
   const ids = siblingsOf(o, item), i = ids.indexOf(item.id), first = i > 0 ? "" : "It is the first";
   return menuLines({
-    level: item.level, why: o.ctx ? offlineWords(o) : o.why || "This plan cannot be changed from here", start, now, back: take,
+    level: item.level, why: o.ctx ? offlineWords(o) : o.why || "This plan cannot be changed from here", activate: act, start, now, back: take,
     saving: Boolean(o.ctx) && saveNote(o.ctx.key, item.id)?.state === "saving",
     prio: { rows: choices(o, item), now: String(item.priority ?? "") }, status: { rows: statusRows, now: item.status },
     move: { off: o.sort === "priority" ? "Rows move only when the sort is My order" : "", up: first, down: i < ids.length - 1 ? "" : "It is the last", top: first },
@@ -582,6 +612,7 @@ export function openMenuOn(o, item, where, more, cx) {
 function pickInMenu(o, item, line, row, cx) {
   closeCtx();
   if (line.key === "open") showRow(o, item, cx);
+  if (line.key === "activate") activate(o, item, activatable(o.view, item), cx);
   if (line.key === "start") authorize(o, item, startable(o.view, item), true, cx);
   if (line.key === "now") startNow(o, item, startableNow(o.view, item), cx);
   if (line.key === "split") openSplit(o, item);
@@ -773,8 +804,23 @@ export function restBlocks(blocks) {
 export function blocksOff(blocks, kind, names) {
   partsOff(blocks, new Set([...names, ...[...blocks.places.keys()].filter((x) => !x.startsWith(kind))]));
 }
-/** The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. */
-export const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
+/**
+ * The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. So would
+ * the work the press starts: a task belongs to the view that runs as it is begun, which is the block whoever's `cx` begins it, and
+ * Herdr lets no other view be named. So what that work draws is the page too. What Start work NOW came to was drawn up to 13 s
+ * late, whenever something else drew the page (task P33.SS1.SH2.T10).
+ */
+export const pageCx = (o, cx) => (o.blocks?.pageCx ? drawsPage(o.blocks.pageCx, o.blocks.pageCx) : cx);
+/** `cx`, and that of every task and timer begun with it, whose notify() draws the view of `page`. */
+function drawsPage(cx, page) {
+  const then = (f) => (c) => f(drawsPage(c ?? cx, page));
+  const own = {
+    notify: (...to) => page.notify(...to),
+    spawn: (body, ...more) => cx.spawn(then(body), ...more),
+    timer: { after: (ms, f, ...more) => cx.timer.after(ms, then(f), ...more), every: (ms, f, ...more) => cx.timer.every(ms, then(f), ...more) },
+  };
+  return new Proxy(own, { get: (_t, k) => own[k] ?? (typeof cx[k] === "function" ? cx[k].bind(cx) : cx[k]) });
+}
 /** All that a row shows besides its own fields, as text: its block is drawn again when that changes. */
 export function rowSign(o, item) {
   const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);

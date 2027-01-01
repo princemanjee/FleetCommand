@@ -1,8 +1,9 @@
 // Task P33.SS1.SH2.T9 proof: Start work NOW, Close for new Tasks and the dialog that splits a ticket, in the real Herdr window,
 // never shown, on a throwaway fleet with one made-up project. The clicks and keys are real events for that one window
 // (openPointerWindow of dev/p33-menu-window.ts), and the window runs the real fleetctl.
-//   bun dev/p33-split-ticket-window.ts <out folder> now|split|press
-// "now": try-it steps 1, 2 and 8. "split": steps 3 to 7. "press": what a press soon after a Move opens. One window at a time, each part
+//   bun dev/p33-split-ticket-window.ts <out folder> now|split|press|agent
+// "now": try-it steps 1, 2 and 8. "split": steps 3 to 7. "press": what a press soon after a Move opens. "agent": step 4 of
+// P33.SS1.SH2.T3, the dialog on a ticket with an agent at work. One window at a time, each part
 // under two minutes. The Director is the real one, asked as the watcher is asked, with stand-ins for what it would start
 // and for what it reads of this machine: no agent is ever started. Mac only, as the pointer.
 import { spawnSync } from "node:child_process";
@@ -50,9 +51,12 @@ const ITEMS: [string, string, object?][] = [
 ];
 const LEVEL = ["epic", "feature", "sprint", "task"];
 
+// The window is the owner's on a made-up fleet, also when an agent runs this: a split is refused to an agent.
+for (const name of ["FLEET_COMMANDER_TASK", "HC_TERMINAL_ID"])
+  delete process.env[name];
 const part = process.argv[3] ?? "";
-if (!["now", "split", "press"].includes(part))
-  throw new Error("say: now, split or press");
+if (!["now", "split", "press", "agent"].includes(part))
+  throw new Error("say: now, split, press or agent");
 const out = resolve(process.argv[2] as string);
 mkdirSync(out, { recursive: true });
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-p33-")));
@@ -119,6 +123,11 @@ const hc = resolveProgram("hc", {
 });
 if (hc === undefined) throw new Error("no hc on PATH");
 const app = findHerdrApp({ includeDefault: true }) as string;
+// The core and the window have a home of their own: the stand-in agent's conversation is looked for there, and the window guesses the
+// fleet home from it until fleetctl has named it. With the real one it showed the real First Mate's messages.
+const user = join(root, "user");
+mkdirSync(user);
+process.env.HOME = user;
 const core = startCore(hc, home);
 const env: Record<string, string | undefined> = {
   ...core.env,
@@ -623,6 +632,160 @@ async function splitOne() {
   say(shows(now, /Split into P1/), "6. the original says it was split");
 }
 
+/** A ticket an agent takes up while the dialog is open (task P33.SS1.SH2.T3, its step 4). One agent may run, so the others wait. */
+async function splitAtWork() {
+  await acceptItem(proj, T(2), "stand-in: accepted");
+
+  // The agent: a program that only waits, in a terminal of the private core, with the records a start leaves.
+  const { getBerth } = await import("../src/berth.ts");
+  const { appendEvent } = await import("../src/ledger.ts");
+  const { thisSector } = await import("../src/fleet-home.ts");
+  const { berth } = getBerth(proj, T(1));
+  const head = spawnSync("git", ["-C", proj, "rev-parse", "main"], {
+    encoding: "utf8",
+  }).stdout.trim();
+  git("update-ref", `refs/remotes/origin/fleet/cmd/${T(1)}`, head);
+  writeFileSync(join(berth.path, "pier.txt"), "not pushed\n");
+  const talk = join(
+    user,
+    ".claude",
+    "projects",
+    berth.path.replace(/[^A-Za-z0-9]/g, "-"),
+  );
+  mkdirSync(talk, { recursive: true });
+  const line = (type: string, text: string) =>
+    JSON.stringify({
+      type,
+      uuid: type,
+      message: { id: type, content: [{ type: "text", text }] },
+    });
+  const session = "11111111-2222-3333-4444-555555555555";
+  writeFileSync(
+    join(talk, `${session}.jsonl`),
+    `${line("user", "Draw it.")}\n${line("assistant", "Yes.")}\n`,
+  );
+  const data = { task: T(1), class: "claude-code", berth: berth.path };
+  const more = { session, sector: thisSector() };
+  const log = { mirrorDir: null };
+  await appendEvent(
+    proj,
+    { kind: "ship.session", data: { ...data, ...more } },
+    log,
+  );
+  await appendEvent(proj, { kind: "ship.dispatch", data }, log);
+  const ran = spawnSync(
+    hc as string,
+    [
+      ...["run", "--bg", "--no-parent"],
+      ...["--label", `${LABEL_TASK}=${T(1)}`],
+      ...["--label", `${LABEL_SPACEDOCK}=Harbour`],
+      ...["--label", `${LABEL_ROLE}=commander`],
+      // A terminal without it is no agent to the window, whose bar then says "0 agents" (mods/fleet-view/crew.js).
+      ...["--label", `${CLASS_LABEL}=claude-code`],
+      ...["--", "sleep", "300"],
+    ],
+    { env: core.env, encoding: "utf8", timeout: 20_000 },
+  );
+  if (ran.status !== 0) throw new Error(`no stand-in agent: ${ran.stderr}`);
+  agent(T(1));
+  await setItem(proj, T(1), { status: "doing" });
+
+  await openWindow();
+  const at = await menuOn("Draw the pier");
+  await look("agent-0-menu");
+  say(
+    !shows(now, /director|Earlier \(/),
+    "the window shows nothing of the real fleet",
+  );
+  say(
+    shows(now, /\b1 agent\b/),
+    "4. the bar at the bottom counts the agent at work",
+  );
+  await click(spot(/Split/, at));
+  await until(/Starts \d/, 10, "");
+  const [one] = all(now, "Title of the new ticket").sort((a, b) => a.y - b.y);
+  say(
+    one !== undefined,
+    "4. Split… opens the dialog on a ticket with an agent",
+  );
+  if (!one) throw new Error("no title box");
+  await written("the dialog with an agent at work");
+  const first = { x: Math.round(one.x + 20), y: Math.round(one.y + 6) };
+  const lineIn = (k: number, text: string | RegExp) => {
+    const got = all(now, text)
+      .filter((l) => l.x > first.x - 60)
+      .sort((a, b) => a.y - b.y)
+      .at(k ? -1 : 0);
+    if (!got) throw new Error(`"${text}" is not on ticket ${k + 1}`);
+    return { x: Math.round(got.x + 12), y: Math.round(got.y + got.h / 2) };
+  };
+  const down = async () => {
+    await send(`scroll ${first.x + 200} 400 -900`);
+    await look("");
+  };
+  await click(first);
+  await type("deck");
+  await look("");
+  await click(lineIn(0, "1. Run"));
+  await click(lineIn(0, "2. The pier"));
+  await click(lineIn(0, "src/pier.ts"));
+  await down();
+  await click(lineIn(1, "3. The rail"));
+  // The words of the second ticket's title box stand above its steps.
+  await send(`scroll ${first.x + 200} 400 250`);
+  await look("");
+  await click(spot("Title of the new ticket"));
+  await type("rail");
+  await look("");
+  await click(lineIn(1, "Stays with the agent"));
+  await look("");
+  say(shows(now, /Ticket 2 . stays/), "4. a press leaves another one with it");
+  await down();
+  await click(spot("Add another"));
+  await down();
+  await click(spot("Title of the new ticket"));
+  await type("lamp");
+  await send(`scroll ${first.x + 200} 400 3000`);
+  await look("");
+  await click(lineIn(0, "Stays with the agent"));
+  await look("agent-1-at-work");
+  say(shows(now, "Starts 2 agents"), "4. it says how many agents it starts");
+  say(
+    shows(now, "not pushed yet"),
+    "4. and what those agents start without, before anything is saved",
+  );
+  say(
+    !shows(now, "cannot be copied") && shows(now, "on a copy of its"),
+    "4. each new one starts on a copy of the conversation",
+  );
+  say(inPlan(T(6)) === undefined, "4. nothing is saved yet");
+  say(
+    shows(now, /Ticket 1 . stays/) && shows(now, "Stays with the agent"),
+    "4. it shows which one stays with the agent",
+  );
+  await click(spot(/Split into 3/));
+  for (let i = 0; i < 40 && inPlan(T(7)) === undefined; i++) await sleep(300);
+  await pass(); // the Director's next look
+  await until(/deck$/, 20, "agent-3-saved");
+  say(shows(now, /deck$/), "4. the plan shows the pieces");
+  say(
+    !shows(now, "What happens to") && !shows(now, "Not split"),
+    "4. the dialog closed",
+  );
+  say(
+    inPlan(T(1)).status === "doing" && /^deck$/i.test(inPlan(T(1)).title),
+    "4. the agent's ticket is the first piece and is still at work",
+    inPlan(T(1)).title,
+  );
+  for (const k of [6, 7])
+    say(
+      inPlan(T(k))?.authorized?.waits !== undefined,
+      `4. ${T(k)} says what it waits for`,
+      inPlan(T(k))?.authorized?.waits,
+    );
+  say(started.length === 0, "4. and the one place being taken, none started");
+}
+
 try {
   const lines: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -645,6 +808,7 @@ try {
   );
   if (part === "now") await startNow();
   else if (part === "split") await splitOne();
+  else if (part === "agent") await splitAtWork();
   else await pressAfterMove();
   for (let i = 1; i <= logs; i++) {
     const f = join(out, `window-${part}-${i}.log`);
