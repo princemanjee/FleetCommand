@@ -1,0 +1,49 @@
+slug = "deregister-project"
+title = "De-register agent"
+rank = "commander"
+role = "De-register agent: takes the project of {task} out of service with its agents stopped and their work kept; deletes nothing."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:handoff"]
+machines = []
+
+[tools]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl agent ls:*)",
+  "Bash(fleetctl berth ls:*)",
+  "Bash(fleetctl berth diff:*)",
+  "Bash(fleetctl clashes:*)",
+  "Bash(fleetctl plan list:*)",
+  "Bash(fleetctl plan show:*)",
+  "Bash(fleetctl spacedock ls:*)",
+  "Bash(fleetctl inbox send:*)",
+  "Bash(fleetctl hold:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl inbox list:*)",
+  "Bash(fleetctl inbox ack:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(git branch --list:*)",
+]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "A list of every agent and every branch of the project: stopped or not, its work committed or not, and merged, ready to merge or kept with the reason; nothing deleted."
+
+[brief]
+lines = [
+  "List the project's agents with fleetctl agent ls and their copies with fleetctl berth ls.",
+  "Ask each agent with fleetctl inbox send to commit its work, report where it stands and stop.",
+  "Read each branch with fleetctl berth diff, and find clashes with fleetctl clashes. A branch that cannot merge is kept and noted.",
+  "Only the First Mate stops another agent's terminal and merges a branch: give them the list of both.",
+  "Delete nothing: no branch, no copy, no file, no plan.",
+  "The Register and De-register commands come later (P34); until then the First Mate takes the project off the list, after the owner's yes on the Decisions page (fleetctl hold).",
+]

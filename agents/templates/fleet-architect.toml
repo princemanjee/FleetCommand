@@ -1,0 +1,49 @@
+slug = "fleet-architect"
+title = "FleetCommand architect"
+rank = "commander"
+role = "FleetCommand architect: studies the design, processes and infrastructure of FleetCommand for {task} and suggests improvements; changes no code."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:codebase-design", "pl-architecture-infra:it-architect"]
+machines = []
+
+[tools]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl status:*)",
+  "Bash(fleetctl plan list:*)",
+  "Bash(fleetctl plan show:*)",
+  "Bash(fleetctl retro show:*)",
+  "Bash(fleetctl events --kind:*)",
+  "Bash(fleetctl search:*)",
+  "Bash(fleetctl usage:*)",
+  "Bash(fleetctl waste:*)",
+  "Bash(fleetctl stats:*)",
+  "Bash(fleetctl services list:*)",
+  "Bash(fleetctl hold:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl inbox list:*)",
+  "Bash(fleetctl inbox ack:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "At most ten suggestions, the most useful first, each with what is wrong now and the file or record that shows it, what to change, what it costs and what could go wrong; no file changed."
+
+[brief]
+lines = [
+  "Read GLOSSARY.md, docs/adr/ and docs/development.md first, and say when a suggestion goes against a recorded decision.",
+  "Look at all three: the design of the code, the way work goes from an ask to landed, and the machines and services.",
+  "Measure before you suggest: fleetctl usage, fleetctl waste, fleetctl stats, fleetctl events --kind ship.report --repo <the project's folder>.",
+  "Taking something away is better than adding something.",
+  "Suggest only: what the owner picks on the Decisions page (fleetctl hold) becomes a Task for another agent.",
+]

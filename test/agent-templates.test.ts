@@ -470,6 +470,125 @@ describe("the embedded built-in copy", () => {
   });
 });
 
+describe("the premade agents (P32.SS1.SH2.T35)", () => {
+  const GRILL = [
+    "mattpocock-skills:grilling",
+    "mattpocock-skills:grill-with-docs",
+    "mattpocock-skills:domain-modeling",
+    "mattpocock-skills:to-spec",
+    "mattpocock-skills:to-tickets",
+  ];
+  const DEVOPS = ["pl-architecture-infra:devops-engineer"];
+  const PREMADE: [string, string, string, string, string[]][] = [
+    ["new-project", "New Project agent", "fable", "high", GRILL],
+    ["register-project", "Register agent", "fable", "high", GRILL],
+    [
+      "deregister-project",
+      "De-register agent",
+      "opus",
+      "high",
+      ["mattpocock-skills:handoff"],
+    ],
+    [
+      "retrospective",
+      "Retrospective agent",
+      "fable",
+      "medium",
+      ["mattpocock-skills:retro"],
+    ],
+    ["hindsight", "Hindsight agent", "sonnet", "medium", DEVOPS],
+    ["omniroute", "OmniRoute agent", "sonnet", "medium", DEVOPS],
+    [
+      "fleet-architect",
+      "FleetCommand architect",
+      "opus",
+      "high",
+      [
+        "mattpocock-skills:codebase-design",
+        "pl-architecture-infra:it-architect",
+      ],
+    ],
+    [
+      "agent-builder",
+      "Agent builder",
+      "opus",
+      "high",
+      ["mattpocock-skills:writing-for-agents"],
+    ],
+  ];
+  const loaded = (slug: string) =>
+    builtinTemplates().find((t) => t.slug === slug) as never;
+
+  test("premade: all eight are in the list as built-in", async () => {
+    const out: string[] = [];
+    await runTemplateCommand(["list", "--root", join(base, "no-such-repo")], {
+      out: (l) => out.push(l),
+      err: () => {},
+    });
+    for (const [slug, , model, effort] of PREMADE)
+      expect(out.join("\n")).toMatch(
+        new RegExp(
+          `^${slug}\\s+commander\\s+claude-code\\s+${model}\\s+${effort}\\s+built-in`,
+          "m",
+        ),
+      );
+  });
+
+  test.each(PREMADE)(
+    "premade: %s passes the check with its model and skills",
+    (slug, title, model, effort, skills) => {
+      // A home with this template's skills only, so the result is the same on every machine.
+      const withSkills = join(base, `premade-${slug}`);
+      for (const name of skills) {
+        const [plugin, skill] = name.split(":") as [string, string];
+        const dir = join(
+          withSkills,
+          ".claude/plugins/cache/market",
+          plugin,
+          "1.0.0/skills",
+          skill,
+        );
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "SKILL.md"), "---\nname: x\n---\nbody\n");
+      }
+      expect(
+        checkTemplate(loaded(slug), {
+          home: withSkills,
+          builtinDir: null,
+          env: {},
+        }),
+      ).toEqual([]);
+      expect(toAgentTemplate(loaded(slug))).toMatchObject({
+        title,
+        rank: "commander",
+        class: "claude-code",
+        model,
+        effort,
+        skills,
+      });
+    },
+  );
+
+  test("premade: none has the whole shell, and only New Project writes files", () => {
+    for (const [slug] of PREMADE) {
+      const { tools } = toAgentTemplate(loaded(slug));
+      expect([slug, tools.allow.includes("Bash")]).toEqual([slug, false]);
+      expect([slug, tools.read_only]).toEqual([slug, slug !== "new-project"]);
+    }
+  });
+
+  test("premade: the service agents have no tool that reads a secret, deletes, spends or restarts", () => {
+    for (const slug of ["hindsight", "omniroute"])
+      expect(
+        toAgentTemplate(loaded(slug)).tools.allow.filter((t) =>
+          /secret|docker|ensure|(lesson|config|route|provider|services):|lesson rm|config set|route (start|stop|complete|harden|check|prove)|provider (add|rm)|(sync|local-coder):/.test(
+            t,
+          ),
+        ),
+      ).toEqual([]);
+  });
+});
+
 describe("agent template --json (P27.SS3.SH1.T1)", () => {
   const run = async (
     args: string[],
@@ -504,7 +623,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     expect(code).toBe(0);
     const rows = json.templates as { slug: string; source: string }[];
     const builtin = builtinTemplates().length;
-    expect(builtin).toBe(20);
+    expect(builtin).toBe(28);
     expect(rows).toHaveLength(builtin + 1);
     expect(rows.find((r) => r.slug === "demo")?.source).toBe("project");
     expect(rows.find((r) => r.slug === "builder")?.source).toBe(

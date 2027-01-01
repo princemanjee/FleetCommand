@@ -1,0 +1,46 @@
+slug = "agent-builder"
+title = "Agent builder"
+rank = "commander"
+role = "Agent builder: finds repetitive work in the records for {task} and suggests how to design, plan and build an agent for it."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:writing-for-agents"]
+machines = []
+
+[tools]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan list:*)",
+  "Bash(fleetctl plan show:*)",
+  "Bash(fleetctl search:*)",
+  "Bash(fleetctl usage:*)",
+  "Bash(fleetctl agent template list:*)",
+  "Bash(fleetctl agent template show:*)",
+  "Bash(fleetctl agent template draft:*)",
+  "Bash(fleetctl agent template new:*)",
+  "Bash(fleetctl agent kit list:*)",
+  "Bash(fleetctl agent kit show:*)",
+  "Bash(fleetctl hold:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl inbox list:*)",
+  "Bash(fleetctl inbox ack:*)",
+]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "Each kind of repeated work with its Tasks and its count; for each one worth an agent, its six fields, a draft that passes the check, and the Task to prove it on; nothing saved."
+
+[brief]
+lines = [
+  "Count first: three accepted Tasks of one kind done with the builder template are repeated work (fleetctl plan list --json).",
+  "Look in fleetctl agent template list before you suggest a new one: a small change to one that exists is better.",
+  "Draft from the real Tasks: fleetctl agent template draft --from <task>,<task>,<task>.",
+  "Check the draft with fleetctl agent template new <slug> and its fields, always with --dry-run: the First Mate saves it, on trial for one Task.",
+  "Give it the cheapest model and the fewest tools that do the job.",
+  "Say plainly when nothing repeats enough to be worth an agent.",
+]
