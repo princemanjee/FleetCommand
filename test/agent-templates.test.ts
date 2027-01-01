@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runTemplateNew } from "../src/agent-template-new.ts";
 import {
   builtinTemplates,
   checkTemplate,
@@ -22,10 +23,9 @@ import {
   validateTemplateTable,
 } from "../src/agent-templates.ts";
 import { main } from "../src/cli.ts";
-import { runTemplateNew } from "../src/agent-template-new.ts";
 import { builtBlockLines } from "../src/dispatch-template.ts";
-import { runSkillsLint } from "../src/skills-lint.ts";
 import { resolvePluginSkill } from "../src/skills.ts";
+import { runSkillsLint } from "../src/skills-lint.ts";
 import { parseToml } from "../src/toml.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -644,6 +644,88 @@ describe("the premade agents (P32.SS1.SH2.T35)", () => {
           ),
         ),
       ).toEqual([]);
+  });
+});
+
+describe("the brief gives every template its skills as files (P32.SS1.SH2.T39)", () => {
+  const withSkills = builtinTemplates()
+    .map((t) => toAgentTemplate(t))
+    .filter((t) => t.skills.length > 0);
+  const one = (slug: string) => {
+    const t = withSkills.find((x) => x.slug === slug);
+    if (t === undefined) throw new Error(`no template ${slug} with skills`);
+    return t;
+  };
+  const brief = (
+    t: (typeof withSkills)[number],
+    home: string,
+    missingSkills?: string[],
+  ) =>
+    builtBlockLines({
+      template: t,
+      source: "task",
+      className: t.class,
+      model: t.model,
+      title: "Do it",
+      home,
+      missingSkills,
+    }).join("\n");
+
+  // A home with every skill the built-in templates list, so the result is the same on every machine.
+  const full = join(base, "all-skills");
+  const fileOf = (name: string) => {
+    const [plugin, skill] = name.split(":") as [string, string | undefined];
+    const dir =
+      skill === undefined
+        ? join(".claude/skills", plugin)
+        : join(".claude/plugins/cache/market", plugin, "1.0.0/skills", skill);
+    return join(full, dir, "SKILL.md");
+  };
+  for (const name of new Set(withSkills.flatMap((t) => t.skills))) {
+    mkdirSync(dirname(fileOf(name)), { recursive: true });
+    writeFileSync(fileOf(name), "---\nname: x\n---\nbody\n");
+  }
+
+  test.each(withSkills.map((t) => [t.slug, t] as const))(
+    "%s: a file for each skill, once, or that it is not on this machine",
+    (_slug, t) => {
+      expect(t.tools.allow).toContain("Read");
+      const here = brief(t, full);
+      expect(here).not.toContain("not on this machine");
+      for (const name of t.skills)
+        expect(here.split(fileOf(name))).toHaveLength(2);
+      const bare = brief(t, join(base, "no-skills"));
+      expect(bare).not.toContain("SKILL.md");
+      const without = /not on this machine, so you start without: (.*)/.exec(
+        bare,
+      )?.[1];
+      expect(without?.split(", ")).toEqual(t.skills);
+    },
+  );
+
+  test("a tool list with no Read gets no file, and is told to work from the brief", () => {
+    for (const slug of ["builder", "new-project"]) {
+      const t = one(slug);
+      const text = brief(
+        { ...t, tools: { ...t.tools, allow: ["Grep", "Glob"] } },
+        full,
+      );
+      expect(text).not.toContain("SKILL.md");
+      expect(text).toContain("you cannot read files, so work from this brief");
+    }
+  });
+
+  test("a skill that is not here is said, beside the files of the others", () => {
+    const t = one("database");
+    const text = brief(
+      { ...t, skills: [...t.skills, "no-plugin:gone"] },
+      full,
+      ["no-plugin:gone"],
+    );
+    expect(text).toContain(fileOf("mattpocock-skills:tdd"));
+    expect(text).toContain(
+      "; not on this machine, so you start without: no-plugin:gone; read a skill's file",
+    );
   });
 });
 
