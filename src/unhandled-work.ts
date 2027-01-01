@@ -3,6 +3,9 @@
 //
 //   * Handled is: accepted, done, sent back or given a new order, dispatched again, on the landing queue or merged, tied to
 //     a Task that still has to land, put aside in the plan, or a question about it that waits for the owner or was answered.
+//   * A done report is looked at by a note on the Task that the supervisor or the owner wrote after it: no reminder and no
+//     question until 4 hours after the last such note; then the reminder again, and only then the question. A line of a
+//     retro carries no name of who settled or dropped it, so it does not count.
 //   * After `unhandled_tell_minutes` the First Mate is told again, once.
 //   * After `unhandled_raise_minutes` it goes on the Decisions page and one line goes in the team chat, with no First Mate
 //     needed. A First Mate told late (no watcher ran) gets the time between the two first.
@@ -41,7 +44,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES, RESOLVED } from "./report.ts";
-import { TASK_REJECTED } from "./task-comments.ts";
+import { commentKind, TASK_REJECTED } from "./task-comments.ts";
 import {
   enqueueWake,
   type WakeQueuePaths,
@@ -57,6 +60,8 @@ export interface Unhandled {
   at: string;
   /** The Task was in review: out of it again, somebody moved it. */
   review?: true;
+  /** When the supervisor or the owner last noted the done Task. */
+  looked?: string;
   /** When the First Mate was told again. */
   told?: string;
   /** The decision it was raised as. */
@@ -73,11 +78,20 @@ declare module "./plan-store.ts" {
 export const UNHANDLED_EVERY_MS = 5_000;
 export const UNHANDLED_TELL_MS = 30 * 60_000;
 export const UNHANDLED_RAISE_MS = 2 * 60 * 60_000;
+/** How long a look at finished work holds the reminder back. */
+export const UNHANDLED_LOOKED_MS = 4 * 60 * 60_000;
 export const UNHANDLED_REASON = "unhandled";
 /** Who writes the lines in the team chat: the main chat shows the Director's. */
 const SPEAKER = "director";
 /** The fleet's own machinery: a line it puts in an agent's inbox is no new order. */
 const MACHINERY = new Set(["watcher", "landing"]);
+/** Who a note counts as a look from: the owner's names, and the ones the supervisor signs with. */
+const SUPERVISOR = new Set([
+  "first-mate",
+  "firstmate",
+  "orchestrator",
+  "supervisor",
+]);
 const SOURCE_PREFIX = "unhandled:";
 const DISPATCH_KIND = "ship.dispatch";
 /**
@@ -113,6 +127,22 @@ export function unhandledLimits(fleetHome: string): UnhandledLimits {
 export const unhandledSource = (id: string): string => `${SOURCE_PREFIX}${id}`;
 const wakeId = (spacedock: string, id: string): string =>
   `unhandled-${spacedock}-${id}`;
+/** The record, and the look after it: what is told and asked anew after each look is kept apart by this. */
+const keyOf = (m: Unhandled): string =>
+  m.looked === undefined ? m.id : `${m.id}@${m.looked}`;
+/** The record a key, a source's or a wake's, is about. */
+const recordOf = (key: string): string => key.split("@")[0] as string;
+
+/** The latest note by the supervisor or the owner written after `since`. */
+function lookedAt(item: PlanItem, since: string): string | undefined {
+  let last: string | undefined;
+  for (const n of item.notes ?? []) {
+    const by = n.by.trim().toLowerCase();
+    if (commentKind(by) !== "owner" && !SUPERVISOR.has(by)) continue;
+    if (Date.parse(n.ts) > Date.parse(last ?? since)) last = n.ts;
+  }
+  return last;
+}
 
 const nameKey = (task: string): string => task.toLowerCase();
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -206,8 +236,12 @@ function askedAbout(plan: Plan, id: string, m: Unhandled): string | undefined {
     const h = i.hold;
     if (h?.origin !== id) continue;
     const answered = h.state === "answered";
-    if (h.source === unhandledSource(m.id)) {
-      if (answered) return "its question was answered";
+    if (recordOf(h.source ?? "") === unhandledSource(m.id)) {
+      // One that a later look closed is not an answer; the owner's always is.
+      const counts =
+        h.source === unhandledSource(keyOf(m)) ||
+        h.answer?.by === "fleet-admiral";
+      if (answered && counts) return "its question was answered";
       continue;
     }
     if (!answered && waitsForOwner(h))
@@ -279,13 +313,17 @@ function reportMark(
       if (by !== undefined) return over(by);
     }
   }
+  const looked = kind === "done" ? lookedAt(item, r.ts) : undefined;
+  // What was told and asked before the last look is over: both come again.
+  const kept = had?.looked === looked ? had : undefined;
   const mark: Unhandled = {
     kind,
     id: r.id,
     at,
     ...(item.status === "review" ? { review: true as const } : {}),
-    ...(had?.told === undefined ? {} : { told: had.told }),
-    ...(had?.raised === undefined ? {} : { raised: had.raised }),
+    ...(looked === undefined ? {} : { looked }),
+    ...(kept?.told === undefined ? {} : { told: kept.told }),
+    ...(kept?.raised === undefined ? {} : { raised: kept.raised }),
   };
   const asked = askedAbout(plan, item.id, mark);
   return asked === undefined ? { mark } : over(asked);
@@ -367,8 +405,10 @@ const nameOf = (i: PlanItem): string => `${i.id} "${one(i.title, 120)}"`;
 /** "reported done 2 h ago and nobody has looked at it". */
 function saysOf(m: Unhandled, now: number): string {
   const ago = agoText(now - Date.parse(m.at));
-  return m.kind === "message"
-    ? `has a chat line that its busy agent did not get for ${ago}`
+  if (m.kind === "message")
+    return `has a chat line that its busy agent did not get for ${ago}`;
+  return m.looked !== undefined
+    ? `reported ${m.kind} ${ago} ago, was last looked at ${agoText(now - Date.parse(m.looked))} ago and is still not accepted or sent back`
     : `reported ${m.kind} ${ago} ago and nobody has looked at it`;
 }
 
@@ -564,19 +604,34 @@ async function passOver(
 
   // How long the First Mate has after it was told again.
   const grace = Math.max(0, limits.raiseMs - limits.tellMs);
+  // A reminder from before a look that still waits is taken back.
+  const current = new Map(
+    [...found.marks.values()]
+      .flat()
+      .filter((m) => m.looked !== undefined)
+      .map((m) => [wakeId(s.name, m.id), wakeId(s.name, keyOf(m))]),
+  );
+  if (current.size > 0)
+    withdrawWakes(o.wakes, (e) => {
+      const now = current.get(recordOf(e.id));
+      return e.reason === UNHANDLED_REASON && !!now && now !== e.id;
+    });
   for (const [id, marks] of found.marks) {
     const item = byId.get(id) as PlanItem;
     for (const m of marks) {
       if (m.raised !== undefined) continue;
       if (!records.some((r) => r.id === m.id)) continue; // another machine's
-      const tellAt = Date.parse(m.at) + limits.tellMs;
+      const tellAt = Math.max(
+        Date.parse(m.at) + limits.tellMs,
+        m.looked === undefined ? 0 : Date.parse(m.looked) + UNHANDLED_LOOKED_MS,
+      );
       if (m.told === undefined) {
         if (now < tellAt) {
           due = Math.min(due, tellAt);
           continue;
         }
         enqueueWake(o.wakes, {
-          id: wakeId(s.name, m.id),
+          id: wakeId(s.name, keyOf(m)),
           ts: iso,
           spacedock: s.name,
           actor: `${BERTH_PREFIX}${id}`,
@@ -595,7 +650,7 @@ async function passOver(
         due = Math.min(due, raiseAt);
         continue;
       }
-      const source = unhandledSource(m.id);
+      const source = unhandledSource(keyOf(m));
       const held = await holdTask(s.path, {
         origin: id,
         ...raisedQuestion(item, m, now),
@@ -608,7 +663,7 @@ async function passOver(
         SPEAKER,
         "all",
         `${nameOf(item)} ${saysOf(m, now)}. It is on the Decisions page now.`,
-        { ...mirror, task: id, input: `unhandled-${m.id}` },
+        { ...mirror, task: id, input: `unhandled-${keyOf(m)}` },
       );
       m.raised = held.id;
       o.log?.(`${s.name}: raised ${id} (${m.kind}) as ${held.id}`);
@@ -623,24 +678,40 @@ async function passOver(
     );
     withdrawWakes(
       o.wakes,
-      (e) => e.reason === UNHANDLED_REASON && gone.has(e.id),
+      (e) => e.reason === UNHANDLED_REASON && gone.has(recordOf(e.id)),
     );
   }
   for (const q of plan.items) {
     const source = q.hold?.source;
     if (source?.startsWith(SOURCE_PREFIX) !== true) continue;
-    const id = source.slice(SOURCE_PREFIX.length);
+    const key = source.slice(SOURCE_PREFIX.length);
+    const id = recordOf(key);
     const origin = q.hold?.origin ?? "";
     const task = byId.get(origin);
     if (task === undefined || !records.some((r) => r.id === id)) continue;
-    if (found.marks.get(origin)?.some((m) => m.id === id)) continue;
+    const mark = found.marks.get(origin)?.find((m) => m.id === id);
+    if (mark !== undefined && keyOf(mark) === key) continue;
+    // Still marked, under another key: somebody looked at it since this was asked.
+    if (mark !== undefined) {
+      if (q.hold?.state === "answered") continue;
+      await closeNotNeeded(s.path, q.id, "it was looked at");
+      await say(
+        s.path,
+        SPEAKER,
+        "all",
+        `${nameOf(task)} was looked at: its question is closed. It comes back if the work is still not accepted or sent back in 4 h.`,
+        { ...mirror, task: origin, input: `unhandled-over-${key}` },
+      );
+      o.log?.(`${s.name}: ${origin} was looked at`);
+      continue;
+    }
     const how = found.over.get(id) ?? "something was done with it since";
     if (q.hold?.state !== "answered") await closeNotNeeded(s.path, q.id, how);
     else if (!task.unhandled?.some((m) => m.id === id)) continue; // said and closed before
     await say(s.path, SPEAKER, "all", `${nameOf(task)} is handled: ${how}.`, {
       ...mirror,
       task: origin,
-      input: `unhandled-over-${id}`,
+      input: `unhandled-over-${key}`,
     });
     o.log?.(`${s.name}: ${origin} is handled: ${how}`);
   }
