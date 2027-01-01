@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- **An idle window works far less.** Each machine reports itself to the live store every 5 s, and the open window drew all of itself for each report. A report with nothing new now waits up to about 15 s and they are drawn together; a real change is drawn at once. In a trial Linux window with ten machines: 0.21 of a processor core before, 0.09 after (P32.SS1.SH2.T17).
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
 - Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
 - A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
