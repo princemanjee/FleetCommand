@@ -77,7 +77,10 @@ export interface Capture {
   truth?: Truth;
   /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
   read?: Read;
-  /** The same picture read at other sizes, where `read` shows a cut or covered text (needsSecondLook). */
+  /**
+   * The same picture read at other sizes, where `read` shows a cut or covered text (needsSecondLook) or missed one or
+   * two texts (missedFew).
+   */
   again?: Read[];
   /** The further pictures of a page longer than the window, scrolled down (src/window-check-whole.ts). */
   rest?: PagePart[];
@@ -1614,10 +1617,11 @@ export function provePage(
             ...sayCovered(both.covered),
           ])
             add("picture", c, p.part, s.text, s.text, s.detail);
-          for (const s of sayUnseen(t.unseen))
+          const { unseen } = both;
+          for (const s of sayUnseen(unseen))
             open("picture", c, p.part, s.text, s.detail);
-          if (t.unseen.length > 0 && t.unseen.length <= FEW_UNSEEN)
-            missed(p.part, t.unseen);
+          if (unseen.length > 0 && unseen.length <= FEW_UNSEEN)
+            missed(p.part, unseen);
         }
     } else if (c.withheld === undefined)
       open(
@@ -1674,6 +1678,10 @@ export function needsSecondLook(spec: PageSpec, shot: Capture): boolean {
     return t.cut.length + t.dotted.length + t.covered.length > 0;
   });
 }
+
+/** Whether the reader missed one or two texts of a part of this picture: it is then read at the other sizes too. */
+export const missedFew = (spec: PageSpec, shot: Capture): boolean =>
+  provePage(spec, [shot], {}).findings.some((f) => f.part === "reader");
 
 export interface PageResult {
   spec: PageSpec;
