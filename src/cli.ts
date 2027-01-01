@@ -697,7 +697,7 @@ export function main(
     args[0] === "project" ||
     (args[0] === "spacedock" && args[1] !== "ls" && args[1] !== "list")
   )
-    return runProjectCommand(args.slice(1), { out, err });
+    return runProjectCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "source")
     return runSourceCommand(args.slice(1), { out, err });
   if (args[0] === "agent" && args[1] === "kit")
