@@ -1387,7 +1387,6 @@ function markClosed(
   base: Plan | undefined,
   ours: Plan,
   theirs: Plan,
-  now: string,
 ): void {
   const all = new Map(plan.items.map((i) => [i.id, i]));
   const ids = (p?: Plan) => new Set((p?.items ?? []).map((i) => i.id));
@@ -1408,8 +1407,8 @@ function markClosed(
       detail_sources: { ...i.detail_sources, [EXCEPTION_KEY]: "recorded" },
       notes: mergeNotes(i.notes, [
         {
-          // The Task's own time and no machine's name, so every machine that merges writes the same note.
-          ts: i.created ?? now,
+          // The Task's own time, or a fixed one, and no machine's name: every machine that merges writes the same note.
+          ts: i.created ?? new Date(0).toISOString(),
           by: "fleetctl",
           text: `Exception: another machine put this Task under a closed Planet; it is kept. ${words}.`,
         },
@@ -1669,7 +1668,7 @@ export function mergePlans(
     labels: pick(base?.labels, o.labels, t.labels),
     items,
   };
-  markClosed(plan, base, o, t, ctx.now);
+  markClosed(plan, base, o, t);
   // Keys this fleetctl does not know (a newer one's) are kept (task P30.SS1.SH1.T73): a value one side changed
   // is taken, one a side removed goes, and where both changed it this side's stays.
   const known = new Set(["title", "project", "labels", "items", "conflicts"]);

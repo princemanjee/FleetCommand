@@ -129,6 +129,17 @@ describe("a Task added elsewhere under a closed Planet", () => {
     expect(merge(a, a, a, 7)).toEqual(a);
   });
 
+  test("a Task with no created time gets one note, whenever each machine merges", () => {
+    const start = plan(false);
+    const closed = plan(true);
+    const theirs = plan(false, task(id, { created: undefined }));
+    const a = merge(start, closed, theirs, 5);
+    const b = merge(start, theirs, closed, 6);
+    expect(got(a)?.notes).toHaveLength(1);
+    expect(got(b)).toEqual(got(a));
+    expect(got(merge(start, a, b, 7))?.notes).toEqual(got(a)?.notes);
+  });
+
   test("it is marked where the Planet was closed before the two parted, and with no common base", () => {
     for (const r of [
       merge(plan(true), plan(true), plan(true, task(id))),
