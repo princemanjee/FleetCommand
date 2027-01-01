@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- A branch with two merge bases with main no longer counts main's files as its own in a retro, `test:targeted`, `test:shifted`, sync, the decision push, a landing and a quiet loop run (P32.SS1.SH2.T19).
 - Two checks of one commit at the same moment no longer fail each other when they keep the new test files' results (P32.SS1.SH2.T20).
 - Two processes writing the same record at once no longer break each other (P32.SS1.SH2.T21).
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
