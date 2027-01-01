@@ -554,10 +554,9 @@ test("the owner's own note from the window keeps the owner's name", async () => 
   const input = ownerInput("oi-own", "Keep it", at);
   const args = ["Keep it", ...OWNER, "--input", input, "--at", at];
   expect((await task(repo, "note", "T1", ...args)).err).toEqual([]);
-  expect((await comments(repo)).at(-1)).toMatchObject({
-    kind: "owner",
-    by: "admiral",
-  });
+  // The dispatch record can carry the note's millisecond and sort after it.
+  const kept = (await comments(repo)).find((c) => c.text === "Keep it");
+  expect(kept).toMatchObject({ kind: "owner", by: "admiral" });
 });
 
 test("an agent signs only as itself: not from its copy, not from its terminal under another name", async () => {
@@ -777,7 +776,7 @@ test("a note for another machine is signed before it goes there", async () => {
   expect(await signed("first-mate", ...note)).toEqual([
     ...["task", "note", "--by", "first-mate", "T1", "Use blue"],
   ]);
-  expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
+  await expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
     "First Mate's terminal",
   );
   const mine = [...note, "--input", input, "--by=admiral", "--at", at];
@@ -786,7 +785,7 @@ test("a note for another machine is signed before it goes there", async () => {
   ]);
   // With no name and no agent it is refused here; what stands after -- is text.
   const text = ["task", "note", "T1", "--", "--by"];
-  expect(signed(undefined, ...text)).rejects.toThrow("--by <name>");
+  await expect(signed(undefined, ...text)).rejects.toThrow("--by <name>");
   expect(await signed("first-mate", "task", "list")).toEqual(["task", "list"]);
 });
 
