@@ -16,7 +16,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { savedWords, saveWork, withoutSecrets } from "../src/stuck.ts";
+import {
+  ownerOnly,
+  savedWords,
+  saveWork,
+  withoutSecrets,
+} from "../src/stuck.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-stuck-secrets-")));
@@ -429,6 +434,26 @@ describe("the copy of the work", () => {
       expect(statSync(s.dir).mode & 0o777).toBe(0o700);
     },
   );
+
+  test("Windows: SYSTEM and Administrators are taken off the folder by name, unless this user is one", async () => {
+    const SYSTEM = "S-1-5-18";
+    const ADMINS = "S-1-5-32-544";
+    for (const [me, others] of [
+      ["S-1-5-21-1-2-3-1001", [`*${SYSTEM}`, `*${ADMINS}`]],
+      [SYSTEM, [`*${ADMINS}`]],
+    ] as const) {
+      const calls: string[][] = [];
+      const run = async (_program: string, args: string[]) => {
+        calls.push(args);
+        return `"a user","${me}"`;
+      };
+      await ownerOnly("d", run, "win32");
+      expect(calls.slice(1)).toEqual([
+        ["d", "/inheritance:r", "/grant:r", `*${me}:(OI)(CI)(F)`],
+        ["d", "/remove:g", ...others],
+      ]);
+    }
+  });
 
   // An administrator's session on some machines keeps SYSTEM and Administrators after inheritance is taken
   // off (task P32.SS1.SH2.T42): this fails there unless the program takes them out by name.
