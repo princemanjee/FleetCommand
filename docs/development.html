@@ -202,6 +202,8 @@
 
 <p><code class="language-plaintext highlighter-rouge">bun run test:targeted [test files...]</code> runs just the tests you name, in seconds, and adds the plain-words test (<code class="language-plaintext highlighter-rouge">bun run check:plain-words</code>) whenever a document changed on your branch (any <code class="language-plaintext highlighter-rouge">.md</code> file, found with git; <code class="language-plaintext highlighter-rouge">--changed &lt;file&gt;...</code> names the files instead), so the banned-words rule for the docs shows up at once and not at the end of the full check. Check: <code class="language-plaintext highlighter-rouge">bun test test/test-targeted.test.ts</code>.</p>
 
+<p>List a branch’s own files from <code class="language-plaintext highlighter-rouge">forkPoint</code> (<code class="language-plaintext highlighter-rouge">src/fork-point.ts</code>), two-dot (<code class="language-plaintext highlighter-rouge">git diff &lt;fork&gt; &lt;tip&gt;</code>), never from one <code class="language-plaintext highlighter-rouge">git merge-base</code> or a three-dot diff: a branch can have two merge bases with main. Check: <code class="language-plaintext highlighter-rouge">bun test test/fork-point.test.ts</code>.</p>
+
 <p>To install the pre-commit hook that verifies no secrets or home paths are committed:</p>
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git config core.hooksPath .githooks
 </code></pre></div></div>
