@@ -864,12 +864,11 @@ function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
  * Who writes a note. An agent (told by its isolated copy, its terminal's role or its dispatch, src/agent-guard.ts)
  * signs only as itself: as `cmd-<task>`, given or not, and any other name is refused. One with no copy and no Task (a
  * Captain) gives its name, which may not be a reserved one or another Task's agent. The First Mate and the Orchestrator
- * sign as such. A note (not a hand-over) with no `--by` and no agent known is refused: over ssh it was signed as the
- * owner (task P32.SS1.SH2.T25). The owner signs in his own terminal, and in FleetView: its window may still carry the id of the terminal
- * that started it, so it names the owner input (`--input`) that holds the words.
+ * sign as such. A note or a hand-over with no `--by` and no agent known is refused: over ssh it was signed as the
+ * owner (tasks P32.SS1.SH2.T25 and T38). The owner signs in his own terminal, and in FleetView: its window may still
+ * carry the id of the terminal that started it, so it names the owner input (`--input`) that holds the words.
  */
 async function noteAuthor(
-  verb: string,
   p: Parsed,
   o: PlanCommandOptions,
   cwd: string,
@@ -905,7 +904,7 @@ async function noteAuthor(
     const lead = await leadCaller(io);
     if (lead === undefined) {
       const by = author(p, o, berth);
-      if (verb === "note" && given === undefined && reservedName(by))
+      if (given === undefined && reservedName(by))
         throw new PlanError(
           "refused: no agent is known to be writing this note, and it is never signed as the owner by default; say who writes it with --by <name>",
         );
@@ -990,13 +989,12 @@ export async function signedNoteArgs(
   const cwd = o.cwd ?? process.cwd();
   const platform = o.platform ?? (process.platform as Platform);
   const { berth } = berthOf(cwd, platform, o.home);
-  const by = await noteAuthor(verb, p, o, cwd, noteWords(verb, p), berth);
-  // A note the owner did not sign by name stays so: it is on the card and goes to no agent.
-  const named = str(p, "by") !== undefined || by !== ADMIRAL;
+  const by = await noteAuthor(p, o, cwd, noteWords(verb, p), berth);
   return [
     group,
     verb,
-    ...(named ? ["--by", by] : []),
+    "--by",
+    by,
     ...withoutOptions(verb, rest, ["by", "input"]),
   ];
 }
@@ -2275,11 +2273,7 @@ export async function runPlanCommand(
           id,
           line,
           // A proof window's words are never recorded as the owner's.
-          ownerSpeaker(
-            await noteAuthor(verb, p, o, cwd, line, berth),
-            root,
-            o.env,
-          ),
+          ownerSpeaker(await noteAuthor(p, o, cwd, line, berth), root, o.env),
           at === undefined ? so : { ...so, once: at },
         );
         const { recordSigned } = await import("./task-comments.ts");
@@ -2454,7 +2448,6 @@ export async function runPlanCommand(
         const to = str(p, "to");
         if (to === undefined) throw new PlanError("handoff needs --to <agent>");
         const by = await noteAuthor(
-          verb,
           p,
           o,
           cwd,

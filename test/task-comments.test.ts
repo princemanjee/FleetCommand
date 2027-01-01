@@ -39,6 +39,7 @@ import {
   takeCarried,
 } from "../src/inbox-carry.ts";
 import { appendEvent, ledgerPath } from "../src/ledger.ts";
+import { inbox } from "../src/mailbox.ts";
 import { writeFirst } from "../src/owner-inputs.ts";
 import { runPlanCommand, signedNoteArgs } from "../src/plan-command.ts";
 import {
@@ -503,6 +504,30 @@ test("with no --by and no agent known the note is refused, and the refusal names
     expect(r.err.join()).toContain("--by <name>");
   }
   expect((await comments(repo)).filter((c) => c.source === "note")).toEqual([]);
+});
+
+test("with no --by and no agent known the hand-over is refused, and nothing is written", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const before = readFileSync(planPath(repo), "utf8");
+  const hand = ["handoff", "T1", "--to", "bob", "--note", "from ssh"];
+  for (const e of [{}, { FLEET_AGENT: "admiral" }, { FLEET_AGENT: " " }]) {
+    env = e as Record<string, string>;
+    const r = await task(repo, ...hand);
+    expect([r.code, r.out]).toEqual([1, []]);
+    expect(r.err.join()).toContain("--by <name>");
+  }
+  expect(readFileSync(planPath(repo), "utf8")).toBe(before);
+  expect(inbox(repo, "bob")).toEqual([]);
+  // Nor on the way to another machine.
+  await expect(
+    signedNoteArgs(["task", ...hand], {
+      cwd: repo,
+      env: {},
+      out: () => {},
+      err: () => {},
+    }),
+  ).rejects.toThrow("--by <name>");
 });
 
 test("with no --by the note takes the agent's name, and is sent to nobody", async () => {
