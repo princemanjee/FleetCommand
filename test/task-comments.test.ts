@@ -39,6 +39,7 @@ import {
   takeCarried,
 } from "../src/inbox-carry.ts";
 import { appendEvent, ledgerPath } from "../src/ledger.ts";
+import { inbox } from "../src/mailbox.ts";
 import { writeFirst } from "../src/owner-inputs.ts";
 import { runPlanCommand, signedNoteArgs } from "../src/plan-command.ts";
 import {
@@ -505,6 +506,30 @@ test("with no --by and no agent known the note is refused, and the refusal names
   expect((await comments(repo)).filter((c) => c.source === "note")).toEqual([]);
 });
 
+test("with no --by and no agent known the hand-over is refused, and nothing is written", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const before = readFileSync(planPath(repo), "utf8");
+  const hand = ["handoff", "T1", "--to", "bob", "--note", "from ssh"];
+  for (const e of [{}, { FLEET_AGENT: "admiral" }, { FLEET_AGENT: " " }]) {
+    env = e as Record<string, string>;
+    const r = await task(repo, ...hand);
+    expect([r.code, r.out]).toEqual([1, []]);
+    expect(r.err.join()).toContain("--by <name>");
+  }
+  expect(readFileSync(planPath(repo), "utf8")).toBe(before);
+  expect(inbox(repo, "bob")).toEqual([]);
+  // Nor on the way to another machine.
+  await expect(
+    signedNoteArgs(["task", ...hand], {
+      cwd: repo,
+      env: {},
+      out: () => {},
+      err: () => {},
+    }),
+  ).rejects.toThrow("--by <name>");
+});
+
 test("with no --by the note takes the agent's name, and is sent to nobody", async () => {
   const repo = await repoWithTask();
   await dispatched(repo);
@@ -530,10 +555,9 @@ test("the owner's own note from the window keeps the owner's name", async () => 
   const input = ownerInput("oi-own", "Keep it", at);
   const args = ["Keep it", ...OWNER, "--input", input, "--at", at];
   expect((await task(repo, "note", "T1", ...args)).err).toEqual([]);
-  expect((await comments(repo)).at(-1)).toMatchObject({
-    kind: "owner",
-    by: "admiral",
-  });
+  // The dispatch record can carry the note's millisecond and sort after it.
+  const kept = (await comments(repo)).find((c) => c.text === "Keep it");
+  expect(kept).toMatchObject({ kind: "owner", by: "admiral" });
 });
 
 test("an agent signs only as itself: not from its copy, not from its terminal under another name", async () => {
@@ -753,7 +777,7 @@ test("a note for another machine is signed before it goes there", async () => {
   expect(await signed("first-mate", ...note)).toEqual([
     ...["task", "note", "--by", "first-mate", "T1", "Use blue"],
   ]);
-  expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
+  await expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
     "First Mate's terminal",
   );
   const mine = [...note, "--input", input, "--by=admiral", "--at", at];
@@ -762,7 +786,7 @@ test("a note for another machine is signed before it goes there", async () => {
   ]);
   // With no name and no agent it is refused here; what stands after -- is text.
   const text = ["task", "note", "T1", "--", "--by"];
-  expect(signed(undefined, ...text)).rejects.toThrow("--by <name>");
+  await expect(signed(undefined, ...text)).rejects.toThrow("--by <name>");
   expect(await signed("first-mate", "task", "list")).toEqual(["task", "list"]);
 });
 
