@@ -222,7 +222,7 @@ describe("a spacedock's summary", () => {
     );
   });
 
-  test("of a plan as large as the owner's, read from the store: every count, every ref, and few bytes", async () => {
+  test("of a plan as large as the owner's, read from the store: every count, every number, and few bytes", async () => {
     const plan = madeUpPlan("Made", 3578, NOW);
     const s = new Summaries(() => NOW);
     const live = new FakeStore();
@@ -257,7 +257,10 @@ describe("a spacedock's summary", () => {
     );
     const rows = v.tasks.filter((x) => x.level === "task");
     expect(rows.length).toBeGreaterThan(3000);
-    expect(rows.filter((x) => typeof x.ref !== "number")).toEqual([]);
+    // Each row says its Task's `ref` as `num`, and none as `ref`: a page would show that one by itself.
+    const refs = new Map(tasks.map((t) => [t.id, t.ref]));
+    expect(rows.filter((x) => x.num !== refs.get(x.id))).toEqual([]);
+    expect(v.tasks.filter((x) => "ref" in x)).toEqual([]);
     expect(v.newest).toEqual(
       tasks
         .filter((t) => t.status === "done")

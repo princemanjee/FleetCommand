@@ -60,7 +60,6 @@ const isObj = (v: unknown): v is Obj =>
 
 const TASK_FIELDS = [
   "id",
-  "ref",
   "title",
   "status",
   "level",
@@ -99,6 +98,9 @@ function taskRow(v: Obj): Obj {
         typeof v[f] === "string"
           ? (v[f] as string).slice(0, TITLE_CHARS)
           : v[f];
+  // The Task's `ref` under another name: a page shows a row's `ref` as its number by itself, and no page is to show
+  // other than before (task P39.SS2.SH1.T1). A later ticket reads `num` where it means to.
+  if (v.ref !== undefined && v.ref !== null) out.num = v.ref;
   // When it last moved (the Mailbox dates a blocked task by it).
   const h = Array.isArray(v.history) ? v.history.at(-1) : undefined;
   if (isObj(h) && typeof h.ts === "string") out.history = [{ ts: h.ts }];
@@ -107,7 +109,7 @@ function taskRow(v: Obj): Obj {
 
 const DATED_FIELDS = [
   "id",
-  "ref",
+  "num",
   "title",
   "status",
   "level",
