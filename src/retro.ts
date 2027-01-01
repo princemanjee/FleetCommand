@@ -24,6 +24,7 @@ import {
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX, defaultBase } from "./berth.ts";
 import { readClaudeResult } from "./claude-result.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
 import {
@@ -407,7 +408,9 @@ function gather(
   let commits = "";
   if (branch !== undefined && base !== undefined) {
     const paths = ["--", ".", ":(exclude).fleet"];
-    diff = git(root, ["diff", `${base}...${branch.tip}`, ...paths]).out;
+    const from = forkPoint(root, base, branch.tip);
+    if (from !== undefined)
+      diff = git(root, ["diff", from, branch.tip, ...paths]).out;
     commits = git(root, ["log", "--oneline", `${base}..${branch.tip}`]).out;
   } else unread.push("the branch");
   let proof: string | undefined;

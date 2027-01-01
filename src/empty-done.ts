@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { newestBase } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isGrillTask } from "./brief.ts";
-import { forkPoint } from "./fork-point.ts";
+import { changesNothing, forkPoint } from "./fork-point.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { freshenOrigin } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -272,11 +272,7 @@ export function quietLoopRun(
   )
     return false;
   const head = branchHead(root, task);
-  return (
-    head === undefined ||
-    git(root, ["diff", "--quiet", `${newestBase(root)}...${head}`]) !==
-      undefined
-  );
+  return head === undefined || changesNothing(root, newestBase(root), head);
 }
 
 /** The plain reason a done report with these changes is refused, or undefined when it may go through. */

@@ -10,6 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { forkPoint } from "../src/fork-point.ts";
 import {
   TEST_LOCK_HELD_ENV,
   takeTestLock,
@@ -74,7 +75,8 @@ function mainRef(root: string): string | undefined {
 export function addedTests(root: string): string[] | undefined {
   const main = mainRef(root);
   if (main === undefined) return undefined;
-  const base = git(root, ["merge-base", "HEAD", main])[0] as string;
+  const base = forkPoint(root, main, "HEAD");
+  if (base === undefined) throw new Error(`git found no fork from ${main}`);
   return [
     ...new Set([
       ...git(root, ["diff", "--name-only", "--diff-filter=A", base]),

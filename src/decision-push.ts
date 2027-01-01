@@ -31,6 +31,7 @@ import {
   sameDecision,
   thisMachine,
 } from "./decision-files.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { tryWithLedgerLockSync } from "./ledger.ts";
 import { stripBom } from "./paths.ts";
@@ -191,8 +192,7 @@ export function unsyncedAnswers(
     );
   // Only files this machine changed since it last met origin: one origin moved or removed since is not ours.
   let mine: Set<string> | undefined;
-  const base =
-    ref === undefined ? undefined : text(root, ["merge-base", "HEAD", ref]);
+  const base = ref === undefined ? undefined : forkPoint(root, ref, "HEAD");
   if (base !== undefined)
     mine = new Set([
       ...lines(root, ["diff", "--name-only", base, "--", DECISIONS_DIR]),
@@ -681,7 +681,7 @@ function pushOnce(root: string, t: Target): Step {
   const onto = text(root, ["rev-parse", t.ref]);
   if (head === undefined || onto === undefined)
     return fail("not pushed: the branch could not be read");
-  const base = text(root, ["merge-base", head, onto]);
+  const base = forkPoint(root, onto, head);
   if (base === undefined)
     return fail(`not pushed: ${t.local} shares no history with origin`);
   if (base === head)

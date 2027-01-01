@@ -201,6 +201,68 @@ const stateOnOrigin = (origin: string) =>
 const titleOf = (text: string, id: string) =>
   (JSON.parse(text) as Plan).items.find((i) => i.id === id);
 
+/**
+ * Task P32.SS1.SH2.T19: the PC holds the Mac's later main and a branch origin's main then merged by itself, so the two
+ * have two merge bases. Each side brought an answered decision, and origin has since removed both.
+ */
+async function twoBases() {
+  const f = await fleet();
+  const { mac, pc } = f;
+  const record = (dir: string, name: string) => {
+    const id = `${name}.D1`;
+    const text = JSON.stringify({
+      ...JSON.parse(
+        readFileSync(join(dir, ".fleet-decisions", `${D1}.json`), "utf8"),
+      ),
+      id,
+      origin: name,
+      state: "answered",
+      answer: { at: "2026-01-01T00:00:00.000Z", option: "1", words: name },
+    });
+    const file = `.fleet-decisions/${id}.json`;
+    writeFileSync(join(dir, file), `${text}\n`);
+    git(dir, "add", "-f", file);
+    git(dir, "commit", "-qm", name);
+    return file;
+  };
+  git(pc, "commit", "-qm", "own", "--allow-empty");
+  git(mac, "checkout", "-qb", "other");
+  const fromOther = record(mac, "P1.SS1.SH1.T8");
+  git(mac, "push", "-q", "origin", "other");
+  git(mac, "checkout", "-q", "main");
+  const fromMain = record(mac, "P1.SS1.SH1.T9");
+  git(mac, "push", "-q", "origin", "main");
+  git(pc, "fetch", "-q", "origin");
+  git(pc, "merge", "-q", "--no-edit", "origin/main");
+  git(pc, "merge", "-q", "--no-edit", "origin/other");
+  git(mac, "merge", "-q", "--no-ff", "--no-edit", "other");
+  git(mac, "rm", "-q", fromOther, fromMain);
+  git(mac, "commit", "-qm", "removed");
+  git(mac, "push", "-q", "origin", "main");
+  git(pc, "fetch", "-q", "origin");
+  expect(
+    git(pc, "merge-base", "--all", "HEAD", "origin/main").split("\n"),
+  ).toHaveLength(2);
+  return { ...f, removed: [fromOther, fromMain] };
+}
+
+describe("two merge bases with origin", () => {
+  test("an answer origin removed since is not called unsynced", async () => {
+    const { pc } = await twoBases();
+    expect(unsyncedAnswers(pc, { graceMs: 0 })).toEqual([]);
+  });
+
+  test("a push does not bring back a decision origin removed", async () => {
+    const { origin, pc, removed } = await twoBases();
+    await answer(pc);
+    commitDecisions(pc);
+    expect(pushDecisions(pc).line).toContain("pushed");
+    expect(stateOnOrigin(origin)).toBe("answered");
+    const there = git(origin, "ls-tree", "-r", "--name-only", "main");
+    for (const file of removed) expect(there).not.toContain(file);
+  });
+});
+
 describe("every answer reaches origin", () => {
   test("origin moved: the answer goes on top, the plans merged, the checkout follows", async () => {
     const { origin, mac, pc } = await fleet();

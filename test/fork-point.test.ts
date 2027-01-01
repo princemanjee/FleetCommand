@@ -12,11 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { berthDiff } from "../src/berth-diff.ts";
 import { activeTasks } from "../src/clashes.ts";
 import { commission } from "../src/commission.ts";
-import { branchChanges } from "../src/empty-done.ts";
+import { branchChanges, quietLoopRun } from "../src/empty-done.ts";
+import { onlySharedSince } from "../src/fleet-sync.ts";
+import { nothingLeft } from "../src/land-branch.ts";
 import { configTampering } from "../src/merge-guard.ts";
 import { mergedProof } from "../src/merged-proof.ts";
 import { changedTestFiles } from "../src/new-tests-everywhere.ts";
@@ -55,7 +57,10 @@ type Files = Record<string, string | null>;
 function commit(repo: string, files: Files): void {
   for (const [f, text] of Object.entries(files)) {
     if (text === null) rmSync(join(repo, f));
-    else writeFileSync(join(repo, f), text);
+    else {
+      mkdirSync(dirname(join(repo, f)), { recursive: true });
+      writeFileSync(join(repo, f), text);
+    }
   }
   git(repo, "add", "-A", "--", ...Object.keys(files));
   git(repo, "commit", "-q", "-m", "work");
@@ -213,6 +218,31 @@ describe("a branch with two merge bases", () => {
     const repo = twoBases({ "own.test.ts": "\n" });
     git(repo, "checkout", "-q", BRANCH);
     expect(changedTestFiles(repo)).toEqual(["own.test.ts"]);
+  });
+
+  test("sync sees that one side changed only the shared plan and decision files", () => {
+    const shared = twoBases({ ".fleet-plan/plan.json": "{}\n" });
+    expect(onlySharedSince(shared, "main", BRANCH)).toBe(true);
+    const code = twoBases({ "own.txt": "o\n" });
+    expect(onlySharedSince(code, "main", BRANCH)).toBe(false);
+  });
+
+  test("a branch that took its own work back has nothing left to land", () => {
+    const repo = twoBases({ "own.txt": "o\n" });
+    expect(nothingLeft(repo, "main", BRANCH)).toBe(false);
+    git(repo, "checkout", "-q", BRANCH);
+    commit(repo, { "own.txt": null });
+    expect(nothingLeft(repo, "main", BRANCH)).toBe(true);
+  });
+
+  test("a quiet loop run that changed nothing is seen as quiet", () => {
+    const records = [{ kind: "loop.run", data: { task: "T1" } }] as never;
+    const repo = twoBases({ "own.txt": "o\n" });
+    const quiet = () => quietLoopRun(repo, "T1", records, "quiet: nothing");
+    expect(quiet()).toBe(false);
+    git(repo, "checkout", "-q", BRANCH);
+    commit(repo, { "own.txt": null });
+    expect(quiet()).toBe(true);
   });
 
   test("merge bases that conflict: the file they conflict in reads as changed, main's other files do not", () => {

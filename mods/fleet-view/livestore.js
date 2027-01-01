@@ -69,6 +69,18 @@ export const PROBE_WAIT_MS = 14000;
 export const NOTICE_WAIT_MS = 150;
 /** It reads for notices at most this often, however fast the store changes. */
 export const FOLLOW_GAP_MS = 1000;
+/**
+ * Task P32.SS1.SH2.T17: every machine's watcher puts its state each 5 s, changed or not, and each one taken was a draw of
+ * the whole window: about three a second with ten machines. In the trial this took 0.21 of a processor core before and
+ * 0.09 after. A state that differs from the one shown only in its time and figures waits this long, or for the next real
+ * change, and they go in together.
+ * Well under the 60 s and more after which a page calls a machine quiet.
+ */
+export const BEAT_HOLD_MS = 15000;
+const apartFromBeat = (m) => JSON.stringify({ ...m, watcher: { ...m.watcher, lastPassAt: 0 }, stats: 0, feed: 0 });
+/** Whether `next` is the heartbeat after `shown`, and `shown` is recent enough to stay a while: else it goes in at once. */
+const onlyBeat = (shown, next, now) =>
+  Boolean(shown?.watcher && next?.watcher) && now - Date.parse(shown.watcher.lastPassAt) < 2 * BEAT_HOLD_MS && apartFromBeat(shown) === apartFromBeat(next);
 /** A quiet link is asked for a sign of life this often (6 bytes); under PROBE_EVERY_MS, so no probe connects beside it. */
 export const KEEP_MS = 10000;
 /** How often a quiet link tells the window that its values are still current ("as of" moves on; one draw). */
@@ -559,6 +571,9 @@ export function createLiveClient(o) {
   let poke = null; // resolves the wait between polls (pollNow)
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
+  // The heartbeats held back (BEAT_HOLD_MS), by raw key, and when the last ones went in.
+  const beats = new Map();
+  let beatsAt = -Infinity;
   const cursors = o.cursors ?? new Map();
   // Task P30.SS1.SH1.T74: the link kept between polls. `wanted` is what the last good poll read, `known` how far each stream
   // had come by then ({ created, last }), `tailAt` the log's place at the last read of its tail.
@@ -627,15 +642,27 @@ export function createLiveClient(o) {
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
       // Task P30.SS1.SH1.T32: the store may still hold this machine's values from before it went away.
-      if (o.own?.given(bucket, key)) { raw.delete(rk); return; }
+      if (o.own?.given(bucket, key)) { raw.delete(rk); beats.delete(rk); return; }
       if (o.own?.took(bucket, key)) raw.delete(rk); // its value here was not the store's
-      if (del) { raw.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
+      if (del) { raw.delete(rk); beats.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
       const sig = textSig(data);
       if (raw.get(rk) === sig && values.has(bucket, key)) return;
       raw.set(rk, sig);
       const v = parseValue(data);
-      values.set(bucket, key, o.own ? o.own.merge(bucket, key, v) : v);
+      const next = o.own ? o.own.merge(bucket, key, v) : v;
+      if (bucket === "fleet" && key.endsWith("._.machine") && now() - beatsAt < BEAT_HOLD_MS && onlyBeat(values.get(bucket, key), next, now())) { beats.set(rk, { bucket, key, next }); return; }
+      beats.delete(rk);
+      values.set(bucket, key, next);
       changed = anyChange = true;
+    };
+    // What was read is told: one draw. Every held heartbeat goes in with it.
+    const told = () => {
+      if (!changed) return;
+      changed = false;
+      for (const b of beats.values()) if (!o.own?.given(b.bucket, b.key)) values.set(b.bucket, b.key, b.next);
+      beats.clear();
+      beatsAt = now();
+      try { o.onBatch?.(); } catch {}
     };
     const pump = (async () => {
       try {
@@ -658,7 +685,7 @@ export function createLiveClient(o) {
               else if (!t.includes("permissions violation")) fail(new Error(`the store said: ${op.text}`));
             }
           }
-          if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+          told();
         }
       } catch (e) { fail(e); }
     })();
@@ -1005,7 +1032,7 @@ export function createLiveClient(o) {
             for (const [b, seq] of rung) { const st = known.get(b); if (st && seq > st.last) st.last = seq; }
             rung.clear();
             const streams = known, did = await readAll(wanted.reads, streams);
-            if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+            told();
             return () => askNotices(did, streams, rung);
           },
           ping: () => ask("PING", "", () => true),
@@ -1020,7 +1047,7 @@ export function createLiveClient(o) {
         for (const b of buckets) await readBucket(b);
         if (logTail > 0) await readLog(new Map());
       }
-      if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+      told();
       return anyChange;
     } finally {
       fail(failed ?? new Error("closed"));

@@ -10,6 +10,7 @@ import {
 } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isBuildTask, lastDispatch, quietLoopRun } from "./empty-done.ts";
+import { changesNothing } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
@@ -684,8 +685,7 @@ export async function acceptProof(
   if (record?.none !== undefined) {
     if (record.none === "quiet" && (at !== undefined || !onOrigin?.gone)) {
       if (at === undefined) return await refuse([onOrigin?.why as string]);
-      const same = ["diff", "--quiet", `${newestBase(root)}...${at.head}`];
-      if (runGitHidden(root, same).code !== 0)
+      if (!changesNothing(root, newestBase(root), at.head))
         return await refuse([
           `${task} was reported done as a run that found nothing, and its branch changes files`,
         ]);

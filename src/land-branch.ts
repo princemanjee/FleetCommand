@@ -24,6 +24,7 @@
 //
 // Origin's default branch and the Task's branch are always fetched first when there is an origin.
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+import { changesNothing } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { mergedProof } from "./merged-proof.ts";
 
@@ -88,18 +89,18 @@ function fetchInto(root: string, branch: string): void {
 }
 
 /**
- * Whether `branch` adds nothing to `originBase`: its tip is in it, or `git diff originBase...branch`
- * (the branch's own changes since it last met the base, so a merge of main into it counts for
- * nothing) is empty. A diff git cannot make says there is something left.
+ * Whether `branch` adds nothing to `originBase`: its tip is in it, or the branch's own changes since
+ * it left the base (src/fork-point.ts, so a merge of main into it counts for nothing) are none. A
+ * diff git cannot make says there is something left.
  */
-function nothingLeft(
+export function nothingLeft(
   root: string,
   originBase: string,
   branch: string,
 ): boolean {
   if (git(root, ["merge-base", "--is-ancestor", branch, originBase]).ok)
     return true;
-  return git(root, ["diff", "--quiet", `${originBase}...${branch}`], 60_000).ok;
+  return changesNothing(root, originBase, branch);
 }
 
 /** Where `task`'s branch is (see the head of this file). Never throws. */

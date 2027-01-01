@@ -24,6 +24,7 @@ import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import { type Platform, stripBom } from "./paths.ts";
@@ -135,10 +136,14 @@ function isAncestor(root: string, a: string, b: string): boolean {
  * Whether `side` changed only the shared plan and decision files since it parted from `other` (task P8.SS1.SH1.T90):
  * then the two can be merged by sync with nobody's code in the merge.
  */
-function onlySharedSince(root: string, other: string, side: string): boolean {
-  const mb = runGitHidden(root, ["merge-base", other, side]);
-  if (mb.code !== 0 || mb.out === "") return false;
-  const d = runGitHidden(root, ["diff", "--name-only", mb.out, side]);
+export function onlySharedSince(
+  root: string,
+  other: string,
+  side: string,
+): boolean {
+  const from = forkPoint(root, other, side);
+  if (from === undefined) return false;
+  const d = runGitHidden(root, ["diff", "--name-only", from, side]);
   if (d.code !== 0) return false;
   return d.out
     .split(/\r?\n/)
