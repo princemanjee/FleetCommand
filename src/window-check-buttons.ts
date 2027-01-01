@@ -4092,7 +4092,8 @@ const planMenu = (
       "The Task says To do.",
       {},
       {
-        skip: "it changes the state of a Task that the other pages' numbers are held against; dev/p33-menu-window.ts presses it, on a made-up fleet",
+        skip: "it is greyed, and so no control, on a Task that is not in Backlog, as the one the menu is opened on here; dev/p33-menu-window.ts presses it, on a made-up fleet",
+        notDrawn: true,
       },
     ),
     on(page)(
