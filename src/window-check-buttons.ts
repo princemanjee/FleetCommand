@@ -4233,6 +4233,10 @@ const SPLIT_DIALOG: ButtonRule[] = [
       ["fsp-t*-step-*", "A try-it step on a new ticket"],
       ["fsp-t*-file-*", "A file on a new ticket"],
       ["fsp-t*-target-*", "A Target on a new ticket"],
+      [
+        "fsp-t*-stays",
+        '"Stays with the agent" on a ticket, with an agent at work',
+      ],
       ["fsp-none-*", '"Not needed" at a step or a Target'],
       ["fsp-questions", '"Close as not needed" at the open questions'],
     ] as const

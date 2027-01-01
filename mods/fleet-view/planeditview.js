@@ -538,7 +538,6 @@ export function agentTasks(ctx) {
   const low = (x) => String(x ?? "").toLowerCase();
   try { return new Set(terminals().filter((x) => x?.state !== "finished" && x?.labels?.["fleet.task"] && low(x.labels["fleet.spacedock"]) === low(ctx?.name)).map((x) => low(x.labels["fleet.task"]))); } catch { return new Set(); }
 }
-const agentOn = (ctx, id) => agentTasks(ctx).has(String(id).toLowerCase());
 /** Why it cannot be split; "" when it can. Of a Task src/task-split.ts refuses the same. */
 function notToSplit(o, x) {
   if (x.level !== "task") return (o.view.kids.get(x.id) ?? []).some((y) => y.level !== "item") ? "" : "It has nothing inside";
@@ -546,7 +545,7 @@ function notToSplit(o, x) {
   if (x.status === "done" || x.status === "review") return "Its work is finished";
   if (isDecision(x)) return "It is a decision: it is answered, not split";
   if (x.kind === "rea") return "It is a REA task: it is not split";
-  return x.status === "doing" || agentOn(o.ctx, x.id) ? "An agent is working on it: it can be split when the agent is done or stopped" : "";
+  return ""; // with an agent at work too: it keeps one of the tickets (task P33.SS1.SH2.T3)
 }
 /** The Planets another can send its new Tasks to: open ones that are not done, and the one it names. */
 function closeLine(o, item) {

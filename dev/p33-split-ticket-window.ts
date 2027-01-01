@@ -637,40 +637,6 @@ async function splitOne() {
 /** A ticket an agent takes up while the dialog is open (task P33.SS1.SH2.T3, its step 4). One agent may run, so the others wait. */
 async function splitAtWork() {
   await acceptItem(proj, T(2), "stand-in: accepted");
-  await openWindow();
-  const at = await menuOn("Draw the pier");
-  await click(spot(/Split/, at));
-  await until("Ticket 2", 8, "");
-  const [one] = all(now, "Title of the new ticket").sort((a, b) => a.y - b.y);
-  if (!one) throw new Error("no title box");
-  const first = { x: Math.round(one.x + 20), y: Math.round(one.y + 6) };
-  const lineIn = (k: number, text: string | RegExp) => {
-    const got = all(now, text)
-      .filter((l) => l.x > first.x - 60)
-      .sort((a, b) => a.y - b.y)
-      .at(k ? -1 : 0);
-    if (!got) throw new Error(`"${text}" is not on ticket ${k + 1}`);
-    return { x: Math.round(got.x + 12), y: Math.round(got.y + got.h / 2) };
-  };
-  await click(first);
-  await type("deck");
-  await look("");
-  await click(spot("Title of the new ticket"));
-  await type("rail");
-  await look("");
-  await click(lineIn(0, "1. Run"));
-  await click(lineIn(0, "2. The pier"));
-  await click(lineIn(0, "src/pier.ts"));
-  await send(`scroll ${first.x + 200} 500 -900`);
-  await look("");
-  await click(lineIn(1, "3. The rail"));
-  await click(spot("Add another"));
-  await send(`scroll ${first.x + 200} 500 -900`);
-  await look("");
-  await click(spot("Title of the new ticket"));
-  await type("lamp");
-  await look("agent-0-before");
-  say(!shows(now, /Starts \d/), "4. with no agent at work none is counted");
 
   // The agent: a program that only waits, in a terminal of the private core, with the records a start leaves.
   const { getBerth } = await import("../src/berth.ts");
@@ -716,6 +682,8 @@ async function splitAtWork() {
       ...["--label", `${LABEL_TASK}=${T(1)}`],
       ...["--label", `${LABEL_SPACEDOCK}=Harbour`],
       ...["--label", `${LABEL_ROLE}=commander`],
+      // A terminal without it is no agent to the window, whose bar then says "0 agents" (mods/fleet-view/crew.js).
+      ...["--label", `${CLASS_LABEL}=claude-code`],
       ...["--", "sleep", "300"],
     ],
     { env: core.env, encoding: "utf8", timeout: 20_000 },
@@ -724,8 +692,61 @@ async function splitAtWork() {
   agent(T(1));
   await setItem(proj, T(1), { status: "doing" });
 
-  await click(spot(/Split into 3/));
-  await until(/Starts \d/, 20, "agent-1-at-work");
+  await openWindow();
+  const at = await menuOn("Draw the pier");
+  await look("agent-0-menu");
+  say(
+    shows(now, /\b1 agent\b/),
+    "4. the bar at the bottom counts the agent at work",
+  );
+  await click(spot(/Split/, at));
+  await until(/Starts \d/, 10, "");
+  const [one] = all(now, "Title of the new ticket").sort((a, b) => a.y - b.y);
+  say(
+    one !== undefined,
+    "4. Split… opens the dialog on a ticket with an agent",
+  );
+  if (!one) throw new Error("no title box");
+  await written("the dialog with an agent at work");
+  const first = { x: Math.round(one.x + 20), y: Math.round(one.y + 6) };
+  const lineIn = (k: number, text: string | RegExp) => {
+    const got = all(now, text)
+      .filter((l) => l.x > first.x - 60)
+      .sort((a, b) => a.y - b.y)
+      .at(k ? -1 : 0);
+    if (!got) throw new Error(`"${text}" is not on ticket ${k + 1}`);
+    return { x: Math.round(got.x + 12), y: Math.round(got.y + got.h / 2) };
+  };
+  const down = async () => {
+    await send(`scroll ${first.x + 200} 400 -900`);
+    await look("");
+  };
+  await click(first);
+  await type("deck");
+  await look("");
+  await click(lineIn(0, "1. Run"));
+  await click(lineIn(0, "2. The pier"));
+  await click(lineIn(0, "src/pier.ts"));
+  await down();
+  await click(lineIn(1, "3. The rail"));
+  // The words of the second ticket's title box stand above its steps.
+  await send(`scroll ${first.x + 200} 400 250`);
+  await look("");
+  await click(spot("Title of the new ticket"));
+  await type("rail");
+  await look("");
+  await click(lineIn(1, "Stays with the agent"));
+  await look("");
+  say(shows(now, /Ticket 2 . stays/), "4. a press leaves another one with it");
+  await down();
+  await click(spot("Add another"));
+  await down();
+  await click(spot("Title of the new ticket"));
+  await type("lamp");
+  await send(`scroll ${first.x + 200} 400 3000`);
+  await look("");
+  await click(lineIn(0, "Stays with the agent"));
+  await look("agent-1-at-work");
   say(shows(now, "Starts 2 agents"), "4. it says how many agents it starts");
   say(
     shows(now, "not pushed yet"),
@@ -736,8 +757,6 @@ async function splitAtWork() {
     "4. each new one starts on a copy of the conversation",
   );
   say(inPlan(T(6)) === undefined, "4. nothing is saved yet");
-  await send(`scroll ${first.x + 200} 400 2000`);
-  await look("agent-2-stays");
   say(
     shows(now, /Ticket 1 . stays/) && shows(now, "Stays with the agent"),
     "4. it shows which one stays with the agent",

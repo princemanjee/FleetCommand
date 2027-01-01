@@ -730,9 +730,8 @@ describe("Split…", () => {
   const split = (more: Any) => said(linesOf(plan(more), T1)).split;
   test("is greyed, and says why, where a ticket cannot be split", () => {
     expect(split({})).toBe("Split…");
-    expect(split({ status: "doing" })).toBe(
-      "Split… (An agent is working on it: it can be split when the agent is done or stopped)",
-    );
+    // With an agent at work too: it keeps one of the tickets.
+    expect(split({ status: "doing" })).toBe("Split…");
     expect(split({ status: "done" })).toBe("Split… (Its work is finished)");
     const why = `split into ${T2}, P1.SS1.SH1.T3`;
     expect(split({ status: "done", withdrawn: { at: "x", why } })).toBe(
