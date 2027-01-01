@@ -203,15 +203,27 @@ const linesOf = (text: string): string[] =>
   text.split("\n").filter((l) => l !== "");
 
 /** Every branch and tag head, what is checked out, the index and the working tree. */
-function state(root: string): string {
+function state(root: string): [string, string][] {
   return [
-    git(root, ["for-each-ref", "--format=%(refname) %(objectname)"]),
-    git(root, ["rev-parse", "--symbolic-full-name", "HEAD"]),
-    git(root, ["ls-files", "--stage"]),
-    git(root, ["status", "--porcelain", "--untracked-files=all"]),
-    git(root, ["diff", "HEAD"]),
-  ].join("\n--\n");
+    [
+      "a branch or tag head",
+      git(root, ["for-each-ref", "--format=%(refname) %(objectname)"]),
+    ],
+    [
+      "what is checked out",
+      git(root, ["rev-parse", "--symbolic-full-name", "HEAD"]),
+    ],
+    ["the index", git(root, ["ls-files", "--stage"])],
+    [
+      "the working tree",
+      git(root, ["status", "--porcelain", "--untracked-files=all"]) +
+        git(root, ["diff", "HEAD"]),
+    ],
+  ];
 }
+
+const changes = (a: [string, string][], b: [string, string][]): string[] =>
+  a.filter(([, was], i) => b[i]?.[1] !== was).map(([what]) => what);
 
 const isText = (file: string): boolean =>
   /^(readme|changelog)[^/]*$/i.test(file) || /^docs\/.*\.md$/i.test(file);
@@ -318,7 +330,7 @@ function withIssues(root: string, records: ScanRecords): ScanRecords {
 
 const FORM = `{"areas":[{"title":"","from":[""],"sure":true,"features":[{"title":"","state":"there","from":[""],"sure":true,
 "done":[{"title":"","date":"YYYY-MM-DD","from":["commit <hash>"],"sure":true}],
-"left":[{"title":"","from":["<file>:<line>"],"sure":false,"why":""}]}]}]}`;
+"left":[{"title":"","from":["<file>:<line>"],"sure":true}]}]}]}`;
 
 function systemPrompt(role: string, depth: Depth): string {
   return [
@@ -329,7 +341,7 @@ function systemPrompt(role: string, depth: Depth): string {
       ? "This is a quick scan: work from the records, the docs and the layout; open a code file only where they leave a question."
       : `This is a deep scan: read every area's code. You may start ${READER} readers, one for each area.`,
     "Make three lists as one tree. What is there: the areas and their features. What is done: finished work under its feature, from the history, releases and changelog. What is left: work not finished under its feature, from open issues, TODO notes, missing tests, and what the docs promise and the code lacks.",
-    `Every entry says in "from" what it was read from: a file, a file and line, a commit or an issue. Mark "sure": false with a "why" when you are not sure. Never fill anything in from a guess.`,
+    `Every entry says in "from" what it was read from: a file, a file and line, a commit or an issue. An entry you are sure of has "sure": true and no "why" field. One you are not sure of has "sure": false and MUST have "why", in words. Never fill anything in from a guess.`,
     'A feature\'s "state" is "there" (it has done work; one with no history gets one done entry "There when registered" naming its files), "new" (not there yet: only work left) or "gone" (built and removed: only work done). No area or feature is empty.',
     `Answer with one JSON object of this shape and nothing else, with no other fields:\n${FORM}`,
   ].join("\n");
@@ -430,6 +442,21 @@ function withMission(
   return { plan: { ...plan, items }, result: task.id };
 }
 
+/**
+ * A plan write that stays in .fleet/ on this machine. Shared, it would put .fleet-plan/ into the project, and in a
+ * private repository a commit on its branch (src/plan-share.ts). The next ordinary plan write carries it on.
+ */
+async function keptHere<T>(write: () => Promise<T>): Promise<T> {
+  const was = process.env.FLEETCTL_NO_SHARED_PLAN;
+  process.env.FLEETCTL_NO_SHARED_PLAN = "1";
+  try {
+    return await write();
+  } finally {
+    if (was === undefined) delete process.env.FLEETCTL_NO_SHARED_PLAN;
+    else process.env.FLEETCTL_NO_SHARED_PLAN = was;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The command
 
@@ -469,14 +496,16 @@ async function scan(name: string, depth: Depth, io: ProjectIo): Promise<void> {
   if (!exists) throw new ScanError(`${root} is not there`);
   const asked = (process.env.FLEET_AGENT ?? "").trim() || NOT_KNOWN;
   const mission = (status: Status, reason?: string) =>
-    updatePlan(root, {}, (stored) =>
-      withMission(
-        stored ?? emptyPlan(projectName),
-        projectName,
-        new Date().toISOString(),
-        status,
-        reason,
-        asked,
+    keptHere(() =>
+      updatePlan(root, {}, (stored) =>
+        withMission(
+          stored ?? emptyPlan(projectName),
+          projectName,
+          new Date().toISOString(),
+          status,
+          reason,
+          asked,
+        ),
       ),
     );
 
@@ -486,9 +515,10 @@ async function scan(name: string, depth: Depth, io: ProjectIo): Promise<void> {
   try {
     const before = state(root);
     const answer = await scanAgents.ask(call);
-    if (state(root) !== before)
+    const changed = changes(before, state(root));
+    if (changed.length > 0)
       throw new ScanError(
-        "the repository changed while the scan ran, so its proposal is not kept; scan again",
+        `the repository changed while the scan ran (${changed.join(", ")}), so its proposal is not kept; scan again`,
       );
     const proposal = parseProposal(jsonOf(answer.text));
     const file = write(root, "proposal.json", proposal);

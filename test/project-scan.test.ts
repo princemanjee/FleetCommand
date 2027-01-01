@@ -209,9 +209,17 @@ test("git status stays clean, every branch head stays, and the only new files ar
   standIn();
   const before = { heads: heads(dir), tree: tree(dir) };
   expect(git(dir, "status", "--porcelain")).toBe("");
-  expect((await run("untouched")).code).toBe(0);
+  // The preload turns the shared plan off; a real run has it on, and it writes into the project.
+  const off = process.env.FLEETCTL_NO_SHARED_PLAN;
+  delete process.env.FLEETCTL_NO_SHARED_PLAN;
+  try {
+    expect((await run("untouched")).code).toBe(0);
+  } finally {
+    process.env.FLEETCTL_NO_SHARED_PLAN = off;
+  }
   expect(git(dir, "status", "--porcelain")).toBe("");
   expect(heads(dir)).toBe(before.heads);
+  // The whole folder but .git and .fleet: no .fleet-plan/ either.
   expect(tree(dir)).toEqual(before.tree);
   expect(existsSync(proposalFile(dir))).toBe(true);
 });
@@ -280,7 +288,7 @@ test("a scan during which the repository changed is not kept", async () => {
   });
   const r = await run("changed");
   expect(r.code).toBe(1);
-  expect(r.err).toContain("changed while the scan ran");
+  expect(r.err).toContain("changed while the scan ran (the working tree)");
   expect(existsSync(proposalFile(dir))).toBe(false);
   expect(readPlan(dir)?.items.find((i) => i.level === "task")?.status).toBe(
     "blocked",
