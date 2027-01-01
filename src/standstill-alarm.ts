@@ -33,7 +33,6 @@ import {
 } from "./fleet-home.ts";
 import { cleanWords } from "./fleet-news.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { waitsForOwner } from "./hold-fields.ts";
 import {
   LAND_CATCHUP_EVENT,
   LAND_LANDED_EVENT,
@@ -59,7 +58,12 @@ import {
 } from "./livestore-nats.ts";
 import { say } from "./mailbox.ts";
 import { chatRoot } from "./orchestrator.ts";
-import { heldReason, type Standing, someOf } from "./orchestrator-tell.ts";
+import {
+  heldForOwner,
+  heldReason,
+  type Standing,
+  someOf,
+} from "./orchestrator-tell.ts";
 import {
   isAuthorized,
   type Plan,
@@ -445,21 +449,6 @@ function alarmLine(waiting: Standing[], quietMs: number, max: number): string {
   return clip(line(n), max);
 }
 
-/** Whether a decision of this Task, or of a Target under it, waits for the owner. */
-function heldForOwner(plan: Plan, item: PlanItem): boolean {
-  const under = new Set([
-    item.id,
-    ...plan.items.filter((i) => i.parent === item.id).map((i) => i.id),
-  ]);
-  return plan.items.some(
-    (q) =>
-      q.hold !== undefined &&
-      q.hold.state !== "answered" &&
-      waitsForOwner(q.hold) &&
-      under.has(q.hold.origin),
-  );
-}
-
 /** Whether a Task is ordered work that waits, `quietFrom` being when the last thing moved. */
 function isOrdered(
   rt: StandstillRuntime,
@@ -471,9 +460,9 @@ function isOrdered(
   if (i.level !== "task" || i.hold !== undefined || i.status === "done")
     return false;
   if (isStandingTask(i, plan)) return false;
+  if (heldForOwner(plan, i)) return false;
   if (isAuthorized(i)) return true;
   if (i.status !== "doing" && i.status !== "review") return false;
-  if (heldForOwner(plan, i)) return false;
   const id = i.id.toLowerCase();
   const moved = Math.max(
     rt.tasks.get(id) ?? 0,

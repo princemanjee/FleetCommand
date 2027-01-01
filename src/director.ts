@@ -30,7 +30,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
-import { CLASS_LABEL } from "./adapters.ts";
+import { agentMissing, CLASS_LABEL } from "./adapters.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import {
@@ -127,7 +127,11 @@ import {
   writeCloudOnly,
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
-import { type Standing, tellOfStanding } from "./orchestrator-tell.ts";
+import {
+  heldForOwner,
+  type Standing,
+  tellOfStanding,
+} from "./orchestrator-tell.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
 import { countedPriority, planOrder, priorityRank } from "./plan-order.ts";
@@ -696,7 +700,7 @@ export function countRunning(
   const classTotals: Record<string, number> = {};
   const modelTotals: Record<string, number> = {};
   for (const t of terminals) {
-    if (t.state === "finished") continue;
+    if (t.state === "finished" || agentMissing(t)) continue;
     const cls = t.labels?.[CLASS_LABEL];
     if (cls === undefined || cls === "") continue;
     classTotals[cls] = (classTotals[cls] ?? 0) + 1;
@@ -2554,7 +2558,8 @@ async function tellOrchestratorOfStanding(i: {
         isStandingTask(t, plan) ||
         !["backlog", "todo", "blocked"].includes(t.status) ||
         i.liveTasks.has(key) ||
-        startedKeys.has(key)
+        startedKeys.has(key) ||
+        (plan !== undefined && heldForOwner(plan, t))
       )
         continue;
       waiting.push({
