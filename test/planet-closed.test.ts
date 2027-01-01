@@ -2,12 +2,19 @@
 // The same command on macOS and Windows: bun test test/planet-closed.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commission } from "../src/commission.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
+import { foldPlan } from "../src/plan-fold.ts";
 import { findItem, requirePlan, updatePlan } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
@@ -16,11 +23,22 @@ process.env.FLEET_HOME = join(base, "home");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 async function run(repo: string, group: "plan" | "task", ...args: string[]) {
+  return runAs(undefined, repo, group, ...args);
+}
+
+/** As {@link run}, from a terminal with the role `role`; undefined is the owner's own. */
+async function runAs(
+  role: string | undefined,
+  repo: string,
+  group: "plan" | "task",
+  ...args: string[]
+) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runPlanCommand(group, [...args, "--root", repo], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
+    callerRole: async () => role,
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
@@ -90,6 +108,92 @@ describe("a closed Planet", () => {
     }
     const bad = await addTask(repo, "P1.SS1.SH1", "--exception", "typo");
     expect(bad.code).not.toBe(0);
+  });
+
+  test("only the owner and the supervisor put a Task in with --exception", async () => {
+    const repo = await project();
+    await ok(repo, "plan", "set", "P1", "--closed", "P2");
+    const args = ["--title", "A find", "--parent", "P1.SS1.SH1"];
+    for (const role of ["commander", "fighter", "captain"]) {
+      const r = await runAs(
+        role,
+        repo,
+        "task",
+        "add",
+        ...args,
+        "--exception",
+        "crash",
+      );
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("only the owner or the supervisor");
+    }
+    const p = await runAs(
+      "commander",
+      repo,
+      "plan",
+      "add",
+      "--level",
+      "task",
+      ...args,
+      "--exception",
+      "crash",
+    );
+    expect(p.err).toContain("only the owner or the supervisor");
+    expect(requirePlan(repo).items.some((i) => i.level === "task")).toBe(false);
+    for (const role of [undefined, "first-mate", "orchestrator"]) {
+      const r = await runAs(
+        role,
+        repo,
+        "task",
+        "add",
+        ...args,
+        "--exception",
+        "crash",
+      );
+      expect(r.err).toBe("");
+    }
+  });
+
+  test("a Task from another machine comes in, and its notes say it is an exception", async () => {
+    const repo = await project();
+    await ok(repo, "plan", "set", "P1", "--closed", "P2");
+    const home = requirePlan(repo);
+    const task = (id: string, parent: string, title: string, ref: number) => ({
+      ref,
+      after: [],
+      id,
+      level: "task" as const,
+      parent,
+      title,
+      status: "backlog" as const,
+      desc: "",
+    });
+    const other = {
+      ...home,
+      items: [
+        ...home.items,
+        task("P1.SS1.SH1.T1", "P1.SS1.SH1", "Found over there", 1),
+        task("P2.SS1.SH1.T1", "P2.SS1.SH1", "In an open Planet", 2),
+      ],
+    };
+    const o = { from: "pc", machine: "mac", now: "2026-12-31T12:00:00.000Z" };
+    const r = foldPlan(home, other, o);
+    const got = findItem(r.plan, "P1.SS1.SH1.T1");
+    expect(got.detail?.closed_exception).toBe("other-machine");
+    expect(got.notes).toHaveLength(1);
+    expect(got.notes?.[0]?.text).toContain("Exception: pc put this Task");
+    expect(got.notes?.[0]?.text).toContain("P1 is closed for new Tasks");
+    expect(findItem(r.plan, "P2.SS1.SH1.T1").notes).toBeUndefined();
+    // Folded again, it is not said twice.
+    const again = foldPlan(r.plan, other, o);
+    expect(findItem(again.plan, "P1.SS1.SH1.T1").notes).toHaveLength(1);
+    // Through the command, where the folded plan is checked and saved.
+    const file = join(base, "other.json");
+    writeFileSync(file, JSON.stringify(other));
+    await ok(repo, "plan", "fold", file, "--from", "pc");
+    expect(await ok(repo, "plan", "show", "P1.SS1.SH1.T1")).toContain(
+      "Exception: pc put this Task",
+    );
   });
 
   test("another write that makes a Task under it is refused; an edit and a decision are not", async () => {
