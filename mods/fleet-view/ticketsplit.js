@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { appHome, closeOverlay, props, theme, writeTextFile } from "herdr";
 import { T } from "./tokens.js";
-import { button, clear, demo, fleetctlUrgent, iconButton, iconEl, sleepMs, toast, BAD, OK, WARN } from "./lib.js";
+import { button, clear, demo, fleetctlUrgent, iconButton, iconEl, toast, BAD, OK, WARN } from "./lib.js";
 import { draftsStore } from "./drafts.js";
 import { splitInto, whyNot } from "./planedit.js";
 import { placeOf as machineOf, planSaved, readPlan, splitSaved } from "./planeditview.js";
@@ -20,9 +20,6 @@ import {
 import * as fs from "./safefs.js";
 
 const SAVE_MS = 120000, CHECK_MS = 60000;
-/** With an agent at work the command also has the others started, which takes a minute each; the dialog waits for the plan only. */
-const START_MS = 600000, LOOK_MS = 2000;
-const partsOf = (items, id) => (items ?? []).filter((x) => x.detail?.split_from === id).map((x) => x.id);
 const stop = (_e, cx) => cx.stop_propagation();
 let files = 0;
 
@@ -146,10 +143,10 @@ export class TicketSplit {
     const file = `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/ticket-split-${Date.now()}-${++files}.json`;
     await writeTextFile(file, JSON.stringify(fileOf(this.d, this.facts)), null);
     const { agent } = this.facts;
-    let over = false;
-    const running = fleetctlUrgent(this.ctx.fleet, ["task", "split", this.id, "--file", file, "--json", "--root", this.ctx.root], { timeout: agent ? START_MS : SAVE_MS })
-      .finally(() => { over = true; fs.unlink?.(file)?.catch?.(() => {}); });
-    const ran = await (agent ? Promise.race([running, this.written(partsOf(r?.items, this.id), () => over, running)]) : running);
+    // Nothing may still run when the dialog closes: a call of a closed view never gives its place back, and the page's own reads
+    // then wait behind it. So the command saves and ends; the Director starts the other agents.
+    const ran = await fleetctlUrgent(this.ctx.fleet, ["task", "split", this.id, "--file", file, ...(agent ? ["--no-wait"] : []), "--json", "--root", this.ctx.root], { timeout: SAVE_MS })
+      .finally(() => { fs.unlink?.(file)?.catch?.(() => {}); });
     if (!ran.ok) {
       this.err = `Not split: ${this.why(ran.err)} What you typed is kept.`;
       // An agent the plan did not show: it is asked for, so that the ticket that stays can be marked.
@@ -159,27 +156,10 @@ export class TicketSplit {
     let made = null;
     try { made = JSON.parse(ran.out); } catch {}
     const ids = (made?.made ?? []).map((x) => x.id);
-    toast(`${this.id} is split${ids.length ? ` into ${listed(ids)}` : ""}`, agent ? this.startWords(made?.starts) : made?.closed === false ? `${this.id} stays open: its branch or isolated copy holds work.` : "", "success");
+    toast(`${this.id} is split${ids.length ? ` into ${listed(ids)}` : ""}`, agent ? "The other agents start within a minute, or their tickets say what they wait for." : made?.closed === false ? `${this.id} stays open: its branch or isolated copy holds work.` : "", "success");
     planSaved(this.ctx, cx);
     splitSaved(this.ctx);
     this.done();
-  }
-  /** The save as the plan shows it, before the agents have started; what the command says when it never does. */
-  async written(had, over, running) {
-    while (!over()) {
-      // A wait that failed took no time: looking on would never rest.
-      const slept = await sleepMs(LOOK_MS);
-      if (over() || slept?.code !== 0) break;
-      const r = await readPlan(this.ctx).catch(() => null), made = partsOf(r?.items, this.id).filter((x) => !had.includes(x));
-      if (made.length) return { ok: true, out: JSON.stringify({ made: made.map((id) => ({ id })) }) };
-    }
-    return running;
-  }
-  /** What became of the agents: `starts` as the command says it, or nothing yet. */
-  startWords(starts) {
-    if (!starts) return "Its agent goes on with its part. The others are being started: each ticket says what it waits for.";
-    const on = starts.filter((s) => s.started).length, off = starts.length - on;
-    return [on ? `${on} ${on === 1 ? "agent starts" : "agents start"}.` : "", off ? `${off} ${off === 1 ? "waits: its ticket says" : "wait: each ticket says"} for what.` : ""].filter(Boolean).join(" ");
   }
   done() { draftsStore().set(this.key(), ""); this.close(); }
 

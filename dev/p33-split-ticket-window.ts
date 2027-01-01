@@ -123,13 +123,18 @@ const hc = resolveProgram("hc", {
 });
 if (hc === undefined) throw new Error("no hc on PATH");
 const app = findHerdrApp({ includeDefault: true }) as string;
+// The commands run in the core, so the stand-in agent's conversation is looked for under this home, never under the real one. The
+// window keeps the real HOME: it tells from it that it is on a Mac, and only reads.
+const user = join(root, "user");
+const realHome = process.env.HOME;
+if (part === "agent") process.env.HOME = user;
 const core = startCore(hc, home);
+process.env.HOME = realHome;
 const env: Record<string, string | undefined> = {
   ...core.env,
+  HOME: realHome,
   HERDR_APP_HOME: appHome,
   HERDR_APP_PATH: app,
-  // The stand-in agent's conversation is looked for here, never in the real one.
-  ...(part === "agent" ? { HOME: join(root, "user") } : {}),
 };
 const planFile = join(proj, ".fleet", "ledger", "plan.json");
 let ref = 0;
@@ -678,8 +683,10 @@ async function splitAtWork() {
   git("update-ref", `refs/remotes/origin/fleet/cmd/${T(1)}`, head);
   writeFileSync(join(berth.path, "pier.txt"), "not pushed\n");
   const talk = join(
-    env.HOME as string,
-    ...[".claude", "projects", berth.path.replace(/[^A-Za-z0-9]/g, "-")],
+    user,
+    ".claude",
+    "projects",
+    berth.path.replace(/[^A-Za-z0-9]/g, "-"),
   );
   mkdirSync(talk, { recursive: true });
   const line = (type: string, text: string) =>
@@ -724,6 +731,10 @@ async function splitAtWork() {
     shows(now, "not pushed yet"),
     "4. and what those agents start without, before anything is saved",
   );
+  say(
+    !shows(now, "cannot be copied") && shows(now, "on a copy of its"),
+    "4. each new one starts on a copy of the conversation",
+  );
   say(inPlan(T(6)) === undefined, "4. nothing is saved yet");
   await send(`scroll ${first.x + 200} 400 2000`);
   await look("agent-2-stays");
@@ -733,6 +744,7 @@ async function splitAtWork() {
   );
   await click(spot(/Split into 3/));
   for (let i = 0; i < 40 && inPlan(T(7)) === undefined; i++) await sleep(300);
+  await pass(); // the Director's next look
   await until(/deck$/, 20, "agent-3-saved");
   say(shows(now, /deck$/), "4. the plan shows the pieces");
   say(

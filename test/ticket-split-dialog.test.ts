@@ -105,10 +105,6 @@ beforeAll(async () => {
       : null,
   );
   setExecHandler(async (_c, args = []) => {
-    if (args.includes("sleep")) {
-      await Bun.sleep(20);
-      return { code: 0, stdout: "", stderr: "" };
-    }
     const i = args.indexOf("split");
     if (i < 1) return { code: 1, stdout: "", stderr: "none" };
     if (args.includes("--check"))
@@ -308,7 +304,8 @@ describe("the dialog", () => {
     expect(p.closed()).toBe(true);
   });
 
-  test("with an agent at work it closes once the plan has the split, while the others are still being started", async () => {
+  test("its command does not wait for the other agents, and the dialog stays until it has ended", async () => {
+    // A call that outlives the dialog keeps one of the window's two places, and the page cannot read the plan again.
     items = plan({ status: "doing" });
     atWork = AGENT;
     const p = await filled();
@@ -317,17 +314,12 @@ describe("the dialog", () => {
       end = go;
     });
     await p.press("fsp-save");
+    expect(calls[0]).toContain("--no-wait");
+    await Bun.sleep(50);
     expect(p.closed()).toBe(false);
-    const part = { ...items[3], id: `${ID}0`, detail: { split_from: ID } };
-    items = [...items, part];
-    await Bun.sleep(100);
-    expect(p.closed()).toBe(true);
     end();
-    // The app has no setTimeout: seen in the window, where the stand-in here has one.
-    const code = await Bun.file(
-      join(import.meta.dir, "..", "mods", "fleet-view", "ticketsplit.js"),
-    ).text();
-    expect(code).not.toContain("setTimeout");
+    await Bun.sleep(20);
+    expect(p.closed()).toBe(true);
   });
 
   test("whether an agent is at work cannot be told: it says so and does not save", async () => {

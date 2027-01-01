@@ -469,7 +469,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
   authorize: ["off", "now"],
-  split: ["json", "check"],
+  split: ["json", "check", "no-wait"],
 };
 
 export const PLAN_USAGE = [
@@ -498,7 +498,7 @@ export const PLAN_USAGE = [
   "       fleetctl task authorize <id> [--now | --off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --now also puts it before everything else authorized, asks the Director for a pass at once and says for each Task whether it started or what it waits for, and passes over no limit, clash or dependency; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task activate <id>   (puts a Backlog Task, or every Backlog Task in a Ship, Space Station or Planet, in To do, where the Director starts it in its turn; never from an agent's isolated copy or terminal)",
   '       fleetctl task withdraw <id> "<why>"   (close a Task that is not wanted: nothing is merged, its branch stays, and its open questions are closed; never from an agent\'s isolated copy or terminal)',
-  "       fleetctl task split <id> --file <json> [--json]   (a Task becomes two or more right after it, in one save or none of it; it is closed as split, or stays open when its branch or isolated copy holds work; the agent at work on it keeps the one marked \"stays\", and each other one gets an agent on a copy of its conversation; only the owner's: never an agent's, the First Mate's or the Orchestrator's)",
+  "       fleetctl task split <id> --file <json> [--no-wait] [--json]   (a Task becomes two or more right after it, in one save or none of it; it is closed as split, or stays open when its branch or isolated copy holds work; the agent at work on it keeps the one marked \"stays\", and each other one gets an agent on a copy of its conversation, at once, or with --no-wait at the Director's next look, within a minute; only the owner's: never an agent's, the First Mate's or the Orchestrator's)",
   "       fleetctl task split <id> --check [--json]   (changes nothing: whether an agent is at work on it, and what the new agents would start from)",
   '         (the file: {"was": {"title", "desc", "status", "prepared": "<its prepared time, when it is prepared>"}, "tickets": [{"title": "<t>", "desc": "<t>", "steps": [1, "<new step>"], "files": ["<file or folder>"], "targets": ["<id>"], "after_previous": true}], "not_needed": {"steps": [2], "targets": ["<id>"]}, "close_questions": true}; a number is one of its try-it steps by its place, from 1; every step and every open Target goes to one ticket or to not_needed; was is how it stood when the file was made: a Task that changed since is refused)',
   "       fleetctl task lands-with <id> (<carrier> | --clear)   (the Task's work is built in another Task's branch and lands with it: once the carrier is merged and done, this Task closes by itself, in words that name the carrier and the merge; an open question, the owner's sign-off, a block or unfinished work of its own keeps it open; a circle or a missing Task is refused; never from an agent's isolated copy or terminal)",
@@ -2217,8 +2217,9 @@ export async function runPlanCommand(
         for (const w of r.warnings) o.err(`${name} ${verb}: warning: ${w}`);
         const json = p.flags.get("json") === true;
         if (!json) for (const l of splitLines(r)) o.out(l);
+        // --no-wait: the dialog's, which closes at the save. The pieces are authorized, so the Director starts them at its next look.
         const starts =
-          r.agent === undefined
+          r.agent === undefined || p.flags.get("no-wait") === true
             ? []
             : await startNow(
                 root,

@@ -699,6 +699,19 @@ describe("an agent at work on it", () => {
     expect(isAuthorized(item(repo, T(5)))).toBe(true);
   });
 
+  test("--no-wait saves and ends: the others stand authorized for the Director's next look", async () => {
+    const { repo, more, asked, three } = await atWork();
+    const r = await split(repo, three, more, T(2), "--no-wait", "--json");
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(asked).toEqual([]);
+    expect(JSON.parse(r.out).starts).toEqual([]);
+    for (const k of [5, 6]) {
+      expect(isAuthorized(item(repo, T(k)))).toBe(true);
+      expect(copyOrder(item(repo, T(k)))?.from).toBe(T(2));
+    }
+    expect(inbox(repo)).toHaveLength(1);
+  });
+
   test("a prepared one keeps only the steps that stay with it", async () => {
     const { repo, more, three } = await atWork();
     const steps = ["Run `bun test p.test.ts`", "Run `bun test q.test.ts`"];
