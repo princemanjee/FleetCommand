@@ -272,15 +272,14 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
     ]);
     for (const n of notes)
       expect(Number.isNaN(Date.parse(n.ts ?? ""))).toBe(false);
-    // Without --by the author is the Fleet Admiral.
-    must(["task", "note", T3, "plain"]);
-    expect((task(T3).notes as Array<Record<string, string>>)[0]?.by).toBe(
-      "admiral",
-    );
-    const bad = fleetctl(["task", "note", "P1", "x"]);
+    // Without --by and with no agent known it is refused (task P32.SS1.SH2.T25).
+    const unsigned = fleetctl(["task", "note", T3, "plain"]);
+    expect(unsigned.code).toBe(1);
+    expect(unsigned.stderr).toContain("--by <name>");
+    const bad = fleetctl(["task", "note", "P1", "x", "--by", "alice"]);
     expect(bad.code).toBe(1);
     expect(bad.stderr).toContain("not a task");
-    expect(fleetctl(["task", "note", T1]).code).toBe(1);
+    expect(fleetctl(["task", "note", T1, "--by", "alice"]).code).toBe(1);
   });
 
   it("a stored plan with a malformed agent or note is refused", () => {
