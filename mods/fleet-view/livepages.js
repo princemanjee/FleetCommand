@@ -192,7 +192,7 @@ const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 
 /**
  * `fleetctl bearings --json` for each machine's copy of each project, from the `decisions`, `tasks` and `spacedocks`
- * values: open holds, the newest 20 answered ones per spacedock, and what waits to land. Returns the same list
+ * values: open holds, the newest 20 answered ones per spacedock (and older ones another copy shows open), and what waits to land. Returns the same list
  * `selectedBearings` gives: [{ fleet, ok, json, err }], one per machine that holds a copy shown.
  */
 export function liveBearings(values, { here, now = Date.now() } = {}) {
@@ -242,6 +242,8 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
     if (p?.id === "listing" && shown(p.machine)) (listed.get(p.machine) ?? listed.set(p.machine, new Set()).get(p.machine)).add(p.spacedock);
   }
   const machines = new Set([...per.keys(), ...listed.keys(), ...known]);
+  // An answer that another machine's copy still shows open is never cut off by the newest-20 limit.
+  const stillOpen = new Set([...per.values()].flatMap((a) => [...a].flatMap(([sd, s]) => s.open.map((h) => `${sd} ${h.id}`))));
   const out = [];
   for (const m of [...machines].sort()) {
     const decisions = [], answered = [], landing = [];
@@ -251,7 +253,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       const name = str(listing.name) || sd, path = str(listing.path);
       const s = per.get(m)?.get(sd);
       if (s?.open.length) decisions.push({ spacedock: name, path, holds: s.open });
-      if (s?.done.length) answered.push({ spacedock: name, path, holds: s.done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20) });
+      if (s?.done.length) answered.push({ spacedock: name, path, holds: s.done.sort((a, b) => b.at.localeCompare(a.at)).filter((d, i) => i < 20 || stillOpen.has(`${sd} ${d.id}`)) });
       const waiting = landingOf(values, m, sd, listing, now).map((w) => ({
         task: w.task, state: w.state, accepted_at: w.at, waited_ms: Math.max(0, now - (Date.parse(w.at) || now)), line: `${w.task}: ${w.say}`,
       }));

@@ -3,13 +3,29 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { makeStandinFleet, ownerCharter } from "../scripts/director-standin.ts";
+import { CLASS_LABEL } from "../src/adapters.ts";
+import { createDirectorRuntime, runDirectorPass } from "../src/director.ts";
+import { LABEL_ROLE } from "../src/dispatch.ts";
 import {
   spacedockMirrorDir,
   writeSpacedockRegistry,
 } from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { addHold } from "../src/hold.ts";
 import { say } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
+import {
+  answeringDecision,
+  authorizeItems,
+  type Plan,
+  setItem,
+  updatePlan,
+} from "../src/plan-store.ts";
+import {
+  createStandstillRuntime,
+  standstillPass,
+} from "../src/standstill-alarm.ts";
 import {
   ASK_FRESH_MS,
   createSupervisorRuntime,
@@ -101,5 +117,232 @@ describe("a report to the Orchestrator", () => {
     expect(f.logged).toEqual([
       "chat nudges: the line for orchestrator in made-up waits: typing into its terminal failed: send refused",
     ]);
+  });
+});
+
+describe("a Task held by an open owner decision", () => {
+  test("gives no Orchestrator line and no standstill alarm until answered, and finished agents are not counted as running", async () => {
+    const f = await makeStandinFleet({
+      tasks: 1,
+      charter: ownerCharter().replace("start = true", "start = false"),
+    });
+    try {
+      await setItem(f.repo, "T1", { desc: "Build it." });
+      await authorizeItems(f.repo, "T1", true);
+      await updatePlan(f.repo, {}, (p) => {
+        const { plan } = addHold(p as Plan, {
+          origin: "T1",
+          prompt: "Which way?",
+          options: ["A", "B"],
+          reasons: "taste",
+        });
+        return {
+          plan: {
+            ...plan,
+            items: plan.items.map((i) =>
+              i.hold === undefined
+                ? i
+                : { ...i, hold: { ...i.hold, with: "owner" } },
+            ),
+          },
+          result: undefined,
+        };
+      });
+
+      const told: string[] = [];
+      const T0 = Date.now();
+      const terminals: Terminal[] = [
+        {
+          address: "dead",
+          name: "cmd-old",
+          state: "finished",
+          labels: {
+            [CLASS_LABEL]: "claude-code",
+            [LABEL_ROLE]: "commander",
+          },
+        } as unknown as Terminal,
+        {
+          address: "shell-only",
+          name: "cmd-exited",
+          state: "live",
+          argv: ["zsh"],
+          foreground: { argv: ["zsh"] },
+          labels: {
+            [CLASS_LABEL]: "claude-code",
+            [LABEL_ROLE]: "commander",
+          },
+        } as unknown as Terminal,
+      ];
+      const deps = {
+        fleetHome: f.fleetHome,
+        now: T0,
+        self: "mac",
+        list: async () => ({ terminals, machines: [] }),
+        tellOrchestrator: async (line: string) => {
+          told.push(line);
+        },
+        startTask: async () => ({ ok: true as const }),
+        checkHere: async () => ({}),
+        checkOn: async () => ({}),
+        awaitLogins: true,
+      };
+      const rt = createDirectorRuntime();
+      const srt = createStandstillRuntime();
+      const lock = joinPath(p, f.base, "test.lock");
+      const alarm = (minutes: number) =>
+        standstillPass(srt, {
+          fleetHome: f.fleetHome,
+          wakes: wakeQueuePaths(f.fleetHome),
+          now: T0 + minutes * 60_000,
+          lock,
+          children: () => [],
+          list: async () => terminals,
+          startMate: async () => undefined,
+        });
+
+      // Step standstill forward without exceeding its 5-minute sleep gap.
+      const alarmUntil = async (from: number, to: number) => {
+        let hit: string | undefined;
+        for (let m = from; m <= to; m += 4) hit ??= await alarm(m);
+        if ((to - from) % 4 !== 0) hit ??= await alarm(to);
+        return hit;
+      };
+
+      await runDirectorPass(rt, deps);
+      expect(await alarm(0)).toBeUndefined();
+
+      deps.now = T0 + 31 * 60_000;
+      await runDirectorPass(rt, deps);
+      expect(told).toEqual([]);
+      expect(await alarmUntil(4, 31)).toBeUndefined();
+
+      // Answer the owner's decision: the Task is no longer held.
+      await updatePlan(f.repo, answeringDecision({}), (p) => ({
+        plan: {
+          ...(p as Plan),
+          items: (p as Plan).items.map((i) =>
+            i.hold === undefined
+              ? i
+              : {
+                  ...i,
+                  hold: {
+                    ...i.hold,
+                    state: "answered",
+                    answer: {
+                      option: "A",
+                      words: "A",
+                      at: new Date(T0 + 31 * 60_000).toISOString(),
+                    },
+                  },
+                },
+          ),
+        },
+        result: undefined,
+      }));
+
+      // First pass after answering starts the waiting clock and reports fewer agents running (0, not 2).
+      // The standstill alarm also fires now that the owner decision is answered.
+      deps.now = T0 + 32 * 60_000;
+      await runDirectorPass(rt, deps);
+      expect(
+        told.some((l) => l.startsWith("Fewer agents run than could: 0 run")),
+      ).toBe(true);
+      expect(
+        told.filter((l) => l.startsWith("Authorized work cannot start")),
+      ).toEqual([]);
+      expect(await alarm(32)).toContain("T1");
+
+      // 31 minutes after answering, the Orchestrator line fires too.
+      deps.now = T0 + 63 * 60_000;
+      await runDirectorPass(rt, deps);
+      const authLines = told.filter((l) =>
+        l.startsWith("Authorized work cannot start"),
+      );
+      expect(authLines).toHaveLength(1);
+      expect(authLines[0]).toContain("T1");
+    } finally {
+      f.cleanup();
+    }
+  });
+});
+
+describe("the Orchestrator's lines beside a held Task", () => {
+  test("name a Task that waits for something else, and count no Commander whose turn is not running, on any machine", async () => {
+    const f = await makeStandinFleet({
+      tasks: 2,
+      charter: ownerCharter().replace("start = true", "start = false"),
+    });
+    try {
+      for (const id of ["T1", "T2"]) {
+        await setItem(f.repo, id, { desc: "Build it." });
+        await authorizeItems(f.repo, id, true);
+      }
+      await updatePlan(f.repo, {}, (p) => {
+        const { plan } = addHold(p as Plan, {
+          origin: "T1",
+          prompt: "Which way?",
+          options: ["A", "B"],
+          reasons: "taste",
+        });
+        return { plan, result: undefined };
+      });
+
+      // Here and on another machine, as the terminal list shows them; this ledger holds no report of any.
+      const terminals = [
+        ["t1", "working"],
+        ["mac/t2", "blocked"],
+        ["mac/t3", undefined], // starting
+        ["t4", "idle"],
+        ["mac/t5", "idle"],
+        ["mac/t6", "done"],
+      ].map(
+        ([address, state]) =>
+          ({
+            address,
+            name: `cmd-${address}`,
+            state: "live",
+            argv: ["claude"],
+            ...(state === undefined ? {} : { status: { state } }),
+            labels: {
+              [CLASS_LABEL]: "claude-code",
+              [LABEL_ROLE]: "commander",
+            },
+          }) as unknown as Terminal,
+      );
+
+      const told: string[] = [];
+      const T0 = Date.now();
+      const deps = {
+        fleetHome: f.fleetHome,
+        now: T0,
+        self: "mac",
+        list: async () => ({ terminals, machines: [] }),
+        tellOrchestrator: async (line: string) => {
+          told.push(line);
+        },
+        startTask: async () => ({ ok: false as const, error: "no seat" }),
+        checkHere: async () => ({}),
+        checkOn: async () => ({}),
+        awaitLogins: true,
+      };
+      const rt = createDirectorRuntime();
+      await runDirectorPass(rt, deps);
+      deps.now = T0 + 31 * 60_000;
+      await runDirectorPass(rt, deps);
+
+      const late = told.find((l) =>
+        l.startsWith("Authorized work cannot start"),
+      );
+      expect(late).toContain("T2");
+      expect(late).not.toContain("T1");
+      const free = told
+        .filter((l) => l.startsWith("Fewer agents run than could"))
+        .at(-1);
+      expect(free).toStartWith("Fewer agents run than could: 3 run");
+      expect(free).toContain("T2");
+      expect(free).not.toContain("T1");
+    } finally {
+      f.cleanup();
+    }
   });
 });

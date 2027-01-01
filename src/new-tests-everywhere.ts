@@ -11,15 +11,19 @@
 //     refuses: that is no pass.
 //   * The result is `<repo>/.fleet/new-tests/results/<commit>/<machine>.json`. A pass stands; a failure stands for the
 //     long checks, and a new done report runs it again.
+//   * A machine vouches for its own pass: it keeps the result in its own repository too, and is asked for it before the
+//     files are run there again, whichever machine asks. What only the asker's folder says of another machine is no pass.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { mains } from "./accepted-commit.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { getFleetHome, listSpacedocks, repoName } from "./fleet-home.ts";
+import { shellArgv } from "./fleet-versions.ts";
 import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { writeAtomic } from "./rename-over.ts";
 import type { Ran, ServicesFleet } from "./services-fleet.ts";
+import { windowsWhichScript } from "./windows-path.ts";
 
 /** The longest one file, or making the copy, may take on a machine (the fleet's own limit for one program). */
 const STEP_MS = 600_000;
@@ -131,11 +135,13 @@ export function resultsOf(root: string, commit: string): MachineResult[] {
     });
 }
 
+const resultName = (machine: string): string =>
+  `${machine.replace(/[^\w.-]/g, "_")}.json`;
+
 export function keep(root: string, r: MachineResult): void {
-  const name = `${r.machine.replace(/[^\w.-]/g, "_")}.json`;
   // Two checks of one commit may keep it at once: each writes under a temporary name of its own.
   writeAtomic(
-    join(resultsDir(root, r.commit), name),
+    join(resultsDir(root, r.commit), resultName(r.machine)),
     `${JSON.stringify(r, null, 1)}\n`,
   );
 }
@@ -144,12 +150,16 @@ export function keep(root: string, r: MachineResult): void {
 // What runs on each machine
 
 interface Step {
-  step: "copy" | "test" | "remove";
+  /** `ask` reads the machine's own result of the commit, `keep` writes it. */
+  step: "ask" | "copy" | "test" | "keep" | "remove";
   root: string;
   dir: string;
   commit: string;
   branch: string;
+  /** The test file to run, or the result to read or write. */
   file: string;
+  /** What `keep` writes. */
+  text: string;
   limitMs: number;
 }
 interface Answer {
@@ -166,8 +176,21 @@ const MARK = "@@new-tests@@";
  */
 function there(s: Step, mark: string): void {
   const { spawnSync } = process.getBuiltinModule("node:child_process");
-  const { existsSync, mkdirSync, rmSync } = process.getBuiltinModule("node:fs");
-  const { dirname, join } = process.getBuiltinModule("node:path");
+  const {
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+  } = process.getBuiltinModule("node:fs");
+  const { delimiter, dirname, join } = process.getBuiltinModule("node:path");
+  // This bun may not be in the PATH it was started with, and a test file may start it by name. Windows says `Path`.
+  const pathName =
+    Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  const path = [process.env[pathName], dirname(process.execPath)]
+    .filter(Boolean)
+    .join(delimiter);
   const run = (argv: string[], cwd: string) => {
     const r = spawnSync(argv[0] as string, argv.slice(1), {
       cwd,
@@ -178,6 +201,7 @@ function there(s: Step, mark: string): void {
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...process.env,
+        [pathName]: path,
         CI: "true",
         HUSKY: "0",
         GIT_TERMINAL_PROMPT: "0",
@@ -194,6 +218,22 @@ function there(s: Step, mark: string): void {
   const has = () =>
     run(["git", "cat-file", "-e", `${s.commit}^{commit}`], s.root).ok;
   const work = (): { ok: boolean; said: string; tests?: string[] } => {
+    if (s.step === "ask")
+      return existsSync(s.file)
+        ? { ok: true, said: readFileSync(s.file, "utf8") }
+        : { ok: false, said: "" };
+    if (s.step === "keep") {
+      mkdirSync(dirname(s.file), { recursive: true });
+      const own = `${s.file}.tmp-${process.pid}-${Date.now()}`;
+      writeFileSync(own, s.text);
+      try {
+        renameSync(own, s.file);
+      } catch (e) {
+        rmSync(own, { force: true });
+        throw e;
+      }
+      return { ok: true, said: "" };
+    }
     if (s.step === "remove") {
       run(["git", "worktree", "remove", "--force", s.dir], s.root);
       rmSync(s.dir, { recursive: true, force: true, maxRetries: 5 });
@@ -250,7 +290,9 @@ function there(s: Step, mark: string): void {
   } catch (e) {
     a = { ok: false, said: String(e) };
   }
-  console.log(mark + JSON.stringify({ ...a, platform: process.platform }));
+  // Not `process.platform`: a built fleetctl has its own system's name written there, and this text runs elsewhere.
+  const platform = process.getBuiltinModule("node:os").platform();
+  console.log(mark + JSON.stringify({ ...a, platform }));
 }
 
 /** The machine did not take the call: it is off, or went away. */
@@ -283,6 +325,51 @@ async function rootOn(
   )?.path;
 }
 
+/**
+ * The full path of a machine's bun when it is not in the PATH its programs are started with (on a Mac the system folders
+ * alone): where bun's installer puts it, else where fleetctl looks for a machine's programs. Only looks.
+ */
+async function bunOn(
+  fleet: ServicesFleet,
+  machine: string,
+  root: string,
+): Promise<string | undefined> {
+  const r = await fleet.run(
+    machine,
+    shellArgv(
+      root.startsWith("/") ? "Linux" : "Windows",
+      `b="$HOME/.bun/bin/bun"; [ -x "$b" ] || b=$(command -v bun) || exit 1; printf '%s\\n' "$b"`,
+      `$b = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'; if (Test-Path -LiteralPath $b) { [Console]::Out.Write($b); exit 0 }; ${windowsWhichScript("bun")}`,
+    ),
+    { timeoutMs: 30_000 },
+  );
+  // A login shell's start files may print lines of their own first.
+  const path = r.out.trim().split(/\r?\n/).at(-1) ?? "";
+  return r.code === 0 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+    ? path
+    : undefined;
+}
+
+/** The pass in a machine's own words, when it is one of this commit and of every one of these files. */
+function passIn(
+  text: string,
+  machine: string,
+  o: { commit: string; files: string[] },
+): MachineResult | undefined {
+  try {
+    const r = JSON.parse(text) as MachineResult;
+    return r.commit === o.commit &&
+      r.machine === machine &&
+      r.state === "passed" &&
+      r.failed.length === 0 &&
+      o.files.every((f) => r.files.includes(f))
+      ? r
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function runOn(
   fleet: ServicesFleet,
   machine: { name: string; here: boolean },
@@ -293,7 +380,13 @@ async function runOn(
   const slash = root.replaceAll("\\", "/");
   const unique = `${process.pid}-${Date.now().toString(36)}`;
   const dir = `${slash}/.fleet/new-tests/${o.commit.slice(0, 12)}-${unique}`;
-  const step = async (name: Step["step"], file = ""): Promise<Answer> => {
+  const own = `${slash}/.fleet/new-tests/results/${o.commit}/${resultName(machine.name)}`;
+  let bun = "bun";
+  const step = async (
+    name: Step["step"],
+    file = "",
+    text = "",
+  ): Promise<Answer> => {
     const s: Step = {
       step: name,
       root: slash,
@@ -301,12 +394,23 @@ async function runOn(
       commit: o.commit,
       branch: o.branch,
       file,
+      text,
       limitMs: INNER_MS,
     };
-    const r = await fleet.run(machine.name, ["bun", "-"], {
-      input: `(${there.toString()})(${JSON.stringify(s)}, ${JSON.stringify(MARK)});\n`,
-      timeoutMs: STEP_MS,
-    });
+    const start = () =>
+      fleet.run(machine.name, [bun, "-"], {
+        input: `(${there.toString()})(${JSON.stringify(s)}, ${JSON.stringify(MARK)});\n`,
+        timeoutMs: STEP_MS,
+      });
+    let r = await start();
+    // The program was not started, so nothing of the step has run yet.
+    if (bun === "bun" && r.code === 126 && r.err.includes("spawn_failed")) {
+      const found = await bunOn(fleet, machine.name, slash);
+      if (found !== undefined) {
+        bun = found;
+        r = await start();
+      }
+    }
     const line = r.out
       .split(/\r?\n/)
       .filter((l) => l.startsWith(MARK))
@@ -318,6 +422,11 @@ async function runOn(
       await rootOn(fleet, machine.name, project);
     throw new Error(firstLine(r));
   };
+  if (!machine.here) {
+    const a = await step("ask", own);
+    const pass = a.ok ? passIn(a.said, machine.name, o) : undefined;
+    if (pass !== undefined) return pass;
+  }
   try {
     const copy = await step("copy");
     if (!copy.ok) throw new Error(copy.said);
@@ -326,7 +435,7 @@ async function runOn(
       const a = await step("test", file);
       if (!a.ok) failed.push({ file, said: a.said, tests: a.tests ?? [] });
     }
-    return {
+    const result: MachineResult = {
       at: new Date().toISOString(),
       commit: o.commit,
       machine: machine.name,
@@ -335,6 +444,12 @@ async function runOn(
       files: o.files,
       failed,
     };
+    // A pass it could not keep is still one: the files are run there again the next time.
+    if (!machine.here && result.state === "passed")
+      await step("keep", own, `${JSON.stringify(result, null, 1)}\n`).catch(
+        () => {},
+      );
+    return result;
   } finally {
     await step("remove").catch(() => {});
   }
@@ -378,7 +493,7 @@ export async function newTestsEverywhere(
   const all: Everywhere = {
     commit,
     files,
-    passed: kept.filter((r) => r.state === "passed").map((r) => r.machine),
+    passed: [],
     lines: [],
     failures: [],
     unrun: [],
@@ -392,6 +507,10 @@ export async function newTestsEverywhere(
     const { sameFolder } = await import("./clones.ts");
     const fleet = await (o.open ?? (() => openFleet(getFleetHome())))();
     try {
+      // This machine's own pass stands here; every other machine is asked for its own (runOn).
+      all.passed = kept
+        .filter((r) => r.state === "passed" && r.machine === fleet.here)
+        .map((r) => r.machine);
       const project =
         listSpacedocks().find((d) => sameFolder(d.path, root))?.name ??
         repoName(root);

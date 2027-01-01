@@ -208,7 +208,7 @@ export function proveWhole(
     const t = textsInPicture(v.place, words, o.hidden, o.all);
     const l = secondLook(t, words, v.again ?? [], o.hidden, o.all, v.place);
     const bad = new Set([...l.cut, ...l.covered]);
-    const none = new Set(t.unseen);
+    const none = new Set(l.unseen);
     // A cut text is said of the longest text that ends in it ("Checkout" of "launch the new checkout"), so the short one
     // is in neither list: whether it is whole here is asked of it alone.
     for (const w of t.judged) {

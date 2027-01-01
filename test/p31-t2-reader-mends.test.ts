@@ -1,6 +1,10 @@
 // Task P31.SS1.SH1.T2: two mends of the window check's picture reader, taken from P30.SS2.SH1.T14 and SH3.T5, so a text
 // that is whole in the picture is not said to be cut.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { LOOK_AGAIN, readMissed } from "../dev/window-check-read.ts";
+import { type Capture, type PageSpec, provePage } from "../src/window-check.ts";
 import { secondLook, textsInPicture } from "../src/window-check-proof.ts";
 
 const line = (text: string, x: number, y: number, w: number, h: number) => ({
@@ -93,4 +97,164 @@ describe("window check: a line the reader hardly trusts, beside a sure one", () 
       ]),
     ).toEqual(cut);
   });
+});
+
+// Task P32.SS1.SH2.T30. What the whole run of 30 Dec missed on seven of its 111 pictures, all in the dark look: small
+// letters the reader could not read at the picture's own size and reads at 1.25 and 1.5 times it, and a clock that had
+// ticked on between the picture and the words.
+describe("window check: a text the reader missed at the picture's own size", () => {
+  // The header of Spacedock: Epics, dark, as the reader gave it at each size.
+  const header = "This fleet · Sample Shop plan";
+  const read = (k: number, ...lines: ReturnType<typeof line>[]) => ({
+    width: 1900 * k,
+    height: 986 * k,
+    lines,
+    texts: lines.map((l) => l.text),
+  });
+  const own = read(
+    1,
+    line("sampLe-shop > EDics", 397, 16, 143, 8),
+    line("orking inis fleet • sample snop plan", 590, 16, 240, 8),
+  );
+  const larger = [
+    read(
+      1.25,
+      line("• 2 working This fleet Sample Shop plan", 700, 16, 341, 17),
+    ),
+    read(
+      1.5,
+      line("2 working This fleet • Sample Shop plan", 857, 20, 389, 16),
+    ),
+  ];
+  const look = (again: ReturnType<typeof read>[], first = own) =>
+    secondLook(
+      textsInPicture(first, [header]),
+      [header],
+      again,
+      [],
+      [header],
+      first,
+    );
+
+  test("is found where a larger reading has it whole", () => {
+    expect(textsInPicture(own, [header]).unseen).toEqual([header]);
+    expect(look(larger).unseen).toEqual([]);
+    expect(look([own, larger[1] as typeof own]).unseen).toEqual([]);
+  });
+  test("stays missed where no larger reading has it, or there is none", () => {
+    expect(look([own, own]).unseen).toEqual([header]);
+    expect(look([]).unseen).toEqual([header]);
+  });
+  test("is cut where every larger reading shows its beginning only", () => {
+    const cutAt = (k: number) =>
+      read(
+        k,
+        line("This fleet · Sample Sh…", 700 * k, 16 * k, 200 * k, 14 * k),
+      );
+    const both = look([cutAt(1.25), cutAt(1.5)]);
+    expect([both.cut, both.unseen]).toEqual([[header], []]);
+    const one = look([cutAt(1.25), own]);
+    expect([one.cut, one.unseen]).toEqual([[], [header]]);
+  });
+
+  const spec: PageSpec = {
+    id: "project-epics",
+    title: "Spacedock: Epics",
+    go: "x",
+    view: "project/epics",
+    head: "sample-shop",
+  };
+  const shot = (again?: (typeof own)[]): Capture => ({
+    second: 10,
+    picture: "project-epics-dark-10s.png",
+    cut: [],
+    parts: [
+      { part: "header", words: [header], drawing: false },
+      { part: "view project/epics", words: [], drawing: false },
+    ],
+    read: own,
+    ...(again === undefined ? {} : { again }),
+  });
+  const said = (c: Capture) =>
+    provePage(spec, [c], {})
+      .findings.filter((f) => f.part === "reader")
+      .map((f) => f.detail);
+  test("the page says it only when the larger readings miss it too", () => {
+    expect(said(shot())).toEqual([`the header: "${header}"`]);
+    expect(said(shot([own, own]))).toEqual([`the header: "${header}"`]);
+    expect(said(shot(larger))).toEqual([]);
+  });
+
+  test("its picture is read again at the larger sizes, with the further parts of its page, and no other is", async () => {
+    const asked: string[] = [];
+    const reader = (fails?: number) => ({
+      read: async (files: string[], scale = 1) => {
+        asked.push(...files.map((f) => `${f} ${scale}`));
+        return new Map(
+          scale === fails
+            ? []
+            : files.map((f) => [
+                f,
+                larger[LOOK_AGAIN.indexOf(scale)] as typeof own,
+              ]),
+        );
+      },
+    });
+    const missed: Capture = {
+      ...shot(),
+      rest: [{ picture: "part2.png", words: [], read: own }],
+    };
+    const whole: Capture = {
+      ...shot(),
+      picture: "other.png",
+      read: larger[0] as typeof own,
+    };
+    const shots = [missed, whole].map((capture) => ({ spec, capture }));
+    expect(await readMissed(reader(), (p) => p, shots)).toEqual([
+      "project-epics-dark-10s.png",
+      "part2.png",
+    ]);
+    expect(asked).toEqual([
+      "project-epics-dark-10s.png 1.25",
+      "part2.png 1.25",
+      "project-epics-dark-10s.png 1.5",
+      "part2.png 1.5",
+    ]);
+    expect(said(missed)).toEqual([]);
+    expect(missed.rest?.[0]?.again).toEqual(larger);
+    expect(whole.again).toBeUndefined();
+    // A size that could not be read leaves no second look.
+    const half = shot();
+    await readMissed(reader(1.5), (p) => p, [{ spec, capture: half }]);
+    expect(half.again).toBeUndefined();
+  });
+});
+
+describe("window check: a clock that ticked on between the picture and the words", () => {
+  const words = ["read Mac 22:20:03 · PC 22:20:03"];
+  const unseen = (text: string) => {
+    const lines = [line(text, 88, 490, 209, 14)];
+    return textsInPicture(
+      { width: 1900, height: 986, lines, texts: [text] },
+      words,
+    ).unseen;
+  };
+  test("is the same text, up to a minute apart", () => {
+    expect(unseen("read Mac 22:19:57 • PC 22:19:57")).toEqual([]);
+    expect(unseen("read Mac 22:20:59 • PC 22:20:59")).toEqual([]);
+  });
+  test("is another text with a time further off, or other words", () => {
+    expect(unseen("read Mac 19:47:31 • PC 19:47:31")).toEqual(words);
+    expect(unseen("seen Box 22:19:57 • PC 22:19:57")).toEqual(words);
+  });
+});
+
+test("window check: the known faults hold no line for the reader", () => {
+  const list = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "..", "dev", "window-check-known-faults.json"),
+      "utf8",
+    ),
+  ) as { part: string }[];
+  expect(list.filter((l) => l.part === "reader")).toEqual([]);
 });

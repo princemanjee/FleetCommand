@@ -20,6 +20,7 @@ import {
   agentsBackfilled,
   backfillMarkerPath,
   backfillPlan,
+  CHOSEN_BY_NAME,
   stem,
   suggestableTemplates,
   suggestTemplate,
@@ -200,6 +201,28 @@ describe("the suggestion", () => {
         (t) => t.rank === "commander",
       ),
     ).toBe(true);
+  });
+
+  test("the agents chosen by name are never suggested, and change no other suggestion", () => {
+    for (const slug of CHOSEN_BY_NAME)
+      expect(BUILTIN.map((t) => t.slug)).toContain(slug);
+    const others = BUILTIN.filter((t) => !CHOSEN_BY_NAME.has(t.slug));
+    for (const title of [
+      "FleetView: a Planet shows the project it is in",
+      "Pi Ship Class through OmniRoute",
+      "Hindsight: the memory service keeps the fleet's lessons",
+      "Update the docs of the lobby",
+      "Grill the lobby work, then spec and tickets",
+      "The design of the lobby processes and infrastructure",
+      "A retrospective on the whole project",
+    ]) {
+      const s = suggestTemplate(BUILTIN, { title });
+      expect([title, s]).toEqual([title, suggestTemplate(others, { title })]);
+      expect(CHOSEN_BY_NAME.has(s.slug ?? "")).toBe(false);
+    }
+    expect(
+      suggestTemplate(BUILTIN, { title: "Update the docs of the lobby" }).slug,
+    ).toBe("docs-writer");
   });
 
   test("a repo's own template takes part", async () => {

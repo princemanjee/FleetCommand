@@ -42,6 +42,7 @@ import { SESSION_EVENT } from "../src/native-session.ts";
 import { type ReportOptions, report } from "../src/report.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { proveBerth } from "./berth-work.ts";
+import { findSh } from "./find-sh.ts";
 
 setDefaultTimeout(60_000);
 
@@ -332,7 +333,7 @@ describe("the hook dispatch writes", () => {
       program: [process.execPath, CLI],
     });
     await sendInbox(repo, TASK, "steer left");
-    const run = spawnSync("sh", ["-c", r?.command as string], {
+    const run = spawnSync(findSh(), ["-c", r?.command as string], {
       cwd: berth,
       input: event("PostToolUse"),
       encoding: "utf8",

@@ -669,6 +669,88 @@ steps = "Report."
   });
 });
 
+describe("a builder's or reviewer's Task never takes the local fallback (T44)", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-director-build-")));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  spawnSync("git", ["init", "-q"], { cwd: root });
+
+  const ready = (extra: Record<string, unknown> = {}) =>
+    readyForDirector(
+      {
+        items: [
+          {
+            id: "T1",
+            level: "task",
+            parent: null,
+            title: "t",
+            desc: "",
+            status: "todo",
+            after: [],
+            priority: "normal",
+            ...extra,
+          },
+        ],
+      } as unknown as Parameters<typeof readyForDirector>[0],
+      "s",
+      root,
+      () => false,
+    );
+
+  /** The Mac over its cloud minimum with no local agent, as on 1 Jan 08:28; the other machines full. */
+  const plan = (list: ReadyTask[], freeGb: number) => {
+    const d = def();
+    return planStarts({
+      def: d,
+      machines: machinesOf(d, {
+        mac: { running: { cloud: 11, local: 0 }, freeGb },
+        rog: { running: { cloud: 3, local: 1 } },
+        pc: { running: { cloud: 5, local: 1 } },
+      }),
+      classTotals: {},
+      tasks: list,
+      login: signed(),
+    });
+  };
+
+  const kinds: [string, Record<string, unknown>][] = [
+    ["a builder's", { agent: "builder" }],
+    ["a reviewer's", { agent: "security-review" }],
+    ["an unassigned build", {}],
+    ["a back-end agent's", { agent: "back-end" }],
+  ];
+  for (const [who, extra] of kinds) {
+    test(`${who} Task starts on Claude when memory allows and waits when it does not`, () => {
+      expect(plan(ready(extra), 64).starts[0]).toMatchObject({
+        machine: "mac",
+        class: "claude-code",
+        slot: "cloud",
+      });
+      const waits = plan(ready(extra), 8);
+      expect(waits.starts).toEqual([]);
+      expect(waits.skips[0]?.why).toContain("mac has 8.0 GB free, under 16");
+      expect(waits.skips[0]?.why).toContain(
+        "never takes the local fallback route",
+      );
+      expect(waits.skips[0]?.cause).toBeUndefined();
+    });
+  }
+
+  test("a Task that names the local class keeps it", () => {
+    const list = ready({ agent: "builder", detail: { class: "opencode" } });
+    expect(plan(list, 8).starts[0]).toMatchObject({
+      class: "opencode",
+      slot: "local",
+    });
+  });
+
+  test("a scout Task that is no review still takes the fallback route", () => {
+    expect(plan(ready({ agent: "code-search" }), 64).starts[0]).toMatchObject({
+      class: "opencode",
+      slot: "local",
+    });
+  });
+});
+
 describe("what runs now", () => {
   const term = (
     address: string,
@@ -775,7 +857,7 @@ describe("a Director pass in a throwaway home", () => {
   });
 
   test("fills the machines, notes each start, and starts the next Task when one finishes", async () => {
-    fleet = await makeStandinFleet();
+    fleet = await makeStandinFleet({ scouts: true });
     const r = await fleet.pass();
     expect(r.started).toHaveLength(18);
     expect(fleet.starts.filter((s) => s.core === undefined)).toHaveLength(8);
@@ -825,6 +907,7 @@ describe("a Director pass in a throwaway home", () => {
 
   test("skips a degraded machine and a signed-out class", async () => {
     fleet = await makeStandinFleet({
+      scouts: true,
       degraded: "fan",
       logins: {
         mac: { "claude-code": false, antigravity: true },
@@ -844,7 +927,7 @@ describe("a Director pass in a throwaway home", () => {
   });
 
   test("run from the PC, the Mac is filled first and its free memory is read there", async () => {
-    fleet = await makeStandinFleet({ tasks: 20 });
+    fleet = await makeStandinFleet({ tasks: 20, scouts: true });
     // The First Mate (and so the Director) on the PC: the Mac is another machine in the core.
     fleet.deps.self = "pc";
     fleet.machines.push({
@@ -874,7 +957,7 @@ describe("a Director pass in a throwaway home", () => {
   });
 
   test("a machine whose logins were never checked gets nothing, not even the local route", async () => {
-    fleet = await makeStandinFleet({ tasks: 4 });
+    fleet = await makeStandinFleet({ tasks: 4, scouts: true });
     fleet.deps.checkHere = async () => {
       throw new Error("no answer");
     };
@@ -957,7 +1040,7 @@ describe("a Director pass in a throwaway home", () => {
   });
 
   test("a class whose login has not been checked yet is not started", async () => {
-    fleet = await makeStandinFleet({ tasks: 2 });
+    fleet = await makeStandinFleet({ tasks: 2, scouts: true });
     fleet.deps.checkHere = async () => ({});
     fleet.deps.checkOn = async () => ({ error: "no answer" });
     const r = await fleet.pass();

@@ -17,7 +17,7 @@ import { draftsStore } from "./drafts.js";
 import { priorityOf, whyNot } from "./planedit.js";
 import { agentTasks, placeOf as machineOf, planSaved, readPlan, splitSaved } from "./planeditview.js";
 import {
-  addColumn, addMove, captainWords, changeWords, changesIn, closedWords, columns, dropAt, dropStale, fileOf, headWords, isEmpty, isIdle, isMoved, lay,
+  addColumn, addMove, captainWords, changeWords, changesIn, closedWords, columns, doneOf, dropAt, dropStale, fileOf, headWords, isEmpty, isIdle, isMoved, kidsOf, lay,
   newDraft, others, pack, redo, refusal, rename, rowsOf, savedWords, splitKey, stale, titleProblem, undo, undoAll, unpack, willStart,
 } from "./planetsplitmodel.js";
 import { plural } from "./planmodel.js";
@@ -199,7 +199,7 @@ export class PlanetSplit {
   }
   /** The open tickets of a Ship, chosen: a drag of one, or Move here, leaves the finished ones where they are. */
   openOnly(id, cx) {
-    this.chosen = new Set((this.s.kids.get(id) ?? []).filter((x) => { const y = this.s.byId.get(x); return y.status !== "done" && !y.hold; }));
+    this.chosen = new Set(kidsOf(this.s, id).filter((x) => x.status !== "done").map((x) => x.id));
     cx.notify();
   }
   fold(id, cx) { if (!this.folded.delete(id)) this.folded.add(id); this.lay(); cx.notify(); }
@@ -275,7 +275,7 @@ export class PlanetSplit {
     try { await this.write(cx); } catch (e) { this.err = `Not saved: ${String(e?.message ?? e)}. Your changes are kept.`; } finally { this.saving = false; }
     cx.notify();
   }
-  canSave() { const { all, added } = changesIn(this.s); return !this.changed.size && all.length + added.length > 0; }
+  canSave() { const { moved, added } = changesIn(this.s); return !this.changed.size && moved.length + added.length > 0; }
   async write(cx) {
     if (demo()) { toast("Split", "Demo mode: nothing was changed.", "success"); this.done(); return; }
     // The plan is read again first: what changed under a moved thing is shown, and nothing is written over it.
@@ -420,10 +420,10 @@ export class PlanetSplit {
     if (this.launched.has(id)) el = el.child(mark("launched", "send", t.muted, "It is launched; it keeps its branch"));
     if (starts) el = el.child(div().id(`fps-starts-${id}`).flex_none().text_size(T.text.xs).text_color(WARN).tooltip(starts).child("Will start"));
     if (!task) {
-      const kids = (s.kids.get(id) ?? []).map((y) => s.byId.get(y)), ended = kids.filter((y) => y.status === "done").length;
-      if (x.level === "sprint" && ended && ended < kids.length) el = el.child(iconButton(t, `fps-open-${id}`, "check-square", (_e, cx) => this.openOnly(id, cx), "Move the open ones only: chooses its tickets that are not done. Then drag one of them, or press Move here", { size: 20 }));
+      const { done: ended, total } = doneOf(s, id);
+      if (x.level === "sprint" && ended && ended < total)el = el.child(iconButton(t, `fps-open-${id}`, "check-square", (_e, cx) => this.openOnly(id, cx), "Move the open ones only: chooses its tickets that are not done. Then drag one of them, or press Move here", { size: 20 }));
       if (picked.length && !chosen && !refusal(s, picked, id, "in")) el = el.child(this.moveHere(t, `fps-here-${id}`, picked, id));
-      else el = el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(x.level === "sprint" ? (kids.length ? `${ended}/${kids.length} done` : "empty") : kids.length ? "" : "empty"));
+      else el = el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(x.level === "sprint" ? (r.n ? `${ended}/${total} done` : "empty") : r.n ? "" : "empty"));
     } else {
       const [word, color] = PRIO[priorityOf(s.byId, x).value] ?? PRIO.normal;
       el = el.child(div().flex_none().text_size(T.text.xs).text_color(color).child(word));

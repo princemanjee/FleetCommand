@@ -257,6 +257,34 @@ describe("the team chat is told", () => {
     ]);
   });
 
+  test("a step that starts with a command leaves no colon behind", async () => {
+    const f = await started();
+    await setItem(f.repo, "T2", {
+      desc: "Try it:\n1. `bun run test:targeted test/a.test.ts`: two plans are joined; open `x` , then `y`: look.",
+    });
+    await f.ledger("land.landed", { task: "T2" });
+    await f.look();
+    expect(f.chat()).toEqual([
+      "Landed: The menu opens. To try it: two plans are joined; open, then: look.",
+    ]);
+  });
+
+  test("a long line ends at a whole word, with an ellipsis", async () => {
+    const f = await started();
+    // Title and step are both over their room.
+    await setItem(f.repo, "T2", {
+      title: "gate ".repeat(30).trim(),
+      desc: `Try it: ${"stone ".repeat(33)}`,
+    });
+    await f.ledger("land.landed", { task: "T2" });
+    await f.look();
+    const name = `${"gate ".repeat(23)}gate…`;
+    expect(f.chat()).toEqual([
+      `Landed: ${name}. To try it: ${"stone ".repeat(8)}stone…`,
+    ]);
+    expect((f.chat()[0] as string).length).toBeLessThanOrEqual(200);
+  });
+
   test("by the watcher itself", async () => {
     const f = await fleet();
     const stop = new AbortController();

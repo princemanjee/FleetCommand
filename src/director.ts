@@ -30,7 +30,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
-import { CLASS_LABEL } from "./adapters.ts";
+import { agentMissing, CLASS_LABEL } from "./adapters.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import {
@@ -127,7 +127,12 @@ import {
   writeCloudOnly,
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
-import { type Standing, tellOfStanding } from "./orchestrator-tell.ts";
+import {
+  heldForOwner,
+  idleCommanders,
+  type Standing,
+  tellOfStanding,
+} from "./orchestrator-tell.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
 import { countedPriority, planOrder, priorityRank } from "./plan-order.ts";
@@ -224,6 +229,8 @@ export interface ReadyTask {
   unprepared?: true;
   /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
   avoidLocal?: boolean;
+  /** A build or a review: it never takes the fallback route, though it may name the local class (T44). */
+  noFallback?: true;
   /** The files it says it will change (task P30.SS1.SH1.T92); absent for one that changes none. */
   files?: string[];
   /** The owner authorized its start (task P30.SS1.SH1.T109). */
@@ -366,7 +373,11 @@ function routesFor(def: DirectorDef, task: ReadyTask): Route[] {
     return [{ class: task.namesClass, slot: "cloud" }];
   }
   const out: Route[] = def.classes.map((c) => ({ class: c, slot: "cloud" }));
-  if (def.fallback !== undefined && task.avoidLocal !== true)
+  if (
+    def.fallback !== undefined &&
+    task.avoidLocal !== true &&
+    task.noFallback !== true
+  )
     out.push({
       class: def.fallback.class,
       slot: "local",
@@ -635,6 +646,14 @@ export function planStarts(input: PlanInput): {
       // No machine can take it as things are: nothing is open but for a cap or a slot, and no first
       // login check is still to come.
       const stuck = !open && !pending;
+      if (
+        task.noFallback === true &&
+        task.namesClass === undefined &&
+        def.fallback !== undefined
+      )
+        note(
+          `a build or review Task never takes the local fallback route (${def.fallback.class}), so it waits for a cloud place`,
+        );
       skips.push({
         task,
         why:
@@ -696,7 +715,7 @@ export function countRunning(
   const classTotals: Record<string, number> = {};
   const modelTotals: Record<string, number> = {};
   for (const t of terminals) {
-    if (t.state === "finished") continue;
+    if (t.state === "finished" || agentMissing(t)) continue;
     const cls = t.labels?.[CLASS_LABEL];
     if (cls === undefined || cls === "") continue;
     classTotals[cls] = (classTotals[cls] ?? 0) + 1;
@@ -814,6 +833,18 @@ function templateModelOf(
   }
 }
 
+/** Whether an agent template is a reviewer's: dispatch knows one by the same word (src/dispatch-template.ts). */
+function isReview(root: string, slug: string | undefined): boolean {
+  if (slug === undefined) return false;
+  try {
+    const t = loadTemplates({ repoRoot: root }).find((x) => x.slug === slug);
+    const title = t === undefined ? "" : toAgentTemplate(t).title;
+    return /review/i.test(`${slug} ${title}`);
+  } catch {
+    return /review/i.test(slug);
+  }
+}
+
 /**
  * The Director's ready Tasks of one plan: `todo` (or in backlog and authorized by the owner), dependencies
  * done, nobody assigned, not held, not a REA task, and no live agent on it already.
@@ -867,7 +898,10 @@ export function readyForDirector(
       // One that starts on a copy of an agent's conversation runs on that agent's program and model (P33.SS1.SH2.T3).
       const copy = copyOrder(i);
       const same = copy?.fresh === undefined ? copy : undefined;
+      // Only a scout that reviews nothing may run on the fallback's local model unasked (T44).
+      const noFallback = !startsAsScout(root, i) || isReview(root, i.agent);
       return {
+        ...(noFallback ? { noFallback: true as const } : {}),
         ...(tpl === undefined
           ? {}
           : { model: its ?? tpl.model, modelClass: tpl.class }),
@@ -2491,7 +2525,8 @@ export async function runDirectorPass(
     started: result.started,
     unread: unread.map((u) => u.name),
     running:
-      Object.values(classTotals).reduce((a, b) => a + b, 0) +
+      Object.values(classTotals).reduce((a, b) => a + b, 0) -
+      idleCommanders(listed.terminals) +
       result.started.length,
     could: couldRun(def, machines),
     listed: listed.terminals,
@@ -2554,7 +2589,8 @@ async function tellOrchestratorOfStanding(i: {
         isStandingTask(t, plan) ||
         !["backlog", "todo", "blocked"].includes(t.status) ||
         i.liveTasks.has(key) ||
-        startedKeys.has(key)
+        startedKeys.has(key) ||
+        (plan !== undefined && heldForOwner(plan, t))
       )
         continue;
       waiting.push({

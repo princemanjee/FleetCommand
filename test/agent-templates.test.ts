@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runTemplateNew } from "../src/agent-template-new.ts";
 import {
   builtinTemplates,
   checkTemplate,
@@ -21,8 +23,9 @@ import {
   validateTemplateTable,
 } from "../src/agent-templates.ts";
 import { main } from "../src/cli.ts";
-import { runSkillsLint } from "../src/skills-lint.ts";
+import { builtBlockLines } from "../src/dispatch-template.ts";
 import { resolvePluginSkill } from "../src/skills.ts";
+import { runSkillsLint } from "../src/skills-lint.ts";
 import { parseToml } from "../src/toml.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -470,6 +473,262 @@ describe("the embedded built-in copy", () => {
   });
 });
 
+describe("the premade agents (P32.SS1.SH2.T35)", () => {
+  const GRILL = [
+    "mattpocock-skills:grilling",
+    "mattpocock-skills:grill-with-docs",
+    "mattpocock-skills:domain-modeling",
+    "mattpocock-skills:to-spec",
+    "mattpocock-skills:to-tickets",
+  ];
+  const DIAGNOSE = ["mattpocock-skills:diagnosing-bugs"];
+  const PREMADE: [string, string, string, string, string[]][] = [
+    ["new-project", "New Project agent", "fable", "high", GRILL],
+    ["register-project", "Register agent", "fable", "high", GRILL],
+    [
+      "deregister-project",
+      "De-register agent",
+      "opus",
+      "high",
+      ["mattpocock-skills:handoff"],
+    ],
+    [
+      "retrospective",
+      "Retrospective agent",
+      "fable",
+      "medium",
+      ["mattpocock-skills:retro"],
+    ],
+    ["hindsight", "Hindsight agent", "sonnet", "medium", DIAGNOSE],
+    ["omniroute", "OmniRoute agent", "sonnet", "medium", DIAGNOSE],
+    [
+      "fleet-architect",
+      "FleetCommand architect",
+      "opus",
+      "high",
+      ["mattpocock-skills:codebase-design"],
+    ],
+    [
+      "agent-builder",
+      "Agent builder",
+      "opus",
+      "high",
+      ["mattpocock-skills:writing-for-agents"],
+    ],
+  ];
+  const loaded = (slug: string) =>
+    builtinTemplates().find((t) => t.slug === slug) as never;
+
+  test("premade: all eight are in the list as built-in", async () => {
+    const out: string[] = [];
+    await runTemplateCommand(["list", "--root", join(base, "no-such-repo")], {
+      out: (l) => out.push(l),
+      err: () => {},
+    });
+    for (const [slug, , model, effort] of PREMADE)
+      expect(out.join("\n")).toMatch(
+        new RegExp(
+          `^${slug}\\s+commander\\s+claude-code\\s+${model}\\s+${effort}\\s+built-in`,
+          "m",
+        ),
+      );
+  });
+
+  test.each(PREMADE)(
+    "premade: %s passes the check with its model and skills",
+    (slug, title, model, effort, skills) => {
+      // A home with this template's skills only, so the result is the same on every machine.
+      const withSkills = join(base, `premade-${slug}`);
+      for (const name of skills) {
+        const [plugin, skill] = name.split(":") as [string, string];
+        const dir = join(
+          withSkills,
+          ".claude/plugins/cache/market",
+          plugin,
+          "1.0.0/skills",
+          skill,
+        );
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "SKILL.md"), "---\nname: x\n---\nbody\n");
+      }
+      expect(
+        checkTemplate(loaded(slug), {
+          home: withSkills,
+          builtinDir: null,
+          env: {},
+        }),
+      ).toEqual([]);
+      expect(toAgentTemplate(loaded(slug))).toMatchObject({
+        title,
+        rank: "commander",
+        class: "claude-code",
+        model,
+        effort,
+        skills,
+      });
+      // A Commander has no Skill tool: its brief gives the file of each skill, and it may read them.
+      const brief = (home: string) =>
+        builtBlockLines({
+          template: toAgentTemplate(loaded(slug)),
+          source: "task",
+          className: "claude-code",
+          model,
+          title: "Do it",
+          home,
+        }).join("\n");
+      expect(toAgentTemplate(loaded(slug)).tools.allow).toContain("Read");
+      for (const name of skills) {
+        const [plugin, skill] = name.split(":") as [string, string];
+        expect(brief(withSkills)).toContain(
+          `${skill}: ${join(withSkills, ".claude/plugins/cache/market", plugin, "1.0.0/skills", skill, "SKILL.md")}`,
+        );
+        expect(brief(join(base, "no-skills"))).toContain(
+          `${skill}: not on this machine`,
+        );
+      }
+      expect(brief(withSkills)).not.toContain("{skill_files}");
+    },
+  );
+
+  test("premade: Agent builder may only try a template out, never save one", async () => {
+    const { tools } = toAgentTemplate(loaded("agent-builder"));
+    expect(
+      tools.allow.filter((t) => /agent template (?!list|show|draft)/.test(t)),
+    ).toEqual(["Bash(fleetctl agent template new --dry-run:*)"]);
+    // The flag holds in that place, also written with a value.
+    for (const flags of [["--dry-run"], ["--dry-run=false"], []]) {
+      const root = join(base, `try-out${flags.join("")}`);
+      mkdirSync(root, { recursive: true });
+      const code = await runTemplateNew(
+        [
+          ...flags,
+          ...["tried", "--from", "builder", "--skills", "plain-skill"],
+          ...["--root", root],
+        ],
+        {
+          out: () => {},
+          err: () => {},
+          ...lib,
+          callerLabels: async () => undefined,
+        },
+      );
+      // With no flag the same words save it, so it is the flag that holds it back.
+      expect([
+        flags,
+        code,
+        existsSync(join(root, ".fleet", "agents", "tried.toml")),
+      ]).toEqual([flags, 0, flags.length === 0]);
+    }
+  });
+
+  test("premade: De-register says it asks agents to stop, not that it stops them", () => {
+    const t = toAgentTemplate(loaded("deregister-project"));
+    expect(t.role).toContain("asks its agents to commit and stop");
+    expect(t.role).not.toContain("agents stopped");
+  });
+
+  test("premade: none has the whole shell, and only New Project writes files", () => {
+    for (const [slug] of PREMADE) {
+      const { tools } = toAgentTemplate(loaded(slug));
+      expect([slug, tools.allow.includes("Bash")]).toEqual([slug, false]);
+      expect([slug, tools.read_only]).toEqual([slug, slug !== "new-project"]);
+    }
+  });
+
+  test("premade: the service agents have no tool that reads a secret, deletes, spends or restarts", () => {
+    for (const slug of ["hindsight", "omniroute"])
+      expect(
+        toAgentTemplate(loaded(slug)).tools.allow.filter((t) =>
+          /secret|docker|ensure|(lesson|config|route|provider|services):|lesson rm|config set|route (start|stop|complete|harden|check|prove)|provider (add|rm)|(sync|local-coder):/.test(
+            t,
+          ),
+        ),
+      ).toEqual([]);
+  });
+});
+
+describe("the brief gives every template its skills as files (P32.SS1.SH2.T39)", () => {
+  const withSkills = builtinTemplates()
+    .map((t) => toAgentTemplate(t))
+    .filter((t) => t.skills.length > 0);
+  const one = (slug: string) => {
+    const t = withSkills.find((x) => x.slug === slug);
+    if (t === undefined) throw new Error(`no template ${slug} with skills`);
+    return t;
+  };
+  const brief = (
+    t: (typeof withSkills)[number],
+    home: string,
+    missingSkills?: string[],
+  ) =>
+    builtBlockLines({
+      template: t,
+      source: "task",
+      className: t.class,
+      model: t.model,
+      title: "Do it",
+      home,
+      missingSkills,
+    }).join("\n");
+
+  // A home with every skill the built-in templates list, so the result is the same on every machine.
+  const full = join(base, "all-skills");
+  const fileOf = (name: string) => {
+    const [plugin, skill] = name.split(":") as [string, string | undefined];
+    const dir =
+      skill === undefined
+        ? join(".claude/skills", plugin)
+        : join(".claude/plugins/cache/market", plugin, "1.0.0/skills", skill);
+    return join(full, dir, "SKILL.md");
+  };
+  for (const name of new Set(withSkills.flatMap((t) => t.skills))) {
+    mkdirSync(dirname(fileOf(name)), { recursive: true });
+    writeFileSync(fileOf(name), "---\nname: x\n---\nbody\n");
+  }
+
+  test.each(withSkills.map((t) => [t.slug, t] as const))(
+    "%s: a file for each skill, once, or that it is not on this machine",
+    (_slug, t) => {
+      expect(t.tools.allow).toContain("Read");
+      const here = brief(t, full);
+      expect(here).not.toContain("not on this machine");
+      for (const name of t.skills)
+        expect(here.split(fileOf(name))).toHaveLength(2);
+      const bare = brief(t, join(base, "no-skills"));
+      expect(bare).not.toContain("SKILL.md");
+      const without = /not on this machine, so you start without: (.*)/.exec(
+        bare,
+      )?.[1];
+      expect(without?.split(", ")).toEqual(t.skills);
+    },
+  );
+
+  test("a tool list with no Read gets no file, and is told to work from the brief", () => {
+    for (const slug of ["builder", "new-project"]) {
+      const t = one(slug);
+      const text = brief(
+        { ...t, tools: { ...t.tools, allow: ["Grep", "Glob"] } },
+        full,
+      );
+      expect(text).not.toContain("SKILL.md");
+      expect(text).toContain("you cannot read files, so work from this brief");
+    }
+  });
+
+  test("a skill that is not here is said, beside the files of the others", () => {
+    const t = one("database");
+    const text = brief(
+      { ...t, skills: [...t.skills, "no-plugin:gone"] },
+      full,
+      ["no-plugin:gone"],
+    );
+    expect(text).toContain(fileOf("mattpocock-skills:tdd"));
+    expect(text).toContain(
+      "; not on this machine, so you start without: no-plugin:gone; read a skill's file",
+    );
+  });
+});
+
 describe("agent template --json (P27.SS3.SH1.T1)", () => {
   const run = async (
     args: string[],
@@ -504,7 +763,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     expect(code).toBe(0);
     const rows = json.templates as { slug: string; source: string }[];
     const builtin = builtinTemplates().length;
-    expect(builtin).toBe(20);
+    expect(builtin).toBe(28);
     expect(rows).toHaveLength(builtin + 1);
     expect(rows.find((r) => r.slug === "demo")?.source).toBe("project");
     expect(rows.find((r) => r.slug === "builder")?.source).toBe(

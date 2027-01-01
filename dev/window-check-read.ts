@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { availableParallelism, freemem } from "node:os";
 import { dirname, join } from "node:path";
+import { type Capture, missedFew, type PageSpec } from "../src/window-check.ts";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
 import type { PagePart } from "../src/window-check-whole.ts";
 import { thisShare } from "./window-check-split.ts";
@@ -114,6 +115,45 @@ export async function readParts(
   for (const { part } of again)
     if (part.again?.length !== LOOK_AGAIN.length) delete part.again;
   return parts.filter((p) => !p.part.read).map((p) => p.part.picture);
+}
+
+/**
+ * Read once more, at the sizes of a second look, the pictures in which the reader missed one or two texts of a part: small
+ * letters that it cannot read at the picture's own size it reads in a larger one. A long page's texts are judged over all
+ * its pictures, so its further ones are read again with the first. Comes last, when all were read at their own size. Gives
+ * the names of the pictures it read again.
+ */
+export async function readMissed(
+  reader: Pick<Reader, "read">,
+  /** The file of a picture, by its name. */
+  file: (picture: string) => string,
+  shots: { spec: PageSpec; capture: Capture }[],
+  /** Ends the reading. */
+  stop?: AbortSignal,
+): Promise<string[]> {
+  const left = shots
+    .filter(({ spec, capture }) => capture.read && missedFew(spec, capture))
+    .flatMap(({ capture }) => [capture, ...(capture.rest ?? [])])
+    .filter((p) => p.read && p.again === undefined);
+  const again = left.map((): Read[] => []);
+  for (const scale of left.length > 0 ? LOOK_AGAIN : []) {
+    if (stop?.aborted) break;
+    const more = await reader.read(
+      left.map((p) => file(p.picture)),
+      scale,
+      undefined,
+      stop,
+    );
+    left.forEach((p, i) => {
+      const r = more.get(file(p.picture));
+      if (r) again[i]?.push(r);
+    });
+  }
+  // A size that could not be read leaves no second look, and the text stays missed.
+  left.forEach((p, i) => {
+    if (again[i]?.length === LOOK_AGAIN.length) p.again = again[i];
+  });
+  return left.map((p) => p.picture);
 }
 
 export interface Reader {

@@ -3,8 +3,40 @@
 // is said again only after 30 minutes. What was said is kept in `<fleet home>/director/orchestrator-told.json`.
 // Standard library only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { LABEL_ROLE } from "./dispatch.ts";
+import type { Terminal } from "./herdr/types.ts";
+import { waitsForOwner } from "./hold-fields.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+
+/** Whether a decision of this Task, or of a Target under it, waits for the owner. */
+export function heldForOwner(plan: Plan, item: PlanItem): boolean {
+  const under = new Set([
+    item.id,
+    ...plan.items.filter((i) => i.parent === item.id).map((i) => i.id),
+  ]);
+  return plan.items.some(
+    (q) =>
+      q.hold !== undefined &&
+      q.hold.state !== "answered" &&
+      waitsForOwner(q.hold) &&
+      under.has(q.hold.origin),
+  );
+}
+
+/**
+ * How many Commanders still open have no turn running: finished and not yet closed, or waiting for orders. The terminal
+ * list says it for every machine; a report is only in the ledger of the machine it was made on.
+ */
+export const idleCommanders = (terminals: readonly Terminal[]): number =>
+  terminals.filter(
+    (t) =>
+      t.labels?.[LABEL_ROLE] === "commander" &&
+      Boolean(t.labels[CLASS_LABEL]) &&
+      agentState(t) === "idle",
+  ).length;
 
 export const TELL_AFTER_MS = 30 * 60_000;
 /** The most Tasks one line names; the rest are counted. */

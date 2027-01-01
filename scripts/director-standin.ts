@@ -120,6 +120,8 @@ export async function makeStandinFleet(
     newProject?: boolean;
     /** False: nobody prepared the Tasks (task P28.SS4.SH1.T1). Default true. */
     prepared?: boolean;
+    /** The Tasks are code searches, which change no file: only such a Task takes the local route unasked (T44). */
+    scouts?: boolean;
     degraded?: string;
     charter?: string;
     logins?: Record<string, Record<string, boolean>>;
@@ -191,10 +193,15 @@ export async function makeStandinFleet(
       id: `T${i}`,
       parent: "SH1",
       title: `Stand-in task ${i}`,
-      desc: `Files: src/t${i}.ts`,
+      // A Task that lists files must change them, which makes it a build whatever its template.
+      desc:
+        o.scouts === true
+          ? `Find the callers of t${i}.`
+          : `Files: src/t${i}.ts`,
       status: "todo",
       // Mixed priorities: the urgent ones start first whatever their number.
       priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
+      ...(o.scouts === true ? { agent: "code-search" } : {}),
     });
   if (o.prepared !== false) await markPrepared(repo);
 
