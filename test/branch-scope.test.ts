@@ -342,7 +342,14 @@ describe("an order on every machine (P32.SS1.SH2.T13)", () => {
   }
   const push = (dir: string) => {
     expect(commitDecisions(dir)).toMatchObject({ committed: true });
-    git(dir, "push", "-q", "origin", "main");
+    const r = spawnSync("git", ["push", "-q", "origin", "main"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, GIT_TRACE: "1" },
+    });
+    expect(r.status).toBe(0);
+    // The push starts no upkeep in the origin, which would go on after it returns.
+    expect(r.stderr).not.toMatch(/start_command:.*(maintenance|gc --auto)/);
   };
 
   test("one recorded on one machine counts on another", () =>
