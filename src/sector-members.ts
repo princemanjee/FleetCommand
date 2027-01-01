@@ -4,6 +4,7 @@
 // sends on), `sector rename`, the member rows `sector ls` shows, and the change that `sector add`
 // and `sector rm` record and share. Standard library only.
 
+import { getFleetHome } from "./fleet-home.ts";
 import {
   type ApplyOptions,
   applyRoster,
@@ -25,6 +26,7 @@ import {
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
+import { mergeProjectMarks, readProjectMarks } from "./project-marks.ts";
 import {
   type ReplicateOptions,
   replicateLines,
@@ -47,11 +49,17 @@ function firstLine(bytes: Uint8Array): string {
   ).trim();
 }
 
-/** Sends the roster to another machine's own fleetctl (`sector merge --json`) through herdr-core. */
+/**
+ * Sends the roster to another machine's own fleetctl (`sector merge --json`) through herdr-core,
+ * and with it the project marks (src/project-marks.ts); the answer's marks are merged here.
+ */
 export function execSender(
   client: HcClient,
   env: Record<string, string | undefined> = process.env,
+  fleetHome?: string,
+  say: (line: string) => void = () => {},
 ): RosterSender {
+  const homeDir = getFleetHome({ env, fleetHome });
   return async (machine, roster) => {
     const program = await fleetctlOn(client, machine, remoteProgram(env));
     const r = await execOnSector(
@@ -59,7 +67,15 @@ export function execSender(
       [program, "sector", "merge", "--json"],
       {
         on: machine,
-        input: new Uint8Array(Buffer.from(JSON.stringify(roster), "utf8")),
+        input: new Uint8Array(
+          Buffer.from(
+            JSON.stringify({
+              ...roster,
+              projects: readProjectMarks(homeDir),
+            }),
+            "utf8",
+          ),
+        ),
         timeout: MERGE_TIMEOUT,
       },
     );
@@ -74,7 +90,9 @@ export function execSender(
     try {
       const j = JSON.parse(Buffer.from(r.stdout).toString("utf8")) as {
         roster?: unknown;
+        projects?: unknown;
       };
+      for (const l of mergeProjectMarks(homeDir, j.projects)) say(l);
       return { roster: parseRoster(j.roster) };
     } catch {
       return { reason: "its fleetctl did not answer with a member list" };
@@ -127,8 +145,14 @@ export async function shareSecrets(
   }
 }
 
-function senderFor(client: HcClient, o: MembersOptions): RosterSender {
-  return (o.send ?? ((c) => execSender(c, o.env ?? process.env)))(client);
+function senderFor(
+  client: HcClient,
+  o: MembersOptions,
+  say: (line: string) => void,
+): RosterSender {
+  return (
+    o.send ?? ((c) => execSender(c, o.env ?? process.env, o.fleetHome, say))
+  )(client);
 }
 
 function syncLines(s: SyncResult): string[] {
@@ -158,7 +182,9 @@ async function share(
   o: MembersOptions,
 ): Promise<SyncResult | undefined> {
   try {
-    return await syncFleet(client, self, senderFor(client, o), {
+    const said: string[] = [];
+    const send = senderFor(client, o, (l) => said.push(l));
+    const s = await syncFleet(client, self, send, {
       fleetHome: o.fleetHome,
       now: o.now,
       addresses: o.addresses,
@@ -168,6 +194,8 @@ async function share(
       checkHostKey: o.checkHostKey,
       learnHostKey: o.learnHostKey,
     });
+    s.done.push(...said);
+    return s;
   } catch (e) {
     o.err(
       `note: the change is saved here but was not shared yet (${e instanceof Error ? e.message : String(e)}); the watcher shares it at its next sync`,
@@ -267,7 +295,9 @@ export async function runSectorSync(
         else o.err(`fleetctl sector sync: no_core_id: ${message}`);
         return 1;
       }
-      const s = await syncFleet(client, self, senderFor(client, o), {
+      const said: string[] = [];
+      const send = senderFor(client, o, (l) => said.push(l));
+      const s = await syncFleet(client, self, send, {
         fleetHome: o.fleetHome,
         now: o.now,
         addresses: o.addresses,
@@ -277,6 +307,7 @@ export async function runSectorSync(
         checkHostKey: o.checkHostKey,
         learnHostKey: o.learnHostKey,
       });
+      s.done.push(...said);
       const secretLines = await shareSecrets(client, o);
       if (json) o.out(JSON.stringify({ ...syncJson(s), secrets: secretLines }));
       else {
@@ -309,8 +340,11 @@ export async function runSectorMerge(
     return 1;
   }
   let incoming: Roster;
+  let projects: unknown;
   try {
-    incoming = parseRoster(JSON.parse(await (o.readInput ?? readAllStdin)()));
+    const raw = JSON.parse(await (o.readInput ?? readAllStdin)());
+    incoming = parseRoster(raw);
+    projects = raw?.projects;
   } catch {
     o.err(
       JSON.stringify({
@@ -349,8 +383,15 @@ export async function runSectorMerge(
         checkHostKey: o.checkHostKey,
         learnHostKey: o.learnHostKey,
       });
+      const homeDir = getFleetHome({ fleetHome: o.fleetHome });
+      const done = [...a.done, ...mergeProjectMarks(homeDir, projects)];
       o.out(
-        JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }),
+        JSON.stringify({
+          roster: a.roster,
+          done,
+          failed: a.failed,
+          projects: readProjectMarks(homeDir),
+        }),
       );
       return 0;
     },

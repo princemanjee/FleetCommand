@@ -9,6 +9,7 @@ import { DecommissionError, removeMissingSpacedock } from "./decommission.ts";
 import {
   getFleetHome,
   listSpacedocks,
+  type ProjectState,
   readSpacedockRegistry,
   type SpacedockRecord,
   writeSpacedockRegistry,
@@ -112,7 +113,7 @@ function resolveSpacedock(
 }
 
 export interface ProjectShow extends SpacedockRecord {
-  status: "active" | "paused";
+  status: ProjectState;
   berths: Berth[];
   sources: SourceRecord[];
 }
@@ -168,7 +169,7 @@ export function runProjectCommand(
       else
         for (const s of list)
           out(
-            `${s.name.padEnd(20)} ${s.path}${s.exists ? "" : " (missing)"}${s.status === "paused" ? " (paused)" : ""}`,
+            `${s.name.padEnd(20)} ${s.path}${s.exists ? "" : " (missing)"}${s.status && s.status !== "active" ? ` (${s.status})` : ""}`,
           );
       return 0;
     }
