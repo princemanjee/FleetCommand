@@ -239,6 +239,9 @@ function allRead() {
   (globalThis as Any).__fvDashUsage.days = {};
   // A file run before may leave a failed read of this machine, which the page says is "not read yet".
   (globalThis as Any).__fvFm.sync = {};
+  // And a spend read that never ran, marked by the real clock: by this one it is on for days, and "reading spend" stays.
+  for (const k of ["__fvSpend", "__fvSpendHist"])
+    (globalThis as Any)[k].loading = 0;
   const v = lib.liveValues();
   v.set("spend", "mac._.waste", {
     ok: true,
