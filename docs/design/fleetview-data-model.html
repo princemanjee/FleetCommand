@@ -5566,6 +5566,69 @@ Source: the window’s poll and <code class="language-plaintext highlighter-roug
   </tbody>
 </table>
 
+<h3 id="page-split-a-ticket-roleticketsplit">Page: Split a ticket (<code class="language-plaintext highlighter-rouge">role:ticketsplit</code>)</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Value shown</th>
+      <th>Entity.field</th>
+      <th>Note</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>The ticket: title, state, details, files, try-it steps</td>
+      <td><code class="language-plaintext highlighter-rouge">Task.id</code>, <code class="language-plaintext highlighter-rouge">Task.title</code>, <code class="language-plaintext highlighter-rouge">Task.status</code>, <code class="language-plaintext highlighter-rouge">Task.desc</code></td>
+      <td>files and steps are read out of the details</td>
+    </tr>
+    <tr>
+      <td>The new tickets</td>
+      <td><code class="language-plaintext highlighter-rouge">ViewState.form</code></td>
+      <td>kept on this computer as a draft until Split is pressed</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="page-split-a-planet-a-space-station-or-a-ship-roleplanetsplit">Page: Split a Planet, a Space Station or a Ship (<code class="language-plaintext highlighter-rouge">role:planetsplit</code>)</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Value shown</th>
+      <th>Entity.field</th>
+      <th>Note</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Columns and rows: id, title, state, priority, what stands in what</td>
+      <td><code class="language-plaintext highlighter-rouge">Task.id</code>, <code class="language-plaintext highlighter-rouge">Task.title</code>, <code class="language-plaintext highlighter-rouge">Task.level</code>, <code class="language-plaintext highlighter-rouge">Task.parent</code>, <code class="language-plaintext highlighter-rouge">Task.status</code>, <code class="language-plaintext highlighter-rouge">Task.priority</code></td>
+      <td>the plan with the unsaved steps done to it</td>
+    </tr>
+    <tr>
+      <td>Closed for new Tasks, and where they go</td>
+      <td><code class="language-plaintext highlighter-rouge">Task.detail</code></td>
+      <td> </td>
+    </tr>
+    <tr>
+      <td>An agent works on it</td>
+      <td><code class="language-plaintext highlighter-rouge">Agent.task</code>, <code class="language-plaintext highlighter-rouge">Agent.status</code></td>
+      <td>from the live terminals</td>
+    </tr>
+    <tr>
+      <td>Launched mark, and the Captain an agent answers to</td>
+      <td><code class="language-plaintext highlighter-rouge">Ship.launched</code>, <code class="language-plaintext highlighter-rouge">Ship.officer</code></td>
+      <td>read once, as the dialog opens</td>
+    </tr>
+    <tr>
+      <td>The steps not saved, new titles, brought-in columns</td>
+      <td><code class="language-plaintext highlighter-rouge">ViewState.form</code></td>
+      <td>kept on this computer as a draft until Save is pressed</td>
+    </tr>
+  </tbody>
+</table>
+
 <h3 id="page-notification-roletoast">Page: Notification (<code class="language-plaintext highlighter-rouge">role:toast</code>)</h3>
 
 <table>
