@@ -4636,13 +4636,36 @@ const MORE_OF_PAGES: ButtonRule[] = [
     undefined,
     { at: "chat", changes: "chat" },
   ),
+  // An earlier press of "Show its tasks" leaves another project in view, which folds the shop's Tasks away.
   ...planMenu(
     "tasks",
     "tp",
-    [["mp-tasks-sample-*", "A Task in the list"]],
-    [at("view", "right:mp-tasks-sample-shop:P1.SS2.SH1.T1")],
-    undefined,
+    [
+      [
+        "mp-tasks-sample-*",
+        "A Task in the list",
+        [at("view", "mp-tasks-open-sample-shop", { maybe: true })],
+      ],
+    ],
+    [
+      at("view", "mp-tasks-open-sample-shop", { maybe: true }),
+      at("view", "right:mp-tasks-sample-shop:P1.SS2.SH1.T1"),
+    ],
+    // No agent works on this one, so Start work, Start work NOW and Split… are lines that can be pressed.
+    [
+      at("view", "mp-tasks-open-sample-shop", { maybe: true }),
+      at("view", "right:mp-tasks-sample-shop:P2.SS1.SH1.T1"),
+    ],
     { at: "chat", changes: "chat" },
+  ),
+  // "Split…" there opens the same dialog as on the Plan tab, and its controls are pressed on that page.
+  ...SPLIT_DIALOG.map(
+    ({ first: _, after: __, text: ___, ...line }): ButtonRule => ({
+      ...line,
+      page: "tasks",
+      skip: "the same dialog as on the Plan tab, whose controls are pressed on the page project-plan",
+      notDrawn: true,
+    }),
   ),
   ...many("project-tasks", "view", [
     [
