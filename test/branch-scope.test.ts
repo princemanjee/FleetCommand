@@ -350,6 +350,9 @@ describe("an order on every machine (P32.SS1.SH2.T13)", () => {
       const { repo: pc } = await sample();
       const origin = join(base, `origin${n}.git`);
       git(base, "init", "-q", "--bare", "-b", "main", origin);
+      // No repack after a push: git runs it detached, and it removes loose objects while the clone below
+      // copies them ("failed to copy file", P32.SS1.SH2.T31).
+      git(origin, "config", "receive.autogc", "false");
       git(pc, "remote", "add", "origin", origin);
       push(pc);
       const mac = join(base, `mac${n}`);
