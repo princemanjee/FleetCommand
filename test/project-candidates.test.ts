@@ -11,7 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { runFleetRoot } from "../src/fleets.ts";
 import {
@@ -197,6 +198,48 @@ describe("fleetctl project candidates", () => {
     expect(lineOf(r.out, a)).not.toBe("");
     expect(r.err.join("\n")).toContain("core_not_running");
   });
+
+  test("through fleetctl itself: lists the repository and asks GitHub nothing", async () => {
+    const a = repo("alpha");
+    // A made-up `gh` first on the PATH, which leaves a mark if anything calls it.
+    const bin = join(base, "bin");
+    const asked = join(base, "gh-asked");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\n: > '${asked}'\nexit 1\n`, {
+      mode: 0o755,
+    });
+    writeFileSync(
+      join(bin, "gh.cmd"),
+      `@type nul > "${asked}"\r\n@exit /b 1\r\n`,
+    );
+    const before = { ...process.env };
+    // A herdr-core session nobody runs, so no real machine is asked either.
+    process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+    process.env.HC_SESSION = "candidates-test-none";
+    delete process.env.HC_SOCKET;
+    delete process.env.HC_TERMINAL_SOCKET;
+    try {
+      const out: string[] = [];
+      const code = await main(
+        ["project", "candidates"],
+        (l) => out.push(l),
+        () => {},
+      );
+      expect(code).toBe(0);
+      expect(lineOf(out, a)).toEndWith("  not registered");
+      expect(existsSync(asked)).toBe(false);
+    } finally {
+      for (const k of [
+        "PATH",
+        "HC_SESSION",
+        "HC_SOCKET",
+        "HC_TERMINAL_SOCKET",
+      ]) {
+        if (before[k] === undefined) delete process.env[k];
+        else process.env[k] = before[k];
+      }
+    }
+  }, 30_000);
 
   test("--here lists this machine only and asks no other", async () => {
     repo("alpha");
