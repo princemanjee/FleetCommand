@@ -3,14 +3,12 @@
 // is said again only after 30 minutes. What was said is kept in `<fleet home>/director/orchestrator-told.json`.
 // Standard library only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { agentMissing, CLASS_LABEL } from "./adapters.ts";
-import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
+import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { LABEL_ROLE } from "./dispatch.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { waitsForOwner } from "./hold-fields.ts";
-import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 /** Whether a decision of this Task, or of a Target under it, waits for the owner. */
@@ -29,41 +27,16 @@ export function heldForOwner(plan: Plan, item: PlanItem): boolean {
 }
 
 /**
- * How many of the Commanders still open reported done and wait to be landed or closed: they run nothing. One sent back
- * to work after that report counts as running while its turn goes on.
+ * How many Commanders still open have no turn running: finished and not yet closed, or waiting for orders. The terminal
+ * list says it for every machine; a report is only in the ledger of the machine it was made on.
  */
-export function finishedAgents(
-  terminals: readonly Terminal[],
-  docks: readonly { name: string; root: string }[],
-): number {
-  const ledgers = new Map<string, readonly LedgerRecord[]>();
-  return terminals.filter((t) => {
-    const task = t.labels?.[LABEL_TASK];
-    if (
-      task === undefined ||
-      t.labels?.[LABEL_ROLE] !== "commander" ||
-      !t.labels[CLASS_LABEL] ||
-      t.state === "finished" ||
-      t.status?.state === "working" ||
-      agentMissing(t)
-    )
-      return false;
-    const root = docks.find(
-      (d) => d.name === t.labels?.[LABEL_SPACEDOCK],
-    )?.root;
-    if (root === undefined) return false;
-    let records = ledgers.get(root);
-    if (records === undefined) {
-      try {
-        records = readLedger(ledgerPath(root)).records;
-      } catch {
-        records = []; // an unreadable ledger cannot show that it finished
-      }
-      ledgers.set(root, records);
-    }
-    return lastStatus(taskHistory(records, task).reports)?.state === "done";
-  }).length;
-}
+export const idleCommanders = (terminals: readonly Terminal[]): number =>
+  terminals.filter(
+    (t) =>
+      t.labels?.[LABEL_ROLE] === "commander" &&
+      Boolean(t.labels[CLASS_LABEL]) &&
+      agentState(t) === "idle",
+  ).length;
 
 export const TELL_AFTER_MS = 30 * 60_000;
 /** The most Tasks one line names; the rest are counted. */

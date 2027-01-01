@@ -3,26 +3,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import {
-  makeStandinFleet,
-  ownerCharter,
-  STANDIN_SPACEDOCK,
-} from "../scripts/director-standin.ts";
+import { makeStandinFleet, ownerCharter } from "../scripts/director-standin.ts";
 import { CLASS_LABEL } from "../src/adapters.ts";
 import { createDirectorRuntime, runDirectorPass } from "../src/director.ts";
-import {
-  DISPATCH_EVENT,
-  LABEL_ROLE,
-  LABEL_SPACEDOCK,
-  LABEL_TASK,
-} from "../src/dispatch.ts";
+import { LABEL_ROLE } from "../src/dispatch.ts";
 import {
   spacedockMirrorDir,
   writeSpacedockRegistry,
 } from "../src/fleet-home.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { addHold } from "../src/hold.ts";
-import { appendEvent } from "../src/ledger.ts";
 import { say } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
@@ -32,7 +22,6 @@ import {
   setItem,
   updatePlan,
 } from "../src/plan-store.ts";
-import { REPORT_KIND } from "../src/report.ts";
 import {
   createStandstillRuntime,
   standstillPass,
@@ -278,7 +267,7 @@ describe("a Task held by an open owner decision", () => {
 });
 
 describe("the Orchestrator's lines beside a held Task", () => {
-  test("name a Task that waits for something else, and leave agents that reported done out of the count", async () => {
+  test("name a Task that waits for something else, and count no Commander whose turn is not running, on any machine", async () => {
     const f = await makeStandinFleet({
       tasks: 2,
       charter: ownerCharter().replace("start = true", "start = false"),
@@ -298,37 +287,25 @@ describe("the Orchestrator's lines beside a held Task", () => {
         return { plan, result: undefined };
       });
 
-      // Each agent's dispatch and last report, as the ledger keeps them.
-      const agents = [
-        { task: "W1", status: "working", report: "working" },
-        { task: "D1", status: "done", report: "done" },
-        { task: "D2", status: "idle", report: "done" },
-        // Reported done, then sent back to work.
-        { task: "R1", status: "working", report: "done" },
-      ];
-      for (const a of agents) {
-        await appendEvent(f.repo, {
-          kind: DISPATCH_EVENT,
-          data: { task: a.task },
-        });
-        await appendEvent(f.repo, {
-          kind: REPORT_KIND,
-          actor: `cmd-${a.task}`,
-          data: { state: a.report, line: "made up" },
-        });
-      }
-      const terminals = agents.map(
-        (a) =>
+      // Here and on another machine, as the terminal list shows them; this ledger holds no report of any.
+      const terminals = [
+        ["t1", "working"],
+        ["mac/t2", "blocked"],
+        ["mac/t3", undefined], // starting
+        ["t4", "idle"],
+        ["mac/t5", "idle"],
+        ["mac/t6", "done"],
+      ].map(
+        ([address, state]) =>
           ({
-            address: a.task,
-            name: `cmd-${a.task}`,
+            address,
+            name: `cmd-${address}`,
             state: "live",
-            status: { state: a.status },
+            argv: ["claude"],
+            ...(state === undefined ? {} : { status: { state } }),
             labels: {
               [CLASS_LABEL]: "claude-code",
               [LABEL_ROLE]: "commander",
-              [LABEL_TASK]: a.task,
-              [LABEL_SPACEDOCK]: STANDIN_SPACEDOCK,
             },
           }) as unknown as Terminal,
       );
@@ -361,7 +338,7 @@ describe("the Orchestrator's lines beside a held Task", () => {
       const free = told
         .filter((l) => l.startsWith("Fewer agents run than could"))
         .at(-1);
-      expect(free).toStartWith("Fewer agents run than could: 2 run");
+      expect(free).toStartWith("Fewer agents run than could: 3 run");
       expect(free).toContain("T2");
       expect(free).not.toContain("T1");
     } finally {
