@@ -137,7 +137,9 @@ async function others(
       error:
         r.code === null
           ? `fleet ls gave no answer in ${timeoutMs / 1000} s`
-          : lastLine(r.out),
+          : // With `--json`, `fleet ls` says why it failed as `{"error":{"message":...}}`.
+            (parsed<{ error?: { message?: string } }>(r.out)?.error?.message ??
+            lastLine(r.out)),
     };
   const answers = await Promise.all(
     listing.fleets
