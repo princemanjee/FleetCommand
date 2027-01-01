@@ -212,7 +212,14 @@ describe("fleetctl project candidates", () => {
       join(bin, "gh.cmd"),
       `@type nul > "${asked}"\r\n@exit /b 1\r\n`,
     );
-    const before = { ...process.env };
+    // Read one name at a time: Windows spells it `Path`, which a copy of the environment
+    // would not give back as `PATH`.
+    const before = Object.fromEntries(
+      ["PATH", "HC_SESSION", "HC_SOCKET", "HC_TERMINAL_SOCKET"].map((k) => [
+        k,
+        process.env[k],
+      ]),
+    );
     // A herdr-core session nobody runs, so no real machine is asked either.
     process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
     process.env.HC_SESSION = "candidates-test-none";
@@ -229,17 +236,41 @@ describe("fleetctl project candidates", () => {
       expect(lineOf(out, a)).toEndWith("  not registered");
       expect(existsSync(asked)).toBe(false);
     } finally {
-      for (const k of [
-        "PATH",
-        "HC_SESSION",
-        "HC_SOCKET",
-        "HC_TERMINAL_SOCKET",
-      ]) {
-        if (before[k] === undefined) delete process.env[k];
-        else process.env[k] = before[k];
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
       }
     }
   }, 30_000);
+
+  test('a machine whose answer has no list is "not read", and the others are listed', async () => {
+    const a = repo("alpha");
+    const there = {
+      repositories: [
+        {
+          machine: "x",
+          folder: "/srv/code/delta",
+          registered: false,
+          wasRegistered: false,
+        },
+      ],
+      machines: [{ machine: "x", state: "read" }],
+    };
+    const r = await candidates(
+      [],
+      standIn(
+        { fleets: ["odd", "rog"] },
+        {
+          odd: `console.log(${JSON.stringify(JSON.stringify({ machines: there.machines }))});`,
+          rog: `console.log(${JSON.stringify(JSON.stringify(there))});`,
+        },
+      ),
+    );
+    expect(r.code).toBe(0);
+    expect(lineOf(r.out, a)).not.toBe("");
+    expect(r.text).toContain("rog  /srv/code/delta  not registered");
+    expect(r.out.find((l) => l.startsWith("odd "))).toContain("  not read: ");
+  });
 
   test("--here lists this machine only and asks no other", async () => {
     repo("alpha");

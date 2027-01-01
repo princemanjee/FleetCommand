@@ -102,22 +102,28 @@ async function ask(
   );
   const got = r.code === 0 ? parsed<Candidates>(r.out) : undefined;
   const own = got?.machines?.[0];
-  if (got !== undefined && own !== undefined)
+  if (Array.isArray(got?.repositories) && own !== undefined)
     return {
       // Named as this fleet knows it, which is the name `--fleet` takes.
       repositories: got.repositories.map((x) => ({ ...x, machine: name })),
       machines: [{ ...own, machine: name }],
     };
+  // It answered, but not with a list this fleetctl can read.
+  const unreadable = r.code === 0;
   const silent =
-    r.code === null || r.code === 124 || /not reachable|timed out/.test(r.out);
+    !unreadable &&
+    (r.code === null ||
+      r.code === 124 ||
+      /not reachable|timed out/.test(r.out));
   return {
     repositories: [],
     machines: [
       {
         machine: name,
         state: silent ? "off" : "not read",
-        reason:
-          r.code === null
+        reason: unreadable
+          ? "its answer had no list of repositories"
+          : r.code === null
             ? `no answer in ${timeoutMs / 1000} s`
             : lastLine(r.out),
       },
