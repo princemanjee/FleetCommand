@@ -4672,3 +4672,14 @@ The check is `bun test test/p30-t130-codex-start.test.ts`. For a five-round live
 - `chatsaved.js` and `chatkept.js` compare a voice's name without case.
 - `ProgramDeps.end` (`src/services-program.ts`) lets a test give the call that ends a program tree on Windows. `endWatcherProcess` (`src/watcher.ts`) picks `processTreeEnd` on win32 and `processEnd` elsewhere.
 - In the real window, hidden, on a made-up fleet: `bun dev/p30-sh1-t13-window.ts <out folder>` (about 2 min). Its test is `test/p30-sh1-t13-chat-backup.test.ts`.
+
+## The short window run before the whole one (task P32.SS1.SH2.T5)
+
+The short run first. A whole window check first looks at only the pages that show the files the branch changed, with their own buttons; red there stops the whole one. The list is made from the import lines of mods/fleet-view (`src/window-check-pick.ts`); what draws a page and which pages show the made-up fleet are written in `src/window-check-pages.ts`. No short run when over half of the pages show the change, or none is known to.
+
+## What tickets 3, 8 and 12 left open (task P32.SS1.SH2.T13)
+
+- `fleetctl waste add` holds a lock on the log while it reads and writes it (`<fleet home>/locks/waste-*.lock`, `tryLock` of `src/publish-lock.ts`), so two adds at once both stand. It warns, and still writes, when an entry of the same day has a cost and no clock span.
+- `fleetctl report order` puts the order on the Task in the plan (`detail.branch_orders`), which reaches every machine with the plan; `src/plan-merge.ts` keeps the orders of both sides. The agent of a Task, and any sub-agent of it, is refused wherever it stands. A merged commit whose subject names no Task counts as its branch's.
+- `fleetctl hq` says "started nothing" for a program in the supervisor's shell also once the core names it as the foreground. It named the shell for a few hundred milliseconds after the system showed the program, so a busy machine got "attached".
+- A changed `src/` file a page reads gets the short window run of that page (`PAGE_READS`, `src/window-proof.ts`). One many pages share is left to the whole run.

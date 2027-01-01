@@ -191,7 +191,13 @@ function core(pc: string) {
 }
 
 /** `fleetctl sync --on t105-home` from the Mac whose git fetch fails, as it did on 16 Dec. */
-async function syncFromMac(m: ReturnType<typeof machines>, fleetHome: string) {
+async function syncFromMac(
+  m: ReturnType<typeof machines>,
+  fleetHome: string,
+  side: { otherSide?: () => ReturnType<typeof folderSide> } = {
+    otherSide: () => folderSide(m.pc),
+  },
+) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runSyncCommand(["--on", "t105-home"], {
@@ -203,7 +209,7 @@ async function syncFromMac(m: ReturnType<typeof machines>, fleetHome: string) {
     connect: core(m.pc),
     sshConfig: join(base, "no-such-config"),
     fetchUrl: () => join(m.root, "no-such-repository"),
-    otherSide: () => folderSide(m.pc),
+    ...side,
     upgradeHere: () => ({ code: 0, output: "ok" }),
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
@@ -279,6 +285,22 @@ describe("T105: add on a machine that is not the plan home, then sync", () => {
     const local = ids(planPath(m.mac));
     expect(local).toContain("P10.SS1.SH1.T104");
     expect(local).toContain("P10.SS1.SH1.T105");
+  });
+
+  // Task P32.SS1.SH2.T12: without a side of the test's own, the other one is a real machine.
+  test("a throwaway fleet home shares no plan with a real machine", async () => {
+    const m = machines(planOf([T103]));
+    const fleetHome = join(m.root, "fleet-home-throwaway");
+    setPlanHome("t105-home", { fleetHome });
+    await addItem(m.mac, {
+      level: "task",
+      title: "made on the Mac",
+      parent: "P10.SS1.SH1",
+    });
+    const r = await syncFromMac(m, fleetHome, {});
+    expect(r.out).toContain("plan and decisions not shared");
+    expect(r.out).toContain("throwaway fleet home");
+    expect(ids(sharedPlanPath(m.pc))).not.toContain("P10.SS1.SH1.T104");
   });
 
   test("with no plan home: a Task added here is kept, and the pair's agreed text becomes the next base", async () => {

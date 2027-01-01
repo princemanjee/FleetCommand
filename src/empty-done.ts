@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { newestBase } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isGrillTask } from "./brief.ts";
+import { forkPoint } from "./fork-point.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { freshenOrigin } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -166,8 +167,8 @@ export function branchChanges(
 ): BranchChanges | undefined {
   freshenOrigin(root);
   const base = newestBase(root);
-  const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
-  if (fork === undefined || fork === "") return undefined;
+  const fork = forkPoint(top, base, "HEAD");
+  if (fork === undefined) return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);
   if (names === undefined) return undefined;
   const all = names.split("\0").filter(Boolean);

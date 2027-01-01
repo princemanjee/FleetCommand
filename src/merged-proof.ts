@@ -36,6 +36,7 @@
 // prove" (`unknown`), not "not on main". And a sweep over many Tasks never asks origin: the watcher reads it
 // (src/origin-read.ts) and the sweep passes `fresh`, what that reading allows it to go by. Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { PLAN_FILE } from "./plan-store.ts";
@@ -501,7 +502,9 @@ function squashedThenChanged(
   const made = direct.filter((c) => c.at >= since);
   if (made.length === 0) return undefined;
   // What the branch changes against the place it left `base`.
-  const mine = git(root, ["diff", "--name-only", `${base}...${tip}`], 60_000);
+  const fork = forkPoint(root, base, tip);
+  if (fork === undefined) return undefined;
+  const mine = git(root, ["diff", "--name-only", fork, tip], 60_000);
   if (!mine.ok || mine.out === "") return undefined;
   const files = mine.out.split("\n");
   for (const { commit, files: has } of made) {
@@ -566,11 +569,11 @@ function ownChange(
   tip: string,
   base: string,
 ): string | undefined {
-  const fork = git(root, ["merge-base", base, tip]);
-  if (!fork.ok || fork.out === "") return undefined;
+  const fork = forkPoint(root, base, tip);
+  if (fork === undefined) return undefined;
   const d = git(
     root,
-    ["diff", "--no-ext-diff", "--no-color", "-U0", fork.out, tip],
+    ["diff", "--no-ext-diff", "--no-color", "-U0", fork, tip],
     60_000,
   );
   if (!d.ok) return undefined;

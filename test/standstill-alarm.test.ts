@@ -2,8 +2,16 @@
 // First Mate is woken or started again. Throwaway fleet homes and repositories; no core and no agent is started.
 // The same command everywhere: bun test test/standstill-alarm.test.ts
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { QUIET_ENV } from "../dev/standstill-watcher.ts";
 import {
   makeStandinFleet,
   ownerCharter,
@@ -11,8 +19,8 @@ import {
   type StandinFleet,
 } from "../scripts/director-standin.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
-import type { Terminal } from "../src/herdr/types.ts";
 import { createHcClient } from "../src/herdr/client.ts";
+import type { Terminal } from "../src/herdr/types.ts";
 import { addHold } from "../src/hold.ts";
 import { firstMateLabels } from "../src/hq.ts";
 import {
@@ -21,7 +29,11 @@ import {
   ledgerPath,
   readLedger,
 } from "../src/ledger.ts";
+import { writeJoin } from "../src/livestore-health.ts";
+import { connectNats, kvGet } from "../src/livestore-nats.ts";
 import { SAY_KIND } from "../src/mailbox.ts";
+import { pullFromHome, syncHomeSoon, throwawayHome } from "../src/plan-home.ts";
+import { runHomeSync } from "../src/plan-home-cli.ts";
 import {
   type Authorization,
   authorizeItems,
@@ -32,12 +44,14 @@ import {
 import {
   createStandstillRuntime,
   noteMove,
+  readBeats,
   type StandstillOptions,
   standstillPass,
 } from "../src/standstill-alarm.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
+import { freePort } from "./two-stores.ts";
 
 setDefaultTimeout(60_000);
 const MIN = 60_000;
@@ -553,13 +567,280 @@ describe("the watcher of the machine that should tell", () => {
     expect(await s.run(0, 90)).toEqual([]);
   });
 
-  test("a store that does not answer says nothing of any watcher", async () => {
+  test("a machine that knows of no beats says nothing", async () => {
     const s = await setup(1, { beats: async () => undefined });
     s.terminals.push(mate({ address: "mac/t9" }));
     expect(await s.until(0, 90)).toEqual([]);
   });
+
+  test("a store that does not answer for the limit is said once, and again only after it answered", async () => {
+    let answers = false;
+    const s = await setup(1, {
+      beats: async () =>
+        answers ? { self: "pc", now: 0, machines: [] } : null,
+    });
+    s.set({ plan_home_sector: "pc" });
+    s.terminals.push(mate({ address: "mac/t9" }));
+    expect(await s.until(0, 29)).toEqual([]);
+    const lines = await s.until(30, 90);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("can no longer see the other machines");
+    expect(lines[0]).toContain("on mac");
+    expect(lines[0]).toContain("T1");
+    s.restart();
+    expect(await s.until(91, 120)).toHaveLength(1);
+    answers = true;
+    await s.until(121, 130);
+    answers = false;
+    expect(await s.until(131, 150)).toHaveLength(1);
+    expect(await s.until(151, 170)).toHaveLength(2);
+  });
+
+  test("the store's reader tells a store that does not answer from a machine that never joined", async () => {
+    const s = await setup();
+    const password = async () => "pw";
+    expect(
+      await readBeats(s.f.fleetHome, ["standin"], password),
+    ).toBeUndefined();
+    writeJoin(s.f.fleetHome, joinRecord("pc", await freePort()));
+    expect(await readBeats(s.f.fleetHome, ["standin"], password)).toBeNull();
+  });
 });
 
+const NATS_IMAGE = "nats:2.15.4-alpine";
+/** Only with Docker and the store's image already here: nothing is pulled. */
+const hasStore =
+  spawnSync("docker", ["image", "inspect", NATS_IMAGE], { timeout: 20_000 })
+    .status === 0;
+
+const joinRecord = (machine: string, tcpPort: number) => ({
+  machine,
+  hub: "mac",
+  host: "127.0.0.1",
+  tcpPort,
+  wsPort: 1,
+  joinedAt: new Date().toISOString(),
+});
+
+/**
+ * Two throwaway fleet homes, `mac` (the plan home, so the one that should tell) and `pc`, each with its watcher in a
+ * program of its own, both feeding one throwaway store in a container. Resolves once both have beaten.
+ */
+async function twoHomes() {
+  const port = await freePort();
+  const container = `fleet-live-store-standstill-test-${port}`;
+  const homes: StandinFleet[] = [];
+  const watchers: ReturnType<typeof Bun.spawn>[] = [];
+  const removeStore = () => {
+    spawnSync("docker", ["rm", "-f", container], { timeout: 30_000 });
+  };
+  const cleanup = () => {
+    for (const w of watchers) w.kill();
+    removeStore();
+    for (const h of homes) h.cleanup();
+  };
+  try {
+    const run = spawnSync(
+      "docker",
+      [
+        "run",
+        "-d",
+        "--name",
+        container,
+        "-p",
+        `127.0.0.1:${port}:4222`,
+        NATS_IMAGE,
+        "-js",
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
+    if (run.status !== 0) throw new Error(run.stderr);
+    for (const name of ["mac", "pc"]) {
+      const f = await makeStandinFleet({
+        tasks: 1,
+        charter: ownerCharter().replace("start = true", "start = false"),
+      });
+      homes.push(f);
+      await authorizeItems(f.repo, "T1", true);
+      writeFileSync(
+        join(f.fleetHome, "settings.json"),
+        JSON.stringify({
+          sector: name,
+          plan_home_sector: "mac",
+          standstill_minutes: 0.2,
+        }),
+      );
+      writeJoin(f.fleetHome, joinRecord(name, port));
+      watchers.push(
+        Bun.spawn(
+          [
+            process.execPath,
+            join(import.meta.dir, "..", "dev", "standstill-watcher.ts"),
+            f.fleetHome,
+            "pw",
+          ],
+          {
+            env: { ...process.env, ...QUIET_ENV, FLEET_HOME: f.fleetHome },
+            stdout: "ignore",
+            stderr: "inherit",
+          },
+        ),
+      );
+    }
+    const [mac, pc] = homes as [StandinFleet, StandinFleet];
+    const seen = async () => {
+      const c = await connectNats(`nats://127.0.0.1:${port}`, {
+        user: "look",
+        pass: "pw",
+      });
+      try {
+        for (const key of ["mac._.machine", "pc._.machine"])
+          if ((await kvGet(c, "fleet", key)) === null) return false;
+        return (await kvGet(c, "spacedocks", "mac.standin.listing")) !== null;
+      } finally {
+        c.close();
+      }
+    };
+    const until = Date.now() + 45_000;
+    while (!(await seen().catch(() => false))) {
+      if (Date.now() > until) throw new Error("the watchers gave no beat");
+      await Bun.sleep(200);
+    }
+    const said = () =>
+      readLedger(ledgerPath(pc.repo))
+        .records.filter((r) => r.kind === SAY_KIND)
+        .map((r) => String(r.data?.text));
+    return {
+      mac,
+      pc,
+      said,
+      removeStore,
+      /** Stops the watcher of the machine that should tell. */
+      stopTeller: async () => {
+        watchers[0]?.kill();
+        await watchers[0]?.exited;
+      },
+      /** Waits for the first line on `pc`. */
+      first: async () => {
+        const end = Date.now() + 60_000;
+        while (said().length === 0 && Date.now() < end) await Bun.sleep(200);
+        return said();
+      },
+      cleanup,
+    };
+  } catch (e) {
+    cleanup();
+    throw e;
+  }
+}
+
+describe.skipIf(!hasStore)("two throwaway homes and a throwaway store", () => {
+  test("the watcher that should tell is stopped: the other says so once, with the machine and the command", async () => {
+    const t = await twoHomes();
+    try {
+      // While it runs, nothing is said however long past the limit.
+      await Bun.sleep(16_000);
+      expect(t.said()).toEqual([]);
+      await t.stopTeller();
+      const lines = await t.first();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("The fleet watcher on mac has not run");
+      expect(lines[0]).toContain("fleetctl watch --terminal");
+      expect(lines[0]).toContain("T1");
+      await Bun.sleep(26_000); // two further limits
+      expect(t.said()).toHaveLength(1);
+    } finally {
+      t.cleanup();
+    }
+  }, 150_000);
+
+  test("the store does not answer either: the watcher that still runs says it can no longer see, once", async () => {
+    const t = await twoHomes();
+    try {
+      await t.stopTeller();
+      t.removeStore();
+      const lines = await t.first();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("can no longer see the other machines");
+      expect(lines[0]).toContain("on mac");
+      await Bun.sleep(26_000);
+      expect(t.said()).toHaveLength(1);
+    } finally {
+      t.cleanup();
+    }
+  }, 150_000);
+});
+
+test("the trial script says the alarm once in a throwaway home", () => {
+  const r = spawnSync(
+    process.execPath,
+    [
+      join(import.meta.dir, "..", "dev", "try-standstill.ts"),
+      "--minutes",
+      "0.05",
+    ],
+    { encoding: "utf8", timeout: 90_000 },
+  );
+  expect(r.stdout).toContain("Ordered work stands still: T1");
+  expect(r.stdout).toContain("OK: said once");
+  expect(r.status).toBe(0);
+}, 100_000);
+
+describe("a throwaway fleet home and the plan home", () => {
+  /** A project on a throwaway machine whose plan home is another one. */
+  async function away() {
+    const s = await setup();
+    s.set({ plan_home_sector: "elsewhere" });
+    return s;
+  }
+  const withSharing = async (run: () => Promise<void>) => {
+    const names = [
+      "FLEETCTL_NO_SHARED_PLAN",
+      "FLEETCTL_NO_HOME_SYNC",
+      "FLEETCTL_NO_HOME_PULL",
+    ];
+    const saved = names.map((n) => [n, process.env[n]] as const);
+    for (const n of names) delete process.env[n];
+    try {
+      await run();
+    } finally {
+      for (const [n, v] of saved) if (v !== undefined) process.env[n] = v;
+    }
+  };
+
+  test("starts no sync, pulls nothing and `plan sync --home` reaches no core", async () => {
+    const s = await away();
+    const o = { fleetHome: s.f.fleetHome };
+    await withSharing(async () => {
+      expect(syncHomeSoon(s.f.repo, o)).toBe(false);
+      expect(existsSync(join(s.f.repo, ".fleet", "home-sync-pending"))).toBe(
+        false,
+      );
+      const pull = await pullFromHome(s.f.repo, o);
+      expect(pull.state).toBe("skipped");
+      expect(pull.line).toContain("throwaway fleet home");
+    });
+    const out: string[] = [];
+    const code = await runHomeSync(
+      s.f.repo,
+      { json: false },
+      {
+        ...o,
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        env: {},
+      },
+    );
+    expect(code).toBe(1);
+    expect(out.join("\n")).toContain("throwaway fleet home");
+  });
+
+  test("a fleet home that is not in a temporary folder is not held back", () => {
+    expect(
+      throwawayHome({ fleetHome: join(import.meta.dir, "..") }),
+    ).toBeUndefined();
+  });
+});
 test("the watcher says it by itself, once", async () => {
   const s = await setup();
   s.set({ standstill_minutes: 0.02 }); // 1.2 s

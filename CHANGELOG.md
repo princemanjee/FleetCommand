@@ -11,7 +11,11 @@ What changed in each FleetCommand release. The newest release comes first.
 - Split a ticket while an agent is working on it: the agent keeps one part, and every other part gets its own agent with a copy of the conversation (P33.SS1.SH2.T3).
 - Right-click a Planet, a Space Station or a Ship and pick Split… to spread its work: add a Planet or bring one in, then drag tickets, Ships or Space Stations across, or choose them and press Move here. Undo, Redo and Undo all go step by step, unsaved changes are kept when the window closes, and Save writes everything at once. Everything moved keeps its id (P33.SS1.SH2.T6).
 - `fleetctl plan regroup` moves many tickets, Ships and Space Stations to other or new Planets in one save; each keeps its id (P33.SS1.SH2.T5).
+- Two checks of one commit at the same moment no longer fail each other when they keep the new test files' results (P32.SS1.SH2.T20).
+- Two processes writing the same record at once no longer break each other (P32.SS1.SH2.T21).
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
+- `fleetctl window check` looks first at the pages that show the changed files, and starts the whole check only when those are green (P32.SS1.SH2.T5).
+- Two `fleetctl waste add` at once both stand, and one warns of an older entry that may hold the same minutes. An order recorded with `fleetctl report order` counts on every machine, and no agent of a Task records one. `fleetctl hq` says the same of a program in the First Mate's shell however busy the machine is. A changed `src/` file a page reads gets the short window run too (P32.SS1.SH2.T13).
 - Try-it steps given to `task prepare --try`, made by an ask or added as tickets are held to the same rule as `task add`, and a step that is a bare test command, on one line or not, is run by the proof (P32.SS1.SH2.T11).
 - A Planet can be closed for new Tasks and shows how much it has grown (P32.SS1.SH2.T6).
 - New and changed test files run once on every machine that is on before a long check (P32.SS1.SH2.T3).

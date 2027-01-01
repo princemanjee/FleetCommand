@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join, posix } from "node:path";
 import { COMMANDER_ENV } from "./command-guard-hook.ts";
+import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { processTreeEnd } from "./proc.ts";
@@ -964,7 +965,9 @@ export async function prove(
     refactor?: boolean;
   } = {},
 ): Promise<ProofCommand[]> {
-  const fork = gitIn(dir, ["merge-base", base, commit]);
+  const fork = forkPoint(dir, base, commit);
+  if (fork === undefined)
+    throw new ProofError(`cannot tell where ${commit} left ${base} in ${dir}`);
   const names = (filter: string) =>
     gitIn(dir, [
       "diff",

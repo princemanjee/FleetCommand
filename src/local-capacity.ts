@@ -8,8 +8,9 @@
 //     fleet home, and `localSlots` turns the latencies into a worker count;
 //   - a worker whose model times out twice is moved to a cloud route, with a note.
 // Standard library only.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeAtomic } from "./rename-over.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 /** What one local request may take: a 64k-token prompt on a 30B model needs minutes, not 110 s. */
@@ -118,11 +119,8 @@ export function writeCapacity(
   measuredAt: string,
 ): void {
   const p = capacityPath(fleetHome);
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  refuseRealWrite(tmp, "the real fleet home");
-  writeFileSync(tmp, `${JSON.stringify({ measuredAt, machines }, null, 2)}\n`);
-  renameSync(tmp, p);
+  refuseRealWrite(p, "the real fleet home");
+  writeAtomic(p, `${JSON.stringify({ measuredAt, machines }, null, 2)}\n`);
 }
 
 /** The measured local slots of a machine; undefined when it was never measured (the charter rules). */
@@ -152,11 +150,8 @@ export function readCloudOnly(fleetHome: string): Set<string> {
 
 export function writeCloudOnly(fleetHome: string, keys: Set<string>): void {
   const p = cloudOnlyPath(fleetHome);
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  refuseRealWrite(tmp, "the real fleet home");
-  writeFileSync(tmp, `${JSON.stringify([...keys].sort(), null, 2)}\n`);
-  renameSync(tmp, p);
+  refuseRealWrite(p, "the real fleet home");
+  writeAtomic(p, `${JSON.stringify([...keys].sort(), null, 2)}\n`);
 }
 
 const TIMEOUT_RE = /\[504\]\s*Fetch timeout after \d+ms/gi;
