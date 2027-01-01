@@ -804,8 +804,23 @@ export function restBlocks(blocks) {
 export function blocksOff(blocks, kind, names) {
   partsOff(blocks, new Set([...names, ...[...blocks.places.keys()].filter((x) => !x.startsWith(kind))]));
 }
-/** The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. */
-export const pageCx = (o, cx) => o.blocks?.pageCx ?? cx;
+/**
+ * The page's own `cx` for a press on a row that is drawn in a block: the block's would draw that block only, as it was. So would
+ * the work the press starts: a task belongs to the view that runs as it is begun, which is the block whoever's `cx` begins it, and
+ * Herdr lets no other view be named. So what that work draws is the page too. What Start work NOW came to was drawn up to 13 s
+ * late, whenever something else drew the page (task P33.SS1.SH2.T10).
+ */
+export const pageCx = (o, cx) => (o.blocks?.pageCx ? drawsPage(o.blocks.pageCx, o.blocks.pageCx) : cx);
+/** `cx`, and that of every task and timer begun with it, whose notify() draws the view of `page`. */
+function drawsPage(cx, page) {
+  const then = (f) => (c) => f(drawsPage(c ?? cx, page));
+  const own = {
+    notify: (...to) => page.notify(...to),
+    spawn: (body, ...more) => cx.spawn(then(body), ...more),
+    timer: { after: (ms, f, ...more) => cx.timer.after(ms, then(f), ...more), every: (ms, f, ...more) => cx.timer.every(ms, then(f), ...more) },
+  };
+  return new Proxy(own, { get: (_t, k) => own[k] ?? (typeof cx[k] === "function" ? cx[k].bind(cx) : cx[k]) });
+}
 /** All that a row shows besides its own fields, as text: its block is drawn again when that changes. */
 export function rowSign(o, item) {
   const p = priorityOf(o.view.byId, item), n = o.ctx ? saveNote(o.ctx.key, item.id) : null, a = o.ctx ? authOf(o.view, item) : null, menu = U.menu === rowMenu(o, item);
