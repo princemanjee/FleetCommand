@@ -16,7 +16,11 @@ const line =
 
 describe("a Director pass", () => {
   test("starts only as many local workers as were measured answerable", async () => {
-    const fleet = await makeStandinFleet({ tasks: 4, logins: noCloud });
+    const fleet = await makeStandinFleet({
+      tasks: 4,
+      scouts: true,
+      logins: noCloud,
+    });
     try {
       // One server answering in 400 s: floor(600 s * 0.8 / 400 s) = 1 worker.
       writeCapacity(
@@ -44,7 +48,11 @@ describe("a Director pass", () => {
   });
 
   test("moves a worker with two fetch time-outs to a cloud route, with a note", async () => {
-    const fleet = await makeStandinFleet({ tasks: 1, logins: noCloud });
+    const fleet = await makeStandinFleet({
+      tasks: 1,
+      scouts: true,
+      logins: noCloud,
+    });
     try {
       const first = await fleet.pass();
       expect(first.started).toHaveLength(1);
@@ -79,7 +87,11 @@ describe("a Director pass", () => {
   });
 
   test("one time-out is not enough to move it", async () => {
-    const fleet = await makeStandinFleet({ tasks: 1, logins: noCloud });
+    const fleet = await makeStandinFleet({
+      tasks: 1,
+      scouts: true,
+      logins: noCloud,
+    });
     try {
       await fleet.pass();
       const closed: string[] = [];
