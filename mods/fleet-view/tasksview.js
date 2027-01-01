@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { pause, crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug, clear } from "./lib.js";
+import { pause, crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
@@ -58,6 +58,8 @@ export function ticketMenu(ws, t, cx, sd, ns, el, ticket) {
   const mark = saved ? rowMark(o, t, item) : null; // null once "Saved" has gone, and a child must not be
   if (mark) el = el.child(mark);
   if (open) {
+    // The outline of the row or card the menu is on, laid over it: a border on every row was two calls a row, and would move it.
+    el = el.child(div().absolute().left(0).top(0).size_full().border_1().border_color(t.accent));
     const host = {};
     planRows({ ...o, host }, t, [], null, 1); // no rows: it gives the open menu the keys, as on a plan's page
     ws.navKeys = host.navKeys;
@@ -328,12 +330,12 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     ticketSeeSplit(ws, cx, sd, "tp");
     for (const x of rows)
       list.row(() => ticketMenu(ws, t, cx, sd, "tp", h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
-        .border_1().border_color(clear) // the one the menu is open on has an outline
+        .text_size(T.text.sm).text_color(t.foreground) // for the title and the state: said once, a draw has calls to spare
         .cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { openTaskTerminal(x); cx2.notify(); })
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(rowTitle(x.title, prompts.has(x.id))))
-        .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)), x.id));
+        .child(div().flex_1().min_w(0).truncate().child(rowTitle(x.title, prompts.has(x.id))))
+        .child(div().flex_none().font_medium().child(x.state)), x.id));
     if (r.old) list.put(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
     if (partial) list.put(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
     else if (finished.length)
