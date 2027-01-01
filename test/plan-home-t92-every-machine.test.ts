@@ -144,6 +144,29 @@ describe("fleetctl plan home", () => {
     expect(told).toEqual(["windows", undefined]);
   });
 
+  // Task P32.SS1.SH2.T12: with no spread of the test's own, the other machines are real ones.
+  test("a throwaway fleet home sets itself only, and says why", async () => {
+    const { readRoster } = await import("../src/fleet-roster.ts");
+    const fh = join(base, "throwaway");
+    const lines: string[] = [];
+    const code = await runPlanHomeEverywhere(
+      ["windows"],
+      { clear: false, json: false, here: false },
+      {
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+        fleetHome: fh,
+        env: {},
+      },
+    );
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain(
+      "not set on other machines: this is a throwaway fleet home",
+    );
+    expect(planHome({ fleetHome: fh })).toBe("windows");
+    expect(readRoster(fh).plan_home).toBeUndefined();
+  });
+
   test("a machine that cannot be told says so, and the setting here still stands", async () => {
     const lines: string[] = [];
     const code = await runPlanHomeEverywhere(

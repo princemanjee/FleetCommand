@@ -4,8 +4,10 @@ import { afterAll, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { tryLock } from "../src/publish-lock.ts";
 import { isReadOnlyCall } from "../src/screen-check-host.ts";
 import { parseWaste, runWasteCommand } from "../src/waste.ts";
+import { wasteLockPath } from "../src/waste-add.ts";
 
 const MARK = "<!-- APPEND NEW ENTRIES ABOVE THIS LINE (end of Part 1) -->";
 const LOG = [
@@ -160,6 +162,53 @@ describe("fleetctl waste add (P32.SS1.SH2.T9)", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("already counted");
     expect(read()).toBe(before);
+  });
+
+  it("two adds at the same time both stand, with the right total (P32.SS1.SH2.T13)", async () => {
+    // The test holds the log's lock, so both adds have started before either may read the log.
+    const release = tryLock(wasteLockPath(file));
+    expect(release).toBeDefined();
+    const runs = ["13:10-13:20", "13:30-13:40"].map((minutes, i) =>
+      Bun.spawn(
+        [
+          process.execPath,
+          joinPath(p, import.meta.dir, "..", "src", "cli.ts"),
+          ...["waste", "add", "--date", "2026-12-31", "--project", "P"],
+          ...["--minutes", minutes, "--what", `Failure ${i}.`],
+          ...["--cause", "c", "--file", file],
+        ],
+        { stdout: "pipe", stderr: "pipe", env: { ...process.env } },
+      ),
+    );
+    await Bun.sleep(3000);
+    const whileHeld = read();
+    release?.();
+    expect(await Promise.all(runs.map((r) => r.exited))).toEqual([0, 0]);
+    expect(whileHeld).toBe(LOG);
+    const report = parseWaste(read());
+    expect(report.logTotal).toBe(1111.27);
+    expect(report.entries.map((e) => e.title)).toContain("Failure 0");
+    expect(report.entries.map((e) => e.title)).toContain("Failure 1");
+    expect(read()).toContain("$1,086.27 + $25.00 = $1,111.27");
+  }, 60_000);
+
+  it("names an older entry of that day with no clock span, and still writes", async () => {
+    const old = [
+      "### 2026-12-31, DeskCam: it was built twice",
+      "",
+      "- Est. cost: $50.00, 20 minutes at $150 an hour.",
+    ].join("\n");
+    writeFileSync(file, LOG.replace(MARK, `${old}\n\n${MARK}`));
+    const r = await add("13:10-13:20");
+    expect(r.code).toBe(0);
+    expect(r.err).toContain('warning: "DeskCam: it was built twice"');
+    expect(r.err).toContain("no clock span");
+    expect(r.out).toContain("added $25.00");
+    expect(read()).toContain("The window stayed shut");
+    // Another day's is not named, nor an entry that does give its span.
+    const other = await add("15:00-15:10", { date: "2026-12-29" });
+    expect(other.code).toBe(0);
+    expect(other.err).toBe("");
   });
 
   it("is a write, so no screen check runs it and no remote call repeats it", () => {

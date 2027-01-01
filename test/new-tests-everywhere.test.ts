@@ -3,7 +3,7 @@
 // PRETEND_WINDOWS, so a test file can fail there alone. The files really run, by the program the fleet is handed.
 // The same command on macOS and Windows: bun test test/new-tests-everywhere.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +19,7 @@ import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import {
   changedTestFiles,
+  keep,
   longCheckRefusal,
   newTestsEverywhere,
   resultsOf,
@@ -192,6 +193,50 @@ describe("which files", () => {
     commit(w.berth, { "test/new.test.ts": GOOD, "src/a.ts": "export {};\n" });
     expect(changedTestFiles(w.berth)).toEqual(["test/new.test.ts"]);
     expect(changedTestFiles(w.mac)).toEqual([]);
+  });
+});
+
+describe("two checks of one commit at once", () => {
+  test("two processes keep one commit's result: neither fails, and it is whole", async () => {
+    const root = join(base, "twice");
+    const go = join(base, "twice.go");
+    const result = {
+      at: new Date().toISOString(),
+      commit: "c".repeat(40),
+      machine: "mac",
+      platform: "darwin",
+      state: "passed" as const,
+      files: Array.from({ length: 200 }, (_, i) => `test/f${i}.test.ts`),
+      failed: [],
+    };
+    const src = join(import.meta.dir, "..", "src", "new-tests-everywhere.ts");
+    // Each waits for the other, then writes over and over, so that their writes overlap.
+    const program = `
+      const { existsSync } = require("node:fs");
+      const { keep } = require(${JSON.stringify(src)});
+      console.log("ready");
+      while (!existsSync(${JSON.stringify(go)})) Bun.sleepSync(1);
+      for (let i = 0; i < 500; i++) keep(${JSON.stringify(root)}, ${JSON.stringify(result)});
+    `;
+    const writers = [0, 1].map(() => {
+      const p = spawn(process.execPath, ["-e", program]);
+      let err = "";
+      p.stderr.on("data", (d) => {
+        err += d;
+      });
+      const ended = new Promise<[number | null, string]>((res) =>
+        p.on("close", (code) => res([code, err])),
+      );
+      const ready = new Promise((res) => p.stdout.once("data", res));
+      return { ended, ready: Promise.race([ready, ended]) };
+    });
+    await Promise.all(writers.map((w) => w.ready));
+    writeFileSync(go, "");
+    expect(await Promise.all(writers.map((w) => w.ended))).toEqual([
+      [0, ""],
+      [0, ""],
+    ]);
+    expect(resultsOf(root, result.commit)).toEqual([result]);
   });
 });
 
