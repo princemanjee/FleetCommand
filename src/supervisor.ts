@@ -32,6 +32,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   writeFileSync,
 } from "node:fs";
@@ -74,13 +75,14 @@ import {
 } from "./dispatch.ts";
 import { sameMachine } from "./dispatch-template.ts";
 import {
+  fleetCommandRepo,
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
   thisSector,
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
-import { HeldError, heldAt } from "./herdr/held.ts";
+import { HeldError, heldAt, promptOn } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { closeNotNeeded, holdTask } from "./hold.ts";
@@ -1199,21 +1201,213 @@ function findHumanAsk(
 // (src/herdr/held.ts); this look says so, for every path, once for what the screen or the session file says.
 
 export const SUPERVISOR_HELD_KIND = "supervisor.held_back";
+/** A permission prompt's notice closed, its prompt gone (task P32.SS1.SH2.T27). */
+export const SUPERVISOR_PROMPT_CLOSED_KIND = "supervisor.prompt_closed";
 /** How long a screen may be unreadable before the First Mate is woken. */
 export const BLANK_WAKE_MS = 10 * 60 * 1000;
+
+/** As far up as the send's own look reads (src/herdr/held.ts). */
+const PROMPT_READ_LINES = 200;
+/** Claude Code's heading over what a permission prompt asks, and the plain words for it. */
+const ASKED_HEADINGS: readonly (readonly [RegExp, string])[] = [
+  [/^(?:Bash|PowerShell) command\b/, "run the command"],
+  [/^Edit file\b/, "change the file"],
+  [/^(?:Create|Write) file\b/, "write the file"],
+  [/^Read file\b/, "read"],
+  [/^Fetch\b/, "open the web page"],
+  [/^Web Search\b/, "search the web for"],
+  [/^Tool use\b/, "use the tool"],
+];
+const ASKED_TOOLS: Record<string, string> = {
+  Bash: "run the command",
+  PowerShell: "run the command",
+  Edit: "change the file",
+  Update: "change the file",
+  Write: "write the file",
+  Read: "read",
+  Fetch: "open the web page",
+  WebFetch: "open the web page",
+};
+
+/**
+ * What the permission prompt on the screen asks leave for, in plain words with secrets removed: the action, and what
+ * it acts on as the prompt or the step above it names it. Undefined when the screen does not say (a question of the
+ * agent's own, or a prompt not read).
+ */
+export function askedAtPrompt(screen: string): string | undefined {
+  if (promptOn(screen) === undefined) return undefined;
+  const lines = screen
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[\s│|]+|[\s│|]+$/g, ""))
+    .filter((l) => l !== "")
+    .slice(-40);
+  const answer = lines.reduce(
+    (at, l, i) => (/^(?:[❯›>●]\s*)?1\.\s+(?:Yes|Allow)\b/.test(l) ? i : at),
+    -1,
+  );
+  const above = lines.slice(Math.max(0, answer - 30), Math.max(0, answer));
+  const say = (verb: string, what: string) =>
+    `${verb} \`${clip(withoutSecrets(what).replace(/`/g, "'"), 160)}\``;
+  for (let i = above.length - 2; i >= 0; i--) {
+    const verb = ASKED_HEADINGS.find(([h]) => h.test(above[i] as string))?.[1];
+    if (verb !== undefined) return say(verb, above[i + 1] as string);
+  }
+  for (let i = above.length - 1; i >= 0; i--) {
+    const step = /^[●⏺]\s*([A-Za-z_][\w:.-]*)\((.*?)\)?$/.exec(
+      above[i] as string,
+    );
+    if (step === null) continue;
+    const verb = ASKED_TOOLS[step[1] as string];
+    return verb === undefined
+      ? say("use the tool", step[1] as string)
+      : say(verb, step[2] as string);
+  }
+  const file = /Do you want to (?:make this edit to|create) (.+?)\?/.exec(
+    above.join("\n"),
+  )?.[1];
+  return file === undefined ? undefined : say("change the file", file);
+}
+
+/** Whether two looks at a prompt can be the same one: one that is not named is taken for the same. */
+const samePrompt = (a: unknown, b: string | undefined): boolean =>
+  typeof a !== "string" || b === undefined || a === b;
+
+/** The permission prompt notices of a Task list's ledger that are not closed yet, the newest of each source. */
+function openPromptNotices(records: readonly LedgerRecord[]): LedgerRecord[] {
+  const open = new Map<string, LedgerRecord>();
+  for (const r of records) {
+    const source = r.data?.source;
+    if (typeof source !== "string") continue;
+    if (r.kind === SUPERVISOR_PROMPT_CLOSED_KIND) open.delete(source);
+    else if (r.kind === SUPERVISOR_HELD_KIND && r.data?.why === "permission")
+      open.set(source, r);
+  }
+  return [...open.values()];
+}
+
+/**
+ * Closes each notice whose prompt is gone (task P32.SS1.SH2.T27): its question on the Decisions page, or, for a
+ * chat line, a line that says so. A screen that cannot be read says nothing, so its notice stays.
+ */
+async function closeGonePrompts(
+  client: Pick<HcClient, "call">,
+  docks: ReturnType<typeof listSpacedocks>,
+  terminals: readonly Terminal[],
+  o: { fleetHome: string; log: Log },
+): Promise<void> {
+  const sector = thisSector({ fleetHome: o.fleetHome });
+  for (const dock of docks)
+    for (const r of openPromptNotices(
+      readLedger(ledgerPath(dock.path)).records,
+    ))
+      try {
+        const source = String(r.data?.source);
+        const t = terminals.find((x) => x.address === r.data?.terminal);
+        if (t === undefined) {
+          // Not listed: gone only when it was this machine's.
+          if (r.data?.sector !== sector) continue;
+        } else if (t.state !== "finished") {
+          const held = await heldAt(client, t);
+          if (held?.why === "unreadable") continue;
+          if (held?.why === "permission") {
+            const screen = await client.call("terminal.read", {
+              terminal: t.address,
+              lines: PROMPT_READ_LINES,
+            });
+            if (samePrompt(r.data?.asked, askedAtPrompt(screen.text ?? "")))
+              continue;
+          }
+        }
+        const own = readPlan(dock.path)?.items.find(
+          (i) => i.hold?.state === "open" && i.hold.source === source,
+        );
+        if (own !== undefined)
+          await closeNotNeeded(
+            dock.path,
+            own.id,
+            "the permission prompt it was about has closed",
+            {},
+          );
+        if (r.data?.told === "chat")
+          await say(
+            dock.path,
+            "supervisor",
+            ADMIRAL,
+            `The permission prompt of ${r.actor} has closed. Nothing is needed for it.`,
+            {
+              mirrorDir: spacedockMirrorDir(dock.path, {
+                fleetHome: o.fleetHome,
+              }),
+            },
+          );
+        await recordSupervisorLedger(
+          dock.path,
+          SUPERVISOR_PROMPT_CLOSED_KIND,
+          r.actor ?? "supervisor",
+          { source },
+          o.fleetHome,
+        );
+      } catch (e) {
+        o.log?.(
+          `a closed prompt's notice stays: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+}
+
+/** Whether `cwd` is `dir` or a folder in it. */
+function isWithin(cwd: string, dir: string): boolean {
+  const real = (p: string) => {
+    let out = p;
+    try {
+      out = realpathSync(p);
+    } catch {
+      // Gone: compared as written.
+    }
+    const slashed = out.replace(/\\/g, "/").replace(/\/+$/, "");
+    return process.platform === "linux" ? slashed : slashed.toLowerCase();
+  };
+  return `${real(cwd)}/`.startsWith(`${real(dir)}/`);
+}
+
+/**
+ * The agent's own project: the one its terminal names, else the one its folder is in, else, for a lead,
+ * FleetCommand's, whose chat is the First Mate's (task P32.SS1.SH2.T27: its notice went to the first one listed).
+ */
+function ownDock(
+  docks: ReturnType<typeof listSpacedocks>,
+  t: Terminal,
+  lead: boolean,
+  fleetHome: string,
+): ReturnType<typeof listSpacedocks>[number] | undefined {
+  const named = docks.find((d) => d.name === terminalSpacedock(t));
+  if (named !== undefined) return named;
+  const cwd = t.cwd;
+  const around =
+    cwd === undefined
+      ? undefined
+      : docks
+          .filter((d) => isWithin(cwd, d.path))
+          .sort((a, b) => b.path.length - a.path.length)[0];
+  if (around !== undefined || !lead) return around;
+  const home = fleetCommandRepo(fleetHome);
+  return home === null
+    ? undefined
+    : docks.find((d) => isWithin(d.path, home) && isWithin(home, d.path));
+}
 
 /** The Task the agent works on, else the one its latest record names, in one of the fleet's spacedocks. */
 function taskFor(
   docks: ReturnType<typeof listSpacedocks>,
   t: Terminal,
   agent: string,
+  fleetHome: string,
 ): { dock: (typeof docks)[number]; task: string | undefined } | undefined {
-  const own = docks.find((d) => d.name === terminalSpacedock(t));
+  const role = t.labels?.[LABEL_ROLE];
+  const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
+  const own = ownDock(docks, t, lead, fleetHome);
   const task = t.labels?.[LABEL_TASK];
   if (own !== undefined && task !== undefined) return { dock: own, task };
   // A lead works on no Task of its own: one its records name is another agent's, and a question there blocks it.
-  const role = t.labels?.[LABEL_ROLE];
-  const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
   for (const dock of lead ? [] : own === undefined ? docks : [own]) {
     const last = [...readLedger(ledgerPath(dock.path)).records]
       .reverse()
@@ -1285,13 +1479,14 @@ async function tellOwnerOfHeld(
     } catch {
       // No plan here: nothing to close.
     }
+  await closeGonePrompts(client, docks, terminals, o);
   for (const t of terminals) {
     const role = t.labels?.[LABEL_ROLE];
     const lead = role === FIRST_MATE_ROLE || role === "orchestrator";
     if (!lead && !isSupervisedTerminal(t)) continue;
     if (t.state === "finished" || agentState(t) === "working") continue;
     const agent = lead ? (role as string) : terminalAgentName(t);
-    const at = taskFor(docks, t, agent);
+    const at = taskFor(docks, t, agent, o.fleetHome);
     if (at === undefined) continue;
     const { dock, task } = at;
     const key = `${dock.name}/${agent}`;
@@ -1313,23 +1508,45 @@ async function tellOwnerOfHeld(
         });
       continue;
     }
+    let asked: string | undefined;
+    if (held.why === "permission")
+      try {
+        const screen = await client.call("terminal.read", {
+          terminal: t.address,
+          lines: PROMPT_READ_LINES,
+        });
+        asked = askedAtPrompt(screen.text ?? "");
+      } catch {
+        // Not named this time.
+      }
     const mark = createHash("sha256")
-      .update(held.said.replace(/\s+/g, ""))
+      .update((asked ?? held.said).replace(/\s+/g, ""))
       .digest("hex")
       .slice(0, 16);
     const source = `held-back:${agent}:${t.address}:${mark}`;
     const records = readLedger(ledgerPath(dock.path)).records;
     if (
-      records.some(
-        (r) => r.kind === SUPERVISOR_HELD_KIND && r.data?.source === source,
-      )
+      held.why === "refused"
+        ? records.some(
+            (r) => r.kind === SUPERVISOR_HELD_KIND && r.data?.source === source,
+          )
+        : openPromptNotices(records).some(
+            (r) =>
+              r.actor === agent &&
+              r.data?.terminal === t.address &&
+              samePrompt(r.data?.asked, asked),
+          )
     )
       continue;
     const on = task === undefined ? "" : ` on ${task}`;
+    const waits =
+      asked === undefined
+        ? `${agent}${on} waits at a permission prompt or a question, and its screen does not say what is asked`
+        : `${agent}${on} waits at a permission prompt to ${asked}`;
     const line =
       held.why === "refused"
         ? `The safety check refused the last step of ${agent}${on}, so nothing is typed to it automatically.`
-        : `${agent}${on} waits at a permission prompt or a question, so nothing is typed to it.`;
+        : `${waits}. Nothing is typed to it.`;
     const said = clip(withoutSecrets(held.said), 200);
     const wanted =
       held.why !== "refused"
@@ -1338,7 +1555,7 @@ async function tellOwnerOfHeld(
           ? "Wanted: (not readable from its screen)\n"
           : `Wanted: ${clip(withoutSecrets(held.step), 160)}\n`;
     try {
-      let asked = false;
+      let heldTask = false;
       if (task !== undefined)
         try {
           await holdTask(dock.path, {
@@ -1351,18 +1568,26 @@ async function tellOwnerOfHeld(
             reasons: `A typed line would look like your own words and could be taken as leave to go on.\n${wanted}It says: ${said}`,
             noAuto: true,
             source,
-            reuse: (p) => p.items.find((i) => i.hold?.source === source),
+            reuse: (p) =>
+              p.items.find(
+                (i) =>
+                  i.hold?.source === source &&
+                  (held.why === "refused" || i.hold.state === "open"),
+              ),
           });
-          asked = true;
+          heldTask = true;
         } catch {
           // No Task that can be held (done, or itself a question): the chat line below says it.
         }
-      if (!asked)
+      if (!heldTask)
         await say(
           dock.path,
           "supervisor",
           ADMIRAL,
-          `${line} ${wanted.replace("\n", ". ")}It says: ${said}`,
+          // No screen text under a prompt's notice: its question would put Approve under it, which answers nothing.
+          held.why === "refused"
+            ? `${line} ${wanted.replace("\n", ". ")}It says: ${said}`
+            : `${line} It is answered in its own terminal.`,
           {
             mirrorDir: spacedockMirrorDir(dock.path, {
               fleetHome: o.fleetHome,
@@ -1381,7 +1606,15 @@ async function tellOwnerOfHeld(
         dock.path,
         SUPERVISOR_HELD_KIND,
         agent,
-        { why: held.why, terminal: t.address, source, line },
+        {
+          why: held.why,
+          terminal: t.address,
+          source,
+          line,
+          ...(asked === undefined ? {} : { asked }),
+          told: heldTask ? "hold" : "chat",
+          sector: thisSector({ fleetHome: o.fleetHome }),
+        },
         o.fleetHome,
       );
     } catch (e) {
