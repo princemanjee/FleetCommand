@@ -151,6 +151,7 @@ import {
   LOOK_AGAIN,
   pictureReader,
   readLimitMs,
+  readMissed,
   readParts,
   takeParts,
 } from "./window-check-read.ts";
@@ -3399,6 +3400,28 @@ local_allowed = false
         );
       for (const p of unread) runFaults.push(`${p} could not be read`);
       note(`${parts.length} further parts of long pages were read`);
+      // One or two texts of a part that were missed: small letters, which a larger reading has.
+      const shots = visits.flatMap(({ spec, captures }) =>
+        spec === undefined
+          ? []
+          : captures
+              .filter((c) => last.includes(c))
+              .map((capture) => ({ spec, capture })),
+      );
+      const missedLimit = limited(last.length * LOOK_AGAIN.length);
+      const missed = await readMissed(
+        reader,
+        (f) => join(out, f),
+        shots,
+        missedLimit.stop,
+      );
+      if (missedLimit.ended())
+        runFaults.push(
+          `the reading of ${missed.length} pictures with a text the reader had missed did not end in ${missedLimit.ms / 1000} s: it was ended`,
+        );
+      note(
+        `${missed.length} pictures in which the reader missed one or two texts were read again at ${LOOK_AGAIN.join(" and ")} times their size`,
+      );
     }
     if (appPages === undefined)
       runFaults.push("the window did not say which pages the app has");
