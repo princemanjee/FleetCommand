@@ -14,7 +14,7 @@ import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, tr
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
-  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
+  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, changesWait, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX, startable, startableNow, authOf, authorizedIn, saveAuthorized, STARTED_MS, splitInto,
 } from "./planedit.js";
 import { isDecision } from "./counts.js";
@@ -201,7 +201,9 @@ export function wantFull(ctx, cx, force = false) {
     // Laid out in a step of its own before any draw can have it: in the first draw of it that took 13 ms (task P30.SS1.SH1.T101).
     const read = async () => {
       const r = await readPlan(ctx);
-      if (r?.items?.length) { await pause(1); tallied(treeOf(ctx.key, r.items, planSort())); await pause(1); }
+      // Not while a change made here waits for the copy that is drawn: this one has it first, and laid out it would let go of it,
+      // so the row sprang back under "Place saved" until the page's own copy had it too (task P33.SS1.SH2.T6).
+      if (r?.items?.length && !changesWait(ctx.key)) { await pause(1); tallied(treeOf(ctx.key, r.items, planSort())); await pause(1); }
       return r;
     };
     if (await readFull(ctx.key, read, { force })) cx.notify();
@@ -503,13 +505,15 @@ function notToStart(x, it) {
   if (x.status === "review") return it === "It" ? "Its work is finished and waits for a look" : `The work of ${it[0].toLowerCase()}${it.slice(1)} is finished and waits for a look`;
   return x.status === "doing" ? `${it} is being worked on` : "";
 }
-/** Whether an agent has a terminal for the Task, as this window lists them. */
-function agentOn(ctx, id) {
+/** The Tasks an agent has a terminal for, in small letters, as this window lists them. */
+export function agentTasks(ctx) {
   const low = (x) => String(x ?? "").toLowerCase();
-  try { return terminals().some((x) => x?.state !== "finished" && low(x?.labels?.["fleet.task"]) === low(id) && low(x.labels["fleet.spacedock"]) === low(ctx?.name)); } catch { return false; }
+  try { return new Set(terminals().filter((x) => x?.state !== "finished" && x?.labels?.["fleet.task"] && low(x.labels["fleet.spacedock"]) === low(ctx?.name)).map((x) => low(x.labels["fleet.task"]))); } catch { return new Set(); }
 }
-/** Why a Task cannot be split; "" when it can (src/task-split.ts refuses the same). */
+const agentOn = (ctx, id) => agentTasks(ctx).has(String(id).toLowerCase());
+/** Why it cannot be split; "" when it can. Of a Task src/task-split.ts refuses the same. */
 function notToSplit(o, x) {
+  if (x.level !== "task") return (o.view.kids.get(x.id) ?? []).some((y) => y.level !== "item") ? "" : "It has nothing inside";
   if (x.withdrawn) return splitInto(x).length ? `It was split into ${splitInto(x).join(", ")}` : "It is withdrawn";
   if (x.status === "done" || x.status === "review") return "Its work is finished";
   if (isDecision(x)) return "It is a decision: it is answered, not split";
@@ -524,12 +528,18 @@ function closeLine(o, item) {
     rows: [...to.map((x) => [x.id, `${x.id} ${x.title}`]), ...(now ? [["", "Open again"]] : [])],
     off: !now && !to.length ? `Add a ${planet} first: new ${plural(o.names("task"), 2)} need one to go to` : "" };
 }
-/** Opens the dialog that splits a Task (ticketsplit.js). It is a view of its own, so what it needs goes with it as plain values. */
+/**
+ * Opens the dialog that splits a Task (ticketsplit.js), or a Planet, Space Station or Ship (planetsplit.js). It is a view of its
+ * own, so what it needs goes with it as plain values.
+ */
 function openSplit(o, item) {
-  // Never one on another: the one still open is closed first. Its words are kept as its draft.
+  // Never one on another: the one still open, of either kind, is closed first. Its words are kept as its draft.
   if (globalThis.__fvSplitId) { try { closeOverlay(globalThis.__fvSplitId); } catch {} }
-  rememberFocus("ticketsplit");
-  globalThis.__fvSplitId = openOverlay({ mod: "fleet-view", props: { role: "ticketsplit", ctx: { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root }, id: item.id, title: item.title }, kind: "dialog", modal: true, width: 860, height: 0.88 });
+  const task = item.level === "task", role = task ? "ticketsplit" : "planetsplit";
+  const ctx = { key: o.ctx.key, name: o.ctx.name, fleet: o.ctx.fleet, root: o.ctx.root };
+  const names = task ? {} : { names: Object.fromEntries(["epic", "feature", "sprint"].map((l) => [l, String(o.names(l))])) };
+  rememberFocus(role);
+  globalThis.__fvSplitId = openOverlay({ mod: "fleet-view", props: { role, ctx, id: item.id, title: item.title, ...names }, kind: "dialog", modal: true, ...(task ? { width: 860, height: 0.88 } : { width: 0.9, height: 0.9 }) });
 }
 /** The lines of an item's menu (planmenu.js menuLines), with what holds for it now. */
 export function menuOf(o, item) {
@@ -557,7 +567,7 @@ export function menuOf(o, item) {
     prio: { rows: choices(o, item), now: String(item.priority ?? "") }, status: { rows: statusRows, now: item.status },
     move: { off: o.sort === "priority" ? "Rows move only when the sort is My order" : "", up: first, down: i < ids.length - 1 ? "" : "It is the last", top: first },
     editOff: o.ctx && withDetails(o, item).desc === undefined ? "Its details are still being read" : "",
-    ...(item.level === "task" ? { splitOff: notToSplit(o, item) } : {}), ...(item.level === "epic" ? { close: closeLine(o, item) } : {}),
+    splitOff: item.level === "item" ? "" : notToSplit(o, item), ...(item.level === "epic" ? { close: closeLine(o, item) } : {}),
   });
 }
 /** Opens the menu on an item's row or card, at `x`, `y` in it; `byKey` with its first line marked. */

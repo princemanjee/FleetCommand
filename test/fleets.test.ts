@@ -378,6 +378,10 @@ describe("--fleet", () => {
         '{"tickets":["é"]}',
       );
       expect(existsSync(file)).toBe(true);
+      // The file of a split Planet too (task P33.SS1.SH2.T6).
+      expect(carryValueFile(["plan", "regroup", "--file", file])).toMatchObject(
+        { args: ["plan", "regroup", "--file", "-"] },
+      );
       expect(carryValueFile(["task", "split", "P1", "--file", "/no"])).toEqual({
         error: "cannot read --file /no",
       });

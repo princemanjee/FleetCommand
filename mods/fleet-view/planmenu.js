@@ -20,7 +20,7 @@ const SEP_H = 1 + 2 * T.sp.xs;
  * The menu's lines, as data. `f` says what holds for the item:
  *   level; why: why nothing of the plan can be changed from here ("" when it can); saving: whether a change of it is being written;
  *   start, now, back: { label, off }; prio, status: { rows: [value, words, colour], now }; move: { off, up, down, top }, each why it
- *   cannot be done ("" when it can); editOff; splitOff, of a Task; close: { label, off, rows: [value, words], now }, of a Planet.
+ *   cannot be done ("" when it can); editOff; splitOff, of all but a Target; close: { label, off, rows: [value, words], now }, of a Planet.
  * A line: { key, label, icon, off, rows }, `off` the reason it is greyed or "", `rows` its roll-out; { sep: true } between groups.
  */
 export function menuLines(f) {
@@ -39,7 +39,8 @@ export function menuLines(f) {
     ...(f.level === "task" ? [line("status", "Change status", "check-circle", writes(""), choose(f.status))] : []),
     line("move", "Move", "list", writes(f.move.off), [step("up", "Up", "chevron-up"), step("down", "Down", "chevron-down"), step("top", "To top", null)]), sep,
     line("edit", "Edit…", "pencil", f.why || f.editOff),
-    ...(f.level === "task" ? [line("split", "Split…", "git-branch", writes(f.splitOff))] : []),
+    // A Task's own dialog, and one for the three levels above it (planeditview.js openSplit). A Target goes with its Task.
+    ...(f.level === "item" ? [] : [line("split", "Split…", "git-branch", writes(f.splitOff))]),
     ...(f.level === "epic" ? [sep, line("close", f.close.label, "lock", writes(f.close.off), f.close.rows.map(([value, label]) => ({ key: value || "again", value, label, tick: value !== "" && value === f.close.now, off: "" })))] : []),
   ];
 }

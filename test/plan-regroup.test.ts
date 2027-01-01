@@ -83,6 +83,9 @@ async function run(
   const code = await runPlanCommand(group, [...args, "--root", repo], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
+    cwd: repo,
+    env: {},
+    callerRole: async () => undefined,
     core: standIn([]),
     ...more,
   });
@@ -200,6 +203,16 @@ describe("plan regroup", () => {
         { id: "P1.SS1.SH2", from: "P1.SS1", to: "P3.SS1" },
       ],
     });
+  });
+
+  test("the file can come on standard input, as a window on another machine sends it", async () => {
+    const repo = await project();
+    const sent = Buffer.from(JSON.stringify({ moves: [move(T(1), NEW)] }));
+    const r = await run(repo, ["regroup", "--file", "-"], {
+      readStdin: () => new Uint8Array(sent),
+    });
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(parentOf(repo, T(1))).toBe(NEW);
   });
 
   test("the next ticket of the old Ship never takes a moved one's id", async () => {
@@ -328,6 +341,35 @@ describe("plan regroup", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("refused");
     expect(parentOf(repo, T(1))).toBe(OLD);
+  });
+
+  test("refuses every agent as task split does, by its terminal and by its isolated copy", async () => {
+    const repo = await project();
+    const before = stored(repo);
+    const berth = join(repo, ".fleet", "spacedock", "cmd-x");
+    mkdirSync(join(repo, ".fleet", "spacedock"), { recursive: true });
+    spawnSync("git", ["worktree", "add", "-q", berth, "-b", "x"], {
+      cwd: repo,
+    });
+    const agents: Deps[] = [
+      ...["commander", "captain", "fighter"].map((role) => ({
+        callerRole: async () => role,
+      })),
+      { cwd: berth },
+    ];
+    for (const more of agents) {
+      const r = await regroupWith(repo, { moves: [move(T(1), NEW)] }, more);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("refused");
+      expect(r.err).toContain("moves items to other Planets");
+      // One in an isolated copy with no role is refused by this guard alone.
+      if (more.cwd !== undefined) expect(r.err).toContain("isolated copy");
+      expect(stored(repo)).toBe(before);
+    }
+    // The owner's window: no agent's terminal, and not in an isolated copy.
+    const r = await regroupWith(repo, { moves: [move(T(1), NEW)] });
+    expect(r.err).toBe("");
+    expect(parentOf(repo, T(1))).toBe(NEW);
   });
 
   test("moved back, and to where it stands already", async () => {
