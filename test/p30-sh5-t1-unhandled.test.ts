@@ -34,6 +34,7 @@ import {
   addItem,
   findItem,
   markReady,
+  noteItem,
   type PlanItem,
   readPlan,
   requirePlan,
@@ -170,6 +171,11 @@ async function fleet(tasks = ["T1", "T2"]) {
         log: (l) => log.push(l),
       });
     },
+    /** A note on the Task, written `min` minutes after the start. */
+    note: (task: string, by: string, min: number) =>
+      noteItem(repo, task, "checking it", by, {
+        once: new Date(start + min * MIN).toISOString(),
+      }),
     item: (id: string): PlanItem => findItem(requirePlan(repo), id),
     listed: () =>
       (readPlan(repo)?.items ?? [])
@@ -329,6 +335,100 @@ describe("a report nobody handled", () => {
     await ask("T2");
     await f.at(1);
     expect(f.listed()).toEqual(["T1"]);
+  });
+});
+
+describe("a done report somebody looked at", () => {
+  async function done() {
+    const f = await fleet();
+    await f.dispatch("T1");
+    await f.report("T1", "done");
+    return f;
+  }
+
+  test("a note by the First Mate: nothing for 4 hours, then the reminder, and only then the question", async () => {
+    const f = await done();
+    await f.note("T1", "first-mate", 20);
+    for (const m of [31, 122, 259]) await f.at(m);
+    expect([f.told().length, f.raised().length, f.chat().length]).toEqual([
+      0, 0, 0,
+    ]);
+    await f.at(261);
+    expect(f.told()).toHaveLength(1);
+    expect(f.told()[0]?.line).toContain("was last looked at 4 h 1 min ago");
+    expect(f.told()[0]?.line).not.toContain("nobody has looked");
+    f.restart();
+    await f.at(350);
+    expect(f.raised()).toEqual([]);
+    await f.at(352);
+    expect(f.open()).toHaveLength(1);
+    expect(f.chat()).toHaveLength(1);
+  });
+
+  test("a later note starts the 4 hours again and takes back a reminder that waits", async () => {
+    const f = await done();
+    await f.at(31);
+    expect(f.told()).toHaveLength(1);
+    await f.note("T1", "orchestrator", 40);
+    await f.at(41);
+    expect(f.told()).toEqual([]);
+    await f.note("T1", "first-mate", 200);
+    await f.at(281);
+    expect(f.told()).toEqual([]);
+    await f.at(441);
+    expect(f.told()).toHaveLength(1);
+  });
+
+  test("the owner's note closes the question; it comes back only if the work stays", async () => {
+    const f = await done();
+    await f.at(31);
+    await f.at(122);
+    expect(f.open()).toHaveLength(1);
+    await f.note("T1", "admiral", 123);
+    for (const m of [124, 200, 362]) await f.at(m);
+    expect(f.open()).toEqual([]);
+    expect(f.told()).toEqual([]);
+    expect(f.listed()).toEqual(["T1"]);
+    expect(f.chat()).toHaveLength(2);
+    expect(f.chat()[1]).toContain("was looked at");
+    await f.at(364);
+    expect(f.told()).toHaveLength(1);
+    await f.at(455);
+    expect(f.open()).toHaveLength(1);
+    expect(f.raised()).toHaveLength(2);
+    expect(f.chat()).toHaveLength(3);
+    await acceptItem(f.repo, "T1", "good");
+    await f.at(456);
+    expect([f.listed().length, f.open().length]).toEqual([0, 0]);
+  });
+
+  test("a question the owner answered stays answered after a later note", async () => {
+    const f = await done();
+    await f.at(31);
+    await f.at(122);
+    await answerHold(f.repo, {
+      id: f.open()[0]?.id as string,
+      option: "2",
+      words: "leave it",
+      by: "fleet-admiral",
+    });
+    await f.at(123);
+    await f.note("T1", "first-mate", 124);
+    for (const m of [125, 400, 900]) await f.at(m);
+    expect(f.listed()).toEqual([]);
+    expect(f.raised()).toHaveLength(1);
+    expect(f.told()).toEqual([]);
+  });
+
+  test("a note by the Task's own agent, the watcher or before the report does not count", async () => {
+    const f = await done();
+    await f.note("T1", "first-mate", -5);
+    await f.note("T1", "cmd-T1", 10);
+    await f.note("T1", "watcher", 11);
+    await f.note("T1", "system", 12);
+    await f.at(31);
+    expect(f.told()).toHaveLength(1);
+    expect(f.told()[0]?.line).toContain("nobody has looked at it");
   });
 });
 
