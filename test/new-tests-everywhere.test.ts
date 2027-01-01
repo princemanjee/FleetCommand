@@ -5,12 +5,14 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -117,12 +119,14 @@ function commit(berth: string, files: Record<string, string>): string {
   return git(berth, "rev-parse", "HEAD");
 }
 
-/** A fleet of this machine, the PC (a clone here) and the ROG, which is off. Counts what runs where. */
+/** A fleet of this machine, the PC (a clone here) and the ROG, which is off. Keeps where test files were run. */
 function fleetOf(
   pcRoot: string | undefined,
   o: {
     pc?: Partial<FleetMachine>;
-    run?: (m: string) => Ran | undefined;
+    run?: (m: string, argv: string[]) => Ran | undefined;
+    /** What the PC's programs get besides. */
+    env?: Record<string, string>;
     ls?: () => Ran | undefined;
   } = {},
 ) {
@@ -135,8 +139,8 @@ function fleetOf(
       { name: "rog", here: false, away: "it is away (unreachable)" },
     ],
     run: async (m, argv, ro) => {
-      calls.push(m);
-      const said = o.run?.(m);
+      if (ro?.input?.includes('"step":"test"')) calls.push(m);
+      const said = o.run?.(m, argv);
       if (said !== undefined) return said;
       const r = spawnSync(argv[0] as string, argv.slice(1), {
         input: ro?.input ?? "",
@@ -144,7 +148,7 @@ function fleetOf(
         cwd: base,
         env: {
           ...process.env,
-          ...(m === "pc" ? { PRETEND_WINDOWS: "1" } : {}),
+          ...(m === "pc" ? { PRETEND_WINDOWS: "1", ...o.env } : {}),
         },
       });
       return { code: r.status ?? 124, out: r.stdout, err: r.stderr };
@@ -364,6 +368,97 @@ describe("the machines", () => {
     });
     const r = await newTestsEverywhere(w.berth, { open: f.open });
     expect(r?.refusal).toContain("pc could not run them: no bun here");
+  });
+
+  // What a machine's core says of a program that is not in its PATH.
+  const NO_BUN: Ran = {
+    code: 126,
+    out: "",
+    err: "spawn_failed: JSON-RPC error -32000 (spawn_failed): cannot start bun: No such file or directory (os error 2)",
+  };
+
+  test("a PC whose PATH has no bun runs them with the one its installer put there", async () => {
+    const w = await world();
+    // A test file may start bun by its name too.
+    const sha = commit(w.berth, {
+      "test/good.test.ts": GOOD,
+      "test/bun.test.ts":
+        'import { expect, test } from "bun:test";\ntest("bun", () => expect(Bun.which("bun")).not.toBeNull());\n',
+    });
+    const home = join(w.pc, "..", "home");
+    const bin = join(home, ".bun", "bin");
+    mkdirSync(bin, { recursive: true });
+    const windows = process.platform === "win32";
+    if (windows) copyFileSync(process.execPath, join(bin, "bun.exe"));
+    else symlinkSync(process.execPath, join(bin, "bun"));
+    const f = fleetOf(w.pc, {
+      run: (m, argv) => (m === "pc" && argv[0] === "bun" ? NO_BUN : undefined),
+      env: windows
+        ? { USERPROFILE: home }
+        : { HOME: home, PATH: "/usr/bin:/bin" },
+    });
+    const r = await newTestsEverywhere(w.berth, { open: f.open });
+    expect(r?.refusal).toBeUndefined();
+    expect(r?.passed).toEqual(["mac", "pc"]);
+    expect(f.calls.filter((m) => m === "pc")).toHaveLength(2);
+    expect(resultsOf(w.pc, sha).map((k) => [k.machine, k.state])).toEqual([
+      ["pc", "passed"],
+    ]);
+    expect(copiesLeft(w.pc)).toEqual([]);
+  });
+
+  test("a PC with no bun anywhere is named with what it said", async () => {
+    const w = await world();
+    commit(w.berth, { "test/good.test.ts": GOOD });
+    const f = fleetOf(w.pc, {
+      run: (m, argv) =>
+        m !== "pc"
+          ? undefined
+          : argv[0] === "bun"
+            ? NO_BUN
+            : { code: 1, out: "", err: "" },
+    });
+    const r = await newTestsEverywhere(w.berth, { open: f.open });
+    expect(r?.refusal).toContain(`pc could not run them: ${NO_BUN.err}`);
+  });
+
+  test("a pass the PC has on record is taken, whichever machine asks; one only the asker holds is none", async () => {
+    const w = await world();
+    const sha = commit(w.berth, { "test/good.test.ts": GOOD });
+    const onPc = (f: { calls: string[] }) =>
+      f.calls.filter((m) => m === "pc").length;
+    const claim = {
+      at: new Date().toISOString(),
+      commit: sha,
+      machine: "pc",
+      platform: process.platform,
+      state: "passed" as const,
+      files: ["test/good.test.ts"],
+      failed: [],
+    };
+    // Only this machine's folder says the PC passed: it is run there.
+    keep(w.mac, claim);
+    const first = fleetOf(w.pc);
+    expect(
+      (await newTestsEverywhere(w.berth, { open: first.open }))?.passed,
+    ).toEqual(["mac", "pc"]);
+    expect(onPc(first)).toBe(1);
+
+    // Another machine with a clone of its own and nothing on record asks: the PC's own record stands.
+    const other = join(w.mac, "..", "..", "other", "Shop");
+    git(base, "clone", "-q", join(w.mac, "..", "..", "origin.git"), other);
+    git(other, "checkout", "-q", "--detach", sha);
+    const second = fleetOf(w.pc);
+    expect(
+      (await newTestsEverywhere(other, { open: second.open }))?.passed,
+    ).toEqual(["mac", "pc"]);
+    expect(second.calls).toEqual(["mac"]);
+
+    // A record there that leaves out one of the files is no pass of them all.
+    keep(w.pc, { ...claim, files: ["test/else.test.ts"] });
+    const third = fleetOf(w.pc);
+    await newTestsEverywhere(other, { open: third.open });
+    expect(onPc(third)).toBe(1);
   });
 
   test("a PC without the project is named and does not refuse", async () => {
