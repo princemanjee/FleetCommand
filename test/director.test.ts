@@ -669,6 +669,88 @@ steps = "Report."
   });
 });
 
+describe("a builder's or reviewer's Task never takes the local fallback (T44)", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-director-build-")));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  spawnSync("git", ["init", "-q"], { cwd: root });
+
+  const ready = (extra: Record<string, unknown> = {}) =>
+    readyForDirector(
+      {
+        items: [
+          {
+            id: "T1",
+            level: "task",
+            parent: null,
+            title: "t",
+            desc: "",
+            status: "todo",
+            after: [],
+            priority: "normal",
+            ...extra,
+          },
+        ],
+      } as unknown as Parameters<typeof readyForDirector>[0],
+      "s",
+      root,
+      () => false,
+    );
+
+  /** The Mac over its cloud minimum with no local agent, as on 1 Jan 08:28; the other machines full. */
+  const plan = (list: ReadyTask[], freeGb: number) => {
+    const d = def();
+    return planStarts({
+      def: d,
+      machines: machinesOf(d, {
+        mac: { running: { cloud: 11, local: 0 }, freeGb },
+        rog: { running: { cloud: 3, local: 1 } },
+        pc: { running: { cloud: 5, local: 1 } },
+      }),
+      classTotals: {},
+      tasks: list,
+      login: signed(),
+    });
+  };
+
+  const kinds: [string, Record<string, unknown>][] = [
+    ["a builder's", { agent: "builder" }],
+    ["a reviewer's", { agent: "security-review" }],
+    ["an unassigned build", {}],
+    ["a back-end agent's", { agent: "back-end" }],
+  ];
+  for (const [who, extra] of kinds) {
+    test(`${who} Task starts on Claude when memory allows and waits when it does not`, () => {
+      expect(plan(ready(extra), 64).starts[0]).toMatchObject({
+        machine: "mac",
+        class: "claude-code",
+        slot: "cloud",
+      });
+      const waits = plan(ready(extra), 8);
+      expect(waits.starts).toEqual([]);
+      expect(waits.skips[0]?.why).toContain("mac has 8.0 GB free, under 16");
+      expect(waits.skips[0]?.why).toContain(
+        "never takes the local fallback route",
+      );
+      expect(waits.skips[0]?.cause).toBeUndefined();
+    });
+  }
+
+  test("a Task that names the local class keeps it", () => {
+    const list = ready({ agent: "builder", detail: { class: "opencode" } });
+    expect(plan(list, 8).starts[0]).toMatchObject({
+      class: "opencode",
+      slot: "local",
+    });
+  });
+
+  test("a scout Task that is no review still takes the fallback route", () => {
+    expect(plan(ready({ agent: "code-search" }), 64).starts[0]).toMatchObject({
+      class: "opencode",
+      slot: "local",
+    });
+  });
+});
+
 describe("what runs now", () => {
   const term = (
     address: string,
