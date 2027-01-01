@@ -129,6 +129,7 @@ import {
 import { ROUTE_LABEL } from "./local-route.ts";
 import {
   heldForOwner,
+  idleCommanders,
   type Standing,
   tellOfStanding,
 } from "./orchestrator-tell.ts";
@@ -2524,7 +2525,8 @@ export async function runDirectorPass(
     started: result.started,
     unread: unread.map((u) => u.name),
     running:
-      Object.values(classTotals).reduce((a, b) => a + b, 0) +
+      Object.values(classTotals).reduce((a, b) => a + b, 0) -
+      idleCommanders(listed.terminals) +
       result.started.length,
     could: couldRun(def, machines),
     listed: listed.terminals,

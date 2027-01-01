@@ -111,12 +111,36 @@ const machineName = (m: unknown): string =>
         ? cleanWords(m, 30)
         : "An agent";
 
+/** At most `max` characters, cut after a whole word and ended with an ellipsis. */
+function clip(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = s.slice(0, max);
+  const space = head.lastIndexOf(" ");
+  const kept = space > 0 ? head.slice(0, space) : head.slice(0, max - 1);
+  return `${kept.replace(/[\s:;,.(-]+$/, "")}…`;
+}
+
 /** The first step of a Task's "Try it", when it has one. */
 function tryIt(desc: string): string | undefined {
   const at = /try it:\s*(?:1\.\s*)?/i.exec(desc);
   if (at === null) return undefined;
   const step = desc.slice(at.index + at[0].length).split(/\s\d\.\s|\n/)[0];
-  return cleanWords(step ?? "", 110) || undefined;
+  const words = cleanWords(step ?? "", Number.POSITIVE_INFINITY)
+    // What is taken out (a command, a path, a quote) leaves its punctuation behind.
+    .replace(/^(?:[:;,.](?=\s|$)|\s)+/, "")
+    .replace(/\s+([:;,.])(?=\s|$)/g, "$1");
+  return clip(words, 110) || undefined;
+}
+
+/** The line of a landed Task: its title, then as much of its first step as there is room for. */
+export function landedText(item: PlanItem, where: string): string {
+  const title = cleanWords(item.title, Number.POSITIVE_INFINITY);
+  const name = clip(title.replace(/[.\s]+$/, ""), 120) || item.id;
+  const lead = `Landed: ${name}${where}.`;
+  const how = tryIt(item.desc);
+  if (how === undefined) return lead;
+  const label = " To try it: ";
+  return `${lead}${label}${clip(how, NEWS_MAX_LINE - lead.length - label.length)}`;
 }
 
 const faultsLeft = (root: string): number | undefined => {
@@ -280,12 +304,11 @@ function ownLines(
       });
     else if (r.kind === LAND_LANDED_EVENT)
       say = () => {
-        const how = tryIt(item.desc);
         const on = pages();
         const file =
           on === "every" ? undefined : pictureOf(root, records, item, on);
         return {
-          text: `Landed: ${nameOf(item)}${where(", ")}.${how === undefined ? "" : ` To try it: ${how}`}`,
+          text: landedText(item, where(", ")),
           ...(file === undefined
             ? {}
             : { picture: { file, id: pictureId(r) } }),

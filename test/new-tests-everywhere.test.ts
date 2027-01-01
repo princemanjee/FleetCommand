@@ -334,6 +334,42 @@ describe("a done report", () => {
 });
 
 describe("the machines", () => {
+  // The installed fleetctl is a build: a Mac's one has "darwin" written where the source reads `process.platform`,
+  // also in the text of the program it sends to another machine.
+  test("a Windows machine asked for by a built Mac fleetctl is recorded as win32", async () => {
+    const w = await world();
+    const sha = commit(w.berth, { "test/paths.test.ts": WINDOWS_ONLY });
+    const built = await Bun.build({
+      entrypoints: [
+        join(import.meta.dir, "..", "src", "new-tests-everywhere.ts"),
+      ],
+      // A folder of its own: the guard takes the folder above a module for its checkout, which no test writes.
+      outdir: join(base, "built-on-a-mac", "dist"),
+      target: "bun",
+      define: { "process.platform": '"darwin"' },
+    });
+    const mac = (await import(
+      built.outputs[0]?.path as string
+    )) as typeof import("../src/new-tests-everywhere.ts");
+    const f = fleetOf(w.pc);
+    const fleet = await f.open();
+    const run = fleet.run;
+    // The PC's programs find themselves on Windows.
+    const windows =
+      'Object.defineProperty(process, "platform", { value: "win32" });\nprocess.getBuiltinModule("node:os").platform = () => "win32";\n';
+    fleet.run = (m, argv, ro) =>
+      run(
+        m,
+        argv,
+        m === "pc" ? { ...ro, input: windows + (ro?.input ?? "") } : ro,
+      );
+    const r = await mac.newTestsEverywhere(w.berth, { open: f.open });
+    expect(
+      resultsOf(w.mac, sha).find((k) => k.machine === "pc")?.platform,
+    ).toBe("win32");
+    expect(r?.refusal).toContain("test/paths.test.ts fails on pc (Windows)");
+  });
+
   test("the PC turned off is named and does not refuse", async () => {
     const w = await world();
     commit(w.berth, { "test/paths.test.ts": WINDOWS_ONLY });
