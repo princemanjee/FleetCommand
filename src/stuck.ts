@@ -1409,19 +1409,26 @@ function runWindows(program: string, args: string[]): Promise<string> {
 }
 
 /** Make a new, empty folder, and all that comes into it, readable by this user only; throws when that fails. */
-async function ownerOnly(dir: string): Promise<void> {
-  if (process.platform !== "win32") {
+export async function ownerOnly(
+  dir: string,
+  run: typeof runWindows = runWindows,
+  platform: string = process.platform,
+): Promise<void> {
+  if (platform !== "win32") {
     await chmod(dir, 0o700);
     return;
   }
   // By number: over OpenSSH the names in the environment may name no account (task P30.SS1.SH1.T79).
   const whoami = windowsWhoami();
-  const said = await runWindows(whoami, ["/user", "/fo", "csv", "/nh"]);
+  const said = await run(whoami, ["/user", "/fo", "csv", "/nh"]);
   const sid = /S-1-[\d-]+/.exec(said)?.[0];
   if (sid === undefined) throw new Error("this user's number is not known");
-  await runWindows(join(dirname(whoami), "icacls.exe"), [
-    ...[dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)(F)`],
-  ]);
+  const icacls = join(dirname(whoami), "icacls.exe");
+  await run(icacls, [dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)(F)`]);
+  // On some machines an administrator's session keeps SYSTEM and Administrators as the folder's own entries
+  // after that (task P32.SS1.SH2.T42), so they are taken out by name; one that is this user stays.
+  const others = ["S-1-5-18", "S-1-5-32-544"].filter((s) => s !== sid);
+  await run(icacls, [dir, "/remove:g", ...others.map((s) => `*${s}`)]);
 }
 
 /** Copy the uncommitted work to `dir`: a patch of the tracked files, and the untracked ones, within the limits. */

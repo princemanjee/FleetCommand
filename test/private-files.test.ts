@@ -10,8 +10,14 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { REPO_ENV } from "../scripts/pages-publish.ts";
-import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
+import * as checks from "../scripts/private-files.ts";
 import { scratchDir } from "../src/scratch.ts";
+
+// No names of this machine: its account name may be a word of a text below (task P32.SS1.SH2.T42).
+const privateInCommit = (repo: string, at: string) =>
+  checks.privateInCommit(repo, at, []);
+const privateInSite = (repo: string, at: string, site: string) =>
+  checks.privateInSite(repo, at, site, []);
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -88,7 +94,8 @@ test("a built site is judged too: the made-up question page passes, an old build
     "index.html": "",
     [old]: redirect(),
     "docs/manuals/site/assets/mermaid.min.js": readFileSync(
-      join(import.meta.dir, "../node_modules/mermaid/dist/mermaid.min.js"),
+      // Found as an import is: a fresh copy inside an isolated copy has no packages of its own.
+      Bun.resolveSync("mermaid/dist/mermaid.min.js", import.meta.dir),
       "utf8",
     ),
     [html]: row("where is the <em>map</em>?"),
