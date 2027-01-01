@@ -13,6 +13,8 @@
 //                ([ms, bucket, key, value]; no value: deleted), as they came. They go into the container and nowhere else
 //   --pages <go commands, by comma>  measures each page in turn (project:<slug>@plan, dashboard, machines)
 //   --heap       says how full the script heap is on each page (dev/p32-t23-heap.ts): least, most and last
+//   --flip       made-up values only: after each page a Task changes its state, and the window is pictured 2 s later
+//                (<shot>-flip-<page>.png)
 //   --causes     says what asked for the draws (dev/p32-t23-draw-causes.ts)
 // The Linux herdr-app is copied (read only) out of --from, fc-ubuntu when not given.
 import { spawnSync } from "node:child_process";
@@ -201,6 +203,7 @@ sleep 2
 xfwm4 >/tmp/work/wm.log 2>&1 &
 herdr-core server start >/tmp/work/core.log 2>&1
 bun /tmp/work/store.js --machines ${machines} ${flag("values") ? "--values /tmp/work/values" : ""} >/tmp/work/store.log 2>&1 &
+STORE=$!
 sleep ${flag("values") ? 5 : 0}
 /tmp/work/herdr-app >/tmp/work/app.log 2>&1 &
 A=$!
@@ -217,6 +220,7 @@ sleep ${seconds}
 b=$(ticks); n=$(drawn); u=$(date +%s%3N)
 awk -v a=$a -v b=$b -v hz=$(getconf CLK_TCK) -v s=${seconds} -v d=$((n-m)) -v p="$1" -v f=$f -v u=$u 'BEGIN{printf "%s: %.3f of a core over %d s; the center view drew %d times [%s-%s]\\n", p, (b-a)/hz/s, s, d, f, u}'
 /tmp/work/herdr-app shot /tmp/work/shot-$2.png >/dev/null 2>&1
+${has("flip") ? "kill -USR1 $STORE; sleep 2; /tmp/work/herdr-app shot /tmp/work/flip-$2.png >/dev/null 2>&1" : ""}
 }
 measure '${pages[0] ?? "window"}' 0
 ${pages
@@ -279,6 +283,16 @@ kill $A
           ? `  script heap: least ${mib(Math.min(...of))}, most ${mib(Math.max(...of))}, last ${mib(of.at(-1) as number)} MiB`
           : "  script heap: unknown",
       );
+      // What stays is the least of a stretch: between two collections it climbs and falls by itself.
+      const two = 120_000;
+      const from = Number(at[1]);
+      const least: string[] = [];
+      for (let t = from; t + two <= Number(at[2]); t += two) {
+        const part = heap.filter(([x]) => x >= t && x < t + two);
+        if (part.length) least.push(mib(Math.min(...part.map(([, n]) => n))));
+      }
+      if (least.length > 1)
+        console.log(`  least of each 2 minutes: ${least.join(" ")}`);
     }
     if (has("causes") && at)
       for (const l of sayCauses(
@@ -300,6 +314,13 @@ kill $A
         "cp",
         `${box}:/tmp/work/shot-${i}.png`,
         resolve(i ? shot.replace(/(\.png)?$/, `-${i}.png`) : shot),
+      ]);
+  if (shot && has("flip"))
+    for (let i = 0; i < Math.max(1, pages.length); i++)
+      run("docker", [
+        "cp",
+        `${box}:/tmp/work/flip-${i}.png`,
+        resolve(shot.replace(/(\.png)?$/, `-flip-${i}.png`)),
       ]);
 } finally {
   spawnSync("docker", ["rm", "-f", box], { timeout: 60_000 });

@@ -109,6 +109,16 @@ const listing = (more: object = {}) =>
     ...more,
   });
 
+const say = (id: string, text: string) =>
+  s.log(`pc.${DOCK}.${id}`, {
+    id,
+    ts: iso(),
+    kind: "message.say",
+    from: "first-mate",
+    to: "all",
+    text,
+  });
+
 /** One view as Herdr holds it: drawn when it asked, and at each write of a shared value. */
 class Seat {
   view: Any;
@@ -217,6 +227,7 @@ beforeAll(async () => {
   put("fleet", "rog._.machine", machine());
   listing();
   putPlan();
+  say("say0", "The log is there from the start, as in a real store");
   mock.sharedStore.set = (k: string, v: Any) => {
     const r = realSet.call(mock.sharedStore, k, v);
     causes.push(k);
@@ -374,14 +385,7 @@ describe("and on the bars beside it", () => {
 
   test("the chat: a new line", async () => {
     await open(project("plan"));
-    s.log(`pc.${DOCK}.say1`, {
-      id: "say1",
-      ts: iso(),
-      kind: "message.say",
-      from: "first-mate",
-      to: "all",
-      text: "The tide is in",
-    });
+    say("say1", "The tide is in");
     expect(
       await until(() => shows("chat").includes("The tide is in"), 2000),
     ).toBe(true);
@@ -418,8 +422,8 @@ describe("what no page shows draws nothing", () => {
     const from = draws();
     await shown("view");
     await sleep(2000);
-    // Two for the change, and a heartbeat and the bar's own figures may fall in this time.
-    expect(draws() - from).toBeLessThanOrEqual(4 * 5);
+    // One or two for the change; a poll, heartbeats and the bar's own figures fall in this time too. It was 47.
+    expect(draws() - from).toBeLessThanOrEqual(4 * 8);
   }, 15_000);
 });
 

@@ -78,17 +78,32 @@ function madeUp() {
   const sums = new Summaries(() => Date.now());
   const DOCK = "Harbour";
   put(`spacedocks/far1.${DOCK}.listing`, { name: DOCK, path: "/far/Harbour" });
-  for (const c of planChanges(
-    { machine: "far1", spacedock: DOCK },
-    null,
-    madeUpPlan(DOCK, 300),
-  ))
-    if (c.op === "put") {
-      put(`${c.bucket}/${c.key}`, c.value);
-      sums.note(c.bucket, c.key, c.value);
-    }
-  for (const c of sums.changes())
-    if (c.op === "put") put(`${c.bucket}/${c.key}`, c.value);
+  let was: ReturnType<typeof madeUpPlan> | null = null;
+  const putPlan = (plan: ReturnType<typeof madeUpPlan>) => {
+    for (const c of planChanges(
+      { machine: "far1", spacedock: DOCK },
+      was,
+      plan,
+    ))
+      if (c.op === "put") {
+        put(`${c.bucket}/${c.key}`, c.value);
+        sums.note(c.bucket, c.key, c.value);
+      }
+    for (const c of sums.changes())
+      if (c.op === "put") put(`${c.bucket}/${c.key}`, c.value);
+    was = plan;
+  };
+  putPlan(madeUpPlan(DOCK, 300));
+  // `--flip` of the trial: at this signal the first Task of the plan goes to the next state, for the look by eye.
+  let turn = 0;
+  process.on("SIGUSR1", () => {
+    const next = structuredClone(was) as ReturnType<typeof madeUpPlan>;
+    const task = next.items.find((x) => x.level === "task");
+    if (!task) return;
+    task.status = turn++ % 2 ? "review" : "blocked";
+    task.title = `Changed at ${new Date().toISOString().slice(11, 19)}`;
+    putPlan(next);
+  });
   for (let i = 0; i < MACHINES; i++) beating(i);
 }
 
