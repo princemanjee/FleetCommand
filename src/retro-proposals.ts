@@ -11,6 +11,7 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { sameLesson } from "./lesson-scan.ts";
 import { spacedockNameOf } from "./memory-filing.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
+import { openAfter } from "./planet-closed.ts";
 import {
   epicRetroOf,
   isDecided,
@@ -45,6 +46,32 @@ function lineOf(plan: Plan, id: string): Set<string> {
     at = plan.items.find((i) => i.id === now)?.parent;
   }
   return line;
+}
+
+/**
+ * The Ship a proposal's Task goes to, from the one the retro would give it: that one, or under a closed Planet the
+ * first open Ship of the Planet it names as next, with words that say so. `problem` when that Planet has none. Pure.
+ */
+export function proposalShip(
+  plan: Plan,
+  ship: string,
+): { ship: string; sent?: string } | { problem: string } {
+  const planetOf = (id: string) =>
+    plan.items.find((i) => i.level === "epic" && lineOf(plan, id).has(i.id))
+      ?.id;
+  const from = planetOf(ship);
+  const next = from === undefined ? undefined : openAfter(plan, from);
+  if (next === undefined) return { ship };
+  const to = plan.items.find(
+    (i) =>
+      i.level === "sprint" && i.status !== "done" && planetOf(i.id) === next,
+  )?.id;
+  const closed = `${from} is closed for new Tasks`;
+  return to === undefined
+    ? {
+        problem: `${closed}, and the next Planet ${next} has no open Ship; add one there, then make it again`,
+      }
+    : { ship: to, sent: `${closed}, so it went to ${next}` };
 }
 
 /** The description of a Task made of a proposal; the Tasks a retro once added by itself have the same. */

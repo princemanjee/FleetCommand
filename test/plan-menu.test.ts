@@ -995,3 +995,179 @@ describe("Activate", () => {
     expect(v.byId.get(T1).status).toBe("backlog");
   });
 });
+
+// Task P33.SS1.SH2.T7.
+describe("the same menu on a project's Tasks tab and the Tasks page", () => {
+  const project = (more: Any = {}) => ({
+    slug: "local:x",
+    name: "x",
+    path: "C:/m",
+    fleet: "local",
+    planItems: plan(),
+    ...more,
+  });
+  let tasks: Any;
+  let tabs = 0;
+  beforeAll(async () => {
+    tasks = await load("tasksview.js");
+  });
+  beforeEach(() => {
+    sharedStore.delete("mp.taskPanel");
+    sharedStore.delete("mp.planCmd");
+  });
+
+  /** One ticket's row as either page makes it, its menu and its keys. */
+  function ticket(sd: Any = project(), id = T1) {
+    const ns = `tk${tabs++}`;
+    const ws = new Workspace();
+    ws.reload = () => {};
+    const p: Any = {
+      ws,
+      ns,
+      draw: () => tasks.ticketMenu(ws, t, cx, sd, ns, plain(), id),
+      right() {
+        down(p.draw(), "right")[0](
+          { button: "right", local_position: { x: 7, y: 8 } },
+          cx,
+        );
+        return p;
+      },
+      part: (x: string) => byId(p.draw(), `mp-pe-${ns}-ctx${x}`),
+      press(key: string) {
+        p.draw();
+        if (key === "escape") ws.navEsc();
+        else ws.navKeys[key](cx);
+        return p;
+      },
+    };
+    return p;
+  }
+  const lineKeys = () =>
+    linesOf(plan(), T1)
+      .filter((x) => !x.sep)
+      .map((x) => x.key);
+
+  test("a right press has the lines the Plan tab has", () => {
+    const p = ticket().right();
+    for (const line of linesOf(plan(), T1).filter((x) => !x.sep))
+      expect(texts(p.part(`-${line.key}`))).toContain(line.label);
+    expect([U().ctx.x, U().ctx.y]).toEqual([7, 8]);
+  });
+
+  test("a priority and Start work are written in the ticket's own project", async () => {
+    const other = project({ slug: "local:y", name: "y", path: "C:/other" });
+    const p = ticket(other).right();
+    click(p.part("-prio"));
+    click(p.part("-prio-high"));
+    await Bun.sleep(30);
+    p.right();
+    click(p.part("-start"));
+    await Bun.sleep(30);
+    expect(calls).toEqual([
+      ["plan", "set", T1, "--priority", "high", "--root", "C:/other"],
+      ["task", "authorize", T1, "--root", "C:/other"],
+    ]);
+  });
+
+  test("Open opens the ticket's panel; Edit… opens its form on the Plan tab", () => {
+    const p = ticket().right();
+    click(p.part("-open"));
+    expect(sharedStore.get("mp.taskPanel")).toMatchObject({
+      slug: "local:x",
+      id: T1,
+    });
+    expect(sharedStore.get("mp.planCmd")).toBeUndefined();
+    p.right();
+    click(p.part("-edit"));
+    expect(sharedStore.get("mp.planCmd")).toMatchObject({
+      id: T1,
+      edit: true,
+    });
+  });
+
+  test("Split… opens the dialog of that ticket", () => {
+    openOverlayCalls.length = 0;
+    const p = ticket().right();
+    click(p.part("-split"));
+    expect((openOverlayCalls.at(-1) as Any).props).toMatchObject({
+      role: "ticketsplit",
+      id: T1,
+    });
+  });
+
+  test("of a machine that is offline every line but Open is greyed and says why", () => {
+    const live = (globalThis as Any).__fvLive;
+    const had = { here: live.here, state: live.state, pending: live.pending };
+    try {
+      Object.assign(live, {
+        here: "pc",
+        state: { phase: "live", liveAt: Date.now(), error: null },
+        pending: false,
+      });
+      live.silent = {
+        values: live.values,
+        rev: live.values.rev,
+        own: live.own,
+        downAt: live.downAt,
+        phase: "live",
+        here: "pc",
+        at: Date.now(),
+        out: new Map([["mac", Date.now() - 1_200_000]]),
+      };
+      const p = ticket(project({ fleet: "mac" })).right();
+      for (const key of lineKeys()) {
+        const el = p.part(`-${key}`);
+        if (key === "open") expect(arg(el, "on_click")).toBeDefined();
+        else {
+          expect(arg(el, "on_click")).toBeUndefined();
+          expect(arg(el, "tooltip")).toContain("is offline");
+        }
+      }
+    } finally {
+      Object.assign(live, had);
+      live.silent = undefined;
+    }
+  });
+
+  test("the open menu takes the keys, and Esc closes it", () => {
+    const p = ticket().right();
+    p.press("down").press("escape");
+    expect(p.part("")).toBeUndefined();
+  });
+
+  test("the Menu key and Shift+F10 open it on the keyboard's row, which has no keys of its own while it is open", () => {
+    const p = ticket();
+    const keys = () => tasks.ticketKeys(p.ws, cx, project(), p.ns, T1) as Any;
+    expect(Object.keys(keys())).toEqual(["menu", "f10"]);
+    keys().f10(cx);
+    expect(U().ctx.byKey).toBe(true);
+    expect(p.part("")).toBeDefined();
+    expect(keys()).toEqual({});
+  });
+
+  // The app draws nothing of the page when a child is null; a hidden window showed that once "Saved" had gone.
+  test("a ticket saved a while ago is drawn with no empty child", async () => {
+    const p = ticket().right();
+    click(p.part("-prio"));
+    click(p.part("-prio-high"));
+    await Bun.sleep(30);
+    const real = Date.now;
+    Date.now = () => real() + 60_000;
+    try {
+      expect(children(p.draw()).filter((x) => x == null)).toEqual([]);
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  test("the Tasks tab's line takes the right button; the agent's page draws it without", () => {
+    const ws = new Workspace();
+    const p = project();
+    const x = { id: T1, title: "Title", status: "todo", priority: "normal" };
+    ws.navClear({ is_focused: () => true, focus() {} });
+    ws.navView = "t";
+    ws.project = p;
+    expect(down(ws.taskLine(t, x, { p, cx }), "right")).toHaveLength(1);
+    expect(down(ws.taskLine(t, x), "right")).toHaveLength(0);
+  });
+});
