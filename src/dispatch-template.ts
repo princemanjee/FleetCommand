@@ -21,7 +21,7 @@ import { type PlanItem, readPlan } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
 import { ladderState, parseRoute, routeInForce } from "./route-ladder.ts";
-import type { SkillsLibraryOptions } from "./skills.ts";
+import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import {
   isWellFormedSkillName,
   type PluginInstaller,
@@ -529,6 +529,26 @@ export interface BuiltBlock {
   title: string;
   /** Template skills not on this machine: the run started without them (task P10.SS1.SH1.T177). */
   missingSkills?: readonly string[];
+  /** Whose skills are looked up for `{skill_files}`; default: this user's. */
+  home?: string;
+}
+
+/** In a template's brief line: the SKILL.md of each of its skills on this machine. */
+export const SKILL_FILES = "{skill_files}";
+
+/**
+ * Each skill of a template with its SKILL.md on this machine (task P32.SS1.SH2.T35). A Commander has no Skill tool
+ * (`--tools` names only the template's tools) and some skills refuse to be started by a model at all, so a template
+ * whose work is a skill's gives the files to read.
+ */
+function skillFiles(t: AgentTemplate, home?: string): string {
+  return t.skills
+    .map((name) => {
+      const at = home === undefined ? {} : { home };
+      const file = resolveTemplateSkills([{ name, sources: [] }], at).found[0];
+      return `${name.split(":").pop()}: ${file ?? "not on this machine"}`;
+    })
+    .join("; ");
 }
 
 /**
@@ -584,6 +604,9 @@ export function builtBlockLines(b: BuiltBlock): string[] {
     `  5. tools and MCP: tools ${tools}; MCP servers ${mcp}${t.tools.read_only ? "; read-only" : ""}`,
     `  6. done means: ${t.done.steps}${t.done.checked_by === "" ? "" : ` Accepted by ${t.done.checked_by}.`}`,
   ];
-  for (const l of t.brief.lines) lines.push(`  ${l}`);
+  for (const l of t.brief.lines)
+    lines.push(
+      `  ${l.includes(SKILL_FILES) ? l.replace(SKILL_FILES, () => skillFiles(t, b.home)) : l}`,
+    );
   return lines;
 }

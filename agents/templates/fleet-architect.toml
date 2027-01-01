@@ -5,7 +5,7 @@ role = "FleetCommand architect: studies the design, processes and infrastructure
 class = "claude-code"
 model = "opus"
 effort = "high"
-skills = ["mattpocock-skills:codebase-design", "pl-architecture-infra:it-architect"]
+skills = ["mattpocock-skills:codebase-design"]
 machines = []
 
 [tools]
@@ -42,6 +42,7 @@ steps = "At most ten suggestions, the most useful first, each with what is wrong
 [brief]
 lines = [
   "Read GLOSSARY.md, docs/adr/ and docs/development.md first, and say when a suggestion goes against a recorded decision.",
+  "You have no Skill tool. Read the file before you judge the design of the code: {skill_files}",
   "Look at all three: the design of the code, the way work goes from an ask to landed, and the machines and services.",
   "Measure before you suggest: fleetctl usage, fleetctl waste, fleetctl stats, fleetctl events --kind ship.report --repo <the project's folder>.",
   "Taking something away is better than adding something.",

@@ -36,6 +36,7 @@ steps = "Three lists put to the owner on the Decisions page: what is done, what 
 [brief]
 lines = [
   "Read only: never change, move or delete a file of the project. This goes before a skill that says to write one.",
+  "You have no Skill tool. Read each skill's file when its work starts and follow it; where a file says to call a skill, read that skill's file: {skill_files}",
   "Read its docs, code, tests and git history before you ask anything.",
   "Make the three lists, and say what you could not tell.",
   "Ask whether they are right with fleetctl hold <task> --prompt: 2 to 4 options, a reason for each, and the one you recommend.",

@@ -5,7 +5,7 @@ role = "OmniRoute agent: runs and checks OmniRoute, the gateway to the models, f
 class = "claude-code"
 model = "sonnet"
 effort = "medium"
-skills = ["pl-architecture-infra:devops-engineer"]
+skills = ["mattpocock-skills:diagnosing-bugs"]
 machines = []
 
 # No start, stop or sync is approved here: one that the order asks for goes through the permission question.
@@ -35,6 +35,7 @@ steps = "Whether the gateway answers, which providers it reaches and what a sync
 [brief]
 lines = [
   "Check in this order: fleetctl route status, fleetctl route provider ls, fleetctl route sync --dry-run --root <the project's folder>.",
+  "You have no Skill tool. When something is wrong, read the file and follow it: {skill_files}",
   "Start, stop or restart it only when your order says so.",
   "Never read, print or change a secret; name a key by its name only.",
   "Anything deleted, any key and any cost is a question for the owner first (fleetctl hold). A call to a paid model is a cost.",

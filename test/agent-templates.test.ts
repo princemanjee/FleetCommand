@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,6 +22,8 @@ import {
   validateTemplateTable,
 } from "../src/agent-templates.ts";
 import { main } from "../src/cli.ts";
+import { runTemplateNew } from "../src/agent-template-new.ts";
+import { builtBlockLines } from "../src/dispatch-template.ts";
 import { runSkillsLint } from "../src/skills-lint.ts";
 import { resolvePluginSkill } from "../src/skills.ts";
 import { parseToml } from "../src/toml.ts";
@@ -478,7 +481,7 @@ describe("the premade agents (P32.SS1.SH2.T35)", () => {
     "mattpocock-skills:to-spec",
     "mattpocock-skills:to-tickets",
   ];
-  const DEVOPS = ["pl-architecture-infra:devops-engineer"];
+  const DIAGNOSE = ["mattpocock-skills:diagnosing-bugs"];
   const PREMADE: [string, string, string, string, string[]][] = [
     ["new-project", "New Project agent", "fable", "high", GRILL],
     ["register-project", "Register agent", "fable", "high", GRILL],
@@ -496,17 +499,14 @@ describe("the premade agents (P32.SS1.SH2.T35)", () => {
       "medium",
       ["mattpocock-skills:retro"],
     ],
-    ["hindsight", "Hindsight agent", "sonnet", "medium", DEVOPS],
-    ["omniroute", "OmniRoute agent", "sonnet", "medium", DEVOPS],
+    ["hindsight", "Hindsight agent", "sonnet", "medium", DIAGNOSE],
+    ["omniroute", "OmniRoute agent", "sonnet", "medium", DIAGNOSE],
     [
       "fleet-architect",
       "FleetCommand architect",
       "opus",
       "high",
-      [
-        "mattpocock-skills:codebase-design",
-        "pl-architecture-infra:it-architect",
-      ],
+      ["mattpocock-skills:codebase-design"],
     ],
     [
       "agent-builder",
@@ -566,8 +566,66 @@ describe("the premade agents (P32.SS1.SH2.T35)", () => {
         effort,
         skills,
       });
+      // A Commander has no Skill tool: its brief gives the file of each skill, and it may read them.
+      const brief = (home: string) =>
+        builtBlockLines({
+          template: toAgentTemplate(loaded(slug)),
+          source: "task",
+          className: "claude-code",
+          model,
+          title: "Do it",
+          home,
+        }).join("\n");
+      expect(toAgentTemplate(loaded(slug)).tools.allow).toContain("Read");
+      for (const name of skills) {
+        const [plugin, skill] = name.split(":") as [string, string];
+        expect(brief(withSkills)).toContain(
+          `${skill}: ${join(withSkills, ".claude/plugins/cache/market", plugin, "1.0.0/skills", skill, "SKILL.md")}`,
+        );
+        expect(brief(join(base, "no-skills"))).toContain(
+          `${skill}: not on this machine`,
+        );
+      }
+      expect(brief(withSkills)).not.toContain("{skill_files}");
     },
   );
+
+  test("premade: Agent builder may only try a template out, never save one", async () => {
+    const { tools } = toAgentTemplate(loaded("agent-builder"));
+    expect(
+      tools.allow.filter((t) => /agent template (?!list|show|draft)/.test(t)),
+    ).toEqual(["Bash(fleetctl agent template new --dry-run:*)"]);
+    // The flag holds in that place, also written with a value.
+    for (const flags of [["--dry-run"], ["--dry-run=false"], []]) {
+      const root = join(base, `try-out${flags.join("")}`);
+      mkdirSync(root, { recursive: true });
+      const code = await runTemplateNew(
+        [
+          ...flags,
+          ...["tried", "--from", "builder", "--skills", "plain-skill"],
+          ...["--root", root],
+        ],
+        {
+          out: () => {},
+          err: () => {},
+          ...lib,
+          callerLabels: async () => undefined,
+        },
+      );
+      // With no flag the same words save it, so it is the flag that holds it back.
+      expect([
+        flags,
+        code,
+        existsSync(join(root, ".fleet", "agents", "tried.toml")),
+      ]).toEqual([flags, 0, flags.length === 0]);
+    }
+  });
+
+  test("premade: De-register says it asks agents to stop, not that it stops them", () => {
+    const t = toAgentTemplate(loaded("deregister-project"));
+    expect(t.role).toContain("asks its agents to commit and stop");
+    expect(t.role).not.toContain("agents stopped");
+  });
 
   test("premade: none has the whole shell, and only New Project writes files", () => {
     for (const [slug] of PREMADE) {

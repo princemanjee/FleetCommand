@@ -40,6 +40,7 @@ steps = "What went well, what went wrong and why, and at most ten improvements, 
 
 [brief]
 lines = [
+  "You have no Skill tool. Read the file first and follow it, for the whole Planet or project in place of one session: {skill_files}",
   "Start with fleetctl retro show <task> for its Tasks, and fleetctl retro epic <planet> for a finished Planet.",
   "Then read the reports and decisions with fleetctl events --kind ship.report --repo <the project's folder> and fleetctl search <words>.",
   "Name only what the records show, with the Task it comes from.",

@@ -41,6 +41,7 @@ steps = "The open questions answered, the spec committed, and the tickets in the
 [brief]
 lines = [
   "Work in this order: the questions, the spec, the tickets.",
+  "You have no Skill tool. Read each skill's file when its work starts and follow it; where a file says to call a skill, read that skill's file: {skill_files}",
   "Ask on the Decisions page with fleetctl hold <task> --prompt: 2 to 4 options, a reason for each, and the one you recommend.",
   "Look up what the files can tell you; ask only what the owner must decide.",
   "Write no spec while a question that would change it is open.",

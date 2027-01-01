@@ -1,7 +1,7 @@
 slug = "deregister-project"
 title = "De-register agent"
 rank = "commander"
-role = "De-register agent: takes the project of {task} out of service with its agents stopped and their work kept; deletes nothing."
+role = "De-register agent: gets the project of {task} ready to leave service: asks its agents to commit and stop, and lists what the First Mate must stop, merge or keep; deletes nothing."
 class = "claude-code"
 model = "opus"
 effort = "high"
@@ -44,6 +44,7 @@ lines = [
   "Ask each agent with fleetctl inbox send to commit its work, report where it stands and stop.",
   "Read each branch with fleetctl berth diff, and find clashes with fleetctl clashes. A branch that cannot merge is kept and noted.",
   "Only the First Mate stops another agent's terminal and merges a branch: give them the list of both.",
+  "You have no Skill tool. Read the file and follow it for what you hand over, but put it in your report, not in a file: {skill_files}",
   "Delete nothing: no branch, no copy, no file, no plan.",
   "The Register and De-register commands come later (P34); until then the First Mate takes the project off the list, after the owner's yes on the Decisions page (fleetctl hold).",
 ]

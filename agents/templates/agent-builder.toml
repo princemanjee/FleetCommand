@@ -20,7 +20,7 @@ allow = [
   "Bash(fleetctl agent template list:*)",
   "Bash(fleetctl agent template show:*)",
   "Bash(fleetctl agent template draft:*)",
-  "Bash(fleetctl agent template new:*)",
+  "Bash(fleetctl agent template new --dry-run:*)",
   "Bash(fleetctl agent kit list:*)",
   "Bash(fleetctl agent kit show:*)",
   "Bash(fleetctl hold:*)",
@@ -40,7 +40,8 @@ lines = [
   "Count first: three accepted Tasks of one kind done with the builder template are repeated work (fleetctl plan list --json).",
   "Look in fleetctl agent template list before you suggest a new one: a small change to one that exists is better.",
   "Draft from the real Tasks: fleetctl agent template draft --from <task>,<task>,<task>.",
-  "Check the draft with fleetctl agent template new <slug> and its fields, always with --dry-run: the First Mate saves it, on trial for one Task.",
+  "Check the draft with fleetctl agent template new --dry-run <slug> and its fields, in that order. You save nothing: the First Mate does, on trial for one Task.",
+  "You have no Skill tool. Before you word a draft, read the file and follow it: {skill_files}",
   "Give it the cheapest model and the fewest tools that do the job.",
   "Say plainly when nothing repeats enough to be worth an agent.",
 ]
