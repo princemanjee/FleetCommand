@@ -10,6 +10,7 @@ import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { createSharedReads, SHARED_FILE, sharedTtl } from "./sharedreads.js";
 import { LiveValues, temporaryFolder } from "./livestore.js";
+import { noteLater, numberOf } from "./drawpace.js";
 import { COPY_HOME_KEY, loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
@@ -1963,7 +1964,7 @@ export async function warmPages() {
     ms.push(Date.now() - from);
     await pause(1);
   }
-  setShared("mp.pageWarm", { ms, at: Date.now() });
+  noteLater("mp.pageWarm", { ms, at: Date.now() }); // for a proof: written by itself it drew every view at every change (task P32.SS1.SH2.T23)
 }
 const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
 /**
@@ -1996,6 +1997,15 @@ function dirtyInView(d) {
 export function liveRevNow() {
   return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
+/**
+ * Task P32.SS1.SH2.T23: what a view holds of its last read, for drawpace.js drawNews. What it reads as it draws (the live values)
+ * is drawn with them, by livestart.js. Null where the window reads programs, or draws made-up data: nothing tells then.
+ */
+export const liveNews = (...shown) => (liveUsable() && !demo() ? [statusRev(), ...shown] : null);
+/** The projects as a view holds them: one that was built anew is another object. */
+export const projectsNews = (list) => arr(list).map((p) => (p?.loose || isHerdrSlug(p?.slug) ? [p.slug, arr(p.agents).map((a) => a.name)] : numberOf(p)));
+/** The machines' rows as the lists beside the pages show them; `figures` for a page that shows their figures too. */
+export const rowsNews = (list, figures = false) => arr(list).map(({ stats, desc: _desc, ...m }) => [m, figures ? [stats?.cpu, stats?.memory, stats?.disk].map((n) => Math.round(Number(n)) || 0) : 0]);
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
 export function liveProjectsNow() { return withHeldAttach(projectsWithoutStopped(liveProjectsAll()), true); }
 function liveProjectsAll() {
@@ -4938,7 +4948,7 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
       pending = false;
       try { await Promise.race([herdrChanged(), woke]); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
-      if (!hurry) await Promise.race([cx.sleep(Math.max(300, 1500 - (Date.now() - at))), new Promise((resolve) => { rush = resolve; })]);
+      if (!hurry) await Promise.race([cx.sleep(copied && !LIVE.state?.polling ? Math.max(50, 500 - (Date.now() - at)) : Math.max(300, 1500 - (Date.now() - at))), new Promise((resolve) => { rush = resolve; })]);
       if (!alive()) return;
       // A reload still running read the copy as it was: the change waits for it, or go() below would drop it (the side
       // panel then listed no agents until its timer, backed off to minutes).

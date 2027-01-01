@@ -5,12 +5,13 @@ import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout, settings } from "herdr";
-import {
+import { liveNews, rowsNews,
   crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, barPicture, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
   terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs, planSlugOf, holdStatus, livePollNow, sharedRead, liveNewest } from "./lib.js";
 import { openForm } from "./form.js";
+import { drawNews, numberOf } from "./drawpace.js";
 import { followFirstMate } from "./activityview.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -419,7 +420,7 @@ export class Header {
       this.project = v.kind === "project" ? await loadProject(v.slug) : liveNewest(this.project);
       this.machines = await loadMachines();
       this.machinesRead = true;
-      cx.notify();
+      drawNews(this, cx, liveNews(v, numberOf(this.project), this.project?.status, rowsNews(this.machines)));
     }), 4000, "header");
   }
 

@@ -8,7 +8,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import { moneyStrip } from "./spendview.js";
-import { pause,
+import { liveNews, projectsNews, rowsNews, pause,
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
@@ -60,7 +60,7 @@ import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
 import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity, whyNotRead } from "./projectactivity.js";
-import { noteLater } from "./drawpace.js";
+import { drawNews, noteLater, numberOf } from "./drawpace.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { boardTab } from "./boardview.js";
@@ -139,6 +139,7 @@ export const autoRestartSwitch = (t, p, a, save) => switchEl(t, "mp-ag-auto-sw",
   cx.notify();
 });
 
+const NEWS_KNOWN = ["project", "dashboard", "tasks-page", "map", "projects-page", "machines", "vm"];
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
@@ -167,7 +168,7 @@ export class Workspace {
     this.focusAt = shared("mp.focus")?.at;
     // Task 163: a layout that was just built shows its file's page; the terminal that was on screen stays on screen.
     restoreCenter();
-    watchData(cx, (cx) => this.reload(cx), 4000, "view", () => centerShown() === "mp-view");
+    watchData(cx, (cx) => this.reload(cx, true), 4000, "view", () => centerShown() === "mp-view");
     startActivity(cx, () => this.projects); // session-log timeline + tokens per day (activity.js)
     repeat(cx, 5 * 60 * 1000, (cx) => { if (!storePaused()) this.loadUsage(cx, true); }, claimJob("view.usage")); // plan task 159: an unfocused window still reads, every 5 min
     // Project Activity (full view): the list's scroll handle and the pinned day header (re-render when the
@@ -282,7 +283,13 @@ export class Workspace {
     cx.timer.after(100, look);
   }
 
-  reload(cx) {
+  // `quiet`: the view's own loop asked, so it draws only when it shows something else than before (drawpace.js drawNews).
+  // A page whose data is its own module's (Decisions, Bugs, ...) gives no sign of a change here: it draws after each read.
+  reload(cx, quiet = false) {
+    const draw = (cx, v) => {
+      if (!quiet) { cx.notify(); return; }
+      drawNews(this, cx, NEWS_KNOWN.includes(v.kind) ? liveNews(v, this.loadedKey, projectsNews(this.projects), rowsNews(this.machines, v.kind === "machines" || v.kind === "vm"), numberOf(this.project), numberOf(this.events), this.eventsOf, [...(this.doneIds ?? [])]) : null);
+    };
     // B31: the Ship's Log field or scroll handle released (its view closed, a reload) is made again here, outside
     // render, on the view's own tick; the screen leaves it out of the draw until then.
     if (view().kind === "shipslog") cx.spawn(async (cx) => { await null; try { if (shipslogRepair(this)) cx.notify(); } catch {} });
@@ -319,8 +326,9 @@ export class Workspace {
         if ((v.kind === "machines" || v.kind === "vm") && liveUsable()) {
           this.machines = liveMachineRows();
           this.projects = listAllProjectsLive();
+          const first = this.loadedKey !== key;
           this.loadedKey = key;
-          cx.notify();
+          if (first) cx.notify(); else draw(cx, v);
         }
         this.machines = await loadMachines();
         this.projects = await listAllProjects();
@@ -347,7 +355,7 @@ export class Workspace {
         this.project = p;
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
-        if (p) { this.loadedKey = key; cx.notify(); }
+        if (p) { const first = this.loadedKey !== key; this.loadedKey = key; if (first) cx.notify(); else draw(cx, v); }
         const [events, marks] = await Promise.all([loadEvents(p?.slug ?? v.slug), readLocalState({ prime: false }).catch(() => null)]);
         if (gone()) return;
         // The same lines again keep their list, and with it all that was worked out from it (task P30.SS1.SH1.T98).
@@ -383,8 +391,9 @@ export class Workspace {
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
       if (v.kind === "bugs") await loadBugs();
       if (gone()) return;
+      const first = this.loadedKey !== key;
       this.loadedKey = key;
-      cx.notify();
+      if (first) cx.notify(); else draw(cx, v);
     });
   }
   // Tokens per agent (hp usage reads Claude Code / Codex session logs). Refreshed every 5 min.

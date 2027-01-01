@@ -8,7 +8,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, shared, setShared, exec, layout, settings, appHome, home } from "herdr";
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
-import {
+import { liveNews,
   currentSlug, startAgent, loadProject, watchData, liveAgent, crewOfProject, agentsText, terminalsKnown, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile, openDecisions,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
@@ -18,6 +18,7 @@ import {
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
   pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, openerFor, hostOs, planHolds,
 } from "./lib.js";
+import { drawNews, numberOf } from "./drawpace.js";
 import { modOf } from "./modreg.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -584,7 +585,7 @@ export class Chat {
       const cs = shared("mp.chatSay"), cf = shared("mp.chatFiles"), fs = shared("mp.fmSay");
       return Boolean((cs && cs.at !== this.csAt) || (cf && cf.at !== this.cfAt) || (fs && fs.at !== this.fsAt));
     };
-    watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
+    watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx, true); }, 3000, "chat", () => !chatHidden() || scripted());
     // A link that is cut or back changes no line, so nothing else asks for a frame (task P30.SS1.SH1.T26).
     repeat(cx, 3000, (cx) => {
       // A landing is followed from here, chat hidden or not (task P30.SS2.SH5.T14).
@@ -1016,7 +1017,8 @@ export class Chat {
     cx.notify();
   }
 
-  reload(cx) {
+  // `quiet`: the view's own loop asked, so it draws only when it shows something else than before (drawpace.js drawNews).
+  reload(cx, quiet = false) {
     return cx.spawn(async (cx) => {
       const slug = currentSlug();
       const homeAtStart = !this.project && this.firstMateHome();
@@ -1081,7 +1083,10 @@ export class Chat {
         this.tpProject = tp.slug === project?.slug ? project : await loadProject(tp.slug);
         this.tpEvents = tp.slug === project?.slug ? events : (await loadConversation(tp.slug)).events;
       }
-      cx.notify();
+      if (!quiet) { cx.notify(); return; }
+      const lines = (l) => [l?.length ?? 0, l?.[0]?.id ?? l?.[0]?.ts, l?.at(-1)?.id ?? l?.at(-1)?.ts];
+      drawNews(this, cx, liveNews(key, numberOf(this.events), numberOf(project), this.sent.length, this.asOf, this.unread, this.sendSlug, this.convMany, this.convCopies, this.homeChat, [...(this.homeVoices ?? [])],
+        (this.pickList ?? []).map((p) => p.slug), [...(this.doneIds ?? [])], numberOf(this.held), tp?.slug ? [tp, numberOf(this.tpProject), lines(this.tpEvents)] : 0), { now: switched });
     });
   }
 
