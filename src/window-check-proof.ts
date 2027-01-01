@@ -758,7 +758,7 @@ export function provePicture(
   // A wrapped text whose next line lies below the page's edge is not cut: it is further down than the window shows.
   const under = looked.cut.filter((w) => goesOnBelow(o.place ?? read, w));
   const cut = looked.cut.filter((w) => !under.includes(w));
-  const unseen = [...first.unseen, ...under];
+  const unseen = [...looked.unseen, ...under];
   out.once = once;
   const gone = cut.length + covered.length + unseen.length;
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
@@ -860,6 +860,30 @@ export function provePicture(
   return out;
 }
 
+/** The times of day in a text, "22:20" or "22:20:03". */
+const TIME = /\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/g;
+const secondsOf = (m: RegExpMatchArray): number =>
+  Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0);
+
+/**
+ * `line` with each time that is at most a minute from one of `w`'s written as `w` has it. The words are taken a moment
+ * after the picture was drawn, and a clock ticks on between the two ("read Mac 22:19:57" in the picture, 22:20:03 in
+ * the words): that is the same text. Whether a time can be right is proveNumbers' matter.
+ */
+function atTimeOf(w: string, line: string): string {
+  const times = [...w.matchAll(TIME)];
+  if (times.length === 0) return line;
+  return line.replace(TIME, (...m) => {
+    const at = m as unknown as RegExpMatchArray;
+    const same = times.find((t) => {
+      if ((t[3] === undefined) !== (at[3] === undefined)) return false;
+      const apart = Math.abs(secondsOf(t) - secondsOf(at));
+      return Math.min(apart, 86400 - apart) <= 60;
+    });
+    return same?.[0] ?? (at[0] as string);
+  });
+}
+
 /**
  * Every text a part drew is looked for in the picture, whatever its length. A text may wrap, so it is looked for in
  * runs of its words. One that is not there is either cut (the picture shows its beginning, with dots or without:
@@ -933,6 +957,13 @@ export function textsInPicture(
   const shown = (w: string): boolean => {
     const p = plain(w);
     if (each.some((t) => inOne(t, p) || wholeButLetters(t, p))) return true;
+    if (
+      w.search(TIME) >= 0 &&
+      (read.texts ?? lines.map((l) => l.text)).some((t) =>
+        inOne(plain(atTimeOf(w, t)), p),
+      )
+    )
+      return true;
     if (!read.lines.some((l) => l.w > 0)) return inPic(p);
     return inRuns(p);
   };
@@ -1205,14 +1236,26 @@ function goesOnBelow(read: Read, w: string): boolean {
 }
 
 export function secondLook(
-  first: { cut: string[]; covered: string[]; dotted: string[] },
+  first: {
+    cut: string[];
+    covered: string[];
+    dotted: string[];
+    unseen?: string[];
+  },
   words: string[],
   again: Read[],
   hide: string[] = [],
   every: string[] = words,
   /** The first reading itself, to know where its cut lines stand. */
   read?: Read,
-): { cut: string[]; covered: string[]; dotted: string[]; once: string[] } {
+): {
+  cut: string[];
+  covered: string[];
+  dotted: string[];
+  once: string[];
+  /** The texts of `first.unseen` that no larger reading has whole, and that are not cut in every one. */
+  unseen: string[];
+} {
   const once: string[] = [];
   // A text this short is a name or a number ("P1.2.1"), which the reader now and then ends in dots.
   const SHORT_NAME = 12;
@@ -1249,16 +1292,31 @@ export function secondLook(
       )
     );
   };
+  const wholeIn = (r: Read, w: string): boolean => {
+    const t = textsInPicture(r, [w], hide, every);
+    return (
+      t.judged.length > 0 &&
+      t.cut.length + t.covered.length + t.dotted.length + t.unseen.length === 0
+    );
+  };
   const wholeInAll = (w: string): boolean =>
-    again.length > 0 &&
-    again.every((r) => {
-      const t = textsInPicture(r, [w], hide, every);
-      return (
-        t.judged.length > 0 &&
-        t.cut.length + t.covered.length + t.dotted.length + t.unseen.length ===
-          0
-      );
-    });
+    again.length > 0 && again.every((r) => wholeIn(r, w));
+  // A text the first reading missed: small letters on a dark ground, which the reader takes for others at the picture's
+  // own size ("orking inis fleet • sample snop plan"). One larger reading that has it whole shows that it is there and
+  // not cut; cut, it must be in every one, for nothing was seen of it before.
+  const missed = (first.unseen ?? []).filter(
+    (w) => !again.some((r) => wholeIn(r, w)),
+  );
+  const cutIn =
+    missed.length === 0
+      ? []
+      : again.map((r) => {
+          const { cut } = textsInPicture(r, words, hide, every);
+          return cut.filter((w) => !goesOnBelow(r, w));
+        });
+  const cutInAll = missed.filter(
+    (w) => cutIn.length > 0 && cutIn.every((cut) => cut.includes(w)),
+  );
   const keep = (what: string) => (w: string) => {
     if (!wholeInAll(w)) return true;
     once.push(`"${short(w)}" was read as ${what}`);
@@ -1283,7 +1341,8 @@ export function secondLook(
     );
   };
   return {
-    cut: first.cut.filter(stillCut),
+    cut: [...first.cut.filter(stillCut), ...cutInAll],
+    unseen: missed.filter((w) => !cutInAll.includes(w)),
     covered: first.covered.filter(keep("covered at its beginning")),
     dotted: first.dotted.filter((d) => {
       const of = / \(of "([\s\S]*)"\)$/.exec(d)?.[1];

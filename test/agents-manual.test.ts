@@ -18,7 +18,7 @@ describe("Agents manual", () => {
     const slugs = readdirSync(TEMPLATES_DIR)
       .filter((n) => n.endsWith(".toml"))
       .map((n) => n.slice(0, -5));
-    expect(slugs.length).toBe(20);
+    expect(slugs.length).toBe(28);
     for (const s of slugs) expect(page).toContain(`| \`${s}\` |`);
   });
 });

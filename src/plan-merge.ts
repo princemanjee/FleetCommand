@@ -26,6 +26,7 @@
 //     P12 on the other).
 //   * A side an older FleetCommand wrote last has no such records (src/plan-seal.ts tells). What it changed counts and
 //     is listed; what it only wrote over, from an old copy, is put back and listed (`caughtUp`).
+//   * A Task one side added under a Planet the other has closed for new Tasks is kept and marked as an exception.
 
 import { holdProgress } from "./hold-fields.ts";
 import {
@@ -54,6 +55,7 @@ import type {
   Status,
   TaskNote,
 } from "./plan-store.ts";
+import { closedFor, EXCEPTION_KEY, OTHER_MACHINE } from "./planet-closed.ts";
 
 /** One thing the merge settled by rule that the First Mate should look at. */
 export interface PlanConflict {
@@ -761,7 +763,8 @@ function mergeItem(
           i.detail?.retro ??
           i.detail?.proof ??
           i.detail?.branch_orders ??
-          i.detail?.window_check,
+          i.detail?.window_check ??
+          i.detail?.[EXCEPTION_KEY],
       )
     )
       v = mergeKeys(vb, vo, vt);
@@ -1376,6 +1379,45 @@ function joinDoubles(items: PlanItem[], sides: SharedPlan[], ctx: Ctx): void {
 }
 
 /**
+ * Marks each Task that came into a closed Planet through this merge, as a fold does (task P32.SS1.SH2.T28): a merge is
+ * not a save, so the check on saves never saw it. A Task the side that closed the Planet already had is left alone.
+ */
+function markClosed(
+  plan: Plan,
+  base: Plan | undefined,
+  ours: Plan,
+  theirs: Plan,
+): void {
+  const all = new Map(plan.items.map((i) => [i.id, i]));
+  const ids = (p?: Plan) => new Set((p?.items ?? []).map((i) => i.id));
+  const [inBase, inOurs, inTheirs] = [ids(base), ids(ours), ids(theirs)];
+  for (const [n, i] of plan.items.entries()) {
+    if (inBase.has(i.id)) continue;
+    const words = closedFor(plan, all, i);
+    if (words === undefined) continue;
+    const closedIn = (p: Plan) => closedFor(p, all, i) !== undefined;
+    const late =
+      (base !== undefined && closedIn(base)) ||
+      (!inTheirs.has(i.id) && closedIn(theirs) && !closedIn(ours)) ||
+      (!inOurs.has(i.id) && closedIn(ours) && !closedIn(theirs));
+    if (!late) continue;
+    plan.items[n] = tidyKeys({
+      ...i,
+      detail: { ...i.detail, [EXCEPTION_KEY]: OTHER_MACHINE },
+      detail_sources: { ...i.detail_sources, [EXCEPTION_KEY]: "recorded" },
+      notes: mergeNotes(i.notes, [
+        {
+          // The Task's own time, or a fixed one, and no machine's name: every machine that merges writes the same note.
+          ts: i.created ?? new Date(0).toISOString(),
+          by: "fleetctl",
+          text: `Exception: another machine put this Task under a closed Planet; it is kept. ${words}.`,
+        },
+      ]),
+    });
+  }
+}
+
+/**
  * Merge two plans that share the base `given` (undefined: they share nothing yet, the migration). `mine` is the side
  * doing the merge ("ours" below); its values win a tie. The result keeps the conflicts both sides had listed, less any one side cleared, plus
  * those this merge found.
@@ -1626,6 +1668,7 @@ export function mergePlans(
     labels: pick(base?.labels, o.labels, t.labels),
     items,
   };
+  markClosed(plan, base, o, t);
   // Keys this fleetctl does not know (a newer one's) are kept (task P30.SS1.SH1.T73): a value one side changed
   // is taken, one a side removed goes, and where both changed it this side's stays.
   const known = new Set(["title", "project", "labels", "items", "conflicts"]);

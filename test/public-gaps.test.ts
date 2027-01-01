@@ -12,6 +12,7 @@ import {
   type PrivateName,
 } from "../scripts/public-names.ts";
 import { scratchDir } from "../src/scratch.ts";
+import { findSh } from "./find-sh.ts";
 
 const root = resolve(import.meta.dir, "..");
 const dirs: string[] = [];
@@ -133,7 +134,7 @@ test("the commit-msg hook refuses a message with private text", () => {
   copyFileSync(join(root, ".githooks/commit-msg"), join(d, "commit-msg"));
   const run = (message: string) => {
     writeFileSync(join(d, "msg"), message);
-    return Bun.spawnSync(["sh", "commit-msg", "msg"], { cwd: d }).exitCode;
+    return Bun.spawnSync([findSh(), "commit-msg", "msg"], { cwd: d }).exitCode;
   };
   expect(run("Fix the laptop\n")).toBe(0);
   expect(run(`Fix the ${ROG} laptop\n`)).toBe(1);

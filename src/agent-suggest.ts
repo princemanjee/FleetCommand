@@ -20,6 +20,22 @@ import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 export const DEFAULT_TEMPLATE = "builder";
 
 /**
+ * Agents for one standing job, which somebody chooses by name (task P32.SS1.SH2.T35). They take no part in the word
+ * match: "project", "planet", "fleet" and "docs" are in Tasks of every kind, and all but `new-project` cannot write,
+ * so a build given to one would not start. A dry run over the real plan moved a third of its Tasks before this.
+ */
+export const CHOSEN_BY_NAME: ReadonlySet<string> = new Set([
+  "new-project",
+  "register-project",
+  "deregister-project",
+  "retrospective",
+  "hindsight",
+  "omniroute",
+  "fleet-architect",
+  "agent-builder",
+]);
+
+/**
  * Words that say nothing about the kind of work: articles, joining words, the words every
  * template's role shares ("agent", "builds", "proves", "its own copy"), and words of roles and
  * skill names that every Task's description uses too ("report", "file", "write", "code", "model":
@@ -148,6 +164,7 @@ export function suggestTemplate(
   const commanders = templates.filter(
     (t) =>
       t.rank === "commander" &&
+      !CHOSEN_BY_NAME.has(t.slug) &&
       (kind === undefined ||
         KINDS[kind].some((w: string) => templateWords(t).has(w))),
   );

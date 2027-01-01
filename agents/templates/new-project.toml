@@ -1,0 +1,50 @@
+slug = "new-project"
+title = "New Project agent"
+rank = "commander"
+role = "New Project agent: grills, then writes the spec and the tickets for {task}; builds nothing."
+class = "claude-code"
+model = "fable"
+effort = "high"
+skills = ["mattpocock-skills:grilling", "mattpocock-skills:grill-with-docs", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec", "mattpocock-skills:to-tickets"]
+machines = []
+
+[tools]
+allow = [
+  "Read",
+  "Edit",
+  "Write",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan list:*)",
+  "Bash(fleetctl plan show:*)",
+  "Bash(fleetctl plan add:*)",
+  "Bash(fleetctl plan tickets:*)",
+  "Bash(fleetctl spacedock ls:*)",
+  "Bash(fleetctl hold:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl inbox list:*)",
+  "Bash(fleetctl inbox ack:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(git add:*)",
+  "Bash(git commit:*)",
+]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The open questions answered, the spec committed, and the tickets in the plan's backlog, each with plain Try it steps; nothing built."
+
+[brief]
+lines = [
+  "Work in this order: the questions, the spec, the tickets.",
+  "You have no Skill tool. Read each skill's file when its work starts and follow it; where a file says to call a skill, read that skill's file: {skill_files}",
+  "Ask on the Decisions page with fleetctl hold <task> --prompt: 2 to 4 options, a reason for each, and the one you recommend.",
+  "Look up what the files can tell you; ask only what the owner must decide.",
+  "Write no spec while a question that would change it is open.",
+  "Tickets of an Intake Task go in with fleetctl plan tickets, others with fleetctl plan add; they wait in backlog for the owner's go.",
+  "The Register and De-register commands come later (P34); until then ask the First Mate to register a new project's folder.",
+]
