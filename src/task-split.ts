@@ -2,12 +2,20 @@
 // ones in the same Ship, in one save or not at all. The original keeps its id and all that is tied to it. It is closed as
 // "split into ..." unless its branch or its isolated copy holds work, which stays with it: a split throws nothing away.
 //
+// With an agent at work on it (task P33.SS1.SH2.T3) the ticket marked `stays` becomes the original's own title and details,
+// and the agent goes on with it, told in its inbox what is not its own any more. Each other one is authorized with an order
+// to start on a copy of that agent's conversation (`CopyOrder`, src/fork.ts), so the Director starts it with every limit
+// that holds for any ticket, and it says what it waits for till then. A ticket that stays open says no more than what is
+// left of it; what it said before is in its comments. Only the owner splits a ticket: no agent, the First Mate included.
+//
 // The file: { "was": { title, desc, status, prepared? }, "tickets": [{ title, desc?, steps?, files?, targets?,
-//             after_previous? }], "not_needed"?: { steps?, targets? }, "close_questions"?: true }
+//             after_previous?, stays? }], "not_needed"?: { steps?, targets? }, "close_questions"?: true, "start_as_said"?: true }
 //   - `was` is the original as the file's maker read it (`prepared` is its `prepared.at`); one changed since is refused.
 //   - `steps` are the original's try-it steps by their place in its list, from 1, and new ones as text.
 //   - `targets` are ids of the original's open work items. Each step and each open Target goes to one ticket or stands
 //     under `not_needed`.
+//   - `stays` marks the one ticket that stays with the agent at work, and `start_as_said` that what `--check` says of the
+//     others' start was read (both below).
 //   - `close_questions` closes the original's open questions as not needed, where the original is closed.
 import { BERTH_BRANCH_PREFIX, BerthError, inspectBerth } from "./berth.ts";
 import { ancestry } from "./chain.ts";
@@ -16,9 +24,17 @@ import { openBranches, taskFiles, withFilesLine } from "./clashes.ts";
 import { recordDecision } from "./decision-files.ts";
 import { LABEL_SPACEDOCK, LABEL_TASK, spacedockNameOf } from "./dispatch.ts";
 import { sameMachine } from "./dispatch-template.ts";
+import { thisSector } from "./fleet-home.ts";
+import {
+  type CopyOrder,
+  type ForkDeps,
+  forkSource,
+  lastPushedCommit,
+  orderDetail,
+} from "./fork.ts";
 import { runGitFree } from "./git-run.ts";
 import { CUSTOM_OPTION, NOT_NEEDED } from "./hold.ts";
-import { defaultCore, type InboxCore } from "./inbox.ts";
+import { awayOf, defaultCore, type InboxCore, sendInbox } from "./inbox.ts";
 import type { Platform } from "./paths.ts";
 import { GATE_KEYS } from "./plan-gate.ts";
 import { markEdited } from "./plan-order.ts";
@@ -47,6 +63,7 @@ import {
 } from "./plan-store.ts";
 import { closedNext, EXCEPTION_KEY } from "./planet-closed.ts";
 import { judgedSteps } from "./proof.ts";
+import { MAX_LINE } from "./report.ts";
 import { addRefusal } from "./try-it-steps.ts";
 
 /** The `detail` key of a ticket made by a split: the ticket it was split from. */
@@ -61,6 +78,8 @@ export interface SplitTicket {
   files?: string[];
   targets: string[];
   afterPrevious: boolean;
+  /** It stays with the agent at work, under the original's id. */
+  stays: boolean;
 }
 
 export interface SplitFile {
@@ -68,6 +87,18 @@ export interface SplitFile {
   tickets: SplitTicket[];
   notNeeded: { steps: number[]; targets: string[] };
   closeQuestions: boolean;
+  /** What `--check` says of the new agents' start was read. */
+  startAsSaid: boolean;
+}
+
+/** The agent at work on the original, and what the agents of the new tickets start from. */
+export interface SplitAgent {
+  address: string;
+  /** The machine it runs on, where the new ones start too: its conversation is there. */
+  machine: string;
+  order: CopyOrder;
+  /** What the new agents start without, one sentence each; empty when they have all of it. */
+  says: string[];
 }
 
 /** What the original's branch and isolated copy hold that is not merged. */
@@ -91,6 +122,8 @@ export interface Split extends SplitWork {
   blocked?: string;
   /** The owner's word to start it was taken back. */
   takenBack: boolean;
+  /** The agent at work that keeps the original, now with this title; the new tickets then each get an agent. */
+  agent?: { address: string; keeps: string };
   /** New tickets that take the owner's word given on what they are in. */
   willStart: string[];
   /** New tickets that do not say which files they change. */
@@ -115,10 +148,10 @@ function listOf<T>(
 }
 
 function readTicket(x: Record<string, unknown>): SplitTicket {
-  const { title, desc = "", after_previous: after = false } = x;
+  const { title, desc = "", after_previous: after = false, stays = false } = x;
   noOtherKeys(
     x,
-    ["title", "desc", "steps", "files", "targets", "after_previous"],
+    ["title", "desc", "steps", "files", "targets", "after_previous", "stays"],
     "it",
   );
   if (!isText(title)) throw new PlanError("it needs a title");
@@ -132,6 +165,12 @@ function readTicket(x: Record<string, unknown>): SplitTicket {
     throw new PlanError('its details have try-it steps; put them in "steps"');
   if (typeof after !== "boolean")
     throw new PlanError('"after_previous" is true or false');
+  if (typeof stays !== "boolean")
+    throw new PlanError('"stays" is true or false');
+  if (stays && after)
+    throw new PlanError(
+      "it stays with the agent at work, so it cannot wait for the ticket before it",
+    );
   const steps = listOf(
     x.steps,
     '"steps"',
@@ -159,6 +198,7 @@ function readTicket(x: Record<string, unknown>): SplitTicket {
     ...(files === undefined ? {} : { files }),
     targets: listOf(x.targets, '"targets"', isText, "work item ids"),
     afterPrevious: after,
+    stays,
   };
 }
 
@@ -174,7 +214,7 @@ export function parseSplit(text: string): SplitFile {
     throw new PlanError('the file is an object with "was" and "tickets"');
   noOtherKeys(
     v,
-    ["was", "tickets", "not_needed", "close_questions"],
+    ["was", "tickets", "not_needed", "close_questions", "start_as_said"],
     "the file",
   );
   const { was, tickets, not_needed: rest = {}, close_questions: close } = v;
@@ -196,6 +236,11 @@ export function parseSplit(text: string): SplitFile {
   noOtherKeys(rest, ["steps", "targets"], "not_needed");
   if (close !== undefined && typeof close !== "boolean")
     throw new PlanError('"close_questions" is true or false');
+  const said = v.start_as_said;
+  if (said !== undefined && typeof said !== "boolean")
+    throw new PlanError('"start_as_said" is true or false');
+  if (tickets.filter((x) => x.stays === true).length > 1)
+    throw new PlanError("one ticket stays with the agent, not more");
   return {
     was: was as unknown as SplitFile["was"],
     tickets: tickets.map((x, i) =>
@@ -216,6 +261,7 @@ export function parseSplit(text: string): SplitFile {
       ),
     },
     closeQuestions: close === true,
+    startAsSaid: said === true,
   };
 }
 
@@ -290,8 +336,8 @@ function checkPlaces<T>(
     );
 }
 
-/** The description of a new ticket: what was typed, its files, its steps and where it came from. */
-function descOf(t: SplitTicket, steps: readonly string[], from: string) {
+/** The description of a ticket of the file: what was typed, its files, its steps and, last, `from`. */
+function descOf(t: SplitTicket, steps: readonly string[], from = "") {
   let head = t.desc;
   if (t.files !== undefined)
     head = withFilesLine(
@@ -306,10 +352,7 @@ function descOf(t: SplitTicket, steps: readonly string[], from: string) {
     throw new PlanError(
       `its steps are read as ${judgedSteps(list).length} and not as ${steps.length}: one has a number or "try it:" in it that begins a step; type that one anew`,
     );
-  return [
-    [head, list].filter((x) => x !== "").join("\n"),
-    `Split from ${from}.`,
-  ]
+  return [[head, list].filter((x) => x !== "").join("\n"), from]
     .filter((x) => x !== "")
     .join("\n\n");
 }
@@ -325,17 +368,34 @@ const dayOf = (at: string): string => {
   return `${d.getDate()} ${month} ${d.getFullYear()}`;
 };
 
-/** `plan` with ticket `id` split as `file` says at `at`, or a PlanError that says why it cannot be. */
+/**
+ * `plan` with ticket `id` split as `file` says at `at`, or a PlanError that says why it cannot be. `agent`: the one at
+ * work on it.
+ */
 export function split(
   plan: Plan,
   id: string,
   file: SplitFile,
   work: SplitWork,
   at: string,
+  agent?: SplitAgent,
 ): Split & { plan: Plan } {
   const old = requireTaskItem(plan, id);
   checkSplittable(old);
   checkUnchanged(old, file.was);
+  const keep = file.tickets.findIndex((t) => t.stays);
+  if (agent !== undefined && keep < 0)
+    throw new PlanError(
+      `an agent is working on ${id} (${agent.address}), and it goes on with one of the tickets: say which with "stays": true`,
+    );
+  if (agent === undefined && keep >= 0)
+    throw new PlanError(
+      `no agent is working on ${id} any more, so ticket ${keep + 1} cannot stay with one: take "stays" out, and look again at what becomes of ${id}`,
+    );
+  if (agent !== undefined && agent.says.length > 0 && !file.startAsSaid)
+    throw new PlanError(
+      `${agent.says.join(" ")} To split it all the same, say "start_as_said": true`,
+    );
   const steps = judgedSteps(old).map((s) => stepText(s.text));
   checkPlaces(
     file,
@@ -352,7 +412,7 @@ export function split(
     targets.map((t) => ({ id: t.id, name: `Target ${t.id} "${t.title}"` })),
     (t) => `${t} is no open Target of ${id}`,
   );
-  const closed = work.commits + work.uncommitted === 0;
+  const closed = agent === undefined && work.commits + work.uncommitted === 0;
   const questions = openHoldsFor(plan, id).map((q) => q.id);
   if (closed && questions.length > 0 && !file.closeQuestions)
     throw new PlanError(
@@ -369,8 +429,24 @@ export function split(
 
   let next = plan;
   const made: PlanItem[] = [];
+  const textOf = (k: number, from?: string): string => {
+    const t = file.tickets[k] as SplitTicket;
+    const its = t.steps.map((s) =>
+      typeof s === "number" ? (steps[s - 1] as string) : s.trim(),
+    );
+    return about(`ticket ${k + 1}`, () => descOf(t, its, from));
+  };
+  // The id of each ticket of the file, in its order.
+  const all: string[] = [];
   file.tickets.forEach((t, k) => {
-    const detail: Record<string, string> = { [SPLIT_KEY]: id };
+    if (k === keep) {
+      all.push(id);
+      return;
+    }
+    const detail: Record<string, string> = {
+      [SPLIT_KEY]: id,
+      ...(agent === undefined ? {} : orderDetail(agent.order)),
+    };
     if (intoClosed) detail[EXCEPTION_KEY] = "split";
     const moved = t.steps.some((s) => typeof s === "number");
     if (!moved || old.detail?.[TRY_CHECKED_KEY] !== undefined)
@@ -384,30 +460,23 @@ export function split(
       const v = old.detail?.[key];
       if (typeof v === "string") detail[key] = v;
     }
-    const before = made.at(-1);
+    const before = all.at(-1);
+    const machine = agent?.machine ?? old.machine;
     const item: PlanItem = {
       id: nextId(next, "task", old.parent),
       level: "task",
       parent: old.parent,
       title: t.title,
       status: "backlog",
-      desc: about(`ticket ${k + 1}`, () =>
-        descOf(
-          t,
-          t.steps.map((s) =>
-            typeof s === "number" ? (steps[s - 1] as string) : s.trim(),
-          ),
-          id,
-        ),
-      ),
+      desc: textOf(k, `Split from ${id}.`),
       created: at,
       ref: refs + k + 1,
       after: [
         ...(old.after ?? []),
-        ...(t.afterPrevious && before !== undefined ? [before.id] : []),
+        ...(t.afterPrevious && before !== undefined ? [before] : []),
       ],
       ...(old.priority === undefined ? {} : { priority: old.priority }),
-      ...(old.machine === undefined ? {} : { machine: old.machine }),
+      ...(machine === undefined ? {} : { machine }),
       ...(old.agent === undefined ? {} : { agent: old.agent }),
       ...(old.skills === undefined ? {} : { skills: old.skills }),
       notes: [
@@ -421,40 +490,75 @@ export function split(
       detail_sources: Object.fromEntries(
         Object.keys(detail).map((key) => [key, "recorded"]),
       ),
-      // Its Ship's word was taken back for the original, so for its parts too. Each has a time of its own: marks that
-      // share one read as a press on what they are in (`goFromMarks`).
-      ...(heldBack
+      // The owner's split of a ticket at work starts its parts. Else, where its Ship's word was taken back for the
+      // original, it is for its parts too. Each has a time of its own: marks that share one read as a press on what they
+      // are in (`goFromMarks`).
+      ...(agent !== undefined || heldBack
         ? {
             authorized: {
               at: new Date(Date.parse(at) + k + 1).toISOString(),
-              off: true as const,
+              ...(agent === undefined ? { off: true as const } : {}),
             },
           }
         : {}),
     };
     next = { ...next, items: [...next.items, item] };
-    next = placeAmong(next, item.id, { below: before?.id ?? id }, at) ?? next;
+    next =
+      placeAmong(next, item.id, { below: made.at(-1)?.id ?? id }, at) ?? next;
     made.push(item);
+    all.push(item.id);
   });
 
   const ids = made.map((i) => i.id);
   const home = new Map(
-    file.tickets.flatMap((t, k) => t.targets.map((x) => [x, ids[k] as string])),
+    file.tickets.flatMap((t, k) => t.targets.map((x) => [x, all[k] as string])),
   );
-  const takenBack = isAuthorized(old) && (closed || !startedSince(old));
+  const takenBack =
+    agent === undefined && isAuthorized(old) && (closed || !startedSince(old));
+  const top = `Split on ${dayOf(at)} into ${listed(ids)}.`;
+  /** What the original says from now on: all it said, when it is closed; else no more than what is left of it. */
+  const left = (): Pick<PlanItem, "title" | "desc" | "prepared"> => {
+    const { title, desc, prepared } = old;
+    if (closed) return { title, desc: `${top}\n${desc}`, prepared };
+    if (agent === undefined)
+      return {
+        title,
+        desc: `${top}\nAll that is left of it here is the work that its branch or its isolated copy holds already: land that, or withdraw this ticket. Build nothing more here; the new tickets do. What it said before is in its comments.`,
+      };
+    const t = file.tickets[keep] as SplitTicket;
+    return {
+      title: t.title,
+      desc: `Split on ${dayOf(at)}: ${listed(ids)} ${ids.length === 1 ? "is a ticket of its" : "are tickets of their"} own now, and no part of this one.\n${textOf(keep)}`,
+      ...(prepared === undefined || t.steps.length === 0
+        ? {}
+        : {
+            prepared: {
+              ...prepared,
+              try: judgedSteps(textOf(keep)).map((s) => stepText(s.text)),
+            },
+          }),
+    };
+  };
   const followers: string[] = [];
   const carried: string[] = [];
   const items = next.items.map((i): PlanItem => {
     if (i.id === id) {
+      const { prepared: _, ...rest } = i;
+      const { prepared, ...now } = left();
+      const before = closed
+        ? ""
+        : ` Before that it said:\n${i.title}\n${i.desc}`;
       const said: PlanItem = {
-        ...i,
-        desc: `Split on ${dayOf(at)} into ${listed(ids)}.\n${i.desc}`,
+        ...rest,
+        ...now,
+        ...(prepared === undefined ? {} : { prepared }),
         notes: [
           ...(i.notes ?? []),
-          { ts: at, by: "system", text: `Split into ${listed(ids)}.` },
+          { ts: at, by: "system", text: `Split into ${listed(ids)}.${before}` },
         ],
       };
-      const out = markEdited(said, ["desc"], at);
+      const edited = now.title === i.title ? ["desc"] : ["title", "desc"];
+      const out = markEdited(said, edited, at);
       if (closed) return withdrawn(out, `split into ${ids.join(", ")}`, at);
       return takenBack ? { ...out, authorized: markAt(old, at, true) } : out;
     }
@@ -506,8 +610,16 @@ export function split(
       ? { blocked: old.blocked_reason ?? "no reason was given" }
       : {}),
     takenBack,
-    willStart: stands && !heldBack ? ids : [],
-    noFiles: ids.filter((_, k) => file.tickets[k]?.files === undefined),
+    ...(agent === undefined
+      ? {}
+      : {
+          agent: {
+            address: agent.address,
+            keeps: (file.tickets[keep] as SplitTicket).title,
+          },
+        }),
+    willStart: agent === undefined && stands && !heldBack ? ids : [],
+    noFiles: all.filter((_, k) => file.tickets[k]?.files === undefined),
   };
 }
 
@@ -517,6 +629,10 @@ export function split(
 export interface SplitOptions extends PlanOptions {
   /** How herdr-core is asked for the ticket's agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
+  /** Where the conversation of the ticket's agent is looked for; tests pass stand-ins. */
+  fork?: Pick<ForkDeps, "home" | "ledger" | "classes" | "probe" | "preflight">;
+  /** Asks another machine, where the agent runs, what `--check` says there; tests pass a stand-in. */
+  checkOn?: (machine: string, project: string, id: string) => Promise<string>;
 }
 
 const reason = (e: unknown): string =>
@@ -618,6 +734,150 @@ async function workOf(
   }
 }
 
+/** `fleetctl task split <id> --check --json` on the machine the agent runs on. */
+async function checkOnMachine(
+  machine: string,
+  project: string,
+  id: string,
+): Promise<string> {
+  const { fleetctlOnMachine, spacedockRootOn } = await import("./director.ts");
+  const there = await spacedockRootOn(machine, project);
+  if ("error" in there) throw new PlanError(there.error);
+  const args = ["task", "split", id, "--check", "--json", "--root", there.root];
+  const r = await fleetctlOnMachine(machine, args);
+  if (r.code !== 0)
+    throw new PlanError(
+      `${machine} said: ${r.out.trim().split(/\r?\n/).at(-1) || (r.code ?? "nothing in time")}`,
+    );
+  return r.out.slice(r.out.indexOf("{"), r.out.lastIndexOf("}") + 1);
+}
+
+/** What the agents of the parts of `item` would start from, whose agent is at `address`. */
+async function agentStart(
+  root: string,
+  item: PlanItem,
+  address: string,
+  o: SplitOptions,
+): Promise<SplitAgent> {
+  const { id } = item;
+  const platform = o.platform ?? (process.platform as Platform);
+  const away = awayOf(address);
+  if (away !== undefined) {
+    // Its conversation, its isolated copy and the record of its start are on its own machine.
+    const { charter } = loadCharter(root, { platform, home: o.home });
+    const name = spacedockNameOf(charter, root, platform);
+    let agent: SplitAgent | null;
+    try {
+      const text = await (o.checkOn ?? checkOnMachine)(away, name, id);
+      ({ agent } = JSON.parse(text) as { agent: SplitAgent | null });
+    } catch (e) {
+      throw new PlanError(
+        `cannot tell what the new agents of ${id} would start from on ${away}, where its agent runs: ${reason(e)}`,
+      );
+    }
+    if (agent === null)
+      throw new PlanError(
+        `${away} does not know the agent that works on ${id} (${address}); try again`,
+      );
+    return { ...agent, address };
+  }
+  const says: string[] = [];
+  const order: CopyOrder = { from: id };
+  try {
+    const { cls, model } = forkSource(
+      { task: id, repo: root },
+      {
+        platform,
+        ...(o.home === undefined ? {} : { home: o.home }),
+        ...o.fork,
+      },
+    );
+    order.class = cls.name;
+    if (model !== undefined) order.model = model;
+  } catch (e) {
+    order.fresh = reason(e);
+    says.push(
+      `The conversation of its agent cannot be copied: ${order.fresh}. Each new agent starts a new conversation, with its own ticket as the brief.`,
+    );
+  }
+  const git = async (at: string, ...args: string[]): Promise<string> => {
+    const r = await runGitFree(at, args);
+    if (r.code !== 0)
+      throw new PlanError(
+        `cannot tell what the agent of ${id} has pushed: ${r.err || r.code}`,
+      );
+    return r.out.trim();
+  };
+  const pushed = lastPushedCommit(root, id);
+  if (pushed !== null) order.commit = pushed;
+  const { berth, uncommitted } = inspectBerth(root, id, {
+    platform,
+    home: o.home,
+  }) ?? { berth: undefined, uncommitted: [] };
+  const { main } = await openBranches(root);
+  const head =
+    berth === undefined || berth.state === "missing"
+      ? undefined
+      : await git(berth.path, "rev-parse", "HEAD");
+  const ahead =
+    head === undefined
+      ? 0
+      : Number(
+          await git(
+            root,
+            "rev-list",
+            "--count",
+            head,
+            "--not",
+            pushed ?? main.tip,
+          ),
+        );
+  if (ahead + uncommitted.length > 0)
+    says.push(
+      `Its agent has work that is not pushed yet, and the new agents start without it: from ${pushed === null ? `${main.name}, as it has pushed nothing` : "its last pushed commit"}.`,
+    );
+  return {
+    address,
+    machine: item.machine ?? thisSector(),
+    order,
+    says,
+  };
+}
+
+/** What a split of ticket `id` meets now: the agent at work on it and what the others would start from. Only reads. */
+export async function checkSplit(
+  root: string,
+  id: string,
+  o: SplitOptions = {},
+): Promise<{ id: string; agent: SplitAgent | null }> {
+  const item = requireTaskItem(requirePlan(root, o), id);
+  checkSplittable(item);
+  const address = await agentOn(root, item, o);
+  return {
+    id,
+    agent:
+      address === undefined ? null : await agentStart(root, item, address, o),
+  };
+}
+
+/** The line in the inbox of the agent that keeps `id`, short enough for one message. */
+export function keepsLine(
+  s: Pick<Split, "id" | "made">,
+  keeps: string,
+): string {
+  const cut = (t: string, n: number) =>
+    t.length <= n ? t : `${t.slice(0, n - 3)}...`;
+  const say = (n: number) => {
+    const others = s.made.map((m) =>
+      n === 0 ? m.id : `${m.id} "${cut(m.title, n)}"`,
+    );
+    return `The owner split your ticket. You keep ${s.id}, which is now only: "${cut(keeps, Math.max(n, 40))}" (read it anew: fleetctl plan show ${s.id}). Not yours any more, each with an agent of its own: ${others.join(", ")}. Do no more work on those; what you have done stays on your branch. Go on with what you keep.`;
+  };
+  for (const n of [200, 100, 60, 30, 0])
+    if (say(n).length <= MAX_LINE) return say(n);
+  return `The owner split your ticket. You keep only what ${s.id} says now: read it anew with fleetctl plan show ${s.id}. The ${s.made.length} tickets it names first are not yours any more. What you have done stays on your branch.`;
+}
+
 /** Split ticket `id` of the plan of `root` as `text` (the file) says. `warnings`: what did not follow the save. */
 export async function splitTask(
   root: string,
@@ -628,11 +888,11 @@ export async function splitTask(
   const file = parseSplit(text);
   const item = requireTaskItem(requirePlan(root, o), id);
   checkSplittable(item);
-  const agent = await agentOn(root, item, o);
-  if (agent !== undefined)
-    throw new PlanError(
-      `${id} is not split: an agent is working on it (${agent}); split it when the agent is done or stopped`,
-    );
+  const address = await agentOn(root, item, o);
+  const agent =
+    address === undefined
+      ? undefined
+      : await agentStart(root, item, address, o);
   const work = await workOf(root, id, o);
   const at = (o.planNow?.() ?? new Date()).toISOString();
   const done = await updatePlan(
@@ -641,11 +901,22 @@ export async function splitTask(
     (current) => {
       if (current === undefined)
         throw new PlanError("no plan in this repository yet");
-      const { plan, ...result } = split(current, id, file, work, at);
+      const { plan, ...result } = split(current, id, file, work, at, agent);
       return { plan, result };
     },
   );
   const warnings: string[] = [];
+  if (done.agent !== undefined)
+    try {
+      await sendInbox(root, id, keepsLine(done, done.agent.keeps), {
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+        ...(o.home === undefined ? {} : { home: o.home }),
+      });
+    } catch (e) {
+      warnings.push(
+        `the agent on ${id} was not told what it keeps: ${reason(e)}; tell it with fleetctl inbox send ${id} "<line>"`,
+      );
+    }
   if (done.closed)
     for (const q of done.questions)
       try {
@@ -675,9 +946,11 @@ export function splitLines(s: Split): string[] {
   ];
   return [
     ...s.made.map((m) => `made ${m.id} (${m.title})`),
-    s.closed
-      ? `closed ${id}: split into ${made.join(", ")}`
-      : `${id} is not closed: ${held.join(", and ")}. They stay with ${id}: land it, or withdraw it yourself`,
+    s.agent !== undefined
+      ? `${id} stays with its agent (${s.agent.address}), now as "${s.agent.keeps}"; it is told so in its inbox`
+      : s.closed
+        ? `closed ${id}: split into ${made.join(", ")}`
+        : `${id} is not closed: ${held.join(", and ")}. They stay with ${id}: land it, or withdraw it yourself`,
     ...(s.blocked === undefined ? [] : [`${id} was blocked: ${s.blocked}`]),
     ...(s.followers.length === 0
       ? []

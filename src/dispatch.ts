@@ -372,11 +372,15 @@ export interface DispatchInput {
    * it there (they go first, before the model); no first message is typed, and the session
    * record names `session` as the one it was forked from. Without `prepare` (`--fresh`) it is a
    * normal launch with the brief.
+   * A piece of a split ticket (task P33.SS1.SH2.T3) has a `note` too: its first message with `prepare`, the end of
+   * its brief without. It is a ticket's own work, so the clash gate holds for it as for any other.
    */
   fork?: {
-    base: string;
+    /** Omitted: the branch starts where any other Task's does. */
+    base?: string;
     session?: string;
     prepare?: (berth: string) => string[];
+    note?: (berth: Berth) => string;
   };
   /**
    * The owner's words that this one Task starts without an approved plan (task P30.SS1.SH1.T40). The caller has made
@@ -676,10 +680,11 @@ export async function dispatchTask(
     );
   }
   // The clash gate (task P30.SS1.SH1.T92): not beside an unmerged Task that changes the same files. A scout changes
-  // none, a fixed brief is a landing's catch-up worker, and a fork is a copy of its source's work on purpose.
+  // none, a fixed brief is a landing's catch-up worker, and a fork is a copy of its source's work on purpose, unless it
+  // starts a piece of a split ticket.
   if (
     input.brief === undefined &&
-    input.fork === undefined &&
+    (input.fork === undefined || input.fork.note !== undefined) &&
     !isScoutStart(repo, item, how)
   ) {
     const clash = await startClash(repo, plan, item);
@@ -797,7 +802,7 @@ export async function dispatchTask(
   // brief carries one: only then are the global instructions off.
   let cardLines: string[] | null = null;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
-  // A fork onto a copied conversation types nothing: the owner speaks to it first.
+  // A fork onto a copied conversation types nothing, as the owner speaks to it first, or its note (below).
   if (input.fork?.prepare !== undefined) message = undefined;
   else if (input.brief !== undefined) message = input.brief;
   else {
@@ -1022,7 +1027,7 @@ export async function dispatchTask(
     const got = getBerth(repo, item.id, {
       ...popts,
       ...(ship === null ? {} : { ship }),
-      ...(input.fork === undefined ? {} : { base: input.fork.base }),
+      ...(input.fork?.base === undefined ? {} : { base: input.fork.base }),
     });
     berth = got.berth;
     action = got.action;
@@ -1037,6 +1042,11 @@ export async function dispatchTask(
       throw new DispatchError("berth", `no berth for ${item.id}: ${e.message}`);
     throw e;
   }
+
+  if (input.fork?.note !== undefined)
+    message = [message, input.fork.note(berth)]
+      .filter((x) => x !== undefined)
+      .join("\n\n");
 
   // The command guard (task P17.SS1.SH1.T1): the hook that refuses a command that would wreck
   // the machine goes into the Berth's Claude Code and Codex settings. An accident net, so a

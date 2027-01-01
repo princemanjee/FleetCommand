@@ -4096,6 +4096,17 @@ const planMenu = (
     ),
     on(page)(
       "view",
+      item("activate"),
+      '"Activate" in the menu of a line',
+      "The Task says To do.",
+      {},
+      {
+        skip: "it is greyed, and so no control, on a Task that is not in Backlog, as the one the menu is opened on here; dev/p33-menu-window.ts presses it, on a made-up fleet",
+        notDrawn: true,
+      },
+    ),
+    on(page)(
+      "view",
       item("now"),
       '"Start work NOW" in the menu of a line',
       "Agents start on it before anything else.",
@@ -4222,6 +4233,10 @@ const SPLIT_DIALOG: ButtonRule[] = [
       ["fsp-t*-step-*", "A try-it step on a new ticket"],
       ["fsp-t*-file-*", "A file on a new ticket"],
       ["fsp-t*-target-*", "A Target on a new ticket"],
+      [
+        "fsp-t*-stays",
+        '"Stays with the agent" on a ticket, with an agent at work',
+      ],
       ["fsp-none-*", '"Not needed" at a step or a Target'],
       ["fsp-questions", '"Close as not needed" at the open questions'],
     ] as const
