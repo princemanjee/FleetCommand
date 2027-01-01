@@ -28,6 +28,7 @@ import {
   type StartedOf,
   sampleParents,
 } from "./process-tree.ts";
+import { writeAtomic } from "./rename-over.ts";
 
 interface Proc {
   pid: number;
@@ -423,8 +424,7 @@ export function watchCheck(
   };
   const save = () => {
     try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(record));
-      renameSync(`${file}.tmp`, file);
+      writeAtomic(file, JSON.stringify(record));
     } catch {
       // the record only helps a later cleanup; it never fails a check
     }

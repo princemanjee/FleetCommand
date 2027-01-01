@@ -6,7 +6,8 @@
 // time, and a worker whose model times out twice moves to a cloud route with a note.
 // The same command on macOS and Windows: bun test test/t178-local-capacity.test.ts
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCharter } from "../src/charter.ts";
@@ -110,6 +111,51 @@ describe("the measurement is kept in the fleet home", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test("two processes write it at once: neither fails, and it is whole", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t178-twice-"));
+    try {
+      const go = join(home, "go");
+      const machines = {
+        mac: Array.from({ length: 200 }, (_, i) => ({
+          server: `s${i}`,
+          model: "m",
+          latencyMs: 30_000,
+        })),
+      };
+      const at = "2026-12-31T00:00:00Z";
+      const src = join(import.meta.dir, "..", "src", "local-capacity.ts");
+      // Each waits for the other, then writes over and over, so that their writes overlap.
+      const program = `
+        const { existsSync } = require("node:fs");
+        const { writeCapacity } = require(${JSON.stringify(src)});
+        console.log("ready");
+        while (!existsSync(${JSON.stringify(go)})) Bun.sleepSync(1);
+        for (let i = 0; i < 500; i++) writeCapacity(${JSON.stringify(home)}, ${JSON.stringify(machines)}, ${JSON.stringify(at)});
+      `;
+      const writers = [0, 1].map(() => {
+        const p = spawn(process.execPath, ["-e", program]);
+        let err = "";
+        p.stderr.on("data", (d) => {
+          err += d;
+        });
+        const ended = new Promise<[number | null, string]>((res) =>
+          p.on("close", (code) => res([code, err])),
+        );
+        const ready = new Promise((res) => p.stdout.once("data", res));
+        return { ended, ready: Promise.race([ready, ended]) };
+      });
+      await Promise.all(writers.map((w) => w.ready));
+      writeFileSync(go, "");
+      expect(await Promise.all(writers.map((w) => w.ended))).toEqual([
+        [0, ""],
+        [0, ""],
+      ]);
+      expect(readCapacity(home)).toEqual({ measuredAt: at, machines });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe("the Director and the measured local cap", () => {
