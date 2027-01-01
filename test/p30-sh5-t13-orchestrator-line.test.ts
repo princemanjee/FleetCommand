@@ -265,3 +265,84 @@ describe("a Task held by an open owner decision", () => {
     }
   });
 });
+
+describe("the Orchestrator's lines beside a held Task", () => {
+  test("name a Task that waits for something else, and count no Commander whose turn is not running, on any machine", async () => {
+    const f = await makeStandinFleet({
+      tasks: 2,
+      charter: ownerCharter().replace("start = true", "start = false"),
+    });
+    try {
+      for (const id of ["T1", "T2"]) {
+        await setItem(f.repo, id, { desc: "Build it." });
+        await authorizeItems(f.repo, id, true);
+      }
+      await updatePlan(f.repo, {}, (p) => {
+        const { plan } = addHold(p as Plan, {
+          origin: "T1",
+          prompt: "Which way?",
+          options: ["A", "B"],
+          reasons: "taste",
+        });
+        return { plan, result: undefined };
+      });
+
+      // Here and on another machine, as the terminal list shows them; this ledger holds no report of any.
+      const terminals = [
+        ["t1", "working"],
+        ["mac/t2", "blocked"],
+        ["mac/t3", undefined], // starting
+        ["t4", "idle"],
+        ["mac/t5", "idle"],
+        ["mac/t6", "done"],
+      ].map(
+        ([address, state]) =>
+          ({
+            address,
+            name: `cmd-${address}`,
+            state: "live",
+            argv: ["claude"],
+            ...(state === undefined ? {} : { status: { state } }),
+            labels: {
+              [CLASS_LABEL]: "claude-code",
+              [LABEL_ROLE]: "commander",
+            },
+          }) as unknown as Terminal,
+      );
+
+      const told: string[] = [];
+      const T0 = Date.now();
+      const deps = {
+        fleetHome: f.fleetHome,
+        now: T0,
+        self: "mac",
+        list: async () => ({ terminals, machines: [] }),
+        tellOrchestrator: async (line: string) => {
+          told.push(line);
+        },
+        startTask: async () => ({ ok: false as const, error: "no seat" }),
+        checkHere: async () => ({}),
+        checkOn: async () => ({}),
+        awaitLogins: true,
+      };
+      const rt = createDirectorRuntime();
+      await runDirectorPass(rt, deps);
+      deps.now = T0 + 31 * 60_000;
+      await runDirectorPass(rt, deps);
+
+      const late = told.find((l) =>
+        l.startsWith("Authorized work cannot start"),
+      );
+      expect(late).toContain("T2");
+      expect(late).not.toContain("T1");
+      const free = told
+        .filter((l) => l.startsWith("Fewer agents run than could"))
+        .at(-1);
+      expect(free).toStartWith("Fewer agents run than could: 3 run");
+      expect(free).toContain("T2");
+      expect(free).not.toContain("T1");
+    } finally {
+      f.cleanup();
+    }
+  });
+});

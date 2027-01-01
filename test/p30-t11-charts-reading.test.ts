@@ -32,6 +32,7 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
   let steps = 0;
   let alive = true;
   let draws = 0;
+  const drawnAt: number[] = [];
   const later = (ms: number, kind: string, f: () => void) => {
     const no = ++steps;
     if (alive && !lose(no, kind)) timers.push({ at: now + ms, no, f });
@@ -86,6 +87,7 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
     if (page.dirty) {
       page.dirty = false;
       draws++;
+      drawnAt.push((now - START) / 1000);
       page.tree = page.render(page.cx);
     }
     walk(page.tree, null);
@@ -93,6 +95,10 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
   return {
     steps: () => steps,
     draws: () => draws,
+    drawnAt: () => drawnAt,
+    /** For a failure's message: what the page last said it waits for, and when it was drawn. */
+    why: () =>
+      `dashWait ${JSON.stringify((ws as Any).dashWait)}; drawn at (s): ${drawnAt.join(", ")}`,
     ws,
     cx: page.cx,
     /** Something changed in the window: its page is drawn. */
@@ -227,10 +233,15 @@ test("working the charts out is begun again after a run that was cut off", async
 
 const HOUR = 3_600_000;
 
-test("once nothing waits the page is not drawn again, for hours", async () => {
+/** A window where all is read: the token use, the failure log and the machines are there. */
+function allRead() {
   fresh();
-  const U = (globalThis as Any).__fvDashUsage;
-  U.days = {}; // the token use is read, and the failure log and the machines are there
+  (globalThis as Any).__fvDashUsage.days = {};
+  // A file run before may leave a failed read of this machine, which the page says is "not read yet".
+  (globalThis as Any).__fvFm.sync = {};
+  // And a spend read that never ran, marked by the real clock: by this one it is on for days, and "reading spend" stays.
+  for (const k of ["__fvSpend", "__fvSpendHist"])
+    (globalThis as Any)[k].loading = 0;
   const v = lib.liveValues();
   v.set("spend", "mac._.waste", {
     ok: true,
@@ -238,13 +249,43 @@ test("once nothing waits the page is not drawn again, for hours", async () => {
   });
   v.set("fleet", "mac._.machine", { os: "darwin", reachable: true });
   v.set("fleet", "rog._.machine", { os: "linux", reachable: false }); // offline all the while
+}
+/** A page that waits is drawn again after 1, 2, 4 … 128 s from when it began to: the last time at 255 s. */
+const ASKED_OUT = 300_000;
+/** What says that something still waits: a tile may say "not read yet", and no "reading". */
+const unread = (w: Any) =>
+  w.said().filter((x: string) => /reading|not read yet/i.test(x)) as string[];
+
+test("once nothing waits the page is not drawn again, for hours", async () => {
+  allRead();
   const w = newWindow();
-  await w.run(60_000);
-  expect(w.said().filter((x) => /reading/i.test(x))).toEqual([]);
+  await w.run(ASKED_OUT);
+  expect(unread(w), w.why()).toEqual([]);
   const had = w.draws();
   await w.run(3 * HOUR);
-  expect(w.draws() - had).toBe(0);
-  U.days = null;
+  expect(w.draws() - had, w.why()).toBe(0);
+});
+
+// P32.SS1.SH2.T37: the test above counted from 60 s and failed once with 3 draws.
+test('a tile that waits and says no "reading" is drawn at 63, 127 and 255 s, and then no more', async () => {
+  allRead();
+  // The count of decisions never comes in, so what needs the owner stays unread.
+  const set = sharedStore.set;
+  sharedStore.set = (k, x) =>
+    k === "mp.decisions" ? sharedStore : set.call(sharedStore, k, x);
+  try {
+    const w = newWindow();
+    await w.run(60_000);
+    expect(w.said().filter((x) => /reading/i.test(x))).toEqual([]);
+    expect(unread(w), w.why()).not.toEqual([]);
+    const had = w.draws();
+    await w.run(3 * HOUR);
+    // More than one draw can fall at each of these times.
+    const later = new Set(w.drawnAt().slice(had).map(Math.floor));
+    expect([...later], w.why()).toEqual([63, 127, 255]);
+  } finally {
+    sharedStore.set = set;
+  }
 });
 
 test("a machine offline for hours, and a tile that is never answered: a few draws, then none", async () => {

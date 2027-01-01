@@ -7,7 +7,7 @@
 // against the plan the real command saves.
 import { inMyOrder, TITLE_MAX } from "./planedit.js";
 import { isDecision } from "./counts.js";
-import { plural } from "./planmodel.js";
+import { isCounted, plural } from "./planmodel.js";
 import { listed, statusWord } from "./ticketsplitmodel.js";
 
 const LEVELS = ["epic", "feature", "sprint", "task"];
@@ -69,7 +69,8 @@ export function lay(items, d, names = {}) {
     if (x.do === "add") make(s, `new-${x.n}`, s.root.level, s.root.parent ?? null, x.title, true);
     else if (x.do === "name" && s.made.has(x.id)) s.byId.set(x.id, { ...s.byId.get(x.id), title: x.title });
     else if (x.do === "move") {
-      const ids = x.ids.filter((id) => s.byId.has(id));
+      // A draft kept from before may name a decision: it moves with its ticket only.
+      const ids = x.ids.filter((id) => s.byId.has(id) && !isDecision(s.byId.get(id)));
       if (ids.length && !refusal(s, ids, x.to, x.at)) moveAll(s, x.n, ids, x.to, x.at);
     }
   }
@@ -82,8 +83,8 @@ function make(s, id, level, parent, title, added = false) {
   s.kids.set(parent ?? "", [...(s.kids.get(parent ?? "") ?? []), id]);
   return id;
 }
-/** What stands under `id`, in the owner's order. */
-export const kidsOf = (s, id) => inMyOrder((s.kids.get(id ?? "") ?? []).map((x) => s.byId.get(x)));
+/** What stands under `id`, in the owner's order. A decision is on the Decisions page, so it is none of it; `put` takes it along. */
+export const kidsOf = (s, id) => inMyOrder((s.kids.get(id ?? "") ?? []).map((x) => s.byId.get(x)).filter((x) => !isDecision(x)));
 /** The item and what it stands in, from itself up. */
 function chain(byId, id) {
   const out = [];
@@ -164,7 +165,7 @@ const STEP = 1000;
 function put(s, id, parent, beside) {
   const x = s.byId.get(id), from = x.parent ?? null;
   if (parent !== from) {
-    // A question stands beside its ticket and goes with it, as in the save.
+    // A decision stands beside its ticket and goes with it, as in the save.
     const goes = [id, ...(s.kids.get(from ?? "") ?? []).filter((y) => s.byId.get(y).hold?.origin === id)];
     s.kids.set(from ?? "", s.kids.get(from ?? "").filter((y) => !goes.includes(y)));
     // With no place of their own they stand as the plan has them, after those the owner put in order.
@@ -220,22 +221,29 @@ export const isIdle = (s, d, id) => {
 export function rowsOf(s, col, folded, depth = 0) {
   const kids = kidsOf(s, col), done = (x) => x.status === "done";
   return [...kids.filter((x) => !done(x)), ...kids.filter(done)].flatMap((item) => {
-    const n = (s.kids.get(item.id) ?? []).length, open = item.level !== "task" && n > 0 && !folded.has(item.id);
+    const n = kidsOf(s, item.id).length, open = item.level !== "task" && n > 0 && !folded.has(item.id);
     return [{ item, depth, n, open }, ...(open ? rowsOf(s, item.id, folded, depth + 1) : [])];
   });
 }
 const count = (s, level, n) => `${n} ${plural(s.names[level], n)}`;
+/** What is in it, without itself; the tickets as the Plan page counts them. */
+const countedIn = (s, id) => under(s, id).slice(1).map((x) => s.byId.get(x)).filter((x) => x.level !== "item" && (x.level !== "task" || isCounted(x)));
+const doneIn = (list) => list.filter((x) => x.level === "task" && x.status === "done").length;
+/** { done, total } of the tickets in it. */
+export function doneOf(s, id) {
+  const tickets = countedIn(s, id).filter((x) => x.level === "task");
+  return { done: doneIn(tickets), total: tickets.length };
+}
 /** "3 Space Stations · 7 Ships · 42 tickets (19 done)", of what is in it. */
 export function headWords(s, id) {
-  const all = under(s, id).slice(1).map((x) => s.byId.get(x)).filter((x) => !isDecision(x)), done = all.filter((x) => x.level === "task" && x.status === "done").length;
+  const all = countedIn(s, id), done = doneIn(all);
   return LEVELS.map((l) => [l, all.filter((x) => x.level === l).length]).filter(([, n]) => n).map(([l, n]) => count(s, l, n) + (l === "task" && done ? ` (${done} done)` : "")).join(" · ") || "empty";
 }
-/** What Save would do: { moved, added }. A question that went with its ticket is no change of its own. */
+/** What Save would do: { moved, added }. A decision goes with its ticket, here and in the save: it is no change of its own. */
 export function changesIn(s) {
   const other = (x) => { const was = s.base.byId.get(x.id); return was && (was.parent ?? null) !== (x.parent ?? null); };
-  const went = [...s.byId.values()].filter((x) => x.level !== "item" && (other(x) || s.placed.has(x.id)));
-  const moved = went.filter((x) => !(x.hold?.origin && went.some((y) => y.id === x.hold.origin && y.parent === x.parent)));
-  return { moved, all: went, added: [...s.made].filter(([, m]) => m.added).map(([id]) => s.byId.get(id)) };
+  const moved = [...s.byId.values()].filter((x) => x.level !== "item" && !isDecision(x) && (other(x) || s.placed.has(x.id)));
+  return { moved, added: [...s.made].filter(([, m]) => m.added).map(([id]) => s.byId.get(id)) };
 }
 const some = (s, items) => listed([...LEVELS].reverse().map((l) => [l, items.filter((x) => x.level === l).length]).filter(([, n]) => n).map(([l, n]) => count(s, l, n)));
 /** "3 changes not saved: 2 tickets and 1 Ship, with 1 new Planet"; "" with none. A new Planet alone is a change too. */
@@ -276,19 +284,17 @@ export function fileOf(s) {
     const x = s.byId.get(key);
     return { key, level: x.level, title: x.title, ...(x.parent == null ? {} : { parent: x.parent }) };
   });
-  const { all } = changesIn(s), move = (x, place) => {
+  const { moved } = changesIn(s), move = (x, place) => {
     const was = s.base.byId.get(x.id);
     return { id: x.id, to: x.parent ?? null, was: { parent: was.parent ?? null, ...(x.level === "task" ? { status: was.status } : {}) }, ...(place ? { place } : {}) };
   };
   // Where one was put at a place, all that came in beside it are given theirs, one after the other, once everything is in.
   const rows = new Set([...s.placed].map((id) => s.byId.get(id).parent ?? ""));
-  const loose = all.filter((x) => !rows.has(x.parent ?? "")), set = [...rows].flatMap((k) => {
+  const loose = moved.filter((x) => !rows.has(x.parent ?? "")), set = [...rows].flatMap((k) => {
     const row = kidsOf(s, k);
-    return row.map((x, i) => (all.includes(x) ? move(x, i ? { below: row[i - 1].id } : { top: true }) : null)).filter(Boolean);
+    return row.map((x, i) => (moved.includes(x) ? move(x, i ? { below: row[i - 1].id } : { top: true }) : null)).filter(Boolean);
   });
-  // A ticket takes its questions along: they come after it, so that one put elsewhere stays there.
-  const q = (x) => (x.hold ? 1 : 0), later = (m) => q(s.byId.get(m.id));
-  return { new: fresh, moves: [...loose.map((x) => move(x)), ...set].map((x, i) => [x, i]).sort(([x, i], [y, j]) => (x.place || y.place ? i - j : later(x) - later(y) || i - j)).map(([x]) => x) };
+  return { new: fresh, moves: [...loose.map((x) => move(x)), ...set] };
 }
 
 // ------------------------------------------------------------ a plan that changed meanwhile
