@@ -154,6 +154,10 @@ export function isModelCall(args) {
   return MODEL_CALLS.some((w) => w.every((x, k) => a[i + k] === x));
 }
 const MODEL = (SLOTS.model ??= { held: new Map(), queue: [] });
+// Task P33.SS1.SH2.T10: `screen sleep` (sleepMs) only waits. In the read slots the minute a pressed Task's row says "Started" held
+// one of the two, and a page's read stood behind it for 12 s. It starts at once, in a lane that holds no one up.
+const isWaitCall = (args) => String(args?.[0]) === "screen" && String(args?.[1]) === "sleep";
+const WAITS = { held: new Map() };
 // A read for the spacedock the owner has on screen (its `--root` is that spacedock's folder) goes to the front of
 // the queue: the page he is looking at never waits behind the other screens' background reads.
 function forScreen(args) {
@@ -194,7 +198,8 @@ export function execFleetctl(args, options) {
   if (merged) return merged.p;
   const limit = (Number(options?.timeout) || 60000) + GRACE;
   const model = !options?.urgent && isModelCall(args);
-  const lane = model ? MODEL : SLOTS;
+  const waits = isWaitCall(args);
+  const lane = model ? MODEL : waits ? WAITS : SLOTS;
   const p = new Promise((go) => {
     const start = () => {
       const tok = {};
@@ -207,7 +212,7 @@ export function execFleetctl(args, options) {
     // the screens' background reads (task P8.SS1.SH1.T81: Decide stayed on "Working…" while two `hold suggest`
     // model calls held both slots and a dozen more waited ahead of it).
     if (model) { if (MODEL.held.size < MAX_MODEL) start(); else MODEL.queue.push(start); }
-    else if (options?.urgent || SLOTS.held.size < MAX_ALIVE) start();
+    else if (options?.urgent || waits || SLOTS.held.size < MAX_ALIVE) start();
     else if (forScreen(args)) SLOTS.queue.unshift(start);
     else SLOTS.queue.push(start);
   });
@@ -2334,6 +2339,19 @@ export async function spacedockData(sd, { events = false } = {}) {
   const own = ST.sd.get(sd.slug);
   const other = snapOf(all, sd);
   return own?.val && own.endAt > ST.snaps.endAt ? own.val : other ?? own?.val ?? null;
+}
+/**
+ * The owner asked for this project as it is now (the Plan tab's Refresh): the next spacedockData of it is a new read, not the
+ * answer kept until the next turn, 12 s away at most and four times that while the window is hidden. Only its own snapshot:
+ * the fleet-wide reads, which ask every machine, keep their turn (task P33.SS1.SH2.T10).
+ */
+export function projectAsked(slug) {
+  const e = ST.sd.get(slug) ?? entry();
+  ST.sd.set(slug, e);
+  e.fresh = true;
+  // An answer kept or still on its way is from before this press.
+  for (const m of [RC.cache, RC.flight]) for (const k of m.keys()) if (k.includes('"screen","snapshot"')) m.delete(k);
+  forgetMerged(["screen", "snapshot"]);
 }
 // The listing's name for the plan home ("local" when it is this machine), from the last `screen fleet` answer, or null
 // (task P10.SS1.SH1.T92): the pages that pick one copy of a project pick the home's, so every machine shows the same.
