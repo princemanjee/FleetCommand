@@ -6835,6 +6835,19 @@ session calls the fake program got: ["session/new","session/load fake-session-11
   <li>In the real window, hidden, on a made-up fleet: <code class="language-plaintext highlighter-rouge">bun dev/p30-sh1-t13-window.ts &lt;out folder&gt;</code> (about 2 min). Its test is <code class="language-plaintext highlighter-rouge">test/p30-sh1-t13-chat-backup.test.ts</code>.</li>
 </ul>
 
+<h2 id="the-short-window-run-before-the-whole-one-task-p32ss1sh2t5">The short window run before the whole one (task P32.SS1.SH2.T5)</h2>
+
+<p>The short run first. A whole window check first looks at only the pages that show the files the branch changed, with their own buttons; red there stops the whole one. The list is made from the import lines of mods/fleet-view (<code class="language-plaintext highlighter-rouge">src/window-check-pick.ts</code>); what draws a page and which pages show the made-up fleet are written in <code class="language-plaintext highlighter-rouge">src/window-check-pages.ts</code>. No short run when over half of the pages show the change, or none is known to.</p>
+
+<h2 id="what-tickets-3-8-and-12-left-open-task-p32ss1sh2t13">What tickets 3, 8 and 12 left open (task P32.SS1.SH2.T13)</h2>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl waste add</code> holds a lock on the log while it reads and writes it (<code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/locks/waste-*.lock</code>, <code class="language-plaintext highlighter-rouge">tryLock</code> of <code class="language-plaintext highlighter-rouge">src/publish-lock.ts</code>), so two adds at once both stand. It warns, and still writes, when an entry of the same day has a cost and no clock span.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl report order</code> puts the order on the Task in the plan (<code class="language-plaintext highlighter-rouge">detail.branch_orders</code>), which reaches every machine with the plan; <code class="language-plaintext highlighter-rouge">src/plan-merge.ts</code> keeps the orders of both sides. The agent of a Task, and any sub-agent of it, is refused wherever it stands. A merged commit whose subject names no Task counts as its branch’s.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl hq</code> says “started nothing” for a program in the supervisor’s shell also once the core names it as the foreground. It named the shell for a few hundred milliseconds after the system showed the program, so a busy machine got “attached”.</li>
+  <li>A changed <code class="language-plaintext highlighter-rouge">src/</code> file a page reads gets the short window run of that page (<code class="language-plaintext highlighter-rouge">PAGE_READS</code>, <code class="language-plaintext highlighter-rouge">src/window-proof.ts</code>). One many pages share is left to the whole run.</li>
+</ul>
+
   </main>
 </div>
 <footer class="lcars-bottom">
