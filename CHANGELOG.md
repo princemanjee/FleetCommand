@@ -4,6 +4,8 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Two checks of one commit at the same moment no longer fail each other when they keep the new test files' results (P32.SS1.SH2.T20).
+- Two processes writing the same record at once no longer break each other (P32.SS1.SH2.T21).
 - A retro proposes at most three things and first looks whether one of ten short rules or a saved lesson says it already; an epic retro names each repeated mistake in words, however each retro worded it (P32.SS1.SH2.T8).
 - `fleetctl window check` looks first at the pages that show the changed files, and starts the whole check only when those are green (P32.SS1.SH2.T5).
 - Two `fleetctl waste add` at once both stand, and one warns of an older entry that may hold the same minutes. An order recorded with `fleetctl report order` counts on every machine, and no agent of a Task records one. `fleetctl hq` says the same of a program in the First Mate's shell however busy the machine is. A changed `src/` file a page reads gets the short window run too (P32.SS1.SH2.T13).

@@ -11,20 +11,14 @@
 //     refuses: that is no pass.
 //   * The result is `<repo>/.fleet/new-tests/results/<commit>/<machine>.json`. A pass stands; a failure stands for the
 //     long checks, and a new done report runs it again.
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { mains } from "./accepted-commit.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { getFleetHome, listSpacedocks, repoName } from "./fleet-home.ts";
 import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
+import { writeAtomic } from "./rename-over.ts";
 import type { Ran, ServicesFleet } from "./services-fleet.ts";
 
 /** The longest one file, or making the copy, may take on a machine (the fleet's own limit for one program). */
@@ -137,12 +131,13 @@ export function resultsOf(root: string, commit: string): MachineResult[] {
     });
 }
 
-function keep(root: string, r: MachineResult): void {
-  const dir = resultsDir(root, r.commit);
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${r.machine.replace(/[^\w.-]/g, "_")}.json`);
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(r, null, 1)}\n`);
-  renameSync(`${file}.tmp`, file);
+export function keep(root: string, r: MachineResult): void {
+  const name = `${r.machine.replace(/[^\w.-]/g, "_")}.json`;
+  // Two checks of one commit may keep it at once: each writes under a temporary name of its own.
+  writeAtomic(
+    join(resultsDir(root, r.commit), name),
+    `${JSON.stringify(r, null, 1)}\n`,
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@
 //   * When the plan names no result of the head (the record has not arrived, or was never written), every machine that
 //     is on is asked for its results of that exact commit, the whole test's too (src/whole-test-result.ts), and the
 //     refusal says what each one answered (task P31.SS1.SH1.T39).
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fetchBase } from "./berth.ts";
 import { sameFolder } from "./clones.ts";
@@ -25,6 +25,7 @@ import { appendEvent } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import { noteItem, readPlan } from "./plan-store.ts";
+import { writeAtomic } from "./rename-over.ts";
 import { pullFile } from "./sector-transfer.ts";
 import { openFleet, type ServicesFleet } from "./services-fleet.ts";
 import {
@@ -306,8 +307,7 @@ async function keepRuns(
     if (over()) return;
     // The record last: without it the pictures are nothing.
     const file = join(dir, run.name);
-    writeFileSync(`${file}.tmp`, run.text);
-    renameSync(`${file}.tmp`, file);
+    writeAtomic(file, run.text);
     await appendEvent(
       root,
       {
