@@ -290,7 +290,9 @@ function there(s: Step, mark: string): void {
   } catch (e) {
     a = { ok: false, said: String(e) };
   }
-  console.log(mark + JSON.stringify({ ...a, platform: process.platform }));
+  // Not `process.platform`: a built fleetctl has its own system's name written there, and this text runs elsewhere.
+  const platform = process.getBuiltinModule("node:os").platform();
+  console.log(mark + JSON.stringify({ ...a, platform }));
 }
 
 /** The machine did not take the call: it is off, or went away. */
