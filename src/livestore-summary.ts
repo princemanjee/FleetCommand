@@ -5,8 +5,10 @@
 // The watcher keeps it: every value it puts passes through `note`, after the values this machine already had in the store
 // were passed once at its start. A summary holds how many items there are by level and status, a short row for each epic,
 // feature, sprint and task that is not finished and each task finished in the last week, the agents running now or with an
-// open report, and which decisions are open.
+// open report, and which decisions are open. So that a page need not read a whole plan (task P39.SS2.SH1.T1): how far
+// every Planet and Space Station is, the Tasks made and finished on each of the last 30 days, and the newest finished.
 import { type KeyChange, liveKey } from "./livestore-keys.ts";
+import { localDay } from "./session-logs.ts";
 
 export const SUMMARY_ID = "summary";
 /** A finished task stays in the summary this long (the Dashboard lists a week of them). */
@@ -15,6 +17,10 @@ export const DONE_DAYS = 7;
 export const DATED_DAYS = 31;
 /** How many of the newest answered decisions a summary names (the Decisions page lists 20 per spacedock). */
 export const RECENT_ANSWERS = 20;
+/** Days, today the last, a summary counts the Tasks made and finished on. */
+export const PER_DAY_DAYS = 30;
+/** How many of the newest finished Tasks a summary names. */
+export const NEWEST_DONE = 12;
 const TITLE_CHARS = 200;
 
 /** The buckets a summary is made of. */
@@ -36,6 +42,17 @@ export interface SummaryValue {
   open: string[];
   /** The newest answered ones, newest first. */
   recent: string[];
+  /** The Tasks under every Planet (`epic`) and Space Station (`feature`), by its id. A Ship's are on its row. */
+  progress: Record<string, Progress>;
+  /** The Tasks made and finished on each of the last PER_DAY_DAYS, by this machine's local day; quiet days left out. */
+  perDay: Record<string, { made: number; done: number }>;
+  /** The ids of the NEWEST_DONE Tasks finished last, newest first. */
+  newest: string[];
+}
+
+interface Progress {
+  done: number;
+  total: number;
 }
 
 const isObj = (v: unknown): v is Obj =>
@@ -43,6 +60,7 @@ const isObj = (v: unknown): v is Obj =>
 
 const TASK_FIELDS = [
   "id",
+  "ref",
   "title",
   "status",
   "level",
@@ -89,6 +107,7 @@ function taskRow(v: Obj): Obj {
 
 const DATED_FIELDS = [
   "id",
+  "ref",
   "title",
   "status",
   "level",
@@ -235,6 +254,64 @@ export class Summaries {
     this.moved.clear();
   }
 
+  /** What is counted by Task alone: no decision kept in the plan and no ticket closed as a duplicate. */
+  private taskNumbers(
+    d: Dock,
+  ): Pick<SummaryValue, "progress" | "perDay" | "newest"> {
+    const progress: Record<string, Progress> = {};
+    for (const [id, { row }] of d.tasks)
+      if (row.level === "epic" || row.level === "feature")
+        progress[id] = { done: 0, total: 0 };
+    const from = new Date(this.now());
+    from.setDate(from.getDate() - (PER_DAY_DAYS - 1));
+    const first = localDay(from.toISOString()) as string;
+    const today = localDay(new Date(this.now()).toISOString()) as string;
+    const perDay: SummaryValue["perDay"] = {};
+    const count = (at: unknown, what: "made" | "done") => {
+      const day = localDay(at);
+      if (day === undefined || day < first || day > today) return;
+      perDay[day] ??= { made: 0, done: 0 };
+      perDay[day][what]++;
+    };
+    const finished: { id: string; at: number }[] = [];
+    for (const [id, { row }] of d.tasks) {
+      if ((row.level ?? "task") !== "task" || row.held || isDuplicate(row))
+        continue;
+      const done = row.status === "done";
+      count(row.created, "made");
+      if (done) {
+        count(row.completed, "done");
+        const at = Date.parse(String(row.completed ?? ""));
+        if (!Number.isNaN(at)) finished.push({ id, at });
+      }
+      // Up the plan to its Space Station and Planet; `seen` ends a chain that comes back to itself.
+      const seen = new Set<string>();
+      for (
+        let up = String(row.parent ?? "");
+        d.tasks.has(up) && !seen.has(up);
+        up = String(d.tasks.get(up)?.row.parent ?? "")
+      ) {
+        seen.add(up);
+        const n = progress[up];
+        if (n === undefined) continue;
+        n.total++;
+        if (done) n.done++;
+      }
+    }
+    const inOrder = <T>(o: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(
+        Object.entries(o).sort((x, y) => (x[0] < y[0] ? -1 : 1)),
+      );
+    return {
+      progress: inOrder(progress),
+      perDay: inOrder(perDay),
+      newest: finished
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+        .slice(0, NEWEST_DONE)
+        .map((x) => x.id),
+    };
+  }
+
   private valueOf(d: Dock): SummaryValue {
     const counts: Record<string, number> = {};
     const tasks: Obj[] = [];
@@ -320,6 +397,7 @@ export class Summaries {
         .sort((a, b) => b[1].localeCompare(a[1]))
         .slice(0, RECENT_ANSWERS)
         .map(([id]) => id),
+      ...this.taskNumbers(d),
     };
   }
 }
