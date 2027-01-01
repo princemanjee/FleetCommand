@@ -481,7 +481,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>] [--closed <next planet|none>]",
-  "         (--closed, Planets only, closes it for new Tasks and names the next Planet they go to; none opens it again; a crash, a lost message or an approval given in the owner's name still goes in, with task add --exception)",
+  "         (--closed, Planets only, closes it for new Tasks and names the next Planet they go to; none opens it again; a crash, a lost message or an approval given in the owner's name still goes in, with task add --exception, by the owner or the supervisor only)",
   "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
@@ -1868,6 +1868,12 @@ export async function runPlanCommand(
           level = pick(p, "level", LEVELS);
           if (level === undefined) throw new PlanError("add needs --level");
         }
+        const exception = pick(p, "exception", CLOSED_EXCEPTIONS);
+        if (exception !== undefined)
+          await refuseAgent("puts a Task in a closed Planet with --exception", {
+            ...o,
+            platform,
+          });
         const rea = reaInput(p, group);
         // A Task with no --agent gets the suggested template recorded (task P23.SS1.SH1.T7); the
         // First Mate confirms or changes it with plan set --agent.
@@ -1906,7 +1912,7 @@ export async function runPlanCommand(
             skills: skillsOf(p),
             agent: named ?? suggestion?.slug,
             machine: machineOf(p),
-            exception: pick(p, "exception", CLOSED_EXCEPTIONS),
+            exception,
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
           // and a task without --parent goes into the default sprint.

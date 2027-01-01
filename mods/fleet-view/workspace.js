@@ -45,7 +45,7 @@ import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
-import { tasksView } from "./tasksview.js";
+import { tasksView, ticketKeys, ticketMenu, ticketSeeSplit } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
 import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags, firstMatePage } from "./activityview.js";
 import { mateKnown, NOT_KNOWN } from "./agentview.js";
@@ -670,7 +670,7 @@ export class Workspace {
       // Runs of every agent (Overview's "Open full activity", the explorer, the palette, a daily report).
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p, cx);
-      case "tasks": return this.tasksTab(t, p);
+      case "tasks": return this.tasksTab(t, p, cx);
       case "epics": return this.epicsPage(t, p, cx);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
@@ -1185,10 +1185,12 @@ export class Workspace {
       .child(div().text_size(T.text.xs).text_color(t.accent).child(this.adAllTasks ? "Show less" : `Show ${act.length - 15} more open`)));
     return [...lines, ...done.map((x) => this.taskLine(t, x))];
   }
-  taskLine(t, x) {
+  // `menu` ({ p, cx }): on the Tasks tab, the line opens the ticket's menu (tasksview.js); the agent's page draws it without.
+  taskLine(t, x, menu = null) {
     const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
     const slug = this.project?.slug;
-    return this.navMark(h_flex().id(`mp-tl-${x.id}`).h(32).px(8).gap(8).items_center().rounded(T.r.panel).cursor_pointer().hover((s) => s.bg(t.hover))
+    const line = h_flex().id(`mp-tl-${x.id}`).h(32).px(8).gap(8).items_center().rounded(T.r.panel).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(Boolean(menu), (el) => el.border_1().border_color(clear))
       .on_click(() => openTaskPanel(slug, x.id))
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[x.status]))
       .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
@@ -1196,9 +1198,12 @@ export class Workspace {
       .when(x.epic != null && x.epic !== "", (el) => el.child(div().flex_none().max_w(160).truncate().text_size(T.text.xs).text_color(t.dim)
         .child(`↳ #${x.epic} ${this.project?.tasks?.find((z) => String(z.id) === String(x.epic))?.title ?? ""}`)))
       .when(x.priority !== "normal", (el) => el.child(div().text_size(T.text.xs).text_color(pcolor).child(plabel)))
-      .child(div().flex_none().w(90).text_size(T.text.xs).text_color(t.muted).child(TASK_EN[x.status])),
-    { key: `t:${x.id}`, open: () => openTaskPanel(slug, x.id), ref: { kind: "task", slug, id: x.id } });
+      .child(div().flex_none().w(90).text_size(T.text.xs).text_color(t.muted).child(TASK_EN[x.status]));
+    return this.navMark(menu ? this.withTicketMenu(t, line, x, menu) : line,
+    { key: `t:${x.id}`, open: () => openTaskPanel(slug, x.id), ref: { kind: "task", slug, id: x.id }, ...(menu ? { keys: ticketKeys(this, menu.cx, menu.p, "tt", x.id) } : {}) });
   }
+  /** A ticket's line or card on the Tasks tab with the right button's menu (task P33.SS1.SH2.T7). */
+  withTicketMenu(t, el, x, { p, cx }) { return ticketMenu(this, t, cx, p, "tt", el, x.id); }
 
   // ------------------------------------------------------------ tasks
   // Unfinished dependencies of a task (byId: Map id -> task, built once per render).
@@ -1412,7 +1417,9 @@ export class Workspace {
       .child(div().flex_none().w(3).h(12).rounded(2).bg(OK))
       .child(`${open} ${plural(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, open)} open`).child(iconEl("chevron-right", t.dim, 10));
   }
-  tasksTab(t, p) {
+  tasksTab(t, p, cx) {
+    ticketSeeSplit(this, cx, p, "tt");
+    const menu = { p, cx };
     this.agentPickState();
     // Filters (agent, quick, search, view, compact) are kept per project in shared("mp.taskFilters") and
     // restored when you come back to the project's Tasks.
@@ -1493,15 +1500,17 @@ export class Workspace {
       for (const x of cardList) { const k = x.agent ?? ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
       const shown = (this.taskFilter ? [this.taskFilter] : names).filter((n) => !filtered || groups.has(n))
         .sort((a, b) => (openOf.get(b) ?? 0) - (openOf.get(a) ?? 0));
+      // The tickets nobody has, under "No agent" after the agents (task P33.SS1.SH2.T11).
+      if (!this.taskFilter && groups.has("")) shown.push("");
       const OPEN_CAP = 12;
       return v_flex().gap(8).child(toolbar).when(Boolean(note), (el) => el.child(note))
         .when(Boolean(epicsEl), (el) => el.child(epicsEl))
         .when(shown.length === 0, (el) => el.child(empty(t, "No tasks match.")))
         .children(shown.map((n) => {
           const mine = groups.get(n) ?? [];
-          const live = liveAgent(p, n);
-          const openN = openOf.get(n) ?? 0;
-          const doneN = p.tasks.filter((x) => x.agent === n && x.status === "done" && !isEpic(x)).length;
+          const live = n ? liveAgent(p, n) : null;
+          const openN = n ? openOf.get(n) ?? 0 : mine.filter((x) => x.status !== "done").length;
+          const doneN = (n ? p.tasks.filter((x) => x.agent === n && !isEpic(x)) : planTasks.filter((x) => !x.agent)).filter((x) => x.status === "done").length;
           // Open by default when filtered, with few agents, or for the 3 busiest.
           const isOpen = this.laneOpen[n] ?? (filtered || shown.length <= 4 || shown.indexOf(n) < 3);
           const act = order.slice(0, 5).flatMap((s) => mine.filter((x) => x.status === s).sort(byPick));
@@ -1514,15 +1523,15 @@ export class Workspace {
             .child(h_flex().id(`mp-tlane-h-${n}`).px(12).py(12).gap(12).items_center().cursor_pointer().rounded(T.r.panel).hover((s) => s.bg(t.hover))
               .on_click((_e, cx) => { this.laneOpen[n] = !isOpen; cx.notify(); })
               .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 14))
-              .child(agentAvatar(t, n, live, 28))
-              .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n))
-                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live))))
+              .child(agentAvatar(t, n || "?", live, 28))
+              .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n || "No agent"))
+                .when(Boolean(n), (el) => el.child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live)))))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
               .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${planNumber(p, doneN, "all")} done`)))
             .when(isOpen, (el) => el.child(v_flex().px(8).pb(8)
               .when(lines.length === 0, (el) => el.child(empty(t, filtered ? "No matching tasks." : "No tasks yet.")))
-              .children(lines.map((x) => this.taskLine(t, x)))
+              .children(lines.map((x) => this.taskLine(t, x, menu)))
               .when(hidden > 0 || Boolean(all), (el) => el.child(more(`mp-tlane-more-${n}`, all ? "Show less" : `Show ${hidden} more`, () => { this.colShow[`lane-${n}`] = !all; })))));
         }));
     }
@@ -1548,7 +1557,8 @@ export class Workspace {
       return v_flex().id(`mp-col-${s}`).flex_none().w(colW).min_w(0).gap(dense ? 4 : 6)
         .child(colHead(s, total))
         .when(total === 0, (el) => el.child(div().h(T.h.row).px(T.sp.xs).pt(T.sp.sm).text_size(T.text.xs).text_color(t.dim).child(filtered ? "No matches" : "none")))
-        .children(shown.map((x) => this.navMark(card_(x), { key: `t:${x.id}`, col: ci, open: () => openTaskPanel(p.slug, x.id), ref: { kind: "task", slug: p.slug, id: x.id } }, true)))
+        .children(shown.map((x) => this.navMark(this.withTicketMenu(t, card_(x), x, menu),
+          { key: `t:${x.id}`, col: ci, open: () => openTaskPanel(p.slug, x.id), ref: { kind: "task", slug: p.slug, id: x.id }, keys: ticketKeys(this, cx, p, "tt", x.id) }, true)))
         .when(total > cap, (el) => el.child(more(`mp-col-more-${s}`, `+${total - cap} more`, () => { this.colShow[s] = cap + 30; })))
         .when(cap > COL_SHOW && total > COL_SHOW, (el) => el.child(more(`mp-col-less-${s}`, "Show less", () => { delete this.colShow[s]; })));
     };

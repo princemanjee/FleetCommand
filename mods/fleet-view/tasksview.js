@@ -12,13 +12,94 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { pause, crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped } from "./lib.js";
+import { pause, crewNow, crewSign, iconEl, OK, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
-import { drawnPart } from "./planeditview.js";
+import { drawnPart, isEditing, labelsFor, openMenuOn, planCard, planRows, planSaved, planSort, rowMark, seeSplit } from "./planeditview.js";
+import { fullPlan, planCtx, planView, saveNote } from "./planedit.js";
+import { levelNames } from "./planmodel.js";
+import { openInPlan } from "./planview.js";
+import { openTaskPanel } from "./taskpanel.js";
+
+// ---------------------------------------------------------------- a ticket's menu here and on a project's Tasks tab
+// Task P33.SS1.SH2.T7: the menu of the plan pages (planeditview.js), wired to the plan of the ticket's own project `sd`
+// ({ slug, name, path, fleet, planItems }). `ns` keeps the open menu of one page apart from another's.
+const menuAt = () => globalThis.__fvPlanEditUi?.ctx ?? null;
+const NONE = { items: [], byId: new Map(), kids: new Map() };
+// Task P33.SS1.SH2.T11: a saved Start work leaves no note of the ticket (planedit.js), so its line said nothing. When it was
+// saved is kept here, by plan and ticket, and the line says "Saved" for a while, as after any other save.
+const STARTS = new Map();
+const SAVED_MS = 8000;
+const startSaved = (ctx, id) => STARTS.size > 0 && Boolean(ctx) && Date.now() - (STARTS.get(`${ctx.key}|${id}`) ?? 0) < SAVED_MS;
+function ticketPlan(ws, cx, sd, ns, id = null) {
+  const ctx = isEngineProject(sd) ? planCtx(sd) : null;
+  const o = {
+    host: null, ns, ctx, sel: null, sort: planSort(), view: NONE,
+    why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
+    names: (l) => levelNames((ctx && labelsFor(ctx, cx)) || sd.labels)[l] ?? l,
+    // Edit has the form open by the time it picks the item; the form is drawn on the Plan tab alone.
+    pick: (id) => (isEditing(o, id) ? openInPlan(sd.slug, id, true) : openTaskPanel(sd.slug, id)),
+    refresh: (cx) => {
+      // What was saved with no note of its own is the word to start, or its taking back.
+      if (ctx && id != null && !saveNote(ctx.key, id)) {
+        STARTS.set(`${ctx.key}|${id}`, Date.now());
+        cx.timer.after(SAVED_MS + 200, (cx2) => { try { cx2.notify(); } catch {} }); // its "Saved" goes
+      }
+      planSaved(ctx, cx);
+      ws.reload?.(cx);
+    },
+  };
+  return o;
+}
+/** The plan as it is now, with what is saved from here and not read back yet. Worked out for an open menu or a saved ticket only. */
+function withPlan(o, sd) {
+  const items = sd.planItems ?? (o.ctx && fullPlan(o.ctx.key)?.items) ?? sd.tasks ?? [];
+  o.view = planView(o.ctx?.key ?? null, items.map((x) => (x.level && typeof x.id === "string" ? x : { ...x, id: String(x.id), level: x.level ?? "task" })));
+  return o;
+}
+const stubOf = (id) => ({ id, level: "task" }); // what a right press needs; the menu is drawn from the plan's own item
+/** `el`, a ticket's line or card, with the right button's menu; the menu and its keys are drawn while it is open on this one. */
+export function ticketMenu(ws, t, cx, sd, ns, el, ticket) {
+  const id = String(ticket), o = ticketPlan(ws, cx, sd, ns, id), m = menuAt();
+  const open = Boolean(m && m.ns === ns && m.id === id && m.plan === o.ctx?.key);
+  const saved = Boolean(o.ctx && saveNote(o.ctx.key, id));
+  if (open || saved) withPlan(o, sd);
+  const item = o.view.byId.get(id) ?? stubOf(id);
+  const mark = saved ? rowMark(o, t, item) : null; // null once "Saved" has gone, and a child must not be
+  if (mark) el = el.child(mark);
+  else if (!saved && startSaved(o.ctx, id)) el = el.child(h_flex().id(`mp-pe-${ns}-mark-${id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(OK)
+    .child(iconEl("check", OK, 11)).child("Saved"));
+  if (open) {
+    // The outline of the row or card the menu is on, laid over it: a border on every row was two calls a row, and would move it.
+    el = el.child(div().absolute().left(0).top(0).size_full().border_1().border_color(t.accent));
+    const host = {};
+    planRows({ ...o, host }, t, [], null, 1); // no rows: it gives the open menu the keys, as on a plan's page
+    ws.navKeys = host.navKeys;
+    ws.navEsc = host.navEsc;
+  }
+  return planCard(o, el, item);
+}
+/** The keys of a ticket's line that open its menu; none while one is open on this page, which has the keys then. */
+export function ticketKeys(ws, cx, sd, ns, ticket) {
+  if (menuAt()?.ns === ns) return {};
+  const open = (own) => openMenuOn(ticketPlan(ws, cx, sd, ns), stubOf(String(ticket)), "card", { x: T.sp.xxl, y: T.sp.xxl, byKey: true }, own);
+  return { menu: open, f10: open };
+}
+/** In a page's draw: a split saved in its dialog has the project's plan read again. */
+export const ticketSeeSplit = (ws, cx, sd, ns) => seeSplit(ticketPlan(ws, cx, sd, ns), cx);
+
+/** The project a repo of the Tasks page is, as the live values have it; else what the page read of it. */
+function projectOf(r) {
+  const fleet = placeOf(r);
+  const live = liveUsable() && !demo()
+    ? liveProjectsNow().find((p) => !p.loose && p.path === r.path && (isLocalFleet(fleet) ? isLocalFleet(p.fleet) : p.fleet === fleet))
+    : null;
+  const name = String(r.spacedock ?? r.name);
+  return live ?? { slug: spacedockSlug(fleet, name), name, path: r.path, fleet, tasks: r.tasks };
+}
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
@@ -96,6 +177,13 @@ export async function otherMachineRepos() {
 const placeOf = (r) => (r?.holder ? String(r.holder) : r?.machine ? String(r.machine) : "local");
 /** A repo's heading: its name and its machine, named the same on every machine (task P10.SS1.SH1.T93). */
 export const repoTitle = (r) => (demo() ? repoKey(r) : `${r.name} on ${fleetLabel(placeOf(r))}`);
+
+/** The line of a machine's agents that are not counted (`away` of lib.js crewNow), the machine named as in a repo's heading. */
+export function awayLine({ machine, since, rows, old }) {
+  const name = fleetLabel(machine), count = `${rows.length} agent${rows.length === 1 ? "" : "s"} not counted`;
+  if (old) return `${name}: ${count} (${rows.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`;
+  return `${name} is not heard from${since ? ` ${sinceText(since)}` : ""}${rows.length ? `: ${count} (${rows.map((r) => r.name).join(", ")})` : ""}`;
+}
 
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
@@ -225,9 +313,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .child(tagChips(t, harnessTags(a)))
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
   // A machine not heard from: nothing says whether its agents run, so they are named here and in no list of running ones.
-  if (!demo()) for (const { machine: m, since, rows: l, old } of crewNow().away)
-    list.put(line(t, `mp-tasks-away-${m}${old ? "-old" : ""}`, BAD, old ? `${machineShort(m)}: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`
-      : `${machineShort(m)} is not heard from${since ? ` ${sinceText(since)}` : ""}${!l.length ? "" : `: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => r.name).join(", ")})`}`));
+  if (!demo()) for (const away of crewNow().away)
+    list.put(line(t, `mp-tasks-away-${away.machine}${away.old ? "-old" : ""}`, BAD, awayLine(away)));
 
   if (!S.repos.length) list.put(heading(t, "mp-tasks-norepo", "No project here yet. Add the folder of a git repository with Add a project on the Dashboard; its Tasks then show here."), HEAD_HIGH);
   for (const r of S.repos) {
@@ -260,14 +347,16 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     const shown = (S.shown ??= new Set()).has(k);
     const rows = tasksNow(shown ? all : open, agents);
     if (all.length && !open.length && !shown && r.holds !== null) list.put(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
-    const prompts = promptsOf(r);
+    const prompts = promptsOf(r), sd = projectOf(r);
+    ticketSeeSplit(ws, cx, sd, "tp");
     for (const x of rows)
-      list.row(() => h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+      list.row(() => ticketMenu(ws, t, cx, sd, "tp", h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+        .text_size(T.text.sm).text_color(t.foreground) // for the title and the state: said once, a draw has calls to spare
         .cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { openTaskTerminal(x); cx2.notify(); })
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(rowTitle(x.title, prompts.has(x.id))))
-        .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
+        .child(div().flex_1().min_w(0).truncate().child(rowTitle(x.title, prompts.has(x.id))))
+        .child(div().flex_none().font_medium().child(x.state)), x.id));
     if (r.old) list.put(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
     if (partial) list.put(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
     else if (finished.length)

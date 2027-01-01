@@ -693,7 +693,7 @@ export class Header {
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
         // Review point 6 of task P30.SS2.SH4.T5: it still took a few pixels from every crumb ("Spacedoc…" with room
         // beside it), since a shrink is shared. It now starts at no width and takes only the room left over.
-        .when(Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
+        .when(Boolean(sub), (el) => el.child(div().id("mp-header-sub").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).tooltip((view().kind === "project" && shownPath(this.project)) || sub).child(sub))))
       .child(h_flex().flex_none().gap(T.sp.lg).items_center().when(this.two, (e) => e.w_full().justify_end())
         .when(this.kbOn && !this.two, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
         .when(Boolean(actions), (el) => el.child(actions))

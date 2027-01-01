@@ -12,6 +12,8 @@ export const CLOSED_EXCEPTIONS = [
   "owner-approval",
 ] as const;
 export type ClosedException = (typeof CLOSED_EXCEPTIONS)[number];
+/** {@link EXCEPTION_KEY} of a Task another machine put there, kept when the two plans are put together. */
+export const OTHER_MACHINE = "other-machine";
 
 /** The next Planet a closed one names; none while it is open. */
 export function closedNext(item: PlanItem): string | undefined {
@@ -49,8 +51,8 @@ export function setClosed(
   return { item: out };
 }
 
-/** Why `planet` takes no new work, with the open Planet it goes to; undefined when it is not closed. */
-export function closedWords(plan: Plan, planet: string): string | undefined {
+/** The Planet that new work for `planet` goes to; undefined when it is not closed. */
+export function openAfter(plan: Plan, planet: string): string | undefined {
   const nextOf = (id: string) => {
     const item = plan.items.find((i) => i.id === id);
     return item && closedNext(item);
@@ -65,8 +67,38 @@ export function closedWords(plan: Plan, planet: string): string | undefined {
     if (further === undefined) break;
     next = further;
   }
+  return next;
+}
+
+/** Why `planet` takes no new work, with the open Planet it goes to; undefined when it is not closed. */
+export function closedWords(plan: Plan, planet: string): string | undefined {
+  const next = openAfter(plan, planet);
+  if (next === undefined) return undefined;
   const to = plan.items.find((i) => i.id === next);
   return `${planet} is closed for new Tasks: add it under ${next}${to ? ` (${to.title})` : ""} instead`;
+}
+
+/**
+ * Why `task`, new to the plan `before`, is one a closed Planet does not take; undefined when it may go in. `now` holds
+ * the items it stands among.
+ */
+export function closedFor(
+  before: Plan,
+  now: ReadonlyMap<string, PlanItem>,
+  task: PlanItem,
+): string | undefined {
+  if (task.level !== "task" || task.hold !== undefined) return undefined;
+  if (task.detail?.[EXCEPTION_KEY] !== undefined) return undefined;
+  let top: PlanItem = task;
+  while (top.parent != null) {
+    const parent = now.get(top.parent);
+    if (parent === undefined) break;
+    top = parent;
+  }
+  // A Planet that came in with the Task was never closed here.
+  return before.items.some((i) => i.id === top.id)
+    ? closedWords(before, top.id)
+    : undefined;
 }
 
 /**
@@ -78,16 +110,8 @@ export function closedRefusal(before: Plan, after: Plan): string | undefined {
   const was = new Map(before.items.map((i) => [i.id, i]));
   const now = new Map(after.items.map((i) => [i.id, i]));
   for (const task of after.items) {
-    if (task.level !== "task" || was.has(task.id) || task.hold !== undefined)
-      continue;
-    if (task.detail?.[EXCEPTION_KEY] !== undefined) continue;
-    let top: PlanItem = task;
-    while (top.parent != null) {
-      const parent = now.get(top.parent);
-      if (parent === undefined) break;
-      top = parent;
-    }
-    const words = was.has(top.id) ? closedWords(before, top.id) : undefined;
+    if (was.has(task.id)) continue;
+    const words = closedFor(before, now, task);
     if (words === undefined) continue;
     return `${words}. A crash, a lost message or an approval given in the owner's name still goes in, with --exception ${CLOSED_EXCEPTIONS.join("|")}`;
   }

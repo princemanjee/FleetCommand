@@ -109,11 +109,11 @@ export async function runRetroCommand(
     }
     if (verb === "make" || verb === "drop") {
       const n = Number(number);
-      const { text, task } = await decideProposal(root, id, n, verb, o);
+      const { text, task, sent } = await decideProposal(root, id, n, verb, o);
       io.out(
         task === undefined
           ? `proposal ${n} of ${id} turned down: ${text}`
-          : `proposal ${n} of ${id} is Task ${task} now: ${text}`,
+          : `proposal ${n} of ${id} is Task ${task} now: ${text}${sent ? ` (${sent})` : ""}`,
       );
       return 0;
     }
