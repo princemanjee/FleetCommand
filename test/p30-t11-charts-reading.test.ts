@@ -237,6 +237,8 @@ const HOUR = 3_600_000;
 function allRead() {
   fresh();
   (globalThis as Any).__fvDashUsage.days = {};
+  // A file run before may leave a failed read of this machine, which the page says is "not read yet".
+  (globalThis as Any).__fvFm.sync = {};
   const v = lib.liveValues();
   v.set("spend", "mac._.waste", {
     ok: true,
