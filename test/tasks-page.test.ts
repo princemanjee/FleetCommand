@@ -21,12 +21,15 @@ import {
   type ExecResult,
   notifyCalls,
   openOverlayCalls,
+  type RecordedElement,
+  type RecordedOp,
   resetReadTextFileHandler,
   resetSharedStore,
   runCalls,
   setExecHandler,
   setPanesList,
   setReadTextFileHandler,
+  setRecordElements,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
@@ -993,5 +996,144 @@ describe("demo mode shows only the demo project (bug B13)", () => {
     runCalls.length = 0;
     view.openAgentTerminal(view.tasksPage().agents[0].address);
     expect(runCalls.filter((c) => c.name === "agent.focus")).toEqual([]);
+  });
+});
+
+// Task P33.SS1.SH2.T11.
+describe("small faults on the Tasks tab and the Tasks page", () => {
+  const GPUI: string = "gpui-base";
+  let tasks: Mod;
+  let Workspace: Mod;
+  let oldPopup: Mod;
+  let plain: () => unknown;
+  const cx: Mod = {
+    notify() {},
+    stop_propagation() {},
+    spawn: (f: Mod) => f(cx),
+    timer: { after: () => {} },
+  };
+  const t = new Proxy({}, { get: () => "#000000" });
+  const ops = (e: unknown): RecordedOp[] =>
+    (e as RecordedElement | undefined)?.__ops ?? [];
+  const arg = (e: unknown, name: string) =>
+    ops(e)
+      .filter(([n]) => n === name)
+      .at(-1)?.[1][0];
+  const children = (e: unknown): unknown[] =>
+    ops(e)
+      .filter(([n]) => n === "child" || n === "children")
+      .flatMap(([n, a]) => (n === "children" ? (a[0] as unknown[]) : [a[0]]));
+  const byId = (e: unknown, id: string): unknown =>
+    arg(e, "id") === id
+      ? e
+      : children(e)
+          .map((c) => (c && typeof c !== "string" ? byId(c, id) : undefined))
+          .find(Boolean);
+  const texts = (e: unknown): string[] =>
+    children(e).flatMap((c) =>
+      typeof c === "string" ? [c] : c ? texts(c) : [],
+    );
+
+  beforeAll(async () => {
+    const base = (await import(GPUI)) as Mod;
+    // A Popup that keeps its content, so the open menu can be read and pressed.
+    oldPopup = base.Popup.new;
+    base.Popup.new = (id: string) => {
+      const el = base.v_flex().id(id);
+      const over = new Proxy(el, {
+        get: (_x, k) =>
+          k === "content"
+            ? (c: unknown) => {
+                el.child(c);
+                return over;
+              }
+            : k === "anchor"
+              ? () => over
+              : el[k],
+      });
+      return over;
+    };
+    plain = () => base.v_flex();
+    tasks = await load("tasksview.js");
+    Workspace = (await load("workspace.js")).Workspace;
+    resetSharedStore();
+    setRecordElements(true);
+  });
+  afterAll(async () => {
+    setRecordElements(false);
+    ((await import(GPUI)) as Mod).Popup.new = oldPopup;
+  });
+
+  it("By agent lists the tickets nobody has under No agent", () => {
+    const ws = new Workspace();
+    ws.taskMode = "agents";
+    const tickets = [
+      { id: "T1", title: "nobody's one", status: "todo" },
+      { id: "T2", title: "nobody's two", status: "done" },
+    ];
+    const p = { slug: "local:none", name: "none", tasks: tickets, agents: [] };
+    const said = texts(ws.tasksTab(t, p, cx));
+    expect(said).not.toContain("No tasks match.");
+    expect(said).toContain("No agent");
+    expect(said).toContain("nobody's one");
+    expect(said).toContain("1 open · 1 done");
+  });
+
+  it("a row says Saved after Start work", async () => {
+    setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+    const id = "P1.SS1.SH1.T1";
+    const sd = {
+      slug: "local:s",
+      name: "s",
+      path: "C:/saved",
+      fleet: "local",
+      planItems: [
+        { id: "P1", level: "epic", parent: null, title: "e" },
+        { id, level: "task", parent: "P1", title: "t", status: "backlog" },
+      ],
+    };
+    const ws = new Workspace();
+    ws.reload = () => {};
+    const draw = () => tasks.ticketMenu(ws, t, cx, sd, "saved", plain(), id);
+    const right = ops(draw()).find(
+      ([n, a]) => n === "on_mouse_down" && a[0] === "right",
+    )?.[1][1] as Mod;
+    right({ button: "right", local_position: { x: 1, y: 1 } }, cx);
+    const start = byId(draw(), "mp-pe-saved-ctx-start");
+    (arg(start, "on_click") as Mod)({}, cx);
+    await Bun.sleep(30);
+    expect(texts(draw())).toContain("Saved");
+    const real = Date.now;
+    Date.now = () => real() + 60_000;
+    try {
+      expect(texts(draw())).not.toContain("Saved");
+    } finally {
+      Date.now = real;
+    }
+  });
+
+  it("the project header shows the whole path on hover", async () => {
+    const { Header } = await load("toolbar.js");
+    const path = "C:/a/very/long/folder/of/a/project";
+    const header = new Header();
+    header.project = { slug: "local:x", name: "x", path };
+    sharedStore.set("mp.view", { kind: "project", slug: "local:x" });
+    const drawn = header.frame(t, plain(), null, null, `This fleet · ${path}`);
+    const sub = byId(drawn, "mp-header-sub");
+    expect(arg(sub, "tooltip")).toBe(path);
+    sharedStore.delete("mp.view");
+  });
+
+  it("names a machine in the offline lines as its heading does", () => {
+    const machine = "prince-desktop";
+    const heading = tasks.repoTitle({ name: "app", machine });
+    expect(heading).toBe(`app on ${machine}`);
+    const rows = [{ name: "a1" }];
+    expect(tasks.awayLine({ machine, since: null, rows, old: false })).toBe(
+      `${machine} is not heard from: 1 agent not counted (a1)`,
+    );
+    expect(tasks.awayLine({ machine, since: null, rows: [], old: false })).toBe(
+      `${machine} is not heard from`,
+    );
   });
 });

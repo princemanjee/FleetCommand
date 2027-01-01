@@ -1500,15 +1500,17 @@ export class Workspace {
       for (const x of cardList) { const k = x.agent ?? ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
       const shown = (this.taskFilter ? [this.taskFilter] : names).filter((n) => !filtered || groups.has(n))
         .sort((a, b) => (openOf.get(b) ?? 0) - (openOf.get(a) ?? 0));
+      // The tickets nobody has, under "No agent" after the agents (task P33.SS1.SH2.T11).
+      if (!this.taskFilter && groups.has("")) shown.push("");
       const OPEN_CAP = 12;
       return v_flex().gap(8).child(toolbar).when(Boolean(note), (el) => el.child(note))
         .when(Boolean(epicsEl), (el) => el.child(epicsEl))
         .when(shown.length === 0, (el) => el.child(empty(t, "No tasks match.")))
         .children(shown.map((n) => {
           const mine = groups.get(n) ?? [];
-          const live = liveAgent(p, n);
-          const openN = openOf.get(n) ?? 0;
-          const doneN = p.tasks.filter((x) => x.agent === n && x.status === "done" && !isEpic(x)).length;
+          const live = n ? liveAgent(p, n) : null;
+          const openN = n ? openOf.get(n) ?? 0 : mine.filter((x) => x.status !== "done").length;
+          const doneN = (n ? p.tasks.filter((x) => x.agent === n && !isEpic(x)) : planTasks.filter((x) => !x.agent)).filter((x) => x.status === "done").length;
           // Open by default when filtered, with few agents, or for the 3 busiest.
           const isOpen = this.laneOpen[n] ?? (filtered || shown.length <= 4 || shown.indexOf(n) < 3);
           const act = order.slice(0, 5).flatMap((s) => mine.filter((x) => x.status === s).sort(byPick));
@@ -1521,9 +1523,9 @@ export class Workspace {
             .child(h_flex().id(`mp-tlane-h-${n}`).px(12).py(12).gap(12).items_center().cursor_pointer().rounded(T.r.panel).hover((s) => s.bg(t.hover))
               .on_click((_e, cx) => { this.laneOpen[n] = !isOpen; cx.notify(); })
               .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 14))
-              .child(agentAvatar(t, n, live, 28))
-              .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n))
-                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live))))
+              .child(agentAvatar(t, n || "?", live, 28))
+              .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n || "No agent"))
+                .when(Boolean(n), (el) => el.child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live)))))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
               .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${planNumber(p, doneN, "all")} done`)))
