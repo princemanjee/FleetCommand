@@ -113,6 +113,7 @@ import {
   spacedockMirrorDir,
   thisSector,
 } from "./fleet-home.ts";
+import { copyOrder } from "./fork.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
 import { ackInbox, listInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
@@ -863,6 +864,9 @@ export function readyForDirector(
       const cls =
         namedClassOf(i) ?? (asked === undefined ? undefined : tpl?.class);
       const its = asked !== undefined && cls === tpl?.class ? asked : undefined;
+      // One that starts on a copy of an agent's conversation runs on that agent's program and model (P33.SS1.SH2.T3).
+      const copy = copyOrder(i);
+      const same = copy?.fresh === undefined ? copy : undefined;
       return {
         ...(tpl === undefined
           ? {}
@@ -874,6 +878,14 @@ export function readyForDirector(
         title: i.title,
         priority: countedPriority(plan, i, byId).priority,
         ...(cls === undefined ? {} : { namesClass: cls }),
+        ...(same?.class === undefined
+          ? {}
+          : {
+              namesClass: same.class,
+              model: same.model,
+              modelClass: same.class,
+              askedModel: same.model,
+            }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
         ...(isAuthorized(i) ? { authorized: true as const } : {}),
         ...(now(i)

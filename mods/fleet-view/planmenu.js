@@ -19,9 +19,9 @@ const SEP_H = 1 + 2 * T.sp.xs;
 /**
  * The menu's lines, as data. `f` says what holds for the item:
  *   level; why: why nothing of the plan can be changed from here ("" when it can); saving: whether a change of it is being written;
- *   start, now, back: { label, off }; prio, status: { rows: [value, words, colour], now }; move: { off, up, down, top }, each why it
+ *   activate: { label, off, tip }, what pointing at it says while it can be used; start, now, back: { label, off }; prio, status: { rows: [value, words, colour], now }; move: { off, up, down, top }, each why it
  *   cannot be done ("" when it can); editOff; splitOff, of all but a Target; close: { label, off, rows: [value, words], now }, of a Planet.
- * A line: { key, label, icon, off, rows }, `off` the reason it is greyed or "", `rows` its roll-out; { sep: true } between groups.
+ * A line: { key, label, icon, off, tip, rows }, `off` the reason it is greyed or "", `rows` its roll-out; { sep: true } between groups.
  */
 export function menuLines(f) {
   const line = (key, label, icon, off, rows = null) => ({ key, label, icon, off: off || "", ...(rows ? { rows } : {}) });
@@ -31,6 +31,8 @@ export function menuLines(f) {
   const sep = { sep: true };
   return [
     line("open", "Open", "eye", ""), sep,
+    // A Target has no turn of its own: its Task is the one that is activated.
+    ...(f.level === "item" ? [] : [{ ...line("activate", f.activate.label, "check", writes(f.activate.off)), tip: f.activate.tip }]),
     line("start", f.start.label, "play", writes(f.start.off)),
     // A Target stands for its Task and has no line for starting NOW or taking back; those are on the Task.
     ...(f.level === "item" ? [] : [line("now", f.now.label, "zap", writes(f.now.off)), line("back", f.back.label, "rewind", writes(f.back.off))]), sep,
@@ -102,6 +104,7 @@ function drawn(t, id, x, { lit, byKey, click }) {
   if (x.off) el = el.tooltip(x.off);
   else {
     el = el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); click(cx); });
+    if (x.tip) el = el.tooltip(x.tip);
     if (!byKey) el = el.hover((s) => s.bg(t.hover));
   }
   const mark = x.color ? div().flex_none().size(T.dot).rounded_full().bg(x.color)
@@ -110,8 +113,8 @@ function drawn(t, id, x, { lit, byKey, click }) {
   if (x.tick) el = el.child(iconEl("check", t.accent, 12));
   return x.rows ? el.child(iconEl("chevron-right", t.dim, 11)) : el;
 }
-// With the keys there is no pointer to rest on a greyed line: its reason stands under the lines.
-const reason = (t, id, x) => (x?.off ? div().id(id).mt(T.sp.xs).pt(T.sp.xs).px(T.sp.lg).border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(x.off) : null);
+// With the keys there is no pointer to rest on a line: why it is greyed, or what it does, stands under the lines.
+const reason = (t, id, x) => (x?.off || x?.tip ? div().id(id).mt(T.sp.xs).pt(T.sp.xs).px(T.sp.lg).border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(x.off || x.tip) : null);
 /** How far down the menu's box a line begins. */
 function lineTop(lines, key) {
   let y = T.sp.xs;
