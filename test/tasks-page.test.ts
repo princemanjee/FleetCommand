@@ -1124,6 +1124,33 @@ describe("small faults on the Tasks tab and the Tasks page", () => {
     sharedStore.delete("mp.view");
   });
 
+  // Task P32.SS1.SH2.T29.
+  it("names a machine on an agent's chip as its heading does", () => {
+    const S = tasks.tasksPage();
+    const was = { ...S };
+    const now = Date.now();
+    try {
+      for (const machine of ["prince-desktop", null]) {
+        Object.assign(S, {
+          at: now,
+          error: null,
+          agentsError: null,
+          tasks: [],
+          repos: [{ name: "app", machine, path: "/r/app", tasks: [] }],
+          agents: [{ key: "a1", name: "a1", machine, state: "working" }],
+        });
+        const page = tasks.tasksView(new Workspace(), t, cx, now);
+        const row = byId(page, "mp-tasks-agent-a1");
+        // The row's one child with a background of its own is the machine's chip.
+        const chip = children(row).find((c) => arg(c, "bg"));
+        const heading = tasks.repoTitle({ name: "app", machine });
+        expect(texts(chip)).toEqual([heading.slice("app on ".length)]);
+      }
+    } finally {
+      Object.assign(S, was);
+    }
+  });
+
   it("names a machine in the offline lines as its heading does", () => {
     const machine = "prince-desktop";
     const heading = tasks.repoTitle({ name: "app", machine });
