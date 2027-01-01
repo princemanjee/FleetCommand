@@ -841,6 +841,7 @@ export async function dispatchTask(
               className: input.shipClass.name,
               model,
               title: item.title,
+              ...(deps.home === undefined ? {} : { home: deps.home }),
               ...(input.template.missingSkills === undefined
                 ? {}
                 : { missingSkills: input.template.missingSkills }),
