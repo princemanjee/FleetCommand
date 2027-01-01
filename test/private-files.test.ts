@@ -94,7 +94,8 @@ test("a built site is judged too: the made-up question page passes, an old build
     "index.html": "",
     [old]: redirect(),
     "docs/manuals/site/assets/mermaid.min.js": readFileSync(
-      join(import.meta.dir, "../node_modules/mermaid/dist/mermaid.min.js"),
+      // Found as an import is: a fresh copy inside an isolated copy has no packages of its own.
+      Bun.resolveSync("mermaid/dist/mermaid.min.js", import.meta.dir),
       "utf8",
     ),
     [html]: row("where is the <em>map</em>?"),
