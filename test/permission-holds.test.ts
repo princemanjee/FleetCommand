@@ -12,6 +12,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { AcpHost, type HostIo, realHostIo } from "../src/acp-host.ts";
+import { permissionHandler } from "../src/acp-permission.ts";
+import { findShipClass } from "../src/adapters.ts";
 import {
   ASK_KIND,
   askApproval,
@@ -20,30 +23,41 @@ import {
   holdApprovals,
   waitForApproval,
 } from "../src/approvals.ts";
-import { permissionHandler } from "../src/acp-permission.ts";
-import {
-  installPermissionHook,
-  runPermissionHook,
-} from "../src/permission-hook.ts";
-import { AcpHost, type HostIo, realHostIo } from "../src/acp-host.ts";
-import { findShipClass } from "../src/adapters.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { readDecisionFiles } from "../src/decision-files.ts";
-import { answerHold, openHolds } from "../src/hold.ts";
+import { listSpacedocks } from "../src/fleet-home.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { answerHold, holdTask, openHolds } from "../src/hold.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { SAY_KIND } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
   ALLOW_ONCE,
   ALLOW_SESSION,
-  DENY,
   answerOfPermission,
+  DENY,
   expirePermissions,
   holdPermission,
   openPrompts,
   verdictOf,
 } from "../src/permission.ts";
+import {
+  installPermissionHook,
+  runPermissionHook,
+} from "../src/permission-hook.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
+import {
+  askedAtPrompt,
+  createSupervisorRuntime,
+  runSupervisorPass,
+  SUPERVISOR_HELD_KIND,
+} from "../src/supervisor.ts";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const { asksSomething } = await import("../mods/fleet-view/counts.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const { asksForYes } = await import("../mods/fleet-view/onechat.js");
 
 setDefaultTimeout(60_000);
 
@@ -615,5 +629,180 @@ describe("Claude Code's permission hook", () => {
         harness: "codex",
       }),
     ).toBeNull();
+  });
+});
+
+// Task P32.SS1.SH2.T27: the supervisor's notice about a permission prompt names what is asked, goes to the agent's
+// own project, and closes with the prompt. Made-up screens and projects only.
+describe("a notice about a permission prompt", () => {
+  const prompt = (command: string) =>
+    [
+      " Bash command",
+      "",
+      `   ${command}`,
+      "   A made-up description",
+      "",
+      " Do you want to proceed?",
+      " ❯ 1. Yes",
+      "   2. No",
+    ].join("\n");
+  const GONE = "● Done.\n\n❯ \n";
+
+  function watched(
+    role: "first-mate" | "commander",
+    shown: string,
+    at: { home?: string; cwd?: string } = {},
+  ) {
+    const home = at.home ?? joinPath(p, base, `watch-home${n++}`);
+    process.env.FLEET_HOME = home;
+    const other = repo();
+    const own = repo();
+    for (const dir of [other, own]) commission(dir, { fleetHome: home });
+    const docks = listSpacedocks({ fleetHome: home });
+    const screen = { text: shown };
+    const terminal = {
+      address: "t1",
+      argv: ["claude"],
+      cwd: at.cwd ?? own,
+      created: 1_000,
+      state: "running",
+      status: { state: "idle" },
+      labels:
+        role === "first-mate"
+          ? { "fleet.role": "first-mate", "herdr.space": "fleet-hq" }
+          : { "fleet.spacedock": docks[1]?.name, "fleet.task": TASK },
+    } as unknown as Terminal;
+    const client = {
+      call: (async (method: string) => {
+        if (method === "terminal.list") return { terminals: [terminal] };
+        if (method === "terminal.read")
+          return { complete: true, how: "screen", text: screen.text };
+        return {};
+      }) as never,
+    };
+    const runtime = createSupervisorRuntime();
+    let now = 1_000;
+    const pass = () => {
+      now += 40_000;
+      return runSupervisorPass(client, runtime, { fleetHome: home, now });
+    };
+    const lines = (root: string) =>
+      readLedger(ledgerPath(root))
+        .records.filter(
+          (r) => r.kind === SAY_KIND && r.data?.from === "supervisor",
+        )
+        .map((r) => String(r.data?.text));
+    const holds = () =>
+      (readPlan(own)?.items ?? []).flatMap((i) => (i.hold ? [i.hold] : []));
+    return { other, own, screen, terminal, pass, lines, holds };
+  }
+  const asLine = (text: string) => ({ type: "message", to: "ty", text });
+
+  test("the named action: what is asked, in plain words, without secrets", () => {
+    expect(askedAtPrompt(prompt("rm -rf made-up"))).toBe(
+      "run the command `rm -rf made-up`",
+    );
+    const secret = `ghp_${"a1B2c3D4e5".repeat(4)}`;
+    const named = askedAtPrompt(prompt(`deploy --token ${secret}`));
+    expect(named).toContain("run the command `deploy");
+    expect(named).not.toContain(secret);
+    expect(
+      askedAtPrompt(
+        ["● Write(made-up.txt)", " Do you want to proceed?", " ❯ 1. Yes"].join(
+          "\n",
+        ),
+      ),
+    ).toBe("write the file `made-up.txt`");
+    expect(askedAtPrompt(GONE)).toBeUndefined();
+  });
+
+  test("the right project, no Approve under it, and it closes with the prompt", async () => {
+    const s = watched("first-mate", prompt("rm -rf made-up?"));
+    await s.pass();
+    await s.pass();
+    expect(s.lines(s.other)).toEqual([]);
+    expect(s.lines(s.own)).toHaveLength(1);
+    const said = s.lines(s.own)[0] as string;
+    expect(said).toContain("run the command `rm -rf made-up?`");
+    expect(asksSomething(asLine(said))).toBe(false);
+    expect(asksForYes(asLine(said))).toBe(false);
+
+    s.screen.text = GONE;
+    await s.pass();
+    await s.pass();
+    expect(s.lines(s.own)).toHaveLength(2);
+    const closed = s.lines(s.own)[1] as string;
+    expect(closed).toContain("has closed");
+    expect(asksSomething(asLine(closed))).toBe(false);
+
+    // The same command asked again is told again.
+    s.screen.text = prompt("rm -rf made-up?");
+    await s.pass();
+    expect(s.lines(s.own)).toHaveLength(3);
+  });
+
+  test("a closed prompt: its question on the Decisions page closes, approving nothing", async () => {
+    const s = watched("commander", prompt("made-up-one"));
+    await s.pass();
+    expect(s.holds()).toHaveLength(1);
+    expect(s.holds()[0]?.prompt).toContain("run the command `made-up-one`");
+    expect(s.holds()[0]?.state).toBe("open");
+
+    // A screen that cannot be read says nothing: it stays.
+    s.screen.text = "";
+    await s.pass();
+    expect(s.holds()[0]?.state).toBe("open");
+
+    // Another prompt: the first one's question closes, the new one is asked.
+    s.screen.text = prompt("made-up-two");
+    await s.pass();
+    expect(s.holds().map((h) => h.state)).toEqual(["answered", "open"]);
+
+    // Approved in its terminal, the agent works on: nothing is left open.
+    s.screen.text = GONE;
+    (s.terminal.status as { state: string }).state = "working";
+    await s.pass();
+    expect(s.holds().map((h) => h.state)).toEqual(["answered", "answered"]);
+    expect(s.holds()[1]?.answer?.words).toContain("has closed");
+    expect(s.holds()[1]?.answer?.option).toBe("custom");
+  });
+
+  test("a lead whose folder is in no project: its notice goes to FleetCommand's chat", async () => {
+    const command = joinPath(p, base, `command${n++}`, "FleetCommand");
+    mkdirSync(command, { recursive: true });
+    spawnSync("git", ["init", "-q"], { cwd: command });
+    const nowhere = joinPath(p, base, `nowhere${n++}`);
+    mkdirSync(nowhere);
+    const s = watched("first-mate", prompt("made-up-one"), {
+      home: joinPath(p, command, ".fleet", "home"),
+      cwd: nowhere,
+    });
+    await s.pass();
+    expect(s.lines(command)).toHaveLength(1);
+    expect(s.lines(s.other)).toEqual([]);
+    expect(s.lines(s.own)).toEqual([]);
+  });
+
+  test("an old notice with no sector closes when its terminal is not listed; another machine's stays", async () => {
+    const s = watched("commander", GONE);
+    // As written before the sector was recorded.
+    for (const terminal of ["gone-1", "other/t9"]) {
+      const source = `held-back:made-up:${terminal}:abc`;
+      await holdTask(s.own, {
+        origin: TASK,
+        prompt: `waits in ${terminal}`,
+        options: ["a", "b"],
+        reasons: "made up",
+        noAuto: true,
+        source,
+      });
+      await appendEvent(s.own, {
+        kind: SUPERVISOR_HELD_KIND,
+        actor: "made-up",
+        data: { why: "permission", terminal, source, line: "made up" },
+      });
+    }
+    await s.pass();
+    expect(s.holds().map((h) => h.state)).toEqual(["answered", "open"]);
   });
 });

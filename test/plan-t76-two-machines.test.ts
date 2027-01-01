@@ -36,9 +36,9 @@ import {
   clearedConflicts,
   parseShared,
   planTextHash,
+  SHARED_PLAN_REL,
   serializeShared,
   sharedConflicts,
-  SHARED_PLAN_REL,
   sharedPlanPath,
   stripConflicts,
   swapShared,
@@ -921,6 +921,38 @@ describe("the steps the owner tries", () => {
     expect(sharedConflicts(pc).filter((c) => c.acknowledged !== true)).toEqual(
       [],
     );
+  });
+
+  test("a Task added on one machine under a Planet the other closed is kept and marked on both (P32.SS1.SH2.T28)", async () => {
+    const p = planOf([task(1)]);
+    p.items.push({ ...(at(p, "P1") as PlanItem), id: "P2", title: "P2" });
+    const { pc, mac, rog } = await fleet(p);
+    await setItem(mac, "P1", { closed: "P2" });
+    await addItem(rog, { level: "task", parent: SHIP, title: "Found there" });
+    const sync = async () => {
+      for (const [dir, name] of [
+        [mac, "mac"],
+        [rog, "rog"],
+        [mac, "mac"],
+      ] as const)
+        await syncWithHome(dir, folderSide(pc), opts(name));
+    };
+    await sync();
+    const dirs = [pc, mac, rog];
+    for (const dir of dirs) {
+      const plan = readPlan(dir);
+      expect(titles(plan)).toEqual(["Task 1", "Found there"]);
+      const found = at(plan, T2);
+      expect(found?.detail?.closed_exception).toBe("other-machine");
+      expect(found?.notes).toHaveLength(1);
+      expect(found?.notes?.[0]?.text).toContain("P1 is closed for new Tasks");
+      expect(at(plan, T1)?.detail?.closed_exception).toBeUndefined();
+    }
+    const texts = () =>
+      dirs.flatMap((d) => [homeText(d), readFileSync(planPath(d), "utf8")]);
+    const before = texts();
+    await sync();
+    expect(texts()).toEqual(before);
   });
 
   test("a rejection and a step back made on purpose reach every copy", async () => {

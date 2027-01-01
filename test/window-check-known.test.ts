@@ -3,8 +3,15 @@
 // No pattern and no blanket: the second review showed a pattern line excuse a raw error and a wrong count.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   type Finding,
   faultKey,
@@ -17,7 +24,11 @@ import {
   rowVerdict,
 } from "../src/window-check.ts";
 import { notSeenText } from "../src/window-check-buttons.ts";
-import { type CheckResult, judgeRuns } from "../src/window-check-result.ts";
+import {
+  type CheckResult,
+  judgeRuns,
+  KNOWN_FAULTS_FILE,
+} from "../src/window-check-result.ts";
 
 const finding = (text: string, more: Partial<Finding> = {}): Finding => ({
   rule: "count",
@@ -306,6 +317,20 @@ describe("window check: the known-faults file", () => {
   });
 });
 
+/** The lines of `mine` that main's file, as git has it in `root`, does not have. Undefined: main's cannot be read. */
+function grownOnMain(
+  root: string,
+  mine: KnownFault[],
+): KnownFault[] | undefined {
+  const got = spawnSync("git", ["show", `origin/main:${KNOWN_FAULTS_FILE}`], {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (got.status !== 0) return undefined;
+  return knownFaultsGrew(mine, JSON.parse(got.stdout) as KnownFault[]);
+}
+
 describe("window check: the known-faults file may not grow", () => {
   const main = [line("bugs", ZERO)];
   test("the same lines, or fewer, are fine", () => {
@@ -357,16 +382,34 @@ describe("window check: the known-faults file may not grow", () => {
     expect(new Set(mine.map((l) => JSON.stringify(l))).size).toBe(mine.length);
   });
   test("the file in dev/ has no line that main's file does not have", () => {
-    // Main's file, as git has it. While main's is empty this Task's first filling, made from a whole run, has nothing to
-    // be held against (task P30.SS2.SH1.T5); from then on it may only shrink.
-    const got = spawnSync(
-      "git",
-      ["show", "origin/main:dev/window-check-known-faults.json"],
-      { cwd: join(import.meta.dir, ".."), encoding: "utf8" },
-    );
-    if (got.status !== 0) return;
-    const theirs = JSON.parse(got.stdout) as KnownFault[];
-    if (theirs.length === 0) return;
-    expect(knownFaultsGrew(mine, theirs)).toEqual([]);
+    // Skipped only where git has no main to read.
+    expect(grownOnMain(join(import.meta.dir, ".."), mine) ?? []).toEqual([]);
+  });
+  test("a line is growth when main's list is empty too, and only a main that cannot be read is skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "known-faults-"));
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+    };
+    try {
+      git("init", "-q");
+      const added = line("bugs", ZERO);
+      expect(grownOnMain(root, [added])).toBeUndefined();
+      const list = join(root, KNOWN_FAULTS_FILE);
+      mkdirSync(dirname(list), { recursive: true });
+      writeFileSync(list, "[]\n");
+      git("add", "-A");
+      const who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+      git(...who, "commit", "-q", "--no-verify", "-m", "an empty list");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      expect(grownOnMain(root, [added])).toEqual([added]);
+      expect(grownOnMain(root, [])).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
