@@ -1145,6 +1145,21 @@ describe("the same menu on a project's Tasks tab and the Tasks page", () => {
     expect(keys()).toEqual({});
   });
 
+  // The app draws nothing of the page when a child is null; a hidden window showed that once "Saved" had gone.
+  test("a ticket saved a while ago is drawn with no empty child", async () => {
+    const p = ticket().right();
+    click(p.part("-prio"));
+    click(p.part("-prio-high"));
+    await Bun.sleep(30);
+    const real = Date.now;
+    Date.now = () => real() + 60_000;
+    try {
+      expect(children(p.draw()).filter((x) => x == null)).toEqual([]);
+    } finally {
+      Date.now = real;
+    }
+  });
+
   test("the Tasks tab's line takes the right button; the agent's page draws it without", () => {
     const ws = new Workspace();
     const p = project();

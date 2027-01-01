@@ -37,7 +37,7 @@ function ticketPlan(ws, cx, sd, ns) {
     names: (l) => levelNames((ctx && labelsFor(ctx, cx)) || sd.labels)[l] ?? l,
     // Edit has the form open by the time it picks the item; the form is drawn on the Plan tab alone.
     pick: (id) => (isEditing(o, id) ? openInPlan(sd.slug, id, true) : openTaskPanel(sd.slug, id)),
-    refresh: (cx) => { if (ns === "tp") S.at = 0; planSaved(ctx, cx); ws.reload?.(cx); },
+    refresh: (cx) => { planSaved(ctx, cx); ws.reload?.(cx); },
   };
   return o;
 }
@@ -55,7 +55,8 @@ export function ticketMenu(ws, t, cx, sd, ns, el, ticket) {
   const saved = Boolean(o.ctx && saveNote(o.ctx.key, id));
   if (open || saved) withPlan(o, sd);
   const item = o.view.byId.get(id) ?? stubOf(id);
-  if (saved) el = el.child(rowMark(o, t, item));
+  const mark = saved ? rowMark(o, t, item) : null; // null once "Saved" has gone, and a child must not be
+  if (mark) el = el.child(mark);
   if (open) {
     const host = {};
     planRows({ ...o, host }, t, [], null, 1); // no rows: it gives the open menu the keys, as on a plan's page
