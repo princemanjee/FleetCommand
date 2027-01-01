@@ -766,7 +766,9 @@ test("the Try it steps: B tied to A, C and D joined into E, and a note that says
     await moveItem(dir, t, "done");
   };
   expect((await command(dir, ["lands-with", B, A])).code).toBe(0);
-  expect((await command(dir, ["note", X, `Built in ${A}.`])).code).toBe(0);
+  expect(
+    (await command(dir, ["note", X, `Built in ${A}.`, "--by", "alice"])).code,
+  ).toBe(0);
   build(dir, A);
   await bearings();
   expect(item(dir, B).status).toBe("backlog");

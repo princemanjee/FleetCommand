@@ -5,7 +5,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { liveNews, projectsNews, rowsNews, seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { drawNews } from "./drawpace.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
 import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
@@ -291,7 +292,7 @@ export class Status {
       this.projectsFromCopy = fromCopy && liveUsable();
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
-      cx.notify();
+      drawNews(this, cx, liveNews(projectsNews(this.projects), rowsNews(this.machines), this.machinesRead, this.projectsFailed, this.projectsFromCopy));
     }), 10000, "status");
     // One round of the other machines for all the bars: the first whose turn comes makes it.
     repeat(cx, VM_EVERY, (cx) => {
@@ -420,13 +421,15 @@ export class Status {
     // One round of ssh probes at a time (a slow or hanging machine must not stack rounds).
     if (this.vmBusy && Date.now() - this.vmBusy < 30000) return;
     this.vmBusy = Date.now();
-    for (const m of this.machines) {
+    // What is here already goes in together: written one by one, each machine's figures drew every view (task P32.SS1.SH2.T23).
+    const here = (m) => (m.local ? this.localStats(m) : m.unheard ? { ok: false, err: "Not connected" } : statsOfMachine(m)); // one that is away is not asked (task P30.SS1.SH1.T37)
+    const ask = this.machines.filter((m) => { const st = here(m); if (st) { this.put(m, st); left--; } return !st; });
+    if (ask.length < this.machines.length) setSharedIf("mp.vmstats", { ...this.stats }, ["at", "goodAt"]);
+    if (!left) this.vmBusy = 0;
+    for (const m of ask) {
       cx.spawn(async (cx) => {
         let st;
-        if (m.local) st = this.localStats(m);
-        else if (m.unheard) st = { ok: false, err: "Not connected" }; // nothing answers there: not asked (task P30.SS1.SH1.T37)
-        else if (statsOfMachine(m)) st = statsOfMachine(m);
-        else try {
+        try {
           if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
           else {
             const r = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });

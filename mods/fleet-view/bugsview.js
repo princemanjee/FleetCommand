@@ -10,7 +10,8 @@ import { shared, setShared } from "herdr";
 import {
   demo, fleetctlFor, isLocalFleet, listFleets, listProjects, button, card, empty, iconEl,
   selectProject, showCenter, OK, WARN, BAD, INFO,
- fleetLabel, liveJoined, liveUsable, liveBugsNow } from "./lib.js";
+ fleetLabel, liveJoined, liveUsable, liveBugsNow, liveNews } from "./lib.js";
+import { drawRead, drawn } from "./drawpace.js";
 import { skeleton } from "./ide.js";
 import { feedState, readState } from "./readstate.js";
 import { bugsSummary } from "./counts.js";
@@ -159,6 +160,10 @@ export async function loadBugs() {
   }
 }
 
+// Task P32.SS1.SH2.T41: all the page shows of its read; the filters are presses and ask for their own draw.
+const pageNews = () => liveNews(Boolean(B.at), B.reading, B.rows, B.missing, B.errors, B.unsent, B.waits, B.late, String(B.err?.message ?? B.err ?? ""));
+export const bugsDraw = (cx) => drawRead(B, cx, pageNews());
+
 /**
  * What an empty list means (task P30.SS2.SH2.T2): "none" only when every machine's bugs were read; "partly" when a machine
  * gave none because it could not be read or did not send them (the notes name it); "reading" while there is nothing to read
@@ -207,6 +212,7 @@ const badge = (text, color) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).b
 export function bugsView(ws, t, cx, openForm) {
   const at = shared("mp.bugsAt");
   if (at && at !== B.seen) { B.seen = at; B.at = 0; }
+  drawn(B, pageNews());
   if (!B.at && !B.busy) cx.spawn(async (cx) => { await loadBugs(); cx.notify(); });
 
   const report = card(t, "mp-bug-report").px(T.pad.card).py(T.pad.card).gap(T.sp.md)

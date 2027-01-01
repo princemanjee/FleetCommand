@@ -8,7 +8,8 @@ import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { runRefresh } from "./pagerefresh.js";
-import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder, lastKnown } from "./lib.js";
+import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder, lastKnown, liveNews, view } from "./lib.js";
+import { drawRead, drawn } from "./drawpace.js";
 import { ring } from "./charts.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
@@ -205,6 +206,18 @@ const unreported = (st) => ({ value: "–", sub: `no spend reported yet by ${mac
 /** A tile that comes to nothing while a machine's usage was not read says it is being read, or which machine has not reported. */
 const known = (st, tile) => (st.usageMissing && tile.tone !== "bad" && !isMoney(tile) ? (st.unreported?.length ? unreported(st) : WAIT) : tile);
 
+// Task P32.SS1.SH2.T41: all the Spend page shows of its two reads (the panel's `S`, the history's `H`). The other pages
+// that show this money draw after each read, as before.
+const PANEL = ["panel", "err", "logs", "errTokens", "logsWeek", "logsMonth", "outside", "outsideWeek", "outsideMonth", "outsidePending", "failed", "unread", "kept", "keptAt", "awaited", "usageMissing", "unreported", "fleets"];
+const pageNews = () => liveNews(Boolean(S.at), PANEL.map((k) => S[k] ?? null), Boolean(H.at), H.hist, H.err ?? null, H.missing ?? null, H.fleets ?? null, selectedFleet());
+const readDraw = (cx) => (view().kind === "spend" ? drawRead(S, cx, pageNews()) : cx.notify());
+/** The view's own read came back: the money is read again when it is due, and drawn where it changed. */
+export function spendRead(cx) {
+  ensureSpend(cx);
+  ensureHistory(cx);
+  readDraw(cx);
+}
+
 function refresh(cx, S) {
   const sel = wantOf(S);
   runRefresh(S, cx, async (cx) => {
@@ -283,7 +296,7 @@ function refresh(cx, S) {
     S.outside = outs.length ? logSpend(outs, day) : null;
     S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;
     S.outsideMonth = outs.length ? logSpend(outs, day, mo) : null;
-    cx.notify();
+    readDraw(cx);
   });
 }
 
@@ -589,7 +602,7 @@ function refreshHistory(cx, H) {
     const bad = got.filter((g) => !g.json);
     H.missing = bad.map((g) => g.fleet);
     H.err = bad.length ? spendErrors(bad) : null;
-    cx.notify();
+    readDraw(cx);
   });
 }
 export function ensureHistory(cx, whole = false) {
@@ -696,6 +709,7 @@ function historyCard(t) {
 
 export function spendView(ws, t, cx) {
   ensureSpend(cx);
+  drawn(S, pageNews());
   const p = S.panel;
   const bar = fleetBar(t, cx, "mp-sp-fleet");
   if (!p) {

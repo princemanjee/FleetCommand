@@ -15,8 +15,9 @@ import {
   demo, arr, showAgentTerminal, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
-  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
+  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady, liveNews, projectsNews } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
+import { drawRead, drawn, revOf } from "./drawpace.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { asOfText } from "./chatsaved.js";
 import { skeleton } from "./ide.js";
@@ -942,6 +943,8 @@ export function liveSync(force = false) {
   }
   const merged = mergeBearings(liveBearingsNow().filter((g) => g.ok));
   G.raw = bearingsToRaw(merged);
+  // Held against the last read once a read (drawpace.js revOf): the page's news carries the number, not the rows.
+  G.rawRev = revOf(G, "raw", JSON.stringify(G.raw));
   G.unsynced = [];
   G.error = null;
   G.sel = sel;
@@ -977,8 +980,26 @@ export function syncForDraw(cx, sel = selectedFleet()) {
   G.syncing = Date.now();
   afterDraw(cx, async (cx) => {
     try { await warmPages(); liveSync(); } finally { G.syncing = 0; }
-    cx.notify();
+    decisionsDraw(cx);
   });
+}
+
+// Task P32.SS1.SH2.T41: all the page shows of its reads; what a press changes asks for its own draw. The Grilling rounds on
+// it are the Assimilations' (assimilationsview.js).
+const pageNews = () => {
+  const assim = globalThis.__fvAssim;
+  return liveNews(Boolean(G.at), G.rawRev ?? 0, projectsNews(G.projects), G.error, G.unsynced, G.sel, fleetChoicesNow(), oldText(), liveDown(),
+    Object.entries(G.sug).map(([k, v]) => [k, v?.options ?? null]), [...G.done.keys()], assim?.list ?? null, assim?.shows ?? null);
+};
+export const decisionsDraw = (cx) => drawRead(G, cx, pageNews());
+/** The view's own read came back: a suggestion that did not come is asked for again, and the page draws what changed. */
+export function decisionsReread(cx) {
+  if (Date.now() - (G.sugAt ?? 0) >= RETRY_MS && !G.sugRun) {
+    G.sugRun = true;
+    G.sugAt = Date.now();
+    afterDraw(cx, async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
+  }
+  decisionsDraw(cx);
 }
 
 export async function loadDecisions(force = false) {
@@ -1444,6 +1465,7 @@ export function decisionsView(ws, t, cx, openForm) {
     G.sugAt = Date.now();
     afterDraw(cx, async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
   }
+  drawn(G, pageNews());
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const all = G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [];
   const projects = filterByFleet(all, sel);
