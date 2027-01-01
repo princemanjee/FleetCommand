@@ -28,6 +28,8 @@ export const editVersion = () => E.ver;
  * in a draw (task P30.SS1.SH1.T101).
  */
 export const editSign = (sort, now = Date.now()) => `${E.ver}|${sort}|${E.fields.size || E.orders.size || E.marks.size || E.said.size ? Math.floor(now / 60000) : ""}`;
+/** Whether a change made here to the plan `key` is still drawn over its copy. */
+export const changesWait = (key) => [E.fields, E.orders, E.marks, E.said].some((m) => [...m.keys()].some((k) => k.startsWith(at(key, ""))));
 export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks", "said"]) E[k].clear(); bump(); }
 
 /**

@@ -14,7 +14,7 @@ import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, tr
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
-  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
+  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, changesWait, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX, startable, startableNow, authOf, authorizedIn, saveAuthorized, STARTED_MS, splitInto,
 } from "./planedit.js";
 import { isDecision } from "./counts.js";
@@ -201,7 +201,9 @@ export function wantFull(ctx, cx, force = false) {
     // Laid out in a step of its own before any draw can have it: in the first draw of it that took 13 ms (task P30.SS1.SH1.T101).
     const read = async () => {
       const r = await readPlan(ctx);
-      if (r?.items?.length) { await pause(1); tallied(treeOf(ctx.key, r.items, planSort())); await pause(1); }
+      // Not while a change made here waits for the copy that is drawn: this one has it first, and laid out it would let go of it,
+      // so the row sprang back under "Place saved" until the page's own copy had it too (task P33.SS1.SH2.T6).
+      if (r?.items?.length && !changesWait(ctx.key)) { await pause(1); tallied(treeOf(ctx.key, r.items, planSort())); await pause(1); }
       return r;
     };
     if (await readFull(ctx.key, read, { force })) cx.notify();

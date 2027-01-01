@@ -3979,6 +3979,15 @@ const planPanel = (
   ),
 ];
 /**
+ * Under Artifacts: one project's plan on screen with every line open. The page shows the plan it showed last, and sample-docs
+ * has no Task with another after it: there "Move" is greyed out.
+ */
+const treeOfPlan = (project: string): Step[] => [
+  at("view", `mp-art-i-sd-local-${project}`),
+  at("view", "mp-art-tab-tree"),
+  at("view", `mp-pt-a:sd|local:${project}-exp`, { looks: 4 }),
+];
+/**
  * The menu a right press opens on a line or a card of a plan (planmenu.js, task P33.SS1.SH2.T1): `on` are its lines as
  * [name, what it is], `task` opens it on a Task that has another after it.
  */
@@ -4552,13 +4561,13 @@ const MORE_OF_PAGES: ButtonRule[] = [
     "plan-tree",
     "a:*",
     [["mp-pt-a:*-P*", "A line of the plan"]],
-    [at("view", "mp-pt-a:*-exp"), at("view", "right:mp-pt-a:*-P1.SS2.SH1.T1")],
+    [...treeOfPlan("sample-shop"), at("view", "right:mp-pt-a:*-P1.SS2.SH1.T1")],
   ),
   ...planPanel(
     "plan-tree",
     "a:*",
-    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
-    [at("view", "mp-pt-a:*-exp"), at("view", "mp-pt-a:*-P1.SS1")],
+    [...treeOfPlan("sample-docs"), at("view", "mp-pt-a:*-P1.SS1.SH1.T1")],
+    [...treeOfPlan("sample-docs"), at("view", "mp-pt-a:*-P1.SS1")],
   ),
   ...many("plan-tree", "view", [
     ["mp-pt-a:*-P*", "A line of the plan", "It opens beside the plan."],
