@@ -3446,7 +3446,18 @@ export function stripPast(p, ix = turnIndex()) {
   if (!p || !arr(p.agents).length) return p;
   const keep = [], past = [];
   for (const a of p.agents) (isPastShip(p, a, ix) ? past : keep).push(a);
-  return past.length ? { ...p, agents: keep, pastAgents: past } : p;
+  return past.length ? withoutPast(p, keep, past) : p;
+}
+// The same project with the same agents left is the same object: one made anew at each read was news to every view that held it,
+// and each drew (task P32.SS1.SH2.T23).
+const WITHOUT_PAST = new WeakMap();
+const sameItems = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+function withoutPast(p, agents, pastAgents) {
+  const was = WITHOUT_PAST.get(p);
+  if (was && sameItems(was.agents, agents) && sameItems(was.pastAgents, pastAgents)) return was;
+  const made = { ...p, agents, pastAgents };
+  WITHOUT_PAST.set(p, made);
+  return made;
 }
 function isPastShip(p, a, ix) { try { return shipState(p, a, liveAgent(p, a.name, ix)).state === "gone"; } catch { return false; } }
 /**
@@ -3460,7 +3471,7 @@ export async function stripPastProjects(projects, { pause = null, budget = 15, n
   for (const p of projects) {
     const keep = [], past = [];
     for (const a of arr(p?.agents)) { await rest(); (isPastShip(p, a, ix) ? past : keep).push(a); }
-    out.push(past.length ? { ...p, agents: keep, pastAgents: past } : p);
+    out.push(past.length ? withoutPast(p, keep, past) : p);
   }
   return out;
 }
@@ -4948,7 +4959,7 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
       pending = false;
       try { await Promise.race([herdrChanged(), woke]); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
-      if (!hurry) await Promise.race([cx.sleep(copied && !LIVE.state?.polling ? Math.max(50, 500 - (Date.now() - at)) : Math.max(300, 1500 - (Date.now() - at))), new Promise((resolve) => { rush = resolve; })]);
+      if (!hurry) await Promise.race([cx.sleep(copied && !(LIVE.state?.polling && LIVE.pages?.planReading?.()) ? Math.max(50, 500 - (Date.now() - at)) : Math.max(300, 1500 - (Date.now() - at))), new Promise((resolve) => { rush = resolve; })]);
       if (!alive()) return;
       // A reload still running read the copy as it was: the change waits for it, or go() below would drop it (the side
       // panel then listed no agents until its timer, backed off to minutes).

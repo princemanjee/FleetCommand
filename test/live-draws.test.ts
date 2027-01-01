@@ -410,13 +410,16 @@ describe("what no page shows draws nothing", () => {
     expect(lib.liveValues().rev - rev).toBeLessThanOrEqual(3);
   }, 15_000);
 
-  test("one real change is a few frames, not a dozen", async () => {
+  test("one real change draws each bar once or twice, not once for every read", async () => {
     await open({ kind: "dashboard" });
     await sleep(1500);
-    const from = frames;
+    const bars = ["sidebar", "status", "header", "chat"];
+    const draws = () => bars.reduce((n, b) => n + seat(b).draws, 0);
+    const from = draws();
     await shown("view");
     await sleep(2000);
-    expect(frames - from).toBeLessThanOrEqual(10);
+    // Two for the change, and a heartbeat and the bar's own figures may fall in this time.
+    expect(draws() - from).toBeLessThanOrEqual(4 * 5);
   }, 15_000);
 });
 

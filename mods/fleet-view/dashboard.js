@@ -316,6 +316,7 @@ function refresh(cx) {
     await nap();
     // The charts' numbers and what each panel shows, here and not after two more draws: a window nobody sees draws none by itself.
     if (S.look) { try { await countEvents(S.projects.map((p) => p.events), nap); series(); } catch {} await nap(); decisionRows(cx); S.look(cx); }
+    if (fromLive && S.liveRev !== liveRevNow()) cx.notify(); // changed while it was read: the draw begins the next read
   }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
@@ -1448,6 +1449,12 @@ export function dashboardView(ws, t, cx) {
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
   if (due && !busy(S)) refresh(cx);
+  // A change less than a second after the last read, or while one ran: nothing else draws the page then (task P32.SS1.SH2.T23).
+  else if (liveUsable() && S.liveRev !== liveRevNow() && !(S.wake > Date.now() - 1000)) {
+    const ms = Math.max(100, 1020 - (Date.now() - S.at));
+    S.wake = Date.now() + ms;
+    try { cx.timer.after(ms, (cx) => { S.wake = 0; if (S.liveRev !== liveRevNow()) cx.notify(); }); } catch { S.wake = 0; }
+  }
   sidesAgain(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   decisionRows(cx);
