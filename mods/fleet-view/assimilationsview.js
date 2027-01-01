@@ -13,7 +13,8 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, fleetctlNow, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel, fleetOrder, liveUsable, liveJoined, liveKnown, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet } from "./lib.js";
+ fleetLabel, fleetOrder, liveUsable, liveJoined, liveKnown, liveAssimilationsNow, spacedockRootOf, noRootError, isLocalFleet, liveNews } from "./lib.js";
+import { drawRead, drawn } from "./drawpace.js";
 import { loadFleetChoices } from "./fleetsel.js";
 import { countText, readState, stateText } from "./readstate.js";
 import { relTime, skeleton } from "./ide.js";
@@ -70,6 +71,12 @@ export async function primeOwn(cx) {
   await loadAssimilations({ force: true });
   cx.notify();
 }
+// Task P32.SS1.SH2.T41: all the page shows of its reads; what is pressed or typed asks for its own draw.
+const pageNews = () => liveNews(Boolean(S.at), S.list, S.err ?? null, S.missing, S.unreachable, S.unsent ?? null, Boolean(S.ownRead), S.shows, S.showErr, S.texts);
+export const assimDraw = (cx) => drawRead(S, cx, pageNews());
+/** The view's own read: this machine's list is asked for again when it is due. */
+export const assimRead = () => loadAssimilations({ ask: Date.now() - (S.ownAt ?? 0) > OWN_EVERY });
+
 /** How far the list is read: "none" only when this machine's was read and every other one's is here (readstate.js). */
 export function listState() {
   const n = arr(S.list).length, live = !fixtureOn() && liveUsable();
@@ -537,9 +544,10 @@ function pageView(t, cx, v) {
 // ------------------------------------------------------------ the view
 export function assimilationsView(_ws, t, cx) {
   const v = shared("mp.view") ?? {};
-  if ((!S.at || (fixtureOn() !== Boolean(S.fixture))) && !S.busy) cx.spawn(async (cx) => { await loadAssimilations({ force: true }); cx.notify(); });
-  if (!fixtureOn() && liveUsable() && !S.ownBusy && Date.now() - (S.ownAt ?? 0) > OWN_EVERY) cx.spawn(async (cx) => { await loadAssimilations({ ask: true }); cx.notify(); });
-  if (v.id && !S.showAt[v.id]) cx.spawn(async (cx) => { await loadAssimilation(v.id); cx.notify(); });
+  drawn(S, pageNews());
+  if ((!S.at || (fixtureOn() !== Boolean(S.fixture))) && !S.busy) cx.spawn(async (cx) => { await loadAssimilations({ force: true }); assimDraw(cx); });
+  if (!fixtureOn() && liveUsable() && !S.ownBusy && Date.now() - (S.ownAt ?? 0) > OWN_EVERY) cx.spawn(async (cx) => { await loadAssimilations({ ask: true }); assimDraw(cx); });
+  if (v.id && !S.showAt[v.id]) cx.spawn(async (cx) => { await loadAssimilation(v.id); assimDraw(cx); });
   return v.id ? pageView(t, cx, v) : listView(t);
 }
 

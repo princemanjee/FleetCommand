@@ -17,8 +17,9 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions, needsYouNow,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions, needsYouNow, liveNews,
 } from "./lib.js";
+import { drawRead, drawn, revOf } from "./drawpace.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
@@ -361,6 +362,17 @@ export function restoreMailbox(st = S) {
   return true;
 }
 
+// Task P32.SS1.SH2.T41: all the page shows of its read. The items are held against the last read's once a read (`S.rev`), a
+// project by its name; the other part of "Needs you" is a shared value, whose write draws by itself.
+const itemsRev = () => revOf(S, "items", JSON.stringify([S.items, [...S.done], S.snooze], (k, v) => (k === "proj" ? v?.name : v)));
+const pageNews = () => liveNews(Boolean(S.at), Boolean(S.failed), S.asOf ?? null, S.failed ? S.okAt ?? 0 : 0, S.itemsRev ?? 0);
+export const mailboxDraw = (cx) => drawRead(S, cx, pageNews());
+/** The view's own read came back: the list is read again, and drawn where it changed. */
+export function mailboxRead(cx) {
+  if (busy(S)) S.again = true;
+  else refresh(cx);
+}
+
 function refresh(cx) {
   runRefresh(S, cx, async (cx) => {
     try {
@@ -374,7 +386,10 @@ function refresh(cx) {
       if (!countNeeds()) publishCount(undefined); // nothing on the list, and it could not be read: not "0" (task P30.SS2.SH4.T6)
     }
     S.at = now();
-    cx.notify();
+    S.itemsRev = itemsRev();
+    mailboxDraw(cx);
+    // Asked for while this one ran, which may have read what was there before the change.
+    if (S.again) { S.again = false; cx.timer.after(1, (c) => mailboxRead(c ?? cx)); }
   });
 }
 function setDone(cx, it, on) {
@@ -655,6 +670,7 @@ export function takeTab(v, st = S) {
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
+  drawn(S, pageNews());
   if (!busy(S) && now() - S.at > 3000) refresh(cx);
   // Where each item stands, looked up once a draw: five counts each asked it again (task P30.SS2.SH2.T1).
   marksDue();

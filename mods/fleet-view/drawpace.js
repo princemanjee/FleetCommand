@@ -333,6 +333,26 @@ export function drawNews(view, cx, news, { now = false } = {}) {
 }
 /** Every view draws now: a shared value was written. */
 export const allDrawn = () => { GROUP.all = Date.now(); };
+
+// Task P32.SS1.SH2.T41: the same for a page that reads in its own module (Decisions, Mailbox, Bugs, ...). Its module keeps,
+// in its state, what the page last drew: its render says so (`drawn`), and a read that came back is held against it
+// (`drawRead`). `news` is all the page shows of its read, or null where that is not known, which always draws.
+/** A page not drawn for this long is drawn at its next read, so that "3 min ago" moves on. */
+export const MOVES_MS = 30000;
+export function drawn(page, news) {
+  page.drawnAt = Date.now();
+  page.drawnNews = news === null ? undefined : JSON.stringify([0, news]);
+}
+export function drawRead(page, cx, news) {
+  const moved = Date.now() - (page.drawnAt ?? 0) > MOVES_MS ? Date.now() : 0;
+  return drawNews(page, cx, news === null ? null : [moved, news]);
+}
+/** A number that moves when `text` does: a long list is held against the last one once a read, not at every draw. */
+export function revOf(page, name, text) {
+  const kept = ((page.revs ??= {})[name] ??= { text: null, rev: 0 });
+  if (kept.text !== text) { kept.text = text; kept.rev++; }
+  return kept.rev;
+}
 const NUMBERS = new WeakMap();
 let numbers = 0;
 /** A number for a list or object: the same one has the same number, another one another. */

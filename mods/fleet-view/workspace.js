@@ -29,22 +29,22 @@ import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
-import { decisionsView, loadDecisions, decisionsWaiting, waitingRows } from "./decisions.js";
+import { decisionsView, loadDecisions, decisionsReread, decisionsWaiting, waitingRows } from "./decisions.js";
 import { machKey } from "./crew.js";
-import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
-import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, primeOwn as primeAssimilations } from "./assimilationsview.js";
-import { bugsView, loadBugs } from "./bugsview.js";
+import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair, shipslogDraw } from "./shipslog.js";
+import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling, assimRead, assimDraw, primeOwn as primeAssimilations } from "./assimilationsview.js";
+import { bugsView, loadBugs, bugsDraw } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
-import { mailboxView, readLocalState } from "./mailbox.js";
+import { mailboxView, mailboxRead, readLocalState } from "./mailbox.js";
 import { boardColumnsOf, boardFacts, byCompleted, byPick, QUICK_TASKS, TASK_COLS, dayTasks, waitsIn } from "./counts.js";
 import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { oneLine } from "./answershape.js";
-import { spendView } from "./spendview.js";
+import { spendView, spendRead } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
-import { mapView, mapKey } from "./mapview.js";
-import { topologyView } from "./topologyview.js";
+import { mapView, mapKey, mapRead } from "./mapview.js";
+import { topologyView, topologyRead } from "./topologyview.js";
 import { tasksView, ticketKeys, ticketMenu, ticketSeeSplit } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens, activityError } from "./activity.js";
 import { usageCard as actUsageCard, KIND, isFirstMate, namesOfAgent, shownTags, firstMatePage } from "./activityview.js";
@@ -140,6 +140,8 @@ export const autoRestartSwitch = (t, p, a, save) => switchEl(t, "mp-ag-auto-sw",
 });
 
 const NEWS_KNOWN = ["project", "dashboard", "tasks-page", "map", "projects-page", "machines", "vm"];
+// The pages whose own module reads for them: after the view's read each says whether it draws (task P32.SS1.SH2.T41).
+const OWN_READS = { decisions: (cx) => decisionsReread(cx), mailbox: (cx) => mailboxRead(cx), topology: (cx) => topologyRead(cx), spend: (cx) => spendRead(cx), shipslog: (cx) => shipslogDraw(cx), bugs: (cx) => bugsDraw(cx), assimilations: (cx) => assimDraw(cx) };
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
@@ -284,10 +286,13 @@ export class Workspace {
   }
 
   // `quiet`: the view's own loop asked, so it draws only when it shows something else than before (drawpace.js drawNews).
-  // A page whose data is its own module's (Decisions, Bugs, ...) gives no sign of a change here: it draws after each read.
+  // A page whose data is its own module's (Decisions, Bugs, ...) is held against what it last drew by that module (OWN_READS,
+  // task P32.SS1.SH2.T41); where nothing tells (no live store), and on any other page, it draws after each read.
   reload(cx, quiet = false) {
     const draw = (cx, v) => {
       if (!quiet) { cx.notify(); return; }
+      if (OWN_READS[v.kind] && liveNews() !== null) { OWN_READS[v.kind](cx); return; }
+      if (v.kind === "map" && liveNews() !== null) mapRead(cx);
       drawNews(this, cx, NEWS_KNOWN.includes(v.kind) ? liveNews(v, this.loadedKey, projectsNews(this.projects), rowsNews(this.machines, v.kind === "machines" || v.kind === "vm"), numberOf(this.project), numberOf(this.events), this.eventsOf, [...(this.doneIds ?? [])]) : null);
     };
     // B31: the Ship's Log field or scroll handle released (its view closed, a reload) is made again here, outside
@@ -314,8 +319,9 @@ export class Workspace {
       // that it reads, and its draw starts the read (task P30.SS2.SH2.T1).
       if (v.kind === "assimilations") {
         if (liveUsable()) await loadAssimilations(); // memory only
+        const fresh = this.loadedKey !== key;
         this.loadedKey = key;
-        cx.notify();
+        if (fresh) cx.notify(); // later reads draw below, where something changed
       }
       const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
@@ -385,7 +391,7 @@ export class Workspace {
       if (v.kind === "decisions") await loadDecisions();
       if (v.kind === "shipslog") await loadShipsLog();
       if (v.kind === "assimilations") {
-        await loadAssimilations();
+        await assimRead();
         if (v.id) await loadAssimilation(v.id);
       }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
