@@ -309,7 +309,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .on_click((_e, cx2) => { openAgentTerminal(a.address, a.name); cx2.notify(); })
       .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(a.title ? `${a.title} · ${a.name}` : a.name))
-      .child(machineChip(t, a.machine, undefined, demo() ? undefined : fleetLabel(a.machine ?? "local"))) // the heading's name; demo headings name none
+      .child(machineChip(t, a.machine))
       .child(tagChips(t, harnessTags(a)))
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
   // A machine not heard from: nothing says whether its agents run, so they are named here and in no list of running ones.
