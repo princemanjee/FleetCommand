@@ -430,6 +430,8 @@ describe("the copy of the work", () => {
     },
   );
 
+  // An administrator's session on some machines keeps SYSTEM and Administrators after inheritance is taken
+  // off (task P32.SS1.SH2.T42): this fails there unless the program takes them out by name.
   test.skipIf(process.platform !== "win32")(
     "Windows: the rights of the folder and of what is in it name the owner only",
     async () => {
