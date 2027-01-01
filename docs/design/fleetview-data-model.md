@@ -1567,6 +1567,23 @@ The parts around the pages (`mods/fleet-view/main.js` roles) and the overlays.
 | Total, count, newest | `WasteEntry.amount`, `WasteEntry.date` | |
 | Rows and one entry's detail | `WasteEntry.date`, `WasteEntry.project`, `WasteEntry.title`, `WasteEntry.amount`, `WasteEntry.basis`, `WasteEntry.cause`, `WasteEntry.whatHappened`, `WasteEntry.body` | |
 
+### Page: Split a ticket (`role:ticketsplit`)
+
+| Value shown | Entity.field | Note |
+| --- | --- | --- |
+| The ticket: title, state, details, files, try-it steps | `Task.id`, `Task.title`, `Task.status`, `Task.desc` | files and steps are read out of the details |
+| The new tickets | `ViewState.form` | kept on this computer as a draft until Split is pressed |
+
+### Page: Split a Planet, a Space Station or a Ship (`role:planetsplit`)
+
+| Value shown | Entity.field | Note |
+| --- | --- | --- |
+| Columns and rows: id, title, state, priority, what stands in what | `Task.id`, `Task.title`, `Task.level`, `Task.parent`, `Task.status`, `Task.priority` | the plan with the unsaved steps done to it |
+| Closed for new Tasks, and where they go | `Task.detail` | |
+| An agent works on it | `Agent.task`, `Agent.status` | from the live terminals |
+| Launched mark, and the Captain an agent answers to | `Ship.launched`, `Ship.officer` | read once, as the dialog opens |
+| The steps not saved, new titles, brought-in columns | `ViewState.form` | kept on this computer as a draft until Save is pressed |
+
 ### Page: Notification (`role:toast`)
 
 | Value shown | Entity.field | Note |

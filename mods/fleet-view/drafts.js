@@ -74,7 +74,7 @@ export function makeDrafts(io) {
         for (const k of mem.keys()) if (!(k in out) && !touched.has(k)) mem.delete(k);
         return;
       }
-    })().finally(() => { writing = null; if (dirty) flush(); });
+    })().finally(() => { writing = null; if (dirty) return flush(); }); // ends only when the follow-up save has
     return writing;
   };
   const put = (k, v) => {

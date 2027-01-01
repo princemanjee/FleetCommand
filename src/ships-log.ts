@@ -35,7 +35,12 @@ import {
   say,
 } from "./mailbox.ts";
 import type { Platform } from "./paths.ts";
-import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import {
+  findSpacedockRoot,
+  type Plan,
+  PlanError,
+  readPlan,
+} from "./plan-store.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import {
   SUPERVISOR_GAVE_UP_KIND,
@@ -141,8 +146,6 @@ export interface SpacedockShipsLog extends ShipsLog {
 export interface FleetShipsLog {
   spacedocks: SpacedockShipsLog[];
 }
-
-const shipOf = (task: string): string => task.split(".").slice(0, -1).join(".");
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v !== "" ? v : undefined;
@@ -324,6 +327,17 @@ export function readShipsLog(root: string, o: MailboxOptions = {}): ShipsLog {
   } catch {
     // no bridge logs here
   }
+  // A Task's Ship is where the plan has it: one that was moved keeps its id. The id says it only for a Task the plan
+  // no longer has.
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(root, o);
+  } catch {
+    // a plan that cannot be read stops no log
+  }
+  const items = new Map(plan?.items.map((i) => [i.id, i]));
+  const shipOf = (task: string): string =>
+    items.get(task)?.parent ?? task.split(".").slice(0, -1).join(".");
   const parentOf = (name: string): string | null => {
     switch (agentRank(name)) {
       case "fleet-admiral":

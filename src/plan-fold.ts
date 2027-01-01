@@ -189,7 +189,9 @@ export function foldPlan(
       same !== undefined &&
       free(same) &&
       (key(same) === key(x) || sameButRetitled(same, x)) &&
-      same.parent === parent
+      // One that `plan regroup` moved here kept its id: it is the same one, by when it was made (task P33.SS1.SH2.T5).
+      (same.parent === parent ||
+        (same.created !== undefined && same.created === x.created))
     )
       match = same;
     if (match === undefined) {

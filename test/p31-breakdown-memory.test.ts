@@ -16,6 +16,8 @@ const cache: Any = await import(mod("pagecache.js"));
 const lib: Any = await import(mod("lib.js"));
 const start: Any = await import(mod("livestart.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
+const edits: Any = await import(mod("planedit.js"));
+const planedit: Any = await import(mod("planeditview.js"));
 
 const LONG = "what this one asks for, at length. ".repeat(60); // 2,100 characters
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -635,6 +637,72 @@ describe("a project's plan under Artifacts, in a window that reads the live stor
     text = await w.page();
     expect(text).toContain("4 of 20 Tasks done.");
     expect(JSON.stringify(art().lazy.t.items()).length).toBeLessThan(4000);
+  });
+
+  // The right-click menu reads the plan's file for the details of a row (planeditview.js openMenuOn), and a save then reads it
+  // again. The file has the change before the store's copy, the one this page draws: laid out ahead, it let go of the change,
+  // and the row stood in its old place under "Place saved" (task P33.SS1.SH2.T6).
+  test("a row that was moved, and a title that was written, stay so while only the plan's file has them", async () => {
+    edits.resetEditsForTest();
+    const w = await open();
+    w.opened({ P1: true });
+    await w.page();
+    const { ctx } = art().list.find((x: Any) => x.key === KEY);
+    let file = planOf();
+    mock.setReadTextFileHandler(async (path: string) =>
+      path.endsWith("plan.json")
+        ? JSON.stringify({ project: "Alpha", items: file })
+        : null,
+    );
+    const jobs: Promise<unknown>[] = [];
+    const cx: Any = {
+      notify() {},
+      timer: { after() {} },
+      spawn: (f: Any) => void jobs.push(Promise.resolve(f(cx))),
+    };
+    const ships = async () =>
+      [...(await w.page()).matchAll(/ship (P1\.SH\d)|renamed/g)].map(
+        (m) => m[1] ?? m[0],
+      );
+    try {
+      planedit.wantFull(ctx, cx); // the menu was opened
+      await Promise.all(jobs.splice(0));
+      expect(edits.fullPlan(ctx.key)?.items?.length).toBe(26);
+      expect(await ships()).toEqual(["P1.SH1", "P1.SH2"]);
+
+      const item = { id: "P1.SH1", parent: "P1", title: "ship P1.SH1" };
+      const was = ["P1.SH1", "P1.SH2"];
+      const send = async () => ({ ok: true, err: "" });
+      const down = edits.stepMove(was, item.id, "down");
+      await edits.saveOrder(ctx, item, down, was, send);
+      await edits.saveFields(ctx, item, { title: "renamed" }, send);
+      const place: Record<string, number> = { "P1.SH2": 1, "P1.SH1": 2 };
+      file = planOf().map((x) => ({
+        ...x,
+        ...(place[String(x.id)] ? { order: place[String(x.id)] } : {}),
+        ...(x.id === "P1.SH1" ? { title: "renamed" } : {}),
+      }));
+      planedit.planSaved(ctx, cx);
+      await Promise.all(jobs.splice(0));
+      expect(
+        edits.fullPlan(ctx.key)?.items.find((x: Any) => x.id === "P1.SH1")
+          .title,
+      ).toBe("renamed"); // the file was read again
+      expect(await ships()).toEqual(["P1.SH2", "renamed"]);
+
+      // The store has it too, and then another change from elsewhere: that one wins.
+      for (const x of file)
+        w.store.put("tasks", `pc.Alpha.${x.id}`, x as never);
+      art().lazy.due = true;
+      expect(await ships()).toEqual(["P1.SH2", "renamed"]);
+      for (const x of planOf())
+        w.store.put("tasks", `pc.Alpha.${x.id}`, x as never);
+      art().lazy.due = true;
+      expect(await ships()).toEqual(["P1.SH1", "P1.SH2"]);
+    } finally {
+      mock.resetReadTextFileHandler();
+      edits.resetEditsForTest();
+    }
   });
 
   test("a change in the store is drawn at the next read, and the page that is left gives its plan back", async () => {

@@ -351,6 +351,45 @@ describe("--fleet", () => {
     }
   });
 
+  // Task P33.SS1.SH2.T9: the dialog that splits a ticket of a plan on another machine makes its file here.
+  test("carries the file of a split on standard input, and leaves it where it is", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc-p33-"));
+    try {
+      const file = join(dir, "split.json");
+      writeFileSync(file, '{"tickets":["é"]}');
+      const c = core([{ name: "mac-studio", version: V, stdout: "{}\n" }]);
+      const cap = capture();
+      const args = ["task", "split", "P1", "--file", file, "--root", "/r"];
+      expect(
+        await runInFleet("mac-studio", args, {
+          ...cap.opts,
+          connect: c.connect,
+        }),
+      ).toBe(0);
+      const last = c.execs.at(-1);
+      expect(last?.argv.slice(3)).toEqual([
+        "P1",
+        "--file",
+        "-",
+        "--root",
+        "/r",
+      ]);
+      expect(Buffer.from(String(last?.input), "base64").toString("utf8")).toBe(
+        '{"tickets":["é"]}',
+      );
+      expect(existsSync(file)).toBe(true);
+      // The file of a split Planet too (task P33.SS1.SH2.T6).
+      expect(carryValueFile(["plan", "regroup", "--file", file])).toMatchObject(
+        { args: ["plan", "regroup", "--file", "-"] },
+      );
+      expect(carryValueFile(["task", "split", "P1", "--file", "/no"])).toEqual({
+        error: "cannot read --file /no",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("carryValueFile leaves other commands alone and names an unreadable file", () => {
     expect(carryValueFile(["secret", "set", "k", "v"])).toEqual({
       args: ["secret", "set", "k", "v"],
