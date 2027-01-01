@@ -15,10 +15,12 @@ import {
   showRetro,
 } from "./retro.ts";
 import { runEpicRetro } from "./retro-epic.ts";
+import { runRetroProject } from "./retro-project.ts";
 
 export const RETRO_USAGE = [
   "Usage: fleetctl retro run|show <item> [--root <path>]",
   "       fleetctl retro epic <planet> [--root <path>]",
+  "       fleetctl retro project <name>",
   "       fleetctl retro make|drop <item> <number> [--root <path>]   (the First Mate makes proposed work a Task, or turns it down)",
   "       fleetctl retro settle <item> <number> (--fix <commit> | --follow-up <task>) [--root <path>]",
 ].join("\n");
@@ -39,6 +41,8 @@ export async function runRetroCommand(
   args: string[],
   io: RetroIo,
 ): Promise<number> {
+  // Before the parse below: a project's retro reads its own words and flags.
+  if (args[0] === "project") return runRetroProject(args.slice(1), io);
   const rest: string[] = [];
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
