@@ -124,6 +124,26 @@ describe("project runs", () => {
     expect(ran).toEqual({ folder: 1, push: 2 });
   });
 
+  test("who asked is not known unless an agent or the caller says", async () => {
+    const agent = process.env.FLEET_AGENT;
+    try {
+      delete process.env.FLEET_AGENT;
+      expect((await start()).askedBy).toBe("not known");
+      const named = await startRun({
+        workflow: "sample",
+        project: "demo",
+        projectPath: project,
+        askedBy: "owner",
+      });
+      expect(named.askedBy).toBe("owner");
+      process.env.FLEET_AGENT = "cmd-demo";
+      expect((await start()).askedBy).toBe("cmd-demo");
+    } finally {
+      if (agent === undefined) delete process.env.FLEET_AGENT;
+      else process.env.FLEET_AGENT = agent;
+    }
+  });
+
   test("--json gives the same facts as the plain listing", async () => {
     await start();
 

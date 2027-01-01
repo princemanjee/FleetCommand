@@ -178,7 +178,7 @@ export interface NewRun {
   workflow: string;
   project: string;
   projectPath: string | null;
-  /** Default: the agent running the command, else the owner. */
+  /** Default: the agent running the command, else "not known". Only the owner's own window passes "owner". */
   askedBy?: string;
   input?: Record<string, unknown>;
 }
@@ -194,7 +194,7 @@ export async function startRun(o: NewRun): Promise<ProjectRun> {
     workflow: o.workflow,
     project: o.project,
     projectPath: o.projectPath,
-    askedBy: o.askedBy ?? (process.env.FLEET_AGENT?.trim() || "owner"),
+    askedBy: o.askedBy ?? (process.env.FLEET_AGENT?.trim() || "not known"),
     createdAt,
     input: o.input ?? {},
     steps: definitions.map((d) => ({
