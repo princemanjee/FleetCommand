@@ -51,8 +51,8 @@ export function setClosed(
   return { item: out };
 }
 
-/** Why `planet` takes no new work, with the open Planet it goes to; undefined when it is not closed. */
-export function closedWords(plan: Plan, planet: string): string | undefined {
+/** The Planet that new work for `planet` goes to; undefined when it is not closed. */
+export function openAfter(plan: Plan, planet: string): string | undefined {
   const nextOf = (id: string) => {
     const item = plan.items.find((i) => i.id === id);
     return item && closedNext(item);
@@ -67,6 +67,13 @@ export function closedWords(plan: Plan, planet: string): string | undefined {
     if (further === undefined) break;
     next = further;
   }
+  return next;
+}
+
+/** Why `planet` takes no new work, with the open Planet it goes to; undefined when it is not closed. */
+export function closedWords(plan: Plan, planet: string): string | undefined {
+  const next = openAfter(plan, planet);
+  if (next === undefined) return undefined;
   const to = plan.items.find((i) => i.id === next);
   return `${planet} is closed for new Tasks: add it under ${next}${to ? ` (${to.title})` : ""} instead`;
 }

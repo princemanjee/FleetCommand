@@ -16,6 +16,7 @@ import { commission } from "../src/commission.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { foldPlan } from "../src/plan-fold.ts";
 import { findItem, requirePlan, updatePlan } from "../src/plan-store.ts";
+import { runRetroCommand } from "../src/retro-cli.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-closed-")));
@@ -194,6 +195,66 @@ describe("a closed Planet", () => {
     expect(await ok(repo, "plan", "show", "P1.SS1.SH1.T1")).toContain(
       "Exception: pc put this Task",
     );
+  });
+
+  test("a retro's proposal under it goes to the next Planet, and says so", async () => {
+    const repo = await project();
+    await addTask(repo, "P1.SS1.SH1");
+    await updatePlan(repo, {}, (current) => {
+      const plan = current as NonNullable<typeof current>;
+      const retro = {
+        state: "written",
+        proposals: {
+          last: 2,
+          list: [
+            { n: 1, text: "Check the lock first" },
+            { n: 2, text: "Name the file in the error" },
+          ],
+        },
+      };
+      const items = plan.items.map((i) =>
+        i.id === "P1.SS1.SH1.T1"
+          ? {
+              ...i,
+              detail: { ...i.detail, retro: JSON.stringify(retro) },
+              detail_sources: {
+                ...i.detail_sources,
+                retro: "recorded" as const,
+              },
+            }
+          : i,
+      );
+      return { plan: { ...plan, items }, result: undefined };
+    });
+    await ok(repo, "plan", "set", "P1", "--closed", "P2");
+    const make = async (number: string) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await runRetroCommand(
+        ["make", "P1.SS1.SH1.T1", number, "--root", repo],
+        {
+          out: (l) => out.push(l),
+          err: (l) => err.push(l),
+          callerRole: async () => "first-mate",
+        },
+      );
+      return { code, out: out.join("\n"), err: err.join("\n") };
+    };
+    const r = await make("1");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("is Task P2.SS1.SH1.T1 now");
+    expect(r.out).toContain("P1 is closed for new Tasks, so it went to P2");
+    expect(findItem(requirePlan(repo), "P2.SS1.SH1.T1").title).toBe(
+      "Check the lock first",
+    );
+    // With no open Ship in the next Planet there is nowhere to put it: said, and nothing is made.
+    await ok(repo, "plan", "set", "P2.SS1.SH1", "--status", "done");
+    const none = await make("2");
+    expect(none.code).not.toBe(0);
+    expect(none.err).toContain("P2 has no open Ship");
+    expect(
+      requirePlan(repo).items.filter((i) => i.level === "task"),
+    ).toHaveLength(2);
   });
 
   test("another write that makes a Task under it is refused; an edit and a decision are not", async () => {
