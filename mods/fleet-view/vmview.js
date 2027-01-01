@@ -2,10 +2,11 @@
 import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
+import { drawNews } from "./drawpace.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import {
+import { liveNews, rowsNews,
   vmStats, selectProject, button, meter, pill, card, empty, tile, iconEl,
   fmtBytes, pct, hpCmd, installKey, grid, gridCols, sshAlias, OK, WARN, BAD, INFO, colorFor, agentAvatar, liveAgent,
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
@@ -328,7 +329,7 @@ const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", 
 function msRefresh(cx) {
   runRefresh(MS, cx, async (cx) => {
     try { MS.list = await loadMachines(); MS.failed = false; await loadLocks().catch(() => {}); } catch { MS.failed = true; }
-    MS.at = Date.now(); cx.notify();
+    MS.at = Date.now(); drawNews(MS, cx, liveNews(MS.failed, rowsNews(MS.list, true), shared("mp.locks")));
   }, { silentMs: 30000 });
 }
 // The search field's state lives on the view that draws it, never in MS: MS is kept on globalThis across a mod

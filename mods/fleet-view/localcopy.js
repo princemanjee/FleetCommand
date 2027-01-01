@@ -240,12 +240,14 @@ export function buildPace({ reading, news, now, every }) {
 /**
  * Task P30.SS1.SH1.T33: asks for a redraw when the store's state is news. While it is down the window tries again every 10 s
  * and shows the same words, so a try that fails the same way draws nothing (three draws of the whole window each before).
+ * Task P32.SS1.SH2.T23: nor does a state that says what the last one said. Every read that brought a change told its state too, a
+ * second draw after the change's own. The time of the last read is said by the minute.
  */
 export function newsOnly(request) {
   let said = null;
   return (s) => {
-    const words = s?.phase === "down" ? `down ${s.error ?? ""}` : null;
-    if (words !== null && words === said) return;
+    const words = s?.phase === "down" ? `down ${s.error ?? ""}` : JSON.stringify([s?.phase, s?.error, s?.quiet, s?.host, s?.term, s?.polling, Math.floor((s?.liveAt ?? 0) / 60000)]);
+    if (words === said) return;
     said = words;
     request();
   };

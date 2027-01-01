@@ -307,11 +307,46 @@ export function pageWords(host) {
   e.marks = [...new Set(all.flatMap((x) => x.marks))];
 }
 
+// Task P32.SS1.SH2.T23: one change made the chat, the side list, the status bar, the header and the page each read again, and
+// each drew when its read came back, at a moment of its own and with nothing new: 16 real changes a minute were 116 to 139
+// frames. Now a read that came back draws its view only when what the view shows of it has changed, and those draws go out together.
+/** The draws that are asked for within this time go out together (ms). */
+export const TOGETHER_MS = 250;
+const GROUP = (globalThis.__fvDrawGroup ??= { at: 0 });
+/**
+ * `view`'s read came back. `news`: all it shows of it, as values JSON can hold, or null where that is not known, which always
+ * draws. `now`: another page or conversation, drawn at once. Whether it draws. What was pressed asks for its own draw instead.
+ */
+export function drawNews(view, cx, news, { now = false } = {}) {
+  const text = news === null ? null : JSON.stringify(news), t = Date.now(), first = view.drawnNews === undefined;
+  if (!now && text !== null && view.drawnNews === text) return false;
+  view.drawnNews = text;
+  if (now || first) { cx.notify(); return true; }
+  view.newsAt = t;
+  if (view.newsDue && t < view.newsDue + 1000) return true; // on its way; one whose timer was lost is not waited for
+  if (t >= GROUP.at + TOGETHER_MS || t < GROUP.at) GROUP.at = t;
+  const left = GROUP.at + TOGETHER_MS - t;
+  view.newsDue = t + left;
+  // A redraw of every view that went out meanwhile has drawn it already.
+  try { cx.timer.after(left, (c) => { view.newsDue = 0; if (!(GROUP.all >= view.newsAt)) (c ?? cx).notify(); }); } catch { view.newsDue = 0; cx.notify(); }
+  return true;
+}
+/** Every view draws now: a shared value was written. */
+export const allDrawn = () => { GROUP.all = Date.now(); };
+const NUMBERS = new WeakMap();
+let numbers = 0;
+/** A number for a list or object: the same one has the same number, another one another. */
+export const numberOf = (x) => { if (!x || typeof x !== "object") return 0; if (!NUMBERS.has(x)) NUMBERS.set(x, ++numbers); return NUMBERS.get(x); };
+
 const NOTES = (globalThis.__fvNotes ??= new Map());
+const NOTED = (globalThis.__fvNotedAt ??= { at: 0 });
+/** A note waits this long for a draw that comes by itself; writing it draws every view. */
+export const NOTE_WAIT_MS = 60000;
 /** Keep a value no view draws from (a step's time, a proof's count) until the next redraw. */
-export function noteLater(key, value) { NOTES.set(key, value); }
-/** Write the kept notes, all in one turn. Returns how many there were. */
-export function flushNotes() {
+export function noteLater(key, value) { if (!NOTES.size) NOTED.at = Date.now(); NOTES.set(key, value); }
+/** Write the kept notes, all in one turn. Returns how many there were. `late`: only when they have waited NOTE_WAIT_MS. */
+export function flushNotes({ late = false } = {}) {
+  if (late && Date.now() - NOTED.at < NOTE_WAIT_MS) return 0;
   const all = [...NOTES];
   NOTES.clear();
   for (const [k, v] of all) { try { setShared(k, v); } catch {} }

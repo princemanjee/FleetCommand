@@ -81,6 +81,16 @@ const apartFromBeat = (m) => JSON.stringify({ ...m, watcher: { ...m.watcher, las
 /** Whether `next` is the heartbeat after `shown`, and `shown` is recent enough to stay a while: else it goes in at once. */
 const onlyBeat = (shown, next, now) =>
   Boolean(shown?.watcher && next?.watcher) && now - Date.parse(shown.watcher.lastPassAt) < 2 * BEAT_HOLD_MS && apartFromBeat(shown) === apartFromBeat(next);
+/**
+ * Task P32.SS1.SH2.T23: a project's listing is put again at each write of its plan, with another `planAt` and nothing else, and its
+ * activity with other `seen` marks; no page shows either by itself. Such a value waits this long, or for the next real change.
+ */
+export const TIMES_HOLD_MS = 60000;
+const UNSEEN = { listing: "planAt", activity: "seen" };
+const onlyTimes = (bucket, key, shown, next) => {
+  const f = bucket === "spacedocks" ? UNSEEN[key.slice(key.lastIndexOf(".") + 1)] : null;
+  return Boolean(f && shown?.[f] && next?.[f]) && JSON.stringify({ ...shown, [f]: 0 }) === JSON.stringify({ ...next, [f]: 0 });
+};
 /** A quiet link is asked for a sign of life this often (6 bytes); under PROBE_EVERY_MS, so no probe connects beside it. */
 export const KEEP_MS = 10000;
 /** How often a quiet link tells the window that its values are still current ("as of" moves on; one draw). */
@@ -541,7 +551,7 @@ export function plainError(e, { host, user, pass } = {}) {
  * - values: the LiveValues to fill
  * - sleep(ms), now()
  * - onState(state): the poller's state changed
- * - onBatch(): values changed (redraw)
+ * - onBatch({ real }): values changed (redraw); `real`: others than a machine's heartbeat
  * - onLive(changed): a poll finished well; `changed` says whether any value changed
  * - own: this machine's own records (ownread.js), or none: a value they gave is not replaced by the store's while they are read
  * - cursors: a Map the caller keeps (and may save): per read, the stream's birth and the last sequence read (pollOne(reads))
@@ -638,31 +648,40 @@ export function createLiveClient(o) {
       onFailed();
     };
     if (hold) link.end = fail;
-    let changed = false, anyChange = false;
+    let changed = false, anyChange = false, real = false;
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
       // Task P30.SS1.SH1.T32: the store may still hold this machine's values from before it went away.
       if (o.own?.given(bucket, key)) { raw.delete(rk); beats.delete(rk); return; }
       if (o.own?.took(bucket, key)) raw.delete(rk); // its value here was not the store's
-      if (del) { raw.delete(rk); beats.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
+      if (del) { raw.delete(rk); beats.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = real = true; } return; }
       const sig = textSig(data);
       if (raw.get(rk) === sig && values.has(bucket, key)) return;
       raw.set(rk, sig);
       const v = parseValue(data);
       const next = o.own ? o.own.merge(bucket, key, v) : v;
-      if (bucket === "fleet" && key.endsWith("._.machine") && now() - beatsAt < BEAT_HOLD_MS && onlyBeat(values.get(bucket, key), next, now())) { beats.set(rk, { bucket, key, next }); return; }
+      const shown = values.get(bucket, key), beat = bucket === "fleet" && key.endsWith("._.machine") && onlyBeat(shown, next, now());
+      if (beat && now() - beatsAt < BEAT_HOLD_MS) { beats.set(rk, { bucket, key, next }); return; }
+      if (onlyTimes(bucket, key, shown, next)) { beats.set(rk, { bucket, key, next, until: beats.get(rk)?.until ?? now() + TIMES_HOLD_MS }); return; }
       beats.delete(rk);
+      if (!beat) real = true;
       values.set(bucket, key, next);
       changed = anyChange = true;
     };
-    // What was read is told: one draw. Every held heartbeat goes in with it.
+    // What was read is told: one draw. Every held heartbeat goes in with it, and with a real change every other held value.
     const told = () => {
       if (!changed) return;
       changed = false;
-      for (const b of beats.values()) if (!o.own?.given(b.bucket, b.key)) values.set(b.bucket, b.key, b.next);
-      beats.clear();
+      for (const b of beats.values()) if (b.until && b.until <= now()) real = true;
+      for (const [rk, b] of beats) {
+        if (b.until && !real) continue;
+        beats.delete(rk);
+        if (!o.own?.given(b.bucket, b.key)) values.set(b.bucket, b.key, b.next);
+      }
       beatsAt = now();
-      try { o.onBatch?.(); } catch {}
+      const said = { real };
+      real = false;
+      try { o.onBatch?.(said); } catch {}
     };
     const pump = (async () => {
       try {
@@ -1098,7 +1117,7 @@ export function createLiveClient(o) {
       values.asOf = now();
       missed = 0;
       setState({ phase: "live", error: null, quiet: false, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
-      try { o.onBatch?.(); } catch {}
+      try { o.onBatch?.({ real: false }); } catch {} // what it changed was told as it came
       try { o.onLive?.(changed); } catch {}
       if (reads?.length && o.follow !== false) { wanted = { reads, urgent }; keepLink(); }
       return { ok: true, changed };

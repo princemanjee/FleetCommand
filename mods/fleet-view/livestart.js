@@ -14,7 +14,7 @@ import { held, liveNewest } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
-import { drawAnew, drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
+import { TOGETHER_MS, allDrawn, drawAnew, drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
@@ -33,6 +33,8 @@ export const SETTLE_EVERY_MS = 60000;
 export const RESTART_EVERY_MS = 60000;
 /** How often the projects are built, and the window drawn, while a plan is read and nothing new of it is whole (task P30.SS1.SH1.T60). */
 const READING_BUILD_MS = 2500;
+/** A change that the projects are built from is drawn when they are built, and after this long where the build is not done (ms). */
+export const OWED_MS = 1000;
 // Task P30.SS1.SH1.T32: how long a store that is back is asked often, until it holds what this machine's records say; after
 // that (this machine's watcher does not run) its records are read at the slow pace, and the store at its usual one.
 const CATCH_UP_FOR_MS = 180000;
@@ -355,6 +357,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       flushNotes();
       // Before the link's own first word the store is being read, as the start said: an undefined phase here took the time
       // off every page and the entry off the status bar for 9 to 15 s (task P30.SS1.SH1.T64).
+      allDrawn();
       setShared("mp.live", { phase: s.phase ?? "loading", host: s.host ?? null, term: s.term ?? 0, quiet: Boolean(s.quiet), note: liveDownNote()?.text ?? null, error: s.error ?? null, cause: s.error ? s.cause ?? null : null, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
     },
   });
@@ -362,6 +365,12 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
   setLiveStepper({ sleep });
   const planComesIn = () => Boolean(liveState()?.polling && FILL.pages?.planReading?.());
+  // Task P32.SS1.SH2.T23: a change was drawn when it came, with the projects as they were, and once more when they were built.
+  let owed = 0;
+  const drawBuilt = () => {
+    const mine = (owed = Date.now());
+    cx.timer.after(OWED_MS, () => { if (owed === mine) { owed = 0; redraw.request(); } }, FREE);
+  };
   const pace = buildPace({ reading: planComesIn, news: () => FILL.pages?.planNews?.() ?? 0, now: Date.now, every: READING_BUILD_MS });
   keepBuilding({
     spawn, sleep, alive, wanted: () => projectsBuildWanted() && pace.due(), lost: projectsBuildLost,
@@ -369,7 +378,8 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       pace.built();
       const built = await buildNoted(sleep);
       noteLater("mp.projBuilt", liveProjectsBuilt());
-      if (built) redraw.request();
+      // The views read again within this time (lib.js watchData), so that one draw shows the pages and the lists beside them.
+      if (built || owed) { owed = Date.now(); cx.timer.after(TOGETHER_MS, () => { owed = 0; redraw.request(); }, FREE); }
     },
   });
   // The page caches. A cache is written part by part (a file call takes 1 MiB at most) as new files in the fleet home, then
@@ -582,7 +592,14 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         probeEveryMs: probeMs,
         onState: (s) => { if (!alive()) return; setLiveState(s); news(s); }, // not one a newer start took over from
         // While a plan is read its builds draw (buildPace); a draw of the whole window for each batch only held the next one up.
-        onBatch: () => { if (planComesIn()) liveProjectsNow(); else redraw.request(); },
+        onBatch: ({ real = true } = {}) => {
+          const reads = planComesIn();
+          if (reads || real) liveProjectsNow();
+          if (reads) return;
+          if (!real) redraw.request();
+          else if (!projectsBuildWanted()) { copyChanged(); redraw.request(); } // a line of the log, the spend: no project is built from it
+          else if (!owed) drawBuilt();
+        },
       });
       mine = FILL.client = client;
       const saves = createSaves({ now: Date.now, sleep, onError: (e) => trace(`the page's copy was not saved: ${String(e?.message ?? e).split(/\r?\n/)[0]}`) });

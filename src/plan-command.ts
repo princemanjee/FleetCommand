@@ -491,7 +491,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan next [--json]   (the ready Tasks in the order the Director starts them: the most urgent of the Task's own priority and its Ship's, Space Station's and Planet's, then your order; then the ready Tasks still in backlog, which it does not start)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
-  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
+  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; without --by and with no agent known it is refused; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
   "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
@@ -864,10 +864,12 @@ function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
  * Who writes a note. An agent (told by its isolated copy, its terminal's role or its dispatch, src/agent-guard.ts)
  * signs only as itself: as `cmd-<task>`, given or not, and any other name is refused. One with no copy and no Task (a
  * Captain) gives its name, which may not be a reserved one or another Task's agent. The First Mate and the Orchestrator
- * sign as such. The owner signs in his own terminal, and in FleetView: its window may still carry the id of the terminal
+ * sign as such. A note (not a hand-over) with no `--by` and no agent known is refused: over ssh it was signed as the
+ * owner (task P32.SS1.SH2.T25). The owner signs in his own terminal, and in FleetView: its window may still carry the id of the terminal
  * that started it, so it names the owner input (`--input`) that holds the words.
  */
 async function noteAuthor(
+  verb: string,
   p: Parsed,
   o: PlanCommandOptions,
   cwd: string,
@@ -901,7 +903,14 @@ async function noteAuthor(
   const agent = await agentCaller(io);
   if (agent === undefined) {
     const lead = await leadCaller(io);
-    if (lead === undefined) return author(p, o, berth);
+    if (lead === undefined) {
+      const by = author(p, o, berth);
+      if (verb === "note" && given === undefined && reservedName(by))
+        throw new PlanError(
+          "refused: no agent is known to be writing this note, and it is never signed as the owner by default; say who writes it with --by <name>",
+        );
+      return by;
+    }
     if (lead === "unknown") {
       if (given !== undefined && commentKind(given) === "agent") return given;
       throw new PlanError(
@@ -981,7 +990,7 @@ export async function signedNoteArgs(
   const cwd = o.cwd ?? process.cwd();
   const platform = o.platform ?? (process.platform as Platform);
   const { berth } = berthOf(cwd, platform, o.home);
-  const by = await noteAuthor(p, o, cwd, noteWords(verb, p), berth);
+  const by = await noteAuthor(verb, p, o, cwd, noteWords(verb, p), berth);
   // A note the owner did not sign by name stays so: it is on the card and goes to no agent.
   const named = str(p, "by") !== undefined || by !== ADMIRAL;
   return [
@@ -2266,13 +2275,17 @@ export async function runPlanCommand(
           id,
           line,
           // A proof window's words are never recorded as the owner's.
-          ownerSpeaker(await noteAuthor(p, o, cwd, line, berth), root, o.env),
+          ownerSpeaker(
+            await noteAuthor(verb, p, o, cwd, line, berth),
+            root,
+            o.env,
+          ),
           at === undefined ? so : { ...so, once: at },
         );
         const { recordSigned } = await import("./task-comments.ts");
         await recordSigned(root, id, note, so);
-        // The owner's own comment, which names him, reaches the Task's agent. A note with no --by (a script's, the
-        // First Mate's) only stands on the card.
+        // The owner's own comment, which names him, reaches the Task's agent. A note with no --by (an agent's) only
+        // stands on the card.
         let sent: string | undefined;
         if (str(p, "by") !== undefined && p.flags.get("no-send") !== true) {
           const { deliverComment } = await import("./task-comments.ts");
@@ -2441,6 +2454,7 @@ export async function runPlanCommand(
         const to = str(p, "to");
         if (to === undefined) throw new PlanError("handoff needs --to <agent>");
         const by = await noteAuthor(
+          verb,
           p,
           o,
           cwd,
