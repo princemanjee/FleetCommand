@@ -3989,15 +3989,17 @@ const treeOfPlan = (project: string): Step[] => [
 ];
 /**
  * The menu a right press opens on a line or a card of a plan (planmenu.js, task P33.SS1.SH2.T1): `on` are its lines as
- * [name, what it is], `task` opens it on a Task that has another after it.
+ * [name, what it is, what is pressed first], `task` opens it on a Task that has another after it.
  */
 const planMenu = (
   page: string,
   ns: string,
-  lines: [string, string][],
+  lines: [string, string, Step[]?][],
   task: Step[],
   /** Opens it on a Task that no agent works on; without it, "Split…" is greyed on the page's Task. */
   free?: Step[],
+  /** What "Open" shows: a page of plan rows has the panel in it. */
+  opened: After = { at: "view", changes: "view", shows: ["Details"] },
 ): ButtonRule[] => {
   const item = (key: string) => `mp-pe-${ns}-ctx-${key}`;
   const roll = (key: string) => [...task, at("view", item(key))];
@@ -4011,11 +4013,11 @@ const planMenu = (
   return [
     ...many(page, "view", [
       ...lines.map(
-        ([name, what]): Short => [
+        ([name, what, first]): Short => [
           `right:${name}`,
           `${what}, pressed with the right button`,
           "The menu of what can be done with it.",
-          undefined,
+          first,
           { at: "view", changes: "view", shows: ["Change priority"] },
         ],
       ),
@@ -4024,7 +4026,7 @@ const planMenu = (
         '"Open" in the menu of a line',
         "It opens beside the plan.",
         task,
-        { at: "view", changes: "view", shows: ["Details"] },
+        opened,
       ],
       [
         item("prio"),
@@ -4622,6 +4624,26 @@ const MORE_OF_PAGES: ButtonRule[] = [
       ],
     ],
   ]),
+  // The same menu on a project's Tasks tab and on the Tasks page (task P33.SS1.SH2.T7). "Open" there is the panel in the chat.
+  ...planMenu(
+    "project-tasks",
+    "tt",
+    [
+      ["mp-card-P*", "A Task's card", [at("view", "mp-tm-kanban")]],
+      ["mp-tl-*", "A Task in the list", [at("view", "mp-tm-agents")]],
+    ],
+    [at("view", "mp-tm-kanban"), at("view", "right:mp-card-P1.SS2.SH1.T1")],
+    undefined,
+    { at: "chat", changes: "chat" },
+  ),
+  ...planMenu(
+    "tasks",
+    "tp",
+    [["mp-tasks-sample-*", "A Task in the list"]],
+    [at("view", "right:mp-tasks-sample-shop:P1.SS2.SH1.T1")],
+    undefined,
+    { at: "chat", changes: "chat" },
+  ),
   ...many("project-tasks", "view", [
     [
       "mp-tfd-*",
