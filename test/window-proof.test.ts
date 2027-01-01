@@ -41,6 +41,7 @@ import { settleReviews } from "../src/review-close.ts";
 import { runShipCommand } from "../src/ship-cli.ts";
 import { mergeTask } from "../src/ship-merge.ts";
 import { PAGE_LINES } from "../src/window-check-list.ts";
+import { provePicture, type ReadLine } from "../src/window-check-proof.ts";
 import {
   ANY_PAGE,
   branchChange,
@@ -798,6 +799,52 @@ describe("every landing path is gated", () => {
     expect(q.stuck[0]?.reason).toContain(NOT_RUN);
     expect(sent).toEqual([]);
     expect(git(repo, "rev-parse", "main")).toBe(main0);
+  });
+});
+
+// The reader takes an agent's round icon before a name for a bullet, and the name's box grows as tall as the icon.
+describe("an agent's icon is not part of its name", () => {
+  const line = (
+    text: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): ReadLine => ({ text, x, y, w, h, sure: 1 });
+  const over = (a: ReadLine, b: ReadLine) =>
+    provePicture(
+      { width: 1900, height: 986, lines: [a, b], whole: [a, b] },
+      { head: "Templates", words: ["cmd-site-1"], all: ["cmd-site-1"] },
+    ).wrong.filter((w) => w.includes("lie over each other"));
+  // The side list of Templates in the plain look: f73a3005 (two runs), and b736f53a with the same pixels.
+  const name = line("• cmd-site-1", 86, 380, 94, 29);
+  const tags = line("PC CC • ?", 107, 402, 63, 17);
+
+  test("the name's tall box does not reach into the tags under it", () => {
+    expect(over(name, tags)).toEqual([]);
+    expect(over(tags, name)).toEqual([]);
+  });
+
+  test("the same two boxes of b736f53a's reading at a larger size", () => {
+    expect(
+      over(
+        line("• cmd-site-1", 107, 471, 118, 42),
+        line("PC CC • ?", 134, 503, 82, 21),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a text drawn over that name, or over its lower half, is still found", () => {
+    expect(
+      over(name, line("A label drawn over it", 107, 388, 120, 12)),
+    ).toHaveLength(1);
+    expect(
+      over(name, line("A label drawn over it", 107, 394, 120, 12)),
+    ).toHaveLength(1);
+    // The overlap the check puts in at every run: a box of the same size, a little lower.
+    expect(
+      over(name, { ...name, text: "A label drawn over it", x: 90, y: 382 }),
+    ).toHaveLength(1);
   });
 });
 
