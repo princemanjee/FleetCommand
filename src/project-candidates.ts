@@ -4,12 +4,23 @@
 // (`fleetctl fleet root`). This machine reads its own disk; each other machine is asked for its
 // own list (`fleetctl --fleet <machine> project candidates --here --json`), all at once, each
 // with a time limit. A machine that is off is named and asked nothing.
+//
+// List 2 (`--github`, src/github-repos.ts): the account's repositories, each marked with the
+// machines that hold a clone of it. `--kept` gives the last list at once, without asking GitHub.
+// `--here --clone <address>` is what a machine chosen to clone into is asked.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isCloneRoot, sameFolder } from "./clones.ts";
 import { runProgram } from "./director.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import type { FleetListing } from "./fleets.ts";
+import {
+  cloneRepository,
+  type GitHubList,
+  type GitHubOptions,
+  githubOrigin,
+  githubRepositories,
+} from "./github-repos.ts";
 import { projectsRoot } from "./portable-path.ts";
 import type { ProjectIo } from "./project-cli.ts";
 import { hereMachine } from "./sector.ts";
@@ -21,9 +32,9 @@ export const DEREGISTRATION_RECORD = ".fleet/deregistered.json";
 /** How long the list of machines, and then each machine, may take to answer. */
 const ANSWER_MS = 60_000;
 
-const USAGE = "Usage: fleetctl project candidates [--json]";
+const USAGE = "Usage: fleetctl project candidates [--github [--kept]] [--json]";
 
-export interface CandidatesOptions {
+export interface CandidatesOptions extends GitHubOptions {
   /** The command that runs this program, to ask about other machines; tests pass a stand-in. */
   self?: string[];
   timeoutMs?: number;
@@ -42,12 +53,20 @@ interface Machine {
   reason?: string;
 }
 
+/** A folder that holds a clone of a GitHub repository; listed only for `--github`. */
+interface Clone {
+  machine: string;
+  folder: string;
+  slug: string;
+}
+
 interface Candidates {
   repositories: Repository[];
   machines: Machine[];
+  clones?: Clone[];
 }
 
-function here(): Candidates {
+function here(github: boolean): Candidates {
   const machine = hereMachine().name;
   const notRead = (reason: string): Candidates => ({
     repositories: [],
@@ -75,7 +94,21 @@ function here(): Candidates {
         wasRegistered: !on && existsSync(join(folder, DEREGISTRATION_RECORD)),
       };
     });
-  return { repositories, machines: [{ machine, state: "read" }] };
+  const found: Candidates = {
+    repositories,
+    machines: [{ machine, state: "read" }],
+  };
+  if (github) {
+    // A registered project holds a clone too, wherever its folder is.
+    const folders = repositories.map((r) => r.folder);
+    for (const s of registered)
+      if (!folders.some((f) => sameFolder(f, s.path))) folders.push(s.path);
+    found.clones = folders.flatMap((folder) => {
+      const slug = githubOrigin(folder);
+      return slug === undefined ? [] : [{ machine, folder, slug }];
+    });
+  }
+  return found;
 }
 
 /** The JSON object in a program's output, which may have warnings around it. */
@@ -95,11 +128,16 @@ async function ask(
   name: string,
   self: string[],
   timeoutMs: number,
+  github: boolean,
 ): Promise<Candidates> {
-  const r = await runProgram(
-    [...self, "--fleet", name, "project", "candidates", "--here", "--json"],
+  const command = [...self, "--fleet", name, "project", "candidates", "--here"];
+  let r = await runProgram(
+    [...command, ...(github ? ["--github"] : []), "--json"],
     timeoutMs,
   );
+  // A fleetctl from before `--github` refuses it: its list is still wanted, without its clones.
+  if (github && r.code === 1)
+    r = await runProgram([...command, "--json"], timeoutMs);
   const got = r.code === 0 ? parsed<Candidates>(r.out) : undefined;
   const own = got?.machines?.[0];
   if (Array.isArray(got?.repositories) && own !== undefined)
@@ -107,6 +145,7 @@ async function ask(
       // Named as this fleet knows it, which is the name `--fleet` takes.
       repositories: got.repositories.map((x) => ({ ...x, machine: name })),
       machines: [{ ...own, machine: name }],
+      clones: got.clones?.map((x) => ({ ...x, machine: name })),
     };
   // It answered, but not with a list this fleetctl can read.
   const unreadable = r.code === 0;
@@ -133,6 +172,7 @@ async function ask(
 
 async function others(
   o: CandidatesOptions,
+  github: boolean,
 ): Promise<Candidates | { error: string }> {
   const self = o.self ?? selfCommand();
   const timeoutMs = o.timeoutMs ?? ANSWER_MS;
@@ -150,10 +190,11 @@ async function others(
   const answers = await Promise.all(
     listing.fleets
       .filter((f) => !f.local)
-      .map((f) => ask(f.name, self, timeoutMs)),
+      .map((f) => ask(f.name, self, timeoutMs, github)),
   );
   return {
     repositories: answers.flatMap((a) => a.repositories),
+    clones: answers.flatMap((a) => a.clones ?? []),
     machines: [
       ...answers.flatMap((a) => a.machines),
       ...listing.unreachable.map((u) => ({
@@ -165,23 +206,72 @@ async function others(
   };
 }
 
+/** A GitHub repository with the folders, on any machine read, that hold a clone of it. */
+function withClones(list: GitHubList, clones: Clone[]) {
+  return {
+    ...list,
+    repositories: list.repositories.map((r) => ({
+      ...r,
+      clones: clones
+        .filter((c) => c.slug.toLowerCase() === r.name.toLowerCase())
+        .map(({ machine, folder }) => ({ machine, folder })),
+    })),
+  };
+}
+
+function age(seconds: number): string {
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
+  return `${Math.floor(seconds / 86_400)} days ago`;
+}
+
+function printGitHub(g: ReturnType<typeof withClones>, io: ProjectIo): void {
+  if (g.problem !== undefined) io.out(`github  ${g.problem}`);
+  if (g.ageSeconds === null) return;
+  io.out(`github  list read ${age(g.ageSeconds)}`);
+  for (const r of g.repositories) {
+    const held = r.clones
+      .map((c) => `cloned on ${c.machine}: ${c.folder}`)
+      .join(", ");
+    io.out(`github  ${r.name}  ${r.visibility}  ${held || "no clone"}`);
+  }
+  if (g.repositories.length === 0) io.out("github  no repositories");
+}
+
 export async function runProjectCandidates(
   args: string[],
   io: ProjectIo,
   o: CandidatesOptions = {},
 ): Promise<number> {
-  if (args.includes("--github")) {
-    io.err("fleetctl project candidates --github: not built yet");
-    return 1;
+  const clone = args.indexOf("--clone");
+  if (clone >= 0) {
+    const address = args[clone + 1];
+    if (!args.includes("--here") || address === undefined) {
+      io.err(USAGE);
+      return 1;
+    }
+    const done = await cloneRepository(address, o);
+    if (args.includes("--json")) io.out(JSON.stringify(done));
+    else if ("error" in done) io.err(done.error);
+    else io.out(done.folder);
+    return "error" in done ? 1 : 0;
   }
-  if (args.some((a) => a !== "--json" && a !== "--here")) {
+  const flags = ["--json", "--here", "--github", "--kept"];
+  if (args.some((a) => !flags.includes(a))) {
     io.err(USAGE);
     return 1;
   }
-  const all = here();
+  const github = args.includes("--github");
+  // Asked while the machines are read; another machine (`--here`) never asks GitHub.
+  const list =
+    github && !args.includes("--here")
+      ? githubRepositories({ ...o, keptOnly: args.includes("--kept") })
+      : undefined;
+  const all = here(github);
   // `--here`: what another machine is asked, so that it asks no further.
   if (!args.includes("--here")) {
-    const rest = await others(o);
+    const rest = await others(o, github);
     if ("error" in rest)
       io.err(
         `fleetctl project candidates: other machines not read: ${rest.error}`,
@@ -189,10 +279,20 @@ export async function runProjectCandidates(
     else {
       all.repositories.push(...rest.repositories);
       all.machines.push(...rest.machines);
+      all.clones?.push(...(rest.clones ?? []));
     }
   }
+  const account =
+    list === undefined ? undefined : withClones(await list, all.clones ?? []);
   if (args.includes("--json")) {
-    io.out(JSON.stringify(all));
+    const { repositories, machines } = all;
+    io.out(
+      JSON.stringify(
+        account === undefined
+          ? all
+          : { repositories, machines, github: account },
+      ),
+    );
     return 0;
   }
   for (const m of all.machines) {
@@ -204,5 +304,6 @@ export async function runProjectCandidates(
     if (m.state !== "read") io.out(`${m.machine}  ${m.state}: ${m.reason}`);
     else if (rows.length === 0) io.out(`${m.machine}  no git repositories`);
   }
+  if (account !== undefined) printGitHub(account, io);
   return 0;
 }
