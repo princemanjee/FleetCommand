@@ -1,6 +1,6 @@
 // P34.SS7.SH1.T1: the Projects page's bar (New project, Register a project) and its words with no project. The buttons
 // are found in what the bar draws and pressed; the forms open through the real form.js.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   keepModState,
@@ -12,7 +12,7 @@ import {
 type Any = any;
 const mod = (f: string) => new URL(`../mods/fleet-view/${f}`, import.meta.url);
 const bar: Any = await import(mod("projectbar.js").href);
-const form: Any = await import(mod("form.js").href);
+await import(mod("form.js").href);
 
 const theme: Any = new Proxy({}, { get: () => "#000000ff" });
 const restore = keepModState();
@@ -47,16 +47,18 @@ async function press(id: string) {
     .map((c) => (c.props as { kind?: string }).kind);
 }
 
-const declare = (kind: string) =>
-  form.declareForm(kind, {
-    spec: () => ({ title: kind, submit: "Go", fields: [] }),
-  });
+// form.js declares both forms as it loads. A case that needs one not built sets it aside; it is put back after.
+const built = new Map(globalThis.__fvForms);
+const setAside = (...kinds: string[]) => {
+  for (const kind of kinds) globalThis.__fvForms?.delete(kind);
+};
 
 beforeAll(() => setRecordElements(true));
+afterEach(() => {
+  for (const [kind, decl] of built) globalThis.__fvForms?.set(kind, decl);
+});
 afterAll(() => {
   setRecordElements(false);
-  globalThis.__fvForms?.delete("project-new");
-  globalThis.__fvForms?.delete("project-register");
   restore();
 });
 
@@ -70,21 +72,23 @@ describe("the Projects page's bar", () => {
     expect(words("mp-pj-register")).toEqual(["Register a project"]);
   });
 
-  it("before the forms are built, Register opens today's form and New project opens none", async () => {
+  it("opens each button's own form", async () => {
+    expect([...built.keys()]).toContain("project-new");
+    expect([...built.keys()]).toContain("project-register");
+    expect(await press("mp-pj-new")).toEqual(["project-new"]);
+    expect(await press("mp-pj-register")).toEqual(["project-register"]);
+  });
+
+  it("with neither form declared, Register opens the built-in form and New project opens none", async () => {
+    setAside("project-new", "project-register");
     expect(await press("mp-pj-register")).toEqual(["project-new"]);
     expect(await press("mp-pj-new")).toEqual([]);
   });
 
-  it("with only the New project form built, Register does not open it", async () => {
-    declare("project-new");
+  it("with only the New project form declared, Register does not open it", async () => {
+    setAside("project-register");
     expect(await press("mp-pj-new")).toEqual(["project-new"]);
     expect(await press("mp-pj-register")).toEqual([]);
-  });
-
-  it("with both built, each button opens its own", async () => {
-    declare("project-register");
-    expect(await press("mp-pj-new")).toEqual(["project-new"]);
-    expect(await press("mp-pj-register")).toEqual(["project-register"]);
   });
 });
 
