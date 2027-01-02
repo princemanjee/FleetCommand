@@ -12,7 +12,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { pause, crewNow, crewSign, iconEl, OK, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, plansPart, view, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug } from "./lib.js";
+import { pause, crewNow, crewSign, iconEl, OK, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, plansPart, view, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug, liveReadNow, livePollNow } from "./lib.js";
+import { wantTasks } from "./reads-tasks-page.js";
 import { openTermPeek } from "./termpeek.js";
 import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
@@ -67,6 +68,8 @@ export function ticketMenu(ws, t, cx, sd, ns, el, ticket) {
   const id = String(ticket), o = ticketPlan(ws, cx, sd, ns, id), m = menuAt();
   const open = Boolean(m && m.ns === ns && m.id === id && m.plan === o.ctx?.key);
   const saved = Boolean(o.ctx && saveNote(o.ctx.key, id));
+  // The page has the summary's short rows alone: an open menu reads its ticket and those beside it (task P39.SS2.SH2.T7).
+  if (open) liveReadNow(sd.slug, { ids: [id], branch: (sd.planItems ?? []).find((x) => String(x.id) === id)?.parent ?? null });
   if (open || saved) withPlan(o, sd);
   const item = o.view.byId.get(id) ?? stubOf(id);
   const mark = saved ? rowMark(o, t, item) : null; // null once "Saved" has gone, and a child must not be
@@ -210,6 +213,7 @@ export async function refreshTasksPage() {
     S.agents = demo() ? page.agents : inOrder(page.agents);
     S.error = page.error;
     S.agentsError = page.agentsError;
+    if (!demo() && liveUsable()) readBeside();
     // The agents that do not run, hundreds of them, are gone through here and not in the page's first draw.
     if (!demo() && liveUsable()) { await pause(1); tasksNow([]); }
   } finally {
@@ -217,6 +221,20 @@ export async function refreshTasksPage() {
     S.at = Date.now();
   }
   return S;
+}
+
+/**
+ * Task P39.SS2.SH2.T7: what the summary does not have of the rows drawn: of a task that is started, its agent's record (how its
+ * proof went, and an agent that ended without a word); of a running agent's task that has no row, the task.
+ */
+function readBeside() {
+  for (const r of S.repos) {
+    if (r.away || r.holds !== "open") continue;
+    const here = new Set((r.tasks ?? []).map((x) => String(x.id)));
+    const started = (r.tasks ?? []).filter((x) => x.status === "doing").map((x) => String(x.id));
+    const ids = S.agents.filter((a) => a.repo === repoKey(r) && a.task && !here.has(a.task)).map((a) => a.task);
+    if (started.length || ids.length) liveReadNow(projectOf(r).slug, { ids, agents: started });
+  }
 }
 
 /** "Start a plan" on a repo that has none (B16): runs `fleetctl plan init` there, then reads the page again.
@@ -377,7 +395,9 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     if (live && !liveProjectsReady()) { list.put(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
     // Until its plan is in, its summary is drawn: every open task, but not how many are finished.
     // Nor is a plan read in part counted, or said to have no open task (task P30.SS1.SH1.T60).
-    const partial = live && (!livePageReady() || r.holds !== undefined);
+    const partial = live && (!livePageReady() || r.holds === null);
+    // No summary to draw from (an older watcher): the project's tasks are read, as before.
+    if (live && livePageReady() && r.holds === null && wantTasks(r.spacedock, true)) livePollNow();
     if (r.error) { list.put(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       list.put(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
@@ -389,13 +409,17 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       if (r.startError) list.put(line(t, `mp-tasks-starterr-${k}`, BAD, r.startError));
       continue;
     }
-    const all = tasksOf(k);
-    if (!all.length && !partial) list.put(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
+    const all = tasksOf(k), sd = projectOf(r);
     const { open, finished } = splitFinished(all);
+    // Drawn from the summary, the rows lack most finished tasks: their number is the summary's own counts, and those
+    // accepted but not yet done.
+    const short = r.holds === "open";
+    const done = short ? ["task", "duplicate", "decision"].reduce((n, l) => n + Number(sd.counts?.[`${l}:done`] ?? 0), 0) + finished.filter((x) => x.state !== "done").length : finished.length;
+    if (!all.length && !done && !partial) list.put(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const shown = (S.shown ??= new Set()).has(k);
-    const rows = tasksNow(shown ? all : open, agents);
-    if (all.length && !open.length && !shown && r.holds !== null) list.put(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
-    const prompts = promptsOf(r), sd = projectOf(r);
+    const rows = tasksNow(shown && !short ? all : open, agents);
+    if ((all.length || done) && !open.length && !shown && r.holds !== null) list.put(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
+    const prompts = promptsOf(r);
     ticketSeeSplit(ws, cx, sd, "tp");
     for (const x of rows)
       list.row(() => ticketMenu(ws, t, cx, sd, "tp", h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
@@ -407,10 +431,15 @@ export function tasksView(ws, t, cx, now = Date.now()) {
         .child(div().flex_none().font_medium().child(x.state)), x.id));
     if (r.old) list.put(line(t, `mp-tasks-old-${k}`, t.dim, r.old));
     if (partial) list.put(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
-    else if (finished.length)
+    else if (done)
       list.put(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
-        .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })
-        .child(shown ? `Hide the ${finished.length} finished` : `${finished.length} finished · show`));
+        .on_click((_e, cx2) => {
+          if (shown) S.shown.delete(k); else S.shown.add(k);
+          if (wantTasks(r.spacedock, !shown)) livePollNow();
+          cx2.notify();
+        })
+        .child(!shown ? `${done} finished · show` : !short ? `Hide the ${done} finished`
+          : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
   }
   return list.end();
 }
