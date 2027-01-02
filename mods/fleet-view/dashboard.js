@@ -58,15 +58,15 @@ const S = {
 /**
  * Task P31.SS1.SH1.T40: each load makes a copy of every project, and a panel holds the copy it last drew for as long as its words
  * stand still. Each such copy held a whole plan of its own: one more with each plan opened and left. So whoever holds a copy of an
- * earlier load is given the plan of `list`, the newest; what a copy has of its own (its events, its agents) stays.
+ * earlier load is given all that the one of `list`, the newest, holds. Task P32.SS1.SH2.T33: the events, agents and the rest
+ * too; left as they were, every list of events of an earlier load stayed, and an open Dashboard's heap climbed with them.
  */
 let COPIES = []; // every copy somebody still holds, held weakly
-const OF_PLAN = ["planItems", "tasks", "sprints", "spaceStations", "ships"];
 export function renewCopies(list) {
   const now = new Map(list.map((p) => [p.slug, p])), newest = new Set(list);
   COPIES = COPIES.filter((r) => {
     const p = r.deref(), is = p && !newest.has(p) ? now.get(p.slug) : null;
-    if (is) for (const k of OF_PLAN) if (k in p) p[k] = is[k];
+    if (is) Object.assign(p, is);
     return p !== undefined && !newest.has(p);
   });
   for (const p of newest) COPIES.push(new WeakRef(p));

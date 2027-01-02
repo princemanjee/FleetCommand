@@ -176,7 +176,7 @@ describe("the Dashboard's own copies of the projects", () => {
     ships: [{ id: "P1.SH1", build }],
   });
 
-  test("of every earlier load hold the newest plan, and keep what is their own", async () => {
+  test("of every earlier load hold the newest plan and the newest lists", async () => {
     const dash: Any = await import(mod("dashboard.js"));
     const loads: Any[][] = [];
     for (let build = 1; build <= 4; build++) {
@@ -191,7 +191,9 @@ describe("the Dashboard's own copies of the projects", () => {
       }
       expect(alpha.planItems[0].build).toBe(build); // the newest is as it was read
     }
-    expect(loads.map(([a]) => a.events[0])).toEqual([1, 2, 3, 4]);
+    // Its events too (task P32.SS1.SH2.T33): a list of every earlier load stayed as long as a panel held the copy.
+    const newest = (loads.at(-1) as Any[])[0];
+    for (const [a] of loads) expect(a.events).toBe(newest.events);
   });
 
   test("of a project that is not listed now stay as they are", async () => {
