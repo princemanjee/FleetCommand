@@ -481,6 +481,9 @@ export type RecordedOp = [string, unknown[]];
 export interface RecordedElement {
   __ops: RecordedOp[];
 }
+/** How many rows of a lazy `list` the stand-in draws. */
+export const LIST_ON_SCREEN = 40;
+
 const recordedChain = (): object => {
   const ops: RecordedOp[] = [];
   const self: object = new Proxy(function recordedStub() {}, {
@@ -522,6 +525,25 @@ mock.module("gpui-kit", () => ({
   svg: () => chain(),
   image: () => chain(),
   canvas: () => chain(),
+  // The app's lazy list builds only the rows on screen; the stand-in has LIST_ON_SCREEN of them, and keeps the renderer
+  // (the `list` op: count, key, render) for a test that scrolls further.
+  list: (
+    id: string,
+    count: number,
+    key: (i: number) => string,
+    render: (i: number) => object,
+  ) => {
+    const el = chain() as Record<string, (...a: unknown[]) => unknown>;
+    el.id?.(id);
+    el.list?.(count, key, render);
+    if (recording)
+      el.children?.(
+        Array.from({ length: Math.min(count, LIST_ON_SCREEN) }, (_, i) =>
+          render(i),
+        ),
+      );
+    return el;
+  },
 }));
 
 mock.module("gpui-base", () => ({
