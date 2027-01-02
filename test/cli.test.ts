@@ -121,19 +121,10 @@ async function run(args: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-test("project new says it is not built yet and exits 1", async () => {
-  const r = await run([
-    "project",
-    "new",
-    "--name",
-    "x",
-    "--desc",
-    "y",
-    "--feature",
-    "z",
-  ]);
-  expect(r.code).toBe(1);
-  expect(r.err).toContain("not built yet");
+test("project new without --name says a name is needed and exits 1", async () => {
+  const r = await run(["project", "new", "--desc", "y", "--feature", "z"]);
+  expect(r).toMatchObject({ code: 1, out: "" });
+  expect(r.err).toContain("--name is needed");
 });
 
 test("every other project command, and retro project, is wired in and not built yet", async () => {
