@@ -3352,6 +3352,23 @@ const artifactTabs = (page: string): ButtonRule[] => [
     "That plan is on the page.",
     { page: "artifacts" },
   ),
+  // A proposal that waits (proposalview.js). The sample fleet has none, so neither is drawn there.
+  on(page)(
+    "view",
+    "mp-art-approve",
+    '"Approve" over a proposal',
+    "The proposal is the project's plan.",
+    { changes: "view" },
+    { skip: "the sample fleet has no proposal", notDrawn: true },
+  ),
+  on(page)(
+    "view",
+    "mp-art-proposal-link",
+    '"See it as a list" or "See it on the map" over a proposal',
+    "The other of Breakdown and Map.",
+    { changes: "view" },
+    { skip: "the sample fleet has no proposal", notDrawn: true },
+  ),
 ];
 
 /** The tree of a plan (planeditview.js), on the project's own page and under Artifacts. */

@@ -22,6 +22,7 @@ import { token as liveToken } from "./livestore-read.js";
 import { createPlanTree, planReaderNow, planSourceOf } from "./plantree.js";
 import { FOLLOW_MS } from "./planeditview.js";
 import { readState, stateLine } from "./readstate.js";
+import { proposalFor } from "./proposalview.js";
 
 const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -1035,37 +1036,48 @@ export function artifactsView(ws, t, cx) {
       A.converting = null; cx.notify();
     });
   };
+  const go = (key, cx) => {
+    A.tab = key; A.vat = Date.now();
+    setShared("mp.view", { ...view(), tab: key, at: A.vat }); // a restart keeps the view: the page opened on Plan again
+    cx.notify();
+  };
   const tab = (key, label) => div().id(`mp-art-tab-${key}`).px(T.sp.md).h(T.h.btnSm).rounded(T.r.ctrl).cursor_pointer().text_size(T.text.sm).font_medium()
     .when(A.tab === key, (el) => el.bg(t.hover).text_color(t.foreground)).when(A.tab !== key, (el) => el.text_color(t.muted))
-    .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => {
-      A.tab = key; A.vat = Date.now();
-      setShared("mp.view", { ...view(), tab: key, at: A.vat }); // a restart keeps the view: the page opened on Plan again
-      cx.notify();
-    });
+    .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => go(key, cx));
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
+  // A project's proposal that is not its plan yet is drawn on Breakdown and Map in the plan's place (proposalview.js).
+  const pv = proposalFor(ws, t, cx, a, tree, () => { A.at = 0; }), prop = pv?.items ?? null;
+  const mapW = wide ? ws.contentW() - 344 : ws.contentW();
+  const propEdit = { host: ws, above, closed: true, ctx: null, why: pv?.why };
+  const propExtra = { held: [], readAt: "", src: "" };
+  const count = prop ? prop.length : n && !part ? n : 0;
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(planHeading(t, a.title, [project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · ")))
       .child(tab("plan", "Plan"))
-      .child(tab("tree", n && !part ? `Breakdown · ${n}` : "Breakdown"))
+      .child(tab("tree", count ? `Breakdown · ${count}` : "Breakdown"))
       .child(tab("map", "Map"))
-      .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
+      .when(Boolean(pv?.waits), (el) => el.child(pv.button()))
+      .when(!pv?.waits && n > 0 && Boolean(project), (el) => el.child(a.planOf === project
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
         : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
+    .when(Boolean(pv), (el) => el.children(pv.lines(A.tab, go)))
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(A.err) && !a.left, (el) => el.child(empty(t, `The plans could not be read again: ${String(A.err?.message ?? A.err)}. These are the last ones read.`)))
     .when(st.is === "failed" || (st.is === "reading" && !part), (el) => el.child(stateLine(t, st, { what: st.is === "failed" ? "this plan" : "this report" })))
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, !lz && a.part && !part ? a.wholeText(levelNames(words)) : (body.textOf?.(levelNames(words)) ?? body.text).replace(PART, () => part ?? PART)))))
     .when(!a.spacedock && st.is === "empty", (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
-    .when(!body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
-    .when(!body.err && A.tab === "map" && n > 0 && !part && !rowsIn, (el) => el.child(empty(t, "Reading the rows of the plan…")))
-    .when(!body.err && A.tab === "map" && n > 0 && !part && rowsIn, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
-    .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
-    .when(A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))
-    .when(A.tab === "tree" && st.is === "empty", (el) => el.child(empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")))
-    .when(A.tab === "map" && Boolean(a.spacedock) && st.is === "empty" && !extra.held.length, (el) => el.child(empty(t, "This plan has no items yet, so there is no map.")));
+    .when(A.tab === "map" && Boolean(prop), (el) => el.child(planMap(t, prop, `m:${a.key}`, words, mapW, propExtra, propEdit)))
+    .when(A.tab === "tree" && Boolean(prop), (el) => el.child(planTree(t, prop, `a:${a.key}`, words, propEdit)))
+    .when(!prop && !body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(!prop && !body.err && A.tab === "map" && n > 0 && !part && !rowsIn, (el) => el.child(empty(t, "Reading the rows of the plan…")))
+    .when(!prop && !body.err && A.tab === "map" && n > 0 && !part && rowsIn, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, mapW, extra, edit)))
+    .when(!prop && !body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, mapW, extra)))
+    .when(!prop && A.tab === "tree" && n > 0, (el) => el.child(planTree(t, tree, `a:${a.key}`, words, edit)))
+    .when(!prop && A.tab === "tree" && !n && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(!pv && A.tab === "tree" && st.is === "empty", (el) => el.child(empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")))
+    .when(!pv && A.tab === "map" && Boolean(a.spacedock) && st.is === "empty" && !extra.held.length, (el) => el.child(empty(t, "This plan has no items yet, so there is no map.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item))
     .when(!wide, (el) => el.on_size_change((size, cx) => {
       const h = Math.round(size.height / (settings().zoom || 1)), moved = Math.abs(h - (A.sideH ?? 0)) > 100;
