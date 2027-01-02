@@ -158,7 +158,9 @@ describe("the Projects page", () => {
       delete x.hold;
     }
     const w = await windowOn(plan);
-    await w.go({ kind: "projects-page" });
+    const sent = await w.go({ kind: "projects-page" });
+    // Counted from the summary alone: no Task was read for it.
+    expect(sent.filter((x) => /^\$KV\.(tasks|agents)\./.test(x))).toEqual([]);
     const card = await w.card();
     expect(card.noPlan).toBe(false);
     expect({ done: card.progress.done, total: card.progress.total }).toEqual({

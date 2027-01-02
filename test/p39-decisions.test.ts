@@ -291,6 +291,8 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
     const w = await openDecisions(s);
     const got = await w.poll();
     expect(got.decisionBytes).toBeGreaterThan(0.15 * MB);
+    // Those answers are named by each summary's head: no whole summary is sent (task P39.SS2.SH1.T3).
+    expect(got.sent.filter((x) => x.endsWith(".summary"))).toEqual([]);
   }, 30_000);
 
   test("Reading… ends with a message when an answer is missing or the read fails", async () => {
