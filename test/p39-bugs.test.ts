@@ -1,4 +1,4 @@
-// Task P39.SS2.SH2.T2: the Bugs page asks for bugs only, so opening it asks the store for no task of the project.
+// Task P39.SS2.SH2.T9: the Bugs page asks for bugs only, so opening it asks the store for no task of the project.
 // The store is a made-up one that holds a plan as large as the owner's largest, and what it sends is counted in bytes.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { madeUpPlan } from "../dev/made-up-fleet.ts";
