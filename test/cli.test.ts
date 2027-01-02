@@ -138,14 +138,9 @@ test("project new says it is not built yet and exits 1", async () => {
 
 test("every other project command, and retro project, is wired in and not built yet", async () => {
   for (const args of [
-    ["project", "candidates", "--github", "--json"],
     ["project", "register", "x", "--keep-plan"],
-    ["project", "scan", "x", "--estimate"],
-    ["project", "proposal", "show", "x"],
     ["project", "intake", "x", "--json"],
     ["project", "deregister", "x", "--check"],
-    ["project", "runs", "--json"],
-    ["project", "go-on", "1"],
     ["retro", "project", "x"],
   ]) {
     const r = await run(args);

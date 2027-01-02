@@ -14,6 +14,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot, toPortable } from "./portable-path.ts";
+import { noteRegistryChange } from "./project-marks.ts";
 import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
 import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
 
@@ -617,13 +618,21 @@ export function ensureFleetHome(opts: FleetHomeOptions = {}): {
   return { homeDir, settings };
 }
 
+/** What is happening to a project; an entry that says nothing is active. */
+export type ProjectState =
+  | "new"
+  | "registering"
+  | "active"
+  | "paused"
+  | "de-registering";
+
 export interface SpacedockEntry {
   name: string;
   path: string;
   registered_at?: string;
   /** Set by `fleetctl spacedock set`. */
   desc?: string;
-  status?: "active" | "paused";
+  status?: ProjectState;
   /** The sectors attached with `fleetctl spacedock attach`, in the order they were attached. */
   machines?: string[];
 }
@@ -648,15 +657,23 @@ export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
   }
 }
 
+/**
+ * Write this machine's list of projects. A project that leaves or joins it is marked, and the mark
+ * travels to the other machines (src/project-marks.ts); `marks: false` is for a write that is not
+ * a removal or a registration made here.
+ */
 export function writeSpacedockRegistry(
   homeDir: string,
   entries: SpacedockEntry[],
+  o: { marks?: boolean } = {},
 ): void {
   refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "spacedocks.json");
+  const before = o.marks === false ? [] : readSpacedockRegistry(homeDir);
   writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
+  if (o.marks !== false) noteRegistryChange(homeDir, before, entries);
 }
 
 export interface RegisterSpacedockOptions extends FleetHomeOptions {
@@ -920,7 +937,7 @@ function withFleetCommand(
     },
   ];
   try {
-    writeSpacedockRegistry(homeDir, next);
+    writeSpacedockRegistry(homeDir, next, { marks: false });
   } catch {
     // A registry that cannot be written still lists FleetCommand this time.
   }
