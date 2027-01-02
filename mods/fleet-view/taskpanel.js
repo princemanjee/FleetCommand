@@ -387,7 +387,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(div().flex_none().size(T.dot).rounded_full().bg(y ? TASK_COLOR[y.status] ?? t.dim : t.dim))
       .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : ticketWait(p.slug, d) ? "…" : "(deleted)"}`));
   };
-  const proof = proofWords(p.proofs?.[x.id]);
+  const proof = proofWords(p.proofs?.[x.id]), wait = ticketWait(p.slug, x.id, x);
   const checked = arr(x.notes).filter((n) => String(n.text).startsWith("Whole-app check")).at(-1);
   const after = arr(x.after);
   const blocks = p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
@@ -418,7 +418,8 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(section("Details"))
       .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))
       .when(x.epic != null && x.epic !== "", (el) => el.child(row(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
-      .child(row("Priority", h_flex().child(prioDd)))
+      // A short row may lack the priority: "Normal" stood there for a moment for an urgent one.
+      .child(row("Priority", wait && !x.own_priority ? val("…", t.dim) : h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
       .when(skillsOf(x).length > 0, (el) => el.child(row("Skills", v_flex().px(6).py(2).gap(2).children(skillsOf(x, p.skillSources).map((s) =>
         h_flex().id(`mp-tp-skill-${s.name}`).gap(6).items_center()
@@ -431,7 +432,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .when(Boolean(x.completed), (el) => el.child(row("Completed", relTime(t, "mp-tp-completed", x.completed, { size: T.text.sm, color: t.muted, text: fmtDate(x.completed) }).px(6)))))
     .child(v_flex().gap(4)
       .child(section("Dependencies"))
-      .when(after.length === 0 && blocks.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(ticketWait(p.slug, x.id, x) ? "…" : "None.")))
+      .when(after.length === 0 && blocks.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(wait ? "…" : "None.")))
       .when(after.length > 0, (el) => el.child(row("Waits for", h_flex().py(2).gap(4).flex_wrap().children(after.map((d) => chip(d, p.tasks.find((z) => String(z.id) === String(d))))))))
       .when(blocks.length > 0, (el) => el.child(row("Blocks", h_flex().py(2).gap(4).flex_wrap().children(blocks.map((y) => chip(y.id, y)))))));
 }

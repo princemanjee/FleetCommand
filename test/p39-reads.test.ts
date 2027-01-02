@@ -237,6 +237,7 @@ describe("one ticket opened from the Dashboard", () => {
     panel.openTaskPanel(SLUG, OLD.id);
     expect(w.drawn()).toContain("Reading…");
     expect(w.drawn()).not.toContain("no longer exists");
+    expect(w.drawn()).not.toContain("Normal"); // its priority is not known yet
     expect((await w.poll()).bytes).toBeLessThanOrEqual(0.05 * MB);
     expect(w.drawn()).toContain(OLD.desc);
     expect(w.drawn()).toContain(item(OLD.after[0]).title);
