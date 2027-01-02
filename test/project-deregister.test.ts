@@ -268,9 +268,10 @@ describe("project deregister", () => {
     const listing = (await fleetctl("project", "runs")).out;
     expect(listing).toContain("6. Off the lists");
 
-    // The agent's go-on reaches the step itself, which is another ticket's.
+    // The agent's go-on reaches the step itself (test/dereg-stop.test.ts).
+    terminals.length = 0;
     const on = await fleetctl("project", "go-on", run.id);
-    expect(on.out).toMatch(/Stopping agents +stopped .*not built yet/);
+    expect(on.out).toMatch(/Stopping agents +done .*no agent was at work/);
   });
 
   test("fleetctl itself, with no terminal core running, records the run and prints the go-on line", async () => {

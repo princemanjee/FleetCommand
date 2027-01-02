@@ -2,22 +2,18 @@
 // `--check` says what was found; `--confirm <name>` pauses the project, records the run and starts
 // the premade `deregister-project` agent, which goes on with it. The steps and their order are
 // fixed here, in code: each later ticket fills its own step's module.
-import { basename } from "node:path";
 import {
   findShipClass,
   harnessLimits,
   launchAgent,
-  listAgents,
   probeProgram,
 } from "./adapters.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { BERTH_BRANCH_PREFIX, defaultBase } from "./berth.ts";
-import { loadCharter } from "./charter.ts";
 import { landAndPush } from "./dereg-land.ts";
 import { takeOffTheLists } from "./dereg-remove.ts";
-import { stopAgents } from "./dereg-stop.ts";
-import { spacedockNameOf } from "./dispatch.ts";
+import { projectAgents, stopAgents } from "./dereg-stop.ts";
 import { builtBlockLines } from "./dispatch-template.ts";
 import {
   getFleetHome,
@@ -122,20 +118,8 @@ async function agentsAtWork(
     session = await connectHc({ timeoutMs: 5000 });
     const client = createHcClient(session);
     await client.hello();
-    // An agent's terminal is labelled with the charter's name, else the folder's.
-    let charter = {};
-    try {
-      charter = loadCharter(project.path).charter;
-    } catch {
-      // no charter
-    }
-    const docks = new Set([
-      project.name,
-      basename(project.path),
-      spacedockNameOf(charter, project.path, here.platform),
-    ]);
-    return (await listAgents(client))
-      .filter((a) => a.state !== "exited" && docks.has(a.spacedock ?? ""))
+    return (await projectAgents(client, project.name, project.path))
+      .filter((a) => a.state !== "exited")
       .map((a) => `${a.name ?? a.address}  ${a.task ?? "-"}  ${a.state}`);
   } catch (e) {
     return why(e);
