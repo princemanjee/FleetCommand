@@ -344,8 +344,23 @@ describe("a station's name on the Map", () => {
     const of = (e: Any, op: string) =>
       e.__ops.find(([n]: [string]) => n === op)?.[1]?.[0];
     const planet = byId(el, "mp-pm-t5-label-p-P1");
-    const label = all.find((e) => of(e, "w") === 230);
+    // The name's box: the innermost thing placed on the sky that holds the station's title.
+    const label = all
+      .filter(
+        (e) =>
+          of(e, "left") !== undefined &&
+          texts(e).some(([s]) => s.startsWith("The order page")),
+      )
+      .at(-1);
     expect(label).toBeDefined();
+    // Nor over its own top Task (task P36.SS12.SH1.T2): the box ends above that Task's ring (8 round the ship), a wrapped
+    // name grows upward, and the label is wide enough for this name to stay on one line.
+    const task = byId(el, "mp-pm-t5-label-t-P1.SS1.SH1.T1");
+    expect(of(label, "top") + of(label, "h")).toBeLessThanOrEqual(
+      of(task, "top") - 8,
+    );
+    expect(label.__ops.map(([n]: [string]) => n)).toContain("items_end");
+    expect(of(label, "w")).toBeGreaterThanOrEqual(400);
     const beside =
       of(label, "left") >= of(planet, "left") + of(planet, "w") ||
       of(label, "left") + 230 <= of(planet, "left");
