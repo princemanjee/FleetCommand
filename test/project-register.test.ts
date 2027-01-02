@@ -3,7 +3,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -34,10 +33,9 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(scanAgents, real);
   delete registerStandIns.self;
-  for (const k of ["FLEET_HOME", "FLEETCTL_GH"]) {
-    if (envBefore[k] === undefined) delete process.env[k];
-    else process.env[k] = envBefore[k];
-  }
+  delete registerStandIns.gh;
+  if (envBefore.FLEET_HOME === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = envBefore.FLEET_HOME;
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -298,16 +296,8 @@ git("commit", "-q", "-m", "first");
 git("remote", "add", "origin", "https://github.com/" + slug + ".git");
 `,
   );
-  const windows = process.platform === "win32";
-  const file = join(base, windows ? "gh.cmd" : "gh");
-  writeFileSync(
-    file,
-    windows
-      ? `@"${process.execPath}" "${script}" %*\r\n`
-      : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
-  );
-  chmodSync(file, 0o755);
-  process.env.FLEETCTL_GH = file;
+  // A program and a script, not a shell file: Windows starts no `.cmd` without a shell.
+  registerStandIns.gh = [process.execPath, script];
 }
 
 test("a GitHub address is cloned into the projects folder and then registered", async () => {

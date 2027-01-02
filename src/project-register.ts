@@ -41,8 +41,8 @@ const WORKFLOW = "register";
 /** A deep scan may take an hour (src/project-scan.ts); a clone, ten minutes. */
 const ELSEWHERE_MS = 80 * 60_000;
 
-/** The command that asks another machine; tests pass a stand-in. */
-export const registerStandIns: { self?: string[] } = {};
+/** The commands that ask another machine and GitHub; tests pass stand-ins. */
+export const registerStandIns: { self?: string[]; gh?: string[] } = {};
 
 class Refused extends Error {}
 
@@ -72,7 +72,7 @@ defineWorkflow(WORKFLOW, [
       const address = run.input.address;
       if (typeof address !== "string")
         return { passedOver: "the folder is on this machine" };
-      const got = await cloneRepository(address);
+      const got = await cloneRepository(address, { gh: registerStandIns.gh });
       if ("error" in got) throw new Error(got.error);
       return got.cloned ? `cloned into ${got.folder}` : "cloned already";
     },
