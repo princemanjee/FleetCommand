@@ -1737,6 +1737,13 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "header",
+    "mp-h-intake",
+    '"Grilling & Spec" in the header',
+    "The project's Grilling & Spec tab opens.",
+    { page: "project/intake" },
+  ),
+  frame(
+    "header",
     "mp-h-task",
     '"New task" in the header',
     "The form for a new Task.",
@@ -1818,6 +1825,14 @@ const FRAME: ButtonRule[] = [
     },
   ),
   // ---- the menu of the project
+  frame(
+    "pmenu",
+    "mp-pm-settings",
+    '"Project settings"',
+    "The project's Settings tab opens.",
+    { page: "project/settings" },
+    { first: [at("header", "mp-h-more")] },
+  ),
   frame(
     "pmenu",
     "mp-pm-rename",
@@ -3313,6 +3328,61 @@ const PROJECT_SETTINGS: ButtonRule[] = [
     "mp-ps-edit",
     '"Edit"',
     "The form with the project's name.",
+  ),
+];
+const PROJECT_INTAKE: ButtonRule[] = [
+  opensPage(
+    "project-intake",
+    "mp-intake-decisions",
+    '"Decisions"',
+    "The Decisions page opens for this project.",
+    "decisions",
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-refresh",
+    '"Refresh"',
+    "The project's grilling rounds and spec are read again.",
+    { quiet: true },
+  ),
+  opensPage(
+    "project-intake",
+    "mp-intake-open-proposal",
+    '"Open proposal on Plan page"',
+    "The project's Plan page opens to show the proposal.",
+    "project/plan",
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-spec-open",
+    '"Open file"',
+    "The spec file opens in the default viewer.",
+    {},
+    { skip: BROWSER },
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-spec-approve",
+    '"Approve"',
+    "The spec approval decision is answered.",
+    { changes: "view" },
+    { skip: "shown only when a spec approval decision waits" },
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-ans-*",
+    '"Answer" on a grilling question',
+    "The grilling question's held decision is answered.",
+    { changes: "view" },
+    { skip: "shown only when a grilling round waits" },
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-retry",
+    '"Try again"',
+    "The project's grilling and spec state is read again.",
+    { quiet: true },
+    { skip: "shown only when reading project intake fails" },
   ),
 ];
 
@@ -6238,6 +6308,7 @@ const PAGE_RULES: ButtonRule[] = [
   ...PRS,
   ...PROJECT_MACHINES,
   ...PROJECT_SETTINGS,
+  ...PROJECT_INTAKE,
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),

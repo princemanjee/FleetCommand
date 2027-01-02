@@ -320,7 +320,7 @@ export class Lights {
 // (Projects › E-commerce › Tasks) + status + icon actions. Keyboard (F6 zone "header"): ←/→ previous / next
 // sub-view of the project or machine (the explorer's children), Home/End, 1–6, Enter/↓ into the view,
 // "." the entity's actions (palette), Esc back to the view.
-export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["board", "Board"], ["prs", "Pull requests"]];
+export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["board", "Board"], ["prs", "Pull requests"], ["intake", "Grilling & Spec"]];
 export const VM_TABS = [["overview", "Overview"], ["services", "Services"], ["editor", "Editor"], ["access", "Access"], ["settings", "Settings"]];
 // Opens a sub-view of the current project / machine (the machine Editor starts the editor).
 export function pickTab(k) {
@@ -594,6 +594,7 @@ export class Header {
             toast(paused ? `Resumed ${p.name}` : `Paused ${p.name}`, s.ok ? "" : `The agents were not told: ${s.err}`, s.ok ? "success" : "info");
           });
         }))
+        .child(act("mp-h-intake", "file-text", "Grilling & Spec", () => pickTab("intake")))
         .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))
         .child(act("mp-h-agent", "bot", "Add agent  (palette: New agent)", () => openForm("agent-new", { project: p.slug, fleet: p.fleet }), { color: t.accent }))
         .child(act("mp-h-more", "more", "Spacedock actions  (. on the header)", () => openProjectMenu(p)));
@@ -788,6 +789,7 @@ export class ProjectMenu {
       .on_click((e, cx) => onClick(e, cx))
       .child(svg(icon(ic)).size(14).text_color(danger ? "#d57c74" : t.muted)).child(label);
     return v_flex().id("mp-pmenu").size_full().py(6).gap(2).bg(t.popover).text_color(t.foreground)
+      .child(item("mp-pm-settings", "settings", "Project settings", () => { close(); pickTab("settings"); }))
       .child(item("mp-pm-rename", "settings", "Rename & description", () => { close(); openForm("project-edit", { project: p.project, name: p.name, desc: p.desc }); }))
       .child(item("mp-pm-creds", "key", "Project access", () => { close(); openForm("project-secrets", { project: p.project }); }))
       .when(engineHas("project", "docs"), (el) => el.child(item("mp-pm-docs", "loader", "Regenerate AGENTS.md", (_e, cx) => cx.spawn(async () => {

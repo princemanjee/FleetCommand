@@ -336,11 +336,13 @@ test("spec text is read and Approve marks it approved with a link to the proposa
   expect(beforeDraw.said).toContain("Approve");
   expect(findById(beforeDraw.el, "mp-intake-spec-approve")).not.toBeNull();
 
-  // Approve the spec using specApproveArgs.
+  // Approve the spec using specApproveArgs (sends --option 1, not --words "Approved", because option 1 approves).
+  expect(before.specOptions.length).toBeGreaterThanOrEqual(2);
   const approveArgv = view.specApproveArgs(
     before.intake.spec,
     dir,
     "fleet-admiral",
+    before.specOptions,
   );
   expect(approveArgv).toEqual([
     "answer",
@@ -349,8 +351,8 @@ test("spec text is read and Approve marks it approved with a link to the proposa
     "fleet-admiral",
     "--root",
     dir,
-    "--words",
-    "Approved",
+    "--option",
+    "1",
   ]);
   const approvedRes = await fleetctl(approveArgv);
   expect(approvedRes.ok).toBe(true);
@@ -538,4 +540,71 @@ test("waiting rounds render before answered rounds and show options and Answer b
   expect(findById(el, "mp-intake-ans-P1_D2")).not.toBeNull();
   expect(findById(el, "mp-intake-ans-P1_D1")).toBeNull();
   expect(said.indexOf("Round 2")).toBeLessThan(said.indexOf("Round 1"));
+});
+
+test("specApproveArgs picks the approving option by number, falls back to words when none approves, and polls every 20s", () => {
+  expect(view.POLL_MS).toBe(20000);
+  const spec = { state: "waiting", decision: "P1.D9" };
+  expect(
+    view.specApproveArgs(spec, "/r", "fleet-admiral", [
+      { text: "Request changes" },
+      { text: "Yes, approve this spec" },
+    ]),
+  ).toEqual([
+    "answer",
+    "P1.D9",
+    "--by",
+    "fleet-admiral",
+    "--root",
+    "/r",
+    "--option",
+    "2",
+  ]);
+  expect(
+    view.specApproveArgs(spec, "/r", "fleet-admiral", [
+      { text: "Needs more work" },
+      { text: "Hold off for now" },
+    ]),
+  ).toEqual([
+    "answer",
+    "P1.D9",
+    "--by",
+    "fleet-admiral",
+    "--root",
+    "/r",
+    "--words",
+    "Approved",
+  ]);
+});
+
+test("not-accepted spec renders 'Answered yes, but ...' with the gate's reason and toolbar lists the tab", async () => {
+  const { el, said } = renderWithRead({
+    intake: {
+      project: "demo",
+      task: "P1.SS1.SH1.T1",
+      rounds: [],
+      spec: {
+        written: true,
+        file: ".scratch/demo/spec.md",
+        approved: false,
+        state: "not-accepted",
+        decision: "P1.D3",
+        commit: "abc1234",
+        reason: "the answer was by first-mate, not the owner (fleet-admiral)",
+      },
+      proposal: { waiting: false, areas: 0 },
+    },
+    specText: "# Spec\n",
+    specOptions: [],
+    err: null,
+  });
+  expect(said).toContain("Not accepted");
+  expect(said).toContain(
+    "Answered yes, but the answer was by first-mate, not the owner (fleet-admiral).",
+  );
+  expect(findById(el, "mp-intake-spec-unaccepted")).not.toBeNull();
+  expect(findById(el, "mp-intake-spec-approve")).toBeNull();
+
+  const tb = await load("toolbar.js");
+  expect(tb.PROJECT_TABS).toContainEqual(["intake", "Grilling & Spec"]);
 });

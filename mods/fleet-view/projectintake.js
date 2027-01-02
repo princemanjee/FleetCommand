@@ -8,16 +8,17 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, setShared } from "herdr";
 import {
   button, card, empty, iconEl, pill, toast, openPath, selectProject, showCenter,
-  fleetctlNow, fleetctlUrgent, projectAsked, isLocalFleet, liveHandle,
+  fleetctlNow, fleetctlUrgent, projectAsked, isLocalFleet, liveHandle, statusRev,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { answerBy } from "./decisions.js";
 import { selectable } from "./selectable.js";
 
-const FAST = 4000;
-const SLOW = 20000;
+export const POLL_MS = 20000;
 const NONE = /no project named|is not a fleetctl command/i;
+const APPROVE_YES = /^\s*(yes|approved?|go ahead)\b/i;
+const APPROVE_NO = /\b(not|but|except|unless|after|once|with changes|change it)\b/i;
 const S = (globalThis.__fvIntake ??= new Map()); // project key -> state
 
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
@@ -59,7 +60,17 @@ export async function readIntakeState(ctx, run, readFile = readTextFile) {
   if (intake.spec.written && intake.spec.file && ctx.root && isLocalFleet(ctx.fleet) && typeof readFile === "function") {
     specText = await readFile(joinPath(ctx.root, intake.spec.file)).catch(() => null);
   }
-  return { intake, specText, err: null };
+  let specOptions = [];
+  if (intake.spec.state === "waiting" && intake.spec.decision) {
+    const holdsArgv = ["hold", "list", "--json", ...(ctx.root ? ["--root", ctx.root] : [])];
+    const hr = await run(holdsArgv).catch(() => ({ ok: false, out: "" }));
+    const list = hr.ok ? parse(hr.out) : null;
+    if (Array.isArray(list)) {
+      const hit = list.find((h) => h?.id === intake.spec.decision);
+      if (Array.isArray(hit?.options)) specOptions = hit.options;
+    }
+  }
+  return { intake, specText, specOptions, err: null };
 }
 
 /** Default option indexes (0-based) for a waiting question: recommended options, else [0] for single-select. */
@@ -93,15 +104,26 @@ export function questionAnswerArgs(q, pick, root, by = answerBy()) {
   return [...base, "--words", words];
 }
 
+/** Index (0-based) of the option that approves the spec, or -1 if none. */
+export function approveOptionIndex(options) {
+  const list = Array.isArray(options) ? options : [];
+  return list.findIndex((o) => {
+    const text = String(typeof o === "string" ? o : o?.text ?? "");
+    return APPROVE_YES.test(text) && !APPROVE_NO.test(text);
+  });
+}
+
 /**
  * Arguments for `fleetctl answer` to approve the spec's waiting approval decision.
- * Uses `--words "Approved"` without `--option` so `ownersYes` in plan-gate.ts always accepts it regardless of option wording.
+ * Sends `--option <n>` (1-based) when the decision has an option that approves; falls back to `--words "Approved"` otherwise.
  */
-export function specApproveArgs(spec, root, by = answerBy()) {
+export function specApproveArgs(spec, root, by = answerBy(), options = []) {
   if (!spec?.decision || spec.state !== "waiting") return null;
   const args = ["answer", String(spec.decision), "--by", String(by)];
   if (root) args.push("--root", String(root));
-  args.push("--words", "Approved");
+  const idx = approveOptionIndex(options);
+  if (idx >= 0) args.push("--option", String(idx + 1));
+  else args.push("--words", "Approved");
   return args;
 }
 
@@ -135,6 +157,7 @@ function ensureState(key) {
   if (!s) {
     s = {
       at: 0,
+      rev: -1,
       busy: false,
       read: null,
       picks: {},       // holdId -> number[]
@@ -165,13 +188,14 @@ function prepInputs(s, intake) {
 function refreshNow(ctx, s, cx) {
   if (s.busy) return;
   s.busy = true;
+  s.rev = statusRev();
   cx.spawn(async (cx) => {
     try {
       const read = await readIntakeState(ctx, (argv) => fleetctlNow(ctx.fleet, argv), readTextFile);
       s.read = read;
       if (read.intake) prepInputs(s, read.intake);
     } catch (e) {
-      s.read = { intake: null, specText: null, err: firstLine(e?.message ?? e) };
+      s.read = { intake: null, specText: null, specOptions: [], err: firstLine(e?.message ?? e) };
     }
     s.at = Date.now();
     s.busy = false;
@@ -181,13 +205,8 @@ function refreshNow(ctx, s, cx) {
 
 function stateOf(ctx, cx) {
   const s = ensureState(ctx.key);
-  const intake = s.read?.intake;
-  const waiting = !intake
-    || Boolean(intake.task && !intake.proposal?.waiting)
-    || (intake.rounds ?? []).some((r) => r.state === "waiting")
-    || intake.spec?.state === "waiting"
-    || intake.spec?.state === "written";
-  if (!s.busy && Date.now() - s.at > (waiting ? FAST : SLOW)) {
+  const revChanged = s.rev !== statusRev();
+  if (!s.busy && (revChanged || Date.now() - s.at > POLL_MS)) {
     refreshNow(ctx, s, cx);
   }
   return s;
@@ -273,7 +292,7 @@ function acceptRecommendedRound(ws, ctx, s, round, cx) {
 
 function approveSpec(ws, ctx, s, spec, cx) {
   if (s.approving) return;
-  const argv = specApproveArgs(spec, ctx.root);
+  const argv = specApproveArgs(spec, ctx.root, answerBy(), s.read?.specOptions ?? []);
   if (!argv) return;
   s.approving = true;
   s.specErr = null;
@@ -315,8 +334,8 @@ function progressBar(t, p, ctx, s, intake, cx) {
   const grillText = waitingQs > 0 ? `${waitingQs} waiting` : grillDone ? "Answered" : "Not started";
 
   const st = intake.spec?.state ?? "not-written";
-  const specTone = st === "approved" ? OK : st === "waiting" ? WARN : st === "refused" ? BAD : st === "written" ? INFO : t.dim;
-  const specText = st === "approved" ? "Approved" : st === "waiting" ? "Waiting for approval" : st === "refused" ? "Changes requested" : st === "written" ? "Written" : "Not written";
+  const specTone = st === "approved" ? OK : st === "waiting" || st === "not-accepted" ? WARN : st === "refused" ? BAD : st === "written" ? INFO : t.dim;
+  const specText = st === "approved" ? "Approved" : st === "waiting" ? "Waiting for approval" : st === "not-accepted" ? "Not accepted" : st === "refused" ? "Changes requested" : st === "written" ? "Written" : "Not written";
 
   const propWaiting = Boolean(intake.proposal?.waiting);
   const propTone = propWaiting ? OK : t.dim;
@@ -367,6 +386,7 @@ function specSection(ws, t, p, ctx, s, intake, specText) {
   const pillInfo = {
     approved: ["Approved", OK],
     waiting: ["Waiting for approval", WARN],
+    "not-accepted": ["Not accepted", WARN],
     written: ["Written", INFO],
     refused: ["Changes requested", BAD],
     "not-written": ["Not written", t.dim],
@@ -390,6 +410,11 @@ function specSection(ws, t, p, ctx, s, intake, specText) {
 
   const body = v_flex().p(T.pad.card).gap(T.sp.md)
     .when(Boolean(s.specErr), (e) => e.child(div().id("mp-intake-spec-err").text_size(T.text.sm).text_color(BAD).whitespace_normal().child(s.specErr)))
+    .when(spec.state === "not-accepted", (e) => e.child(h_flex().id("mp-intake-spec-unaccepted").p(T.sp.md).gap(T.sp.sm).items_center()
+      .rounded(T.r.ctrl).bg(`${WARN}1a`).border_1().border_color(WARN)
+      .child(iconEl("alert", WARN, T.icon.row))
+      .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
+        .child(`Answered yes, but ${spec.reason || "the plan gate did not accept it"}.`))))
     .when(spec.state === "not-written", (e) => e.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child("No spec yet. It is written after the grilling rounds are answered.")))
     .when(spec.state === "written", (e) => e.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child("The spec file is written. Approve appears here once the intake mission asks for approval.")))
     .when(spec.written && Boolean(specText), (e) => e.child(specTextBlock(t, specText)))
