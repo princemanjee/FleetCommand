@@ -488,7 +488,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       return {
         name,
         /** Whether another ticket was opened, or a page asked for more, after this read was past it. */
-        behind: () => textOf(extras()) !== extrasRead,
+        // Or the summary came in while it ran and says the plan is small, or no longer: this read was planned for the other.
+        behind: () => textOf(extras()) !== extrasRead || Boolean(inView().small) !== Boolean(p.small),
         // The ticket opened and the rows asked for, then the Planets opened since the last read (of this plan): they run next,
         // ahead of the rest.
         urgent() {
