@@ -30,6 +30,7 @@ import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
 import { isFirstMate, shownTags } from "./activityview.js";
+import { wordRank } from "./crew.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
@@ -355,6 +356,9 @@ export class Rail extends View {
   }
 }
 
+/** The working ones first, then the others in the words' one order (crew.js WORD_ORDER). */
+const workingFirst = (l) => [...l].sort((x, y) => wordRank(x.word) - wordRank(y.word));
+
 export class Sidebar {
   init(cx) {
     this.makeRail(cx);
@@ -625,7 +629,7 @@ export class Sidebar {
             exp: null, sel: here && (tab === k || (k === "machines" && tab === "resources") || (k === "agents" && onAgent && !agOpen)), open: openP(k), right: c != null ? { count: c } : null, ...extra,
           });
           child("overview", "Overview", "compass");
-          child("agents", "Agents", "users", on.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
+          child("agents", "Agents", "users", working, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
           const offKey = `${agKey}/asleep`;
           const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la, crewList)) => {
             rows.push({
@@ -637,16 +641,18 @@ export class Sidebar {
           };
           if (agOpen && q && agentHit.length) for (const a of agentHit) agentRow(a, 4, agKey);
           else if (agOpen) {
-            for (const r of on) agentRow(r.a, 4, agKey, crewLive(r), wordText(r.word));
+            for (const r of workingFirst(on).filter((r) => r.word !== "finished")) agentRow(r.a, 4, agKey, crewLive(r), wordText(r.word));
             for (const r of crewHere.away.filter((m) => m.old).flatMap((m) => m.rows).filter(mine)) agentRow(r.a, 4, agKey, null, wordText(seenText(r)));
             // The ones that sleep, and the ones that ended, closed until opened (task P30.SS1.SH1.T63). Only the first have a number.
-            const group = (key, label, icon, l, count, tip) => {
+            const done = on.filter((r) => r.word === "finished");
+            const group = (key, label, icon, l, count, tip, said = offText, live = () => null) => {
               if (!l.length) return;
               const isOpen = this.isOpen(key), toggle = () => this.toggleOpen(key);
               rows.push({ key, parent: agKey, level: 4, label, sec, group: true, exp: isOpen, sel: false, toggle, open: toggle, ref: null, icon: () => iconEl(icon, t.dim, 13), right: { ...(count ? { count: l.length } : {}), tip } });
-              if (isOpen) for (const r of l) agentRow(r.a, 5, key, null, offText(r));
+              if (isOpen) for (const r of l) agentRow(r.a, 5, key, live(r), said(r));
             };
-            group(offKey, "Asleep", "clock", off, true, `${off.length} agent${off.length === 1 ? "" : "s"} of ${p.name} asleep: not counted as running`);
+            group(`${agKey}/finished`, "Finished", "check-square", done, true, `${done.length} finished`, (r) => wordText(r.word), crewLive);
+            group(offKey, "Asleep", "clock", off, true, `${off.length} agent${off.length === 1 ? "" : "s"} of ${p.name} asleep: not counted as working`);
             const over = crewHere.ended.filter(mine);
             group(`${agKey}/ended`, groupText(over), "square", over, false, `Agents of ${p.name} that ended or stopped responding: in no count`);
           }
@@ -697,6 +703,7 @@ export class Sidebar {
       // From the lists the other places read, once they are built: this explorer reads its own only every ten seconds.
       const crew = crewNow(crewList), all = crew.running;
       count = all.length;
+      const done = all.filter((r) => r.word === "finished"), busy = workingFirst(all.filter((r) => r.word !== "finished"));
       note = `${crew.working.length} working`;
       // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
       if (!q || hit("templates recipes models")) rows.push({ key: "agt:templates", level: 1, label: "Templates", sec, exp: null, sel: v.kind === "templates",
@@ -704,13 +711,21 @@ export class Sidebar {
       // Agents > Limits (task P27.SS2.SH1.T4): fleet caps per class and model, timed overrides, the main computer.
       if (!q || hit("limits caps overrides main computer")) rows.push({ key: "agt:limits", level: 1, label: "Limits", sec, exp: null, sel: v.kind === "limits",
         icon: () => iconEl("cpu", t.muted, 13), open: () => openLimits(), right: { tip: "How many agents run at once, and timed overrides" } });
-      const groups = agentGroups([...new Set([...this.projects, ...all.map((r) => r.p)])], all);
+      const groups = agentGroups([...new Set([...this.projects, ...busy.map((r) => r.p)])], busy);
       // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
       const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);
       groups.sort((x, y) => Number(hasMate(y)) - Number(hasMate(x)));
+      const agentLine = (r, key) => {
+        const { p, a } = r, la = crewLive(r);
+        const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
+        rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel, addr: la?.address ?? null,
+          ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
+          icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { if (!r.listed) return showAgentTerminal(p, a.name, la); openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
+          right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la, true), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+      };
       for (const g of groups) {
         const gHit = q && hit(g.name);
-        const ag = q && !gHit ? g.ag.filter(({ p, a }) => hit(`${a.name} ${a.role ?? ""}`)) : g.ag;
+        const ag = workingFirst(q && !gHit ? g.ag.filter(({ p, a }) => hit(`${a.name} ${a.role ?? ""}`)) : g.ag);
         if (!ag.length) continue;
         const key = `agp:${g.id}`;
         const shut = `${key}:shut`; // groups start open; the tree remembers the closed ones
@@ -721,16 +736,15 @@ export class Sidebar {
         rows.push({ key, level: 1, label: g.name, sec, group: true, exp: open, sel: selIn && !open, toggle, open: toggle,
           ref: g.p ? { kind: "project", slug: g.p.slug, label: g.p.name } : null,
           icon: () => (g.p ? tile(g.p.name, { kind: "project", size: 14, color: g.p.color, radius: 3 }) : iconEl("bot", t.muted, 13)),
-          right: { count: ag.length, tip: `${g.name} · ${ag.length} agent${ag.length === 1 ? "" : "s"}${working ? ` · ${working} working` : ""}` } });
+          right: { count: working, tip: `${g.name} · ${working} working${ag.length > working ? ` · ${ag.length - working} more` : ""}` } });
         if (!open) continue;
-        for (const r of ag) {
-          const { p, a } = r, la = crewLive(r);
-          const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
-          rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel, addr: la?.address ?? null,
-            ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
-            icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { if (!r.listed) return showAgentTerminal(p, a.name, la); openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: shownTags(p.slug, a, la, true), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
-        }
+        for (const r of ag) agentLine(r, key);
+      }
+      if (done.length) {
+        const found = done.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
+        const key = "agp:*finished", open = Boolean(q) || this.isOpen(key), toggle = () => this.toggleOpen(key);
+        if (found.length) rows.push({ key, level: 1, label: "Finished", sec, group: true, exp: open, sel: false, toggle, open: toggle, ref: null, icon: () => iconEl("check-square", t.muted, 13), right: { count: found.length, tip: `${found.length} finished` } });
+        if (open) for (const r of found) agentLine(r, key);
       }
       // Started by hand: `fleetctl agent ls` does not list them, so they are in no count.
       const byHand = listedAgents(this.projects).filter(({ p, a }) => a.outside && liveAgent(p, a.name) && (!q || hit(`${a.name} ${a.role ?? ""}`)));
@@ -749,7 +763,7 @@ export class Sidebar {
       const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
       const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));
       const groups2 = [["agp:*seen", "Last seen", "alert", olds, null, "No live sign for over a minute: in no count of agents", false],
-        ["agp:*asleep", "Asleep", "clock", slept, slept.length, `${slept.length} asleep: in no count of running agents`, true],
+        ["agp:*asleep", "Asleep", "clock", slept, slept.length, `${slept.length} asleep: in no count of working agents`, true],
         ["agp:*ended", groupText(over), "square", over, null, "Ended or stopped responding: in no count of agents", true]];
       for (const [gk, gl, gi, list, gn, tip, shut] of groups2) if (list.length && extraGroup(gk, gl, gi, gn, tip, shut)) for (const r of list) {
         const { p, a } = r, since = r.old ? wordText(seenText(r)) : offText(r);

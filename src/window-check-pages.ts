@@ -69,9 +69,9 @@ export function pagesFor(o: {
       expect: [
         tile("Agents working", "working"),
         {
-          what: "running agents under Agents working",
-          find: /^of (\d+) running\b/,
-          truth: "agents",
+          what: "working agents under Agents working",
+          find: /^(\d+) working · \d+ waiting for orders\b/,
+          truth: "working",
         },
         tile("Needs you", "needYou"),
         {
@@ -1018,7 +1018,7 @@ const LINES: Record<string, string[][]> = {
     [
       "Agents working",
       "{working}",
-      "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
+      "{working} working · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
     ],
     ["Needs you", "{needYou}", "{decisions} decisions · {asking} asking"],
     [
@@ -1166,7 +1166,9 @@ const LINES: Record<string, string[][]> = {
     ["Uptime", "{made:upDays}d {made:upHours}h"],
   ],
   "project-agents": [
-    ["{agentsShop} running · {workingShop} working · {stoppedShop} asleep"],
+    [
+      "{workingShop} working · 0 waiting for orders · {blocked} asks a question · 0 finished · {stoppedShop} asleep",
+    ],
     ["Asleep", "{stoppedShop}"],
   ],
   "project-epics": [

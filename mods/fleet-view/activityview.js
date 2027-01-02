@@ -59,12 +59,10 @@ export function sessionModel(slug, a) {
   MODELS.set(who, { key, sid, newest, model });
   return model;
 }
-/** An agent's harness and model chips (ticket D2): what its terminal records, else what its sessions ran, never "default". */
-export function shownTags(slug, a, live, narrow = false) {
+/** An agent's harness and model chips: the model its terminal records, the one `fleetctl agent ls` prints, or none (task P32.SS1.SH2.T51). */
+export function shownTags(slug, a, live) {
   const tags = agentTags(a, live);
-  if (!tags || tags.model !== "default model") return tags;
-  // In a narrow row one mark: the words squeezed the agent's name down to a letter.
-  return { ...tags, model: modelName(sessionModel(slug, a)) || (narrow ? "?" : "model unknown") };
+  return tags?.model === "default model" ? { ...tags, model: "" } : tags;
 }
 
 // kind -> [icon, color, name]

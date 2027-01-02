@@ -448,13 +448,24 @@ export const FACTS: Fact[] = [
     truth: "working",
     places: [
       { in: "lcars-bottom", find: /^(\d+) WORKING$/ },
-      { in: "status", find: /^\d+ agents? · (\d+) working$/ },
+      { in: "status", find: /^(\d+) working(?= · \d+ waiting for orders)/ },
     ],
   },
+  // The rest of the one line of the status bar (task P32.SS1.SH2.T51).
   {
-    what: "running agents",
-    truth: "agents",
-    places: [{ in: "status", find: /^(\d+) agents? · \d+ working$/ }],
+    what: "agents waiting for orders",
+    truth: "idle",
+    places: [{ in: "status", find: /· (\d+) waiting for orders\b/ }],
+  },
+  {
+    what: "finished agents",
+    truth: "agentsDone",
+    places: [{ in: "status", find: /· (\d+) finished\b/ }],
+  },
+  {
+    what: "agents asleep",
+    truth: "stoodDown",
+    places: [{ in: "status", find: /· (\d+) asleep\b/ }],
   },
   {
     what: "machines",
@@ -475,6 +486,12 @@ export { isLoading };
 
 /** Numbers every page's frame shows, each with the true value's name (rule 7: the same fact in every place). */
 export const READINGS: Reading[] = [
+  {
+    what: "agents that ask a question, in the status bar",
+    in: "status",
+    find: /· (\d+) asks a question\b/,
+    truth: ["blocked"],
+  },
   {
     what: "the Herdr window's spaces, in the frame's side",
     in: "lcars-side",
@@ -706,10 +723,10 @@ export const READINGS: Reading[] = [
     truth: ["bugsOpen", "bugs"],
   },
   {
-    what: "running agents under Agents working",
+    what: "working agents under Agents working",
     in: "view dashboard",
-    find: /^of (\d+) running\b/,
-    truth: ["agents"],
+    find: /^(\d+) working · \d+ waiting for orders\b/,
+    truth: ["working"],
   },
   {
     what: "decisions under Needs you",

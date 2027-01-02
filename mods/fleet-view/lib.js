@@ -5238,17 +5238,36 @@ function terminalRecord(address) {
 }
 export function agentTags(a, live) {
   const rec = terminalRecord(live?.address ?? a?.address ?? a?.term?.address) ?? a?.term;
-  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: rec.model ?? a?.model, route: rec.route ?? a?.route });
-  if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: a.model, route: a.route });
-  return harnessTags({ app: live?.app });
+  const own = terminalModel(live?.address ?? a?.address ?? a?.term?.address);
+  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: own ?? rec.model ?? a?.model, route: rec.route ?? a?.route });
+  if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: own ?? a.model, route: a.route });
+  return harnessTags({ app: live?.app, model: own });
+}
+// The model the agent's terminal was started with, read as `fleetctl agent ls` reads it (src/agent-model.ts modelOf), from the
+// window's own list of every machine's terminals: with the live store `screen fleet` names none (task P32.SS1.SH2.T51).
+export function terminalModel(address, ix = turnIndex()) {
+  if (!address) return null;
+  let t = null;
+  try { t = ix.terminalAt(address); } catch {}
+  if (!t) return null;
+  const label = t.labels?.["fleet.model"];
+  if (label) return label;
+  for (const argv of [t.argv, t.foreground?.argv]) {
+    const l = arr(argv);
+    const i = l.findIndex((x) => x === "--model" || String(x).startsWith("--model="));
+    const m = i < 0 ? null : l[i] === "--model" ? l[i + 1] : l[i].slice("--model=".length);
+    if (m) return m;
+  }
+  return null;
 }
 // The two chips beside the machine's: harness (coloured) and model. `compact` (narrow rows): one chip, short words.
 export function tagChips(t, tags, { size = 10, compact = false } = {}) {
   const row = h_flex().flex_none().gap(3).items_center();
   if (!tags) return row;
   const chip = (text, bg, color) => div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color(color).child(text);
-  if (compact) return row.child(chip(`${tags.short} · ${tags.model === "default model" ? "default" : tags.model}`, tags.color, "#e8edf3"));
-  return row.child(chip(tags.harness, tags.color, "#e8edf3")).child(chip(tags.model, t.raised, t.foreground));
+  const model = tags.model === "default model" ? "" : tags.model;
+  if (compact) return row.child(chip([tags.short, model].filter(Boolean).join(" · "), tags.color, "#e8edf3"));
+  return row.child(chip(tags.harness, tags.color, "#e8edf3")).when(Boolean(model), (el) => el.child(chip(model, t.raised, t.foreground)));
 }
 // The address hc understands for a live agent ("t7" here, "<machine>/t7" on another machine).
 export function hcAddress(project, name, live) {

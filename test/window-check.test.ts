@@ -293,7 +293,12 @@ const chrome = (): Part[] => [
   { part: "chat", words: ["Chat", "Team chat"], drawing: false },
   {
     part: "status",
-    words: ["sample-shop", "4 agents · 3 working", "CPU 12%", "2/2 online"],
+    words: [
+      "sample-shop",
+      "3 working · 1 waiting for orders · 0 finished · 0 asleep",
+      "CPU 12%",
+      "2/2 online",
+    ],
     drawing: false,
   },
   {
@@ -317,7 +322,16 @@ const spec: PageSpec = {
   none: [{ text: /No bugs reported yet/, truth: "bugs" }],
   expect: [{ what: "bugs reported", find: /^(\d+) reported$/, truth: "bugs" }],
 };
-const truth = { bugs: 2, agents: 4, working: 3, needYou: 1, machines: 2 };
+const truth = {
+  bugs: 2,
+  agents: 4,
+  working: 3,
+  needYou: 1,
+  machines: 2,
+  idle: 1,
+  agentsDone: 0,
+  stoodDown: 0,
+};
 const good = ["Bugs", "2 reported", "The cart total is wrong"];
 // What is wrong (red). What is only not proven is tested in its own block below.
 const judgeRed = (...a: Parameters<typeof judgePage>) =>
@@ -500,7 +514,13 @@ describe("window check: what fails a page", () => {
         },
       ],
     };
-    const page = ["Needs you", "4", "Agents working", "2", "of 4 running"];
+    const page = [
+      "Needs you",
+      "4",
+      "Agents working",
+      "2",
+      "2 working · 1 waiting for orders · 0 finished · 0 asleep",
+    ];
     const f = judgeRed(dash, [cap(10, page)], {
       working: 3,
       agents: 4,
@@ -538,7 +558,7 @@ describe("window check: what fails a page", () => {
     const frameBad = (page: string[]) => {
       const c = cap(10, page);
       (c.parts[4] as Part).words = [
-        "4 agents · 3 working",
+        "3 working · 1 waiting for orders · 0 finished · 0 asleep",
         "CPU –",
         "2/2 online",
       ];
@@ -582,7 +602,7 @@ describe("window check: what fails a page", () => {
     c.parts = c.parts.filter((p) => p.part !== "chat");
     (c.parts[3] as Part).words = [
       "sample-shop",
-      "4 agents · 3 working",
+      "3 working · 1 waiting for orders · 0 finished · 0 asleep",
       "CPU –",
       "2/2 online",
     ];
@@ -597,7 +617,7 @@ describe("window check: what fails a page", () => {
     const c = cap(10, [...good, "Since 19 Dec 2026", "—", "Network", "–"]);
     (c.parts[4] as Part).words = [
       "sample-shop",
-      "4 agents · 3 working",
+      "3 working · 1 waiting for orders · 0 finished · 0 asleep",
       "2/2 online",
       "Claude –",
       "Codex –",
@@ -668,7 +688,7 @@ describe("window check: green only when everything was proven", () => {
     (c.parts[4] as Part).words = [
       "sample-shop",
       "2 working",
-      "4 agents · 3 working",
+      "3 working · 1 waiting for orders · 0 finished · 0 asleep",
       "Live",
       "as of 11:50",
       "CPU 12%",
@@ -951,7 +971,7 @@ describe("window check: green only when everything was proven", () => {
     (old.parts[4] as Part).words = [
       "sample-shop",
       "2 working",
-      "4 agents · 3 working",
+      "3 working · 1 waiting for orders · 0 finished · 0 asleep",
       "Live",
       "as of 11:44",
       "2/2 online",

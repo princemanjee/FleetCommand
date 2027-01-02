@@ -11,7 +11,7 @@ import { view,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, tagChips, machineShort, shortAgentName,
-  machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, needsYouNow, engineHas, planOld, plansPart,
   button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject, liveDown, livePageUnread, pageWaitWhy,
 } from "./lib.js";
@@ -28,6 +28,7 @@ import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { shownTags } from "./activityview.js";
+import { countsOf, countsText } from "./crew.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSince, moneyStrip, wholeSpend, wholeHistory, usageOf, usageRev } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
@@ -559,13 +560,16 @@ export function row(t, r, i) {
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
-    .child(h_flex().flex_none().w(S.whoW).min_w(0).flex_wrap().gap(T.sp.xs).items_center()
+    // Who asks, and under it the question over the row's whole width: beside a column of names it had half (task P32.SS1.SH2.T51).
+    .child(v_flex().flex_1().min_w(0).gap(1)
+    .child(h_flex().min_w(0).flex_wrap().gap(T.sp.xs).items_center()
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, rowTags(r), { compact: true })))
-      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
-    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`))
+      // When, on the name's line: halfway between the two lines it read as part of the question's.
+      .child(div().flex_1()).child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) })))
+    .child(div().w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text)))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
-    .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
   if (!(r.item && S.replyId === r.item.id)) return el;
   return v_flex().child(el).child(h_flex().pl(38).pr(T.sp.md).pb(T.sp.sm).gap(T.sp.sm).items_center()
@@ -996,11 +1000,12 @@ const BLOCKED_LIST = { kind: "tasks-page", only: "blocked" };
  * shipCounts had it among them (task P30.SS2.SH1.T11).
  */
 export function agentsSub(projects, RA = runningAgents(projects)) {
-  const c = { ...shipCounts(projects) };
-  let asleep = crewNow().asleep.length;
+  const crew = crewNow();
   // Those counted last and not heard of since the store went (lib.agentsKnown), each by what it did.
-  for (const r of RA.kept ?? []) { if (r.word === "asleep") asleep++; else { const k = r.word === "finished" ? "review" : r.word; c[k] = (c[k] ?? 0) + 1; } }
-  return `of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${asleep} asleep${c.unheard && !RA.at ? ` · ${c.unheard} not counted` : ""}`;
+  const kept = RA.kept ?? [];
+  const c = countsOf([...crew.running, ...kept], crew.asleep.length + kept.filter((r) => r.word === "asleep").length);
+  const unheard = RA.at ? 0 : shipCounts(projects).unheard;
+  return `${countsText(c)}${unheard ? ` · ${unheard} not counted` : ""}`;
 }
 function tileList(t, G, X, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
@@ -1025,7 +1030,7 @@ function tileList(t, G, X, cx) {
   const landState = readState({ done: demo() || Boolean(S.landing), n: S.landing?.n ?? 0, err: S.landErr });
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   return [
-    // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
+    // The value: the agents working now, as the status bar counts them (lib.runningAgents); the line under it is the same words as the status bar's and the Agents page's (crew.js).
     { label: "Agents working", value: RA.working, sub: RA.at && !old ? `${asOfText(RA.at)} · ${agentsSub(S.projects, RA)}` : aged(agentsSub(S.projects, RA)), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
     { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
@@ -1294,9 +1299,11 @@ function waitPage(t, cw, cx, host = null) {
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
     list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
-      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
-      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`))
-      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).whitespace_normal().child(String(r.text ?? "")))))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().min_w(0).flex_wrap().gap(T.sp.xs)
+          .child(txt(T.text.sm, t.foreground).max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
+          .child(txt(T.text.sm, t.dim).max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`)))
+        .child(txt(T.text.sm, t.muted).w_full().min_w(0).whitespace_normal().child(String(r.text ?? ""))))))
       : txt(T.text.sm, t.dim).child("Reading what waits and what is at work…")),
   };
   const titles = { activity: ["Activity", P.chartH + 106], tokens: ["Tokens per day", P.small + 102], done: ["Tasks throughput", P.small + 102], board: ["Board", 366], side: ["Machines", 208] };
