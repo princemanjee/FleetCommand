@@ -185,6 +185,48 @@ describe("archiving the chats", () => {
     );
   });
 
+  test("a password in quotes or behind a longer name is replaced, and its file left out", async () => {
+    // Made up.
+    const forms = [
+      `{"password": "made-up-value-1"}`,
+      "DB_PASSWORD=made-up-value-2",
+      `{\\"client_secret\\":\\"made-up-value-3\\"}`,
+      "AWS_SECRET_ACCESS_KEY='made-up-value-4'",
+    ];
+    const { text } = attach({
+      "settings.json": forms[0] as string,
+      "app.env": `${forms[1]}\n`,
+    });
+    writeLedger([
+      ...forms.map((f) => say(f)),
+      makeRecord({
+        kind: "approval.ask",
+        data: { env: { DB_PASSWORD: "made-up-value-5" } },
+      }),
+      say(text),
+    ]);
+
+    await archiveChats(run());
+
+    expect(everything()).not.toContain("made-up-value");
+    expect(chat()[4].data.env.DB_PASSWORD).toBe(REMOVED);
+    for (const name of ["settings.json", "app.env"])
+      expect(attached()).toContain(`${name}: left out, it holds a secret`);
+    expect(existsSync(join(archive, "files"))).toBe(false);
+  });
+
+  test("a file kept on another machine is named as not found here", async () => {
+    const there =
+      "C:\\Users\\someone\\.fleet\\chat-files\\20270101-120000-0a1b2c3d\\far.txt";
+    writeLedger([say(`look [attached] far.txt (12 B): ${there}`)]);
+
+    await archiveChats(run());
+
+    expect(attached()).toContain(
+      `far.txt: not copied, not found here (${there})`,
+    );
+  });
+
   test("only files of the chat are read: another path, a link and a missing file are named, not copied", async () => {
     const outside = join(base, "outside.txt");
     writeFileSync(outside, "not for the archive\n");
@@ -199,8 +241,8 @@ describe("archiving the chats", () => {
     await archiveChats(run());
 
     const list = attached();
-    expect(list).toContain("gone.txt: not copied, it was not found");
-    expect(list).toContain("link.txt: not copied, it was not found");
+    expect(list).toContain("gone.txt: not copied, not found here");
+    expect(list).toContain("link.txt: not copied, not found here");
     expect(list).toContain("outside.txt: not copied, it is not a chat file");
     expect(existsSync(join(archive, "files"))).toBe(false);
     expect(everything()).not.toContain("not for the archive");
