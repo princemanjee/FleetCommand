@@ -192,7 +192,8 @@ describe("archiving the chats", () => {
     const [gone, link] = got as [ChatFile, ChatFile];
     rmSync(gone.path);
     rmSync(link.path);
-    symlinkSync(outside, link.path);
+    // Windows lets no ordinary account link to a file; there link.txt is only a missing file.
+    if (process.platform !== "win32") symlinkSync(outside, link.path);
     writeLedger([say(`${text} [attached] outside.txt (20 B): ${outside}`)]);
 
     await archiveChats(run());
