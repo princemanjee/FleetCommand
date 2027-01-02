@@ -39,6 +39,7 @@ import {
   takeCarried,
 } from "../src/inbox-carry.ts";
 import { appendEvent, ledgerPath } from "../src/ledger.ts";
+import { inbox } from "../src/mailbox.ts";
 import { writeFirst } from "../src/owner-inputs.ts";
 import { runPlanCommand, signedNoteArgs } from "../src/plan-command.ts";
 import {
@@ -492,15 +493,70 @@ test("without --json each comment is a readable line", async () => {
   );
 });
 
-test("a note with no --by stands on the card and is sent to nobody", async () => {
+test("with no --by and no agent known the note is refused, and the refusal names --by", async () => {
   const repo = await repoWithTask();
   await dispatched(repo);
+  // Over ssh: no copy, no terminal of Herdr's, no name. A reserved name from the environment is none either.
+  for (const e of [{}, { FLEET_AGENT: "admiral" }, { FLEET_AGENT: " " }]) {
+    env = e as Record<string, string>;
+    const r = await task(repo, "note", "T1", "from ssh");
+    expect([r.code, r.out]).toEqual([1, []]);
+    expect(r.err.join()).toContain("--by <name>");
+  }
+  expect((await comments(repo)).filter((c) => c.source === "note")).toEqual([]);
+});
+
+test("with no --by and no agent known the hand-over is refused, and nothing is written", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const before = readFileSync(planPath(repo), "utf8");
+  const hand = ["handoff", "T1", "--to", "bob", "--note", "from ssh"];
+  for (const e of [{}, { FLEET_AGENT: "admiral" }, { FLEET_AGENT: " " }]) {
+    env = e as Record<string, string>;
+    const r = await task(repo, ...hand);
+    expect([r.code, r.out]).toEqual([1, []]);
+    expect(r.err.join()).toContain("--by <name>");
+  }
+  expect(readFileSync(planPath(repo), "utf8")).toBe(before);
+  expect(inbox(repo, "bob")).toEqual([]);
+  // Nor on the way to another machine.
+  await expect(
+    signedNoteArgs(["task", ...hand], {
+      cwd: repo,
+      env: {},
+      out: () => {},
+      err: () => {},
+    }),
+  ).rejects.toThrow("--by <name>");
+});
+
+test("with no --by the note takes the agent's name, and is sent to nobody", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  env = { FLEET_AGENT: "alice" };
   expect(await task(repo, "note", "T1", "from a script")).toEqual({
     code: 0,
     out: ["ok"],
     err: [],
   });
+  expect((await comments(repo)).at(-1)).toMatchObject({
+    kind: "agent",
+    by: "alice",
+  });
   expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+test("the owner's own note from the window keeps the owner's name", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  env = WINDOW;
+  const at = new Date().toISOString();
+  const input = ownerInput("oi-own", "Keep it", at);
+  const args = ["Keep it", ...OWNER, "--input", input, "--at", at];
+  expect((await task(repo, "note", "T1", ...args)).err).toEqual([]);
+  // The dispatch record can carry the note's millisecond and sort after it.
+  const kept = (await comments(repo)).find((c) => c.text === "Keep it");
+  expect(kept).toMatchObject({ kind: "owner", by: "admiral" });
 });
 
 test("an agent signs only as itself: not from its copy, not from its terminal under another name", async () => {
@@ -675,8 +731,9 @@ test("when herdr-core cannot say whose terminal it is, no note is signed as the 
   expect(await run("t1")).toContain("does not answer");
   expect(await run("t1", ...OWNER, "--no-send")).toContain("does not answer");
   expect(await run("t1", "--by", "first-mate")).toBe("0 ");
-  // In no terminal of Herdr's it is the owner's own.
-  expect(await run("")).toBe("0 ");
+  // In no terminal of Herdr's the owner signs by name; with none, the note is refused.
+  expect(await run("")).toContain("--by <name>");
+  expect(await run("", ...OWNER, "--no-send")).toBe("0 ");
   const notes = (await comments(repo)).filter((c) => c.source === "note");
   expect(notes.map((c) => c.by)).toEqual(["first-mate", "admiral"]);
 });
@@ -702,7 +759,7 @@ test("an old note by admiral that no owner input matches says so, and stands as 
   );
   expect(readFileSync(planPath(repo), "utf8")).toBe(before);
   // One written now, in the owner's own terminal, is known to be the owner's.
-  await task(repo, "note", "T1", "mine");
+  await task(repo, "note", "T1", "mine", ...OWNER, "--no-send");
   expect((await comments(repo)).at(-1)?.unsure).toBeUndefined();
 });
 
@@ -719,16 +776,16 @@ test("a note for another machine is signed before it goes there", async () => {
   expect(await signed("first-mate", ...note)).toEqual([
     ...["task", "note", "--by", "first-mate", "T1", "Use blue"],
   ]);
-  expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
+  await expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
     "First Mate's terminal",
   );
   const mine = [...note, "--input", input, "--by=admiral", "--at", at];
   expect(await signed("first-mate", ...mine)).toEqual([
     ...["task", "note", "--by", "admiral", "T1", "Use blue", "--at", at],
   ]);
-  // The owner's unsigned note stays unsigned, and what stands after -- is text.
+  // With no name and no agent it is refused here; what stands after -- is text.
   const text = ["task", "note", "T1", "--", "--by"];
-  expect(await signed(undefined, ...text)).toEqual(text);
+  await expect(signed(undefined, ...text)).rejects.toThrow("--by <name>");
   expect(await signed("first-mate", "task", "list")).toEqual(["task", "list"]);
 });
 
