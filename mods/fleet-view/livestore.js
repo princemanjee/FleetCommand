@@ -776,7 +776,7 @@ export function createLiveClient(o) {
     // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
     // `read` is readScoped, handed in: functions that name each other hold themselves, and fill the window's memory (P30.SS1.SH1.T94).
     async function readUrgent(streams, read) {
-      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await read(r, streams); }
+      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else if (r.keys) await readKeys(r, streams); else await read(r, streams); }
     }
     // Task P30.SS1.SH1.T60: a store started again is empty until the machines have written to it once more, so what it lacks was
     // not deleted. Those rows stay until it is proven whole: a plan when every item is back, or when the project's new summary,

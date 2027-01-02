@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, planReadsOf, planetReadsOf, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, ticketReads, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -95,6 +95,7 @@ export const BASE_SAVE_EVERY_MS = 60000;
  * - view(), project(): what is on screen, and the project in view: { name, machine } (whose copy the page shows) or null
  * - chat(): the project whose chat is on screen, where that is another one than the page's (a plan under Artifacts)
  * - panel(): the name of the project whose Task is open in the side panel, or null: its chat is read too (P30.SS1.SH1.T26)
+ * - ticket(): that Task, { project, machine, id }, or null: it is read alone (reads-ticket.js, task P39.SS2.SH1.T2)
  * - mate(): the project that keeps the First Mate conversation while the chat shows that one, or null (P30.SS1.SH1.T96)
  * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
@@ -102,7 +103,7 @@ export const BASE_SAVE_EVERY_MS = 60000;
  * - was: `known()` of the pages before these, over the same values and cursors (task P30.SS1.SH1.T64: a new start forgot which
  *   pages were here, and after a switch of the look the page said it was being read until the next poll had ended)
  */
-export function createPages({ values, cursors, view, project, chat = project, panel = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
+export function createPages({ values, cursors, view, project, chat = project, panel = () => null, ticket = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   // The plans that are whole here, by the filter of their read ("<machine>.<project>.>"), whichever page asked: read from the
@@ -178,7 +179,17 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // read, so its cache tells these times (task P30.SS1.SH1.T64).
   const readAt = new Map();
   const readsKept = new Map(); // name of a page's cache -> the reads it is made of, until they are let go (letGo)
-  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets, planSeen, readsKept };
+  // Task P39.SS2.SH1.T2: what is read beside the page's own reads: the ticket in the side panel, and the rows a page asked for by
+  // the shared call (readNow), by the page's name and kept until that page is let go.
+  const asked = new Map(); // name of a page -> its reads
+  const askedOf = (name) => asked.get(name) ?? [];
+  const ticketNow = () => { const c = ticket(); return c ? ticketReads(c, values.get("tasks", itemKey(c, c.id))) : []; };
+  const extras = () => [...ticketNow(), ...askedOf(current())];
+  const idOf = (r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`;
+  const textOf = (reads) => reads.map(idOf).join("\n");
+  /** Whether a read was made, by itself or with the whole plan. */
+  const isHere = (r) => cursors.has(idOf(r)) || (r.bucket === "tasks" && planAt(`${(r.keys?.[0] ?? r.filter).split(".").slice(0, 2).join(".")}.>`) != null);
+  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets, planSeen, readsKept, asked };
   // Kept by a window of an older build, some of these are of another kind, or not there: they are found out again.
   for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k] ?? []) { if (to instanceof Map && !Array.isArray(x)) break; if (to instanceof Map) to.set(...x); else to.add(x); }
   for (const name of was?.loaded ?? []) opened.set(name, Promise.resolve(true));
@@ -293,7 +304,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     await sleep(1); // a step of its own: not on top of the poll's, or of the save before
     // The places are taken before the values: one that moves during a pause below is read again, never missed.
     dirty.delete(name);
-    const idsOf = (rs) => rs.filter((r) => !r.tail && r.kept !== false).map((r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`);
+    const idsOf = (rs) => rs.filter((r) => !r.tail && r.kept !== false).map(idOf);
     const ids = new Set(idsOf(cursorsOf));
     const at = idsOf(atOf).filter((id) => cursors.has(id)).map((id) => [id, cursors.get(id), !id.startsWith("decisions|")]);
     const kept = [...cursors].filter(([id]) => ids.has(id)), asOf = values.asOf, savedFrom = now();
@@ -325,12 +336,12 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     unsaved.delete(name);
   }
 
-  // Task P30.SS2.SH2.T9: what the pages in view read: every page's, the open page's, its chat's, and the project's whose Task is
-  // open in the side panel (on any machine: the panel names the project alone). `kept`: a page left a moment ago, as if it were open.
+  // Task P30.SS2.SH2.T9: what the pages in view read: every page's, the open page's, its chat's, and the ticket in the side panel
+  // (not its project, task P39.SS2.SH1.T2). `kept`: a page left a moment ago, as if it were open.
   function readsNow(kept = null) {
-    const named = decisionsNamed(values), shown = panel();
-    return [...BASE, ...openReads(named), ...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads),
-      ...(shown ? readsOf({ kind: "project" }, { project: shown }) : []), ...(reading ? readsKept.get(reading) ?? [] : []), ...(kept ? readsKept.get(kept) ?? [] : [])];
+    const named = decisionsNamed(values);
+    return [...BASE, ...openReads(named), ...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads), ...extras(),
+      ...[reading, kept].filter(Boolean).flatMap((name) => [...(readsKept.get(name) ?? []), ...askedOf(name)])];
   }
   // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
   function covered(reads, id) {
@@ -370,6 +381,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
         readsKept.delete(name);
         for (const n of [name, textName(name)]) { opened.delete(n); ready.delete(n); savedAt.delete(n); }
       }
+      for (const name of [...asked.keys()]) if (![current(), reading, kept].includes(name)) asked.delete(name);
       for (const m of [cursors, taken, values.progress, values.partial]) for (const id of [...(m?.keys() ?? [])]) if (planId(id) && !covered(reads, id)) m.delete(id);
       for (const id of [...places.keys()]) if (planId(id) && !covered(reads, id.replace(/ at$/, ""))) places.delete(id);
       for (const m of [planRead, planSeen]) for (const f of [...m.keys()]) if (!covered(reads, `tasks|${f}`)) m.delete(f);
@@ -390,7 +402,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     /** How many items the plan of the page on screen has by its project's summary (Infinity: not told); null where that shows no plan. */
     planShown() {
       const filter = planFilter(inView());
-      if (!filter || !readsOf(view(), inView()).some((r) => r.bucket === "tasks")) return null;
+      if (!filter || !readsPlan(readsOf(view(), inView()))) return null;
       let n = null;
       for (const [k, v] of values.entries("spacedocks")) if (v?.counts && keyMatches(filter.replace(/>$/, "summary"), k)) n = Math.max(n ?? 0, Object.values(v.counts).reduce((a, b) => a + Number(b || 0), 0));
       return n ?? Infinity;
@@ -432,11 +444,11 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       // Task P10.SS1.SH1.T230: the spacedocks' listing, then the plan in view (its Planets first), then the rest: the
       // plan is drawn before the base's other buckets and the decisions are read. `own` is what this page's cache keeps.
       const ownNow = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) });
-      const planned = ownNow.some((r) => r.bucket === "tasks") && p.project;
+      const planned = readsPlan(ownNow) && p.project;
       // The listings and summaries first: a summary's counts are how many items the plan holds ("about" while it reads).
       const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.summary"));
       const rest = BASE.filter((r) => !listing.includes(r));
-      const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks") : ownNow;
+      const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks" || !isWhole(r)) : ownNow;
       const planetsIn = () => { planNews++; return []; };
       // The Planets by themselves only the first time: once the whole plan was read, its own read brings what changed.
       const [planAll, ...before] = planned ? planReadsOf(p).reverse() : [];
@@ -448,13 +460,18 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       // FleetCommand's plan, and the page said it was reading the plan all that time (task P30.SS1.SH1.T60).
       const planIn = () => { markPlanRead(planAll.filter); planNews++; return []; };
       reading = name;
+      const tried = new Set(); // a store without that bucket gives a read no place: asked for once
+      let extrasRead = null;
       return {
         name,
-        // The Planets opened since the last read (of this plan): their tasks run next, ahead of the rest.
+        /** Whether another ticket was opened, or a page asked for more, after this read was past it. */
+        behind: () => textOf(extras()) !== extrasRead,
+        // The ticket opened and the rows asked for, then the Planets opened since the last read (of this plan): they run next,
+        // ahead of the rest.
         urgent() {
-          if (!planned) return null;
-          const got = [];
-          for (const k of [...wantedPlanets]) {
+          const got = extras().filter((r) => !tried.has(idOf(r)) && !isHere(r));
+          for (const r of got) tried.add(idOf(r));
+          for (const k of planned ? [...wantedPlanets] : []) {
             if (!k.startsWith(`${p.project}\u0000`)) continue;
             wantedPlanets.delete(k);
             got.push(...planetReadsOf(p, k.slice(p.project.length + 1)));
@@ -465,7 +482,9 @@ export function createPages({ values, cursors, view, project, chat = project, pa
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
           // After the listings: they say which other machines hold the project (task P30.SS1.SH1.T96).
-          () => (talk = chats()).flatMap(chatReads)],
+          () => (talk = chats()).flatMap(chatReads),
+          // What changed of them since; the first time they were read ahead (`urgent`).
+          () => { const list = extras(); extrasRead = textOf(list); return list; }],
         async done({ save: keep = true } = {}) {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
@@ -533,9 +552,27 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     /** When the plan (or summary) of a copy was last whole, while the store it came from is filled again; else null. */
     planOld: planOldAt,
     /** Whether the page on screen shows a plan that is not in yet, or is read whole again. */
-    planReading: () => (planInView() == null || values.refill?.get(`tasks|${planFilter(inView())}`)?.kept === null) && Boolean(inView().project) && readsOf(view(), inView()).some((r) => r.bucket === "tasks"),
+    planReading: () => (planInView() == null || values.refill?.get(`tasks|${planFilter(inView())}`)?.kept === null) && Boolean(inView().project) && readsPlan(readsOf(view(), inView())),
     /** Moves when a plan being read has something new to draw: its Planets are in, an opened one is whole, all of it is in. */
     planNews: () => planNews,
+    /**
+     * The shared call (lib.js liveReadNow): the page on screen asks for `what` ({ ids, branch }) of the copy `c` of a project.
+     * Whether that is news: the store is asked at once then.
+     */
+    readNow(c, what) {
+      const name = current(), had = new Set(askedOf(name).map(idOf)), more = pickReads(c, what).filter((r) => !had.has(idOf(r)));
+      if (more.length) asked.set(name, [...askedOf(name), ...more]);
+      return more.length > 0;
+    },
+    /** Whether all of it is here. */
+    readIn: (c, what) => pickReads(c, what).every(isHere),
+    /** The ticket `c` ({ project, machine, id }) once its own value was read: { value }, undefined where there is none; else null. */
+    ticketRead(c) {
+      const key = itemKey(c, c.id), value = values.get("tasks", key);
+      if (value && !value.cut) return { value };
+      const read = !value && (planAt(`${key.split(".").slice(0, 2).join(".")}.>`) != null || [...cursors].some(([id, x]) => id.startsWith("tasks|keys|") && x.keys?.includes(key)));
+      return read ? { value } : null;
+    },
     /** A Planet was opened or expanded: its tasks are read next, ahead of the rest of the plan. */
     prioritize(project, id) {
       if (project && id) wantedPlanets.add(`${project}\u0000${id}`);
