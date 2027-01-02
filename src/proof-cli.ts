@@ -21,8 +21,11 @@ import {
   copyState,
   isTestCommand,
   type Judged,
+  type NewTest,
   NOTHING_SHOWN,
   type NotRun,
+  newTestFaults,
+  newTestsOnMain,
   OTHER_PROOFS,
   PROOF_ENV,
   PROOF_RUN_EVENT,
@@ -47,11 +50,19 @@ import {
 import { type ProofRecord, proofRecordOf } from "./proof-record.ts";
 import { REPORT_KIND, ReportError, resolveSpacedock } from "./report.ts";
 import { redactSecrets } from "./secrets-check.ts";
+import {
+  recordTried,
+  TRIED_USAGE,
+  type TriedIo,
+  triedFaults,
+  underRules,
+} from "./task-tried.ts";
 import { missingPictures, takePictures } from "./try-it-steps.ts";
 
 export const PROOF_RUN_USAGE = [
   'Usage: fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]... [--picture <step>=<file>]...',
   "       fleetctl proof check <task>",
+  `       ${TRIED_USAGE.replace("Usage: ", "")}`,
 ].join("\n");
 
 /** The ledger kind of a proof run again: its hash, the commit it ran on, whether it held, and what ended otherwise. */
@@ -65,6 +76,9 @@ export interface ProofIo {
   cwd?: string;
   platform?: Platform;
   home?: string;
+  /** Who calls `proof tried`: the environment and the terminal's labels; tests pass stand-ins. */
+  env?: TriedIo["env"];
+  callerLabels?: TriedIo["callerLabels"];
 }
 
 /** A command whose exit code is not the proof's any more. */
@@ -209,6 +223,13 @@ const onMainLine = (c: ProofCommand, main: string) =>
               : "but it is no try-it step and no test file that asserts and covers the change, so it does not count"
   }`;
 
+const newTestLine = (t: NewTest, main: string) =>
+  t.main === "not-run"
+    ? `new tests of ${t.file} were not run one by one on ${main}: it cannot be done for this file`
+    : `on ${main} without this work, new test "${t.name}" of ${t.file} ${
+        t.main === "unknown" ? "ran out of time" : t.main
+      }`;
+
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const named: string[] = [];
   const pictured: string[] = [];
@@ -304,6 +325,18 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
     throw new ProofError(
       'no command ended in time; name a shorter one: fleetctl proof run --command "<command>"',
     );
+  // A proof that does not pass is put right first: its new tests are run once it does.
+  let newTests: NewTest[] | undefined;
+  const plan = readPlan(root, { platform: o.platform, home: o.home });
+  if (underRules(recordsOf(root, o), plan, task)) {
+    newTests =
+      refactor || commands.some((c) => c.exit !== 0)
+        ? []
+        : await newTestsOnMain(task, berth, head, main);
+    for (const t of newTests) o.out(newTestLine(t, main));
+    for (const l of newTestFaults(newTests))
+      o.out(`report done will refuse: ${l}`);
+  }
   const { proof, sha256 } = writeProof(
     berth,
     task,
@@ -311,6 +344,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
     notRun,
     new Date(),
     keepPictures(),
+    newTests,
   );
   // Kept beside the ledger too, so an accept can run it again once the isolated copy is closed.
   for (const file of [
@@ -418,6 +452,7 @@ export async function runProofCommand(
       throw new ProofError("a proof's own command cannot run a proof");
     if (args[0] === "run") return await proofRun(args.slice(1), o);
     if (args[0] === "check") return await proofCheck(args.slice(1), o);
+    if (args[0] === "tried") return await recordTried(args.slice(1), o);
     throw new ProofError(PROOF_RUN_USAGE);
   } catch (e) {
     if (
@@ -604,15 +639,108 @@ export function doneKind(
 export async function acceptProof(
   root: string,
   task: string,
-  o: ProofIo & {
-    run: boolean;
-    override?: string;
-    owner?: boolean;
-    /** Another machine that holds the Task's done report. */
-    reportedOn?: string;
-    /** The work is proven to be on the default branch (`mergedProof`): a squash, or a branch that is not here, too. */
-    merged?: boolean;
-  },
+  o: AcceptOptions,
+): Promise<AcceptProof> {
+  const rules = await rulesGate(root, task, o);
+  if (!rules.ok) return rules;
+  const p = await acceptOnProof(root, task, o);
+  return { ...p, lines: [...rules.lines, ...p.lines] };
+}
+
+type AcceptOptions = ProofIo & {
+  run: boolean;
+  override?: string;
+  owner?: boolean;
+  /** Another machine that holds the Task's done report. */
+  reportedOn?: string;
+  /** The work is proven to be on the default branch (`mergedProof`): a squash, or a branch that is not here, too. */
+  merged?: boolean;
+};
+
+/**
+ * The two rules a build Task dispatched with them is held to (src/task-tried.ts): every new test failed without the
+ * work, and another agent than its builder tried every step on the head commit. Looked at before the proof, and apart
+ * from it: `--proof-override` does not reach it, only the owner's own accept does.
+ */
+async function rulesGate(
+  root: string,
+  task: string,
+  o: AcceptOptions,
+): Promise<AcceptProof> {
+  const popts = { platform: o.platform, home: o.home };
+  const records = recordsOf(root, o);
+  const plan = readPlan(root, popts);
+  const item = plan?.items.find((i) => i.id === task);
+  const done = doneReport(records, task, plan);
+  const record = done?.record;
+  if (
+    item === undefined ||
+    !(record?.rules !== undefined || underRules(records, plan, task)) ||
+    record?.none !== undefined ||
+    !isBuildTask(root, task, lastDispatch(records, task), popts) ||
+    (done !== undefined && quietLoopRun(root, task, records, done.line))
+  )
+    return { ok: true, lines: [] };
+
+  const berth = record === undefined ? berthOfTask(root, task) : undefined;
+  const head =
+    record !== undefined
+      ? originBranch(root, task, o.run).head
+      : berth !== undefined
+        ? copyState(berth).head
+        : (branchHead(root, task) ??
+          (item.lands_with === undefined
+            ? undefined
+            : branchHead(root, item.lands_with)));
+  const faults: string[] = [];
+  // Run now, on the commit that is accepted: a test added since the done report is run too.
+  if (o.run && head !== undefined && done?.shows !== "refactor")
+    try {
+      faults.push(
+        ...newTestFaults(
+          await newTestsOnMain(task, berth ?? root, head, newestBase(root)),
+        ),
+      );
+    } catch (e) {
+      if (!(e instanceof ProofError)) throw e;
+      faults.push(`the new tests could not be run: ${e.message}`);
+    }
+  const { missing, notes } = triedFaults(records, item, head ?? "");
+  for (const step of missing)
+    faults.push(
+      `step ${step} of the try-it steps of ${task} has no pass on ${head?.slice(0, 7) ?? "its branch, which is not here"} by an agent other than its builder`,
+    );
+  if (missing.length > 0)
+    faults.push(
+      `another agent tries it on real data and records it: fleetctl proof tried ${task} --step <n> --result pass|fail|cannot --on <machine> "<what was seen>"`,
+    );
+  const given = head === undefined ? {} : { commit: head };
+  if (faults.length === 0) return { ok: true, lines: notes, ...given };
+  if (o.owner !== true) return { ok: false, lines: faults, ...given };
+  await appendEvent(
+    root,
+    {
+      kind: PROOF_PASSED_EVENT,
+      actor: "fleetctl",
+      data: {
+        task,
+        why: `${faults.join("; ")}; accepted all the same, by the owner's own hand`,
+        ...given,
+      },
+    },
+    popts,
+  );
+  return {
+    ok: true,
+    lines: [...notes, ...faults.map((f) => `warning: ${f}`)],
+    ...given,
+  };
+}
+
+async function acceptOnProof(
+  root: string,
+  task: string,
+  o: AcceptOptions,
 ): Promise<AcceptProof> {
   const popts = { platform: o.platform, home: o.home };
   const records = recordsOf(root, o);
