@@ -1128,8 +1128,8 @@ describe("window check: the end of a run", () => {
 });
 
 describe("window check: the figure after a project in the side list", () => {
-  test("in the list of projects it is the agents that wait on the owner, in the list of agents its agents", () => {
-    const t = { ...truth, agentsShop: 3, blockedShop: 1 };
+  test("in the list of projects it is the agents that wait on the owner, in the list of agents its working ones", () => {
+    const t = { ...truth, agentsShop: 3, blockedShop: 1, workingShop: 2 };
     const wrong = (words: string[]) => {
       const c = cap(10, good);
       c.parts = [{ part: "sidebar x", words, drawing: false }];
@@ -1139,8 +1139,8 @@ describe("window check: the figure after a project in the side list", () => {
     };
     expect(wrong(["SPACEDOCKS", "sample-shop", "1"])).toEqual([]);
     expect(wrong(["SPACEDOCKS", "sample-shop", "3"]).length).toBe(1);
-    expect(wrong(["AGENTS", "sample-shop", "3"])).toEqual([]);
-    expect(wrong(["AGENTS", "sample-shop", "1"]).length).toBe(1);
+    expect(wrong(["AGENTS", "sample-shop", "2"])).toEqual([]);
+    expect(wrong(["AGENTS", "sample-shop", "3"]).length).toBe(1);
   });
 });
 
