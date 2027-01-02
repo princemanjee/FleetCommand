@@ -45,8 +45,12 @@ interface Kept {
 /** A ticket's source in the proposal. It stays with the entry through every rename and move. */
 const sourceOf = (folder: string, n: number) => `${folder}/tickets.json#${n}`;
 
-const proposalLine = (project: string, count: number, intakeId: string) =>
-  `the proposal for ${project} (${count} ticket${count === 1 ? "" : "s"} from ${intakeId}) is ready: read it with fleetctl project proposal show ${project} and approve it with fleetctl project proposal approve ${project}`;
+const proposalLine = (
+  project: string,
+  count: number | undefined,
+  intakeId: string,
+) =>
+  `the proposal for ${project} (${count === undefined ? "" : `${count} ticket${count === 1 ? "" : "s"} `}from ${intakeId}) is ready: read it with fleetctl project proposal show ${project} and approve it with fleetctl project proposal approve ${project}`;
 
 /** Read the tickets kept on an Intake Task; a damaged text is named and skipped. */
 function readKept(
@@ -79,7 +83,7 @@ function readKept(
 async function sendProposalWake(
   root: string,
   intakeId: string,
-  count: number,
+  count: number | undefined,
   at: string,
   o: RecordOptions,
 ): Promise<boolean> {
@@ -134,8 +138,7 @@ export async function retryProposalWakes(
     const at =
       detailText(intake, ASK_KEYS.tickets) ??
       (o.now?.() ?? new Date()).toISOString();
-    if (await sendProposalWake(root, intake.id, kept?.length ?? 0, at, o))
-      sent++;
+    if (await sendProposalWake(root, intake.id, kept?.length, at, o)) sent++;
   }
   return sent;
 }

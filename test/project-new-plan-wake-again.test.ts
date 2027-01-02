@@ -26,6 +26,7 @@ import { type PlanItem, planPath, requirePlan } from "../src/plan-store.ts";
 import { proposedShipOf, retryProposalWakes } from "../src/project-new-plan.ts";
 import { runProjectProposal } from "../src/project-proposal-cli.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 setDefaultTimeout(60_000);
 
@@ -302,4 +303,133 @@ test("project proposal approve stops, says why, and writes nothing when the pull
     "the plan home prince-desktop did not answer within 30s",
   );
   expect(readFileSync(planPath(repo), "utf8")).toBe(before);
+});
+
+test("retryProposalWakes leaves the ticket count out of the wake line when ask_proposed is damaged", async () => {
+  const p = await newProject();
+  const wakes = wakeQueuePaths(home);
+  rmSync(wakes.pending, { recursive: true, force: true });
+  mkdirSync(wakes.dir, { recursive: true });
+  writeFileSync(wakes.pending, "not a directory");
+
+  expect((await p.write()).code).toBe(0);
+  rmSync(wakes.pending);
+
+  const plan = requirePlan(repo);
+  const damaged = {
+    ...plan,
+    items: plan.items.map((i) =>
+      i.id === p.intake
+        ? { ...i, detail: { ...i.detail, ask_proposed: "{broken json" } }
+        : i,
+    ),
+  };
+  writeFileSync(planPath(repo), JSON.stringify(damaged, null, 2));
+
+  const warnings: string[] = [];
+  const queued = await retryProposalWakes(repo, {
+    project: "demo",
+    fleetHome: home,
+    err: (l) => warnings.push(l),
+  });
+  expect(queued).toBe(1);
+  expect(warnings.join("\n")).toContain(p.intake);
+
+  const wake = listPending(wakes).find(
+    (w) => w.spacedock === "demo" && w.state === "proposal",
+  );
+  expect(wake?.line).toContain(`(from ${p.intake})`);
+  expect(wake?.line).not.toContain("0 ticket");
+});
+
+test("runWatcher logs a thrown retryProposalWakes error and still queues wakes for later projects", async () => {
+  const p = await newProject();
+  const wakes = wakeQueuePaths(home);
+  rmSync(wakes.pending, { recursive: true, force: true });
+  mkdirSync(wakes.dir, { recursive: true });
+  writeFileSync(wakes.pending, "not a directory");
+  expect((await p.write()).code).toBe(0);
+  rmSync(wakes.pending);
+
+  // Create a second project before `demo` with invalid JSON in plan.json so retryProposalWakes throws.
+  const badRepo = join(root, "projects", "alpha");
+  mkdirSync(join(badRepo, ".fleet", "ledger"), { recursive: true });
+  writeFileSync(planPath(badRepo), "{not valid json");
+  const spacedocksFile = join(home, "spacedocks.json");
+  const existing = JSON.parse(
+    readFileSync(spacedocksFile, "utf8"),
+  ) as unknown[];
+  writeFileSync(
+    spacedocksFile,
+    JSON.stringify([
+      {
+        name: "alpha",
+        path: badRepo,
+        added_at: new Date().toISOString(),
+      },
+      ...existing,
+    ]),
+  );
+
+  const logs: string[] = [];
+  const stop = new AbortController();
+  const savedAutoland = process.env.FLEETCTL_NO_AUTOLAND;
+  delete process.env.FLEETCTL_NO_AUTOLAND;
+  const watcher = runWatcher({
+    fleetHome: home,
+    connect: null,
+    pollMs: 50,
+    landMs: 10,
+    verifyMs: null,
+    monitorMs: null,
+    clonesMs: null,
+    rosterMs: null,
+    presenceMs: null,
+    berthPushMs: null,
+    providerMs: null,
+    routeMs: null,
+    memoryMs: null,
+    budgetCheckMs: null,
+    questionMs: null,
+    supervisorMs: null,
+    standstillMs: null,
+    unhandledMs: null,
+    retroMs: null,
+    standingMs: null,
+    repeatMs: null,
+    loopsMs: null,
+    quotaCheckMs: null,
+    newsMs: null,
+    unblockMs: null,
+    servicesMs: null,
+    signal: stop.signal,
+    log: (l) => logs.push(l),
+  });
+
+  try {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const got = listPending(wakes).filter(
+        (w) => w.spacedock === "demo" && w.state === "proposal",
+      );
+      if (
+        got.length > 0 &&
+        logs.some((l) => l.includes("alpha: proposal wakes:"))
+      )
+        break;
+      await Bun.sleep(50);
+    }
+  } finally {
+    stop.abort();
+    await watcher;
+    if (savedAutoland === undefined) delete process.env.FLEETCTL_NO_AUTOLAND;
+    else process.env.FLEETCTL_NO_AUTOLAND = savedAutoland;
+  }
+
+  expect(logs.some((l) => l.includes("alpha: proposal wakes:"))).toBe(true);
+  expect(
+    listPending(wakes).filter(
+      (w) => w.spacedock === "demo" && w.state === "proposal",
+    ),
+  ).toHaveLength(1);
 });

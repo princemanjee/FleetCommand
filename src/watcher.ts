@@ -2313,11 +2313,17 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         landing = (async () => {
           for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
             if (stop.signal.aborted || !s.exists) continue;
-            await retryProposalWakes(s.path, {
-              project: s.name,
-              fleetHome: o.fleetHome,
-              err: (l) => o.log?.(`${s.name}: ${l}`),
-            });
+            try {
+              await retryProposalWakes(s.path, {
+                project: s.name,
+                fleetHome: o.fleetHome,
+                err: (l) => o.log?.(`${s.name}: ${l}`),
+              });
+            } catch (e) {
+              o.log?.(
+                `${s.name}: proposal wakes: ${e instanceof Error ? e.message : String(e)}`,
+              );
+            }
             const due = await landPass(s.path, s.name, {
               // An idle catch-up worker that did not report (task P30.SS1.SH1.T46), seen on this watcher's core.
               workerAt: async (root, task) =>
