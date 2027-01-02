@@ -781,12 +781,18 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 // can change state is never cached and drops every kept answer.
 export const READ_TTL = 4000;
 // `last` only says whether an answer differs from the one before it: above RAW_KEEP characters it keeps the answer's
-// length and a 32-bit hash, never the text (a plan export is some megabytes), and it keeps LAST_KEEP answers at most.
-const RAW_KEEP = 4096, LAST_KEEP = 64;
+// length and a 32-bit hash of SAMPLES characters spread over it and of its end, never the text (a plan export is some
+// megabytes), and it keeps LAST_KEEP answers at most. Every character of 5.7 million took 476 ms of the window's script
+// (2 Jan 2027), which is cut off; so a change that keeps the length and touches none of the sampled characters is
+// missed. All that misses is that the timed reads do not quicken again: the answer itself is the caller's, whole.
+const RAW_KEEP = 4096, LAST_KEEP = 64, SAMPLES = 32768, SAMPLED_END = 2048;
 function answerSign(out) {
   if (typeof out !== "string" || out.length <= RAW_KEEP) return out;
   let h = 0x811c9dc5;
-  for (let i = 0; i < out.length; i++) h = Math.imul(h ^ out.charCodeAt(i), 0x01000193);
+  const mix = (i) => { h = Math.imul(h ^ out.charCodeAt(i), 0x01000193); };
+  const step = Math.max(1, Math.floor(out.length / SAMPLES));
+  for (let i = 0; i < out.length; i += step) mix(i);
+  for (let i = Math.max(0, out.length - SAMPLED_END); i < out.length; i++) mix(i);
   return `${out.length}:${h >>> 0}`;
 }
 /** Keeps what `key` answered; true when it differs from the last time. */
