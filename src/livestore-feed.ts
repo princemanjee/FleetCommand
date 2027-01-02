@@ -7,6 +7,10 @@
 // is one line per subject, counters carry the ids they have seen). On a change to `plan.json` it puts every
 // task whose hash differs from the last put. It puts the machine's own state when it changed.
 //
+// A project that is no longer registered has its rows taken out of the store (task P32.SS1.SH2.T61), all but its
+// spend: at the next pass, and at the start for one that left while no watcher ran. Only a list of projects that
+// was read counts: one that is missing, broken or empty takes nothing out.
+//
 // The ledgers and plans stay the record and are only read. A machine that has not joined (`livestore join`)
 // does nothing: no connection, no files.
 import { createHash } from "node:crypto";
@@ -26,7 +30,7 @@ import { type Berth, listBerths } from "./berth.ts";
 import { type BugView, bugsPath, readBugs, viewOf } from "./bugs.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { directorView } from "./director-set-cli.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
@@ -64,6 +68,7 @@ import {
   type KeyChange,
   type LogLine,
   liveKey,
+  MACHINE_WIDE,
   type MachinePass,
   machineKey,
   machinePassChanges,
@@ -93,6 +98,29 @@ import { type Plan, planPath, readPlan } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 import { planCommentCounts, showsOnCard } from "./task-comments.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+
+/** The buckets a project's rows leave with it. Its spend is history and stays, as a rebuild leaves it. */
+const PROJECT_BUCKETS = [
+  "spacedocks",
+  "tasks",
+  "agents",
+  "decisions",
+  "bugs",
+] as const;
+
+/** Whether the file of registered projects is there and holds a list of them. */
+function registryReads(fleetHome: string): boolean {
+  try {
+    const file = join(getFleetHome({ fleetHome }), "spacedocks.json");
+    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return (
+      Array.isArray(v) &&
+      v.every((e) => typeof (e as { path?: unknown })?.path === "string")
+    );
+  } catch {
+    return false;
+  }
+}
 
 type BerthRow = Pick<Berth, "task" | "branch" | "path">;
 /** How often a project's berths are read again (git runs for them). */
@@ -557,9 +585,68 @@ class LiveFeed implements Feed {
   }
 
   private async records(c: FeedStore): Promise<void> {
+    await this.leavers(c);
     await this.tail(c);
     await this.plans(c);
     await this.bugs(c);
+  }
+
+  // ---------------------------------------------------------------- the projects
+
+  /**
+   * This machine's registered projects. None when their list cannot be read: it is not asked for then, because
+   * `listSpacedocks` would write a new list over it, and every project left out of that one would look gone.
+   */
+  private docks(): { name: string; path: string }[] {
+    if (this.o.spacedocks !== undefined) return this.o.spacedocks();
+    return registryReads(this.o.fleetHome)
+      ? listSpacedocks({ fleetHome: this.o.fleetHome })
+      : [];
+  }
+
+  /** The projects last seen registered; undefined until the store was gone over on this connection. */
+  private listed: Set<string> | undefined;
+
+  /** Take out the rows and kept positions of the projects that are not registered any more. */
+  private async leavers(c: FeedStore): Promise<void> {
+    const docks = this.docks();
+    if (docks.length === 0) return; // not read: nothing is known to be gone
+    const now = new Set(docks.map((s) => nameToken(s.name)));
+    if (this.listed && [...this.listed].every((name) => now.has(name))) {
+      this.listed = now;
+      return;
+    }
+    const gone: KeyChange[] = [];
+    for (const bucket of PROJECT_BUCKETS)
+      for (const key of (await c.values(bucket, this.machine)).keys()) {
+        const project = key.split(".")[1] as string;
+        if (project !== MACHINE_WIDE && !now.has(project))
+          gone.push({ bucket, key, op: "delete" });
+      }
+    if (gone.length > 0) {
+      await this.send(c, gone);
+      for (const ch of gone)
+        if (ch.op === "delete") this.liveAgents.delete(idOf(ch.bucket, ch.key));
+      this.bugsHeld = undefined;
+      // Made again from what is left, or the summary of a project that is gone would be put back.
+      this.summaries = new Summaries(this.now);
+      this.summariesSeeded = false;
+      await this.seedSummaries(c);
+    }
+    // The kept positions and hashes too, so that a project registered again is sent whole.
+    this.forget(POSITIONS_FILE, new Set(docks.map((s) => ledgerPath(s.path))));
+    this.forget(PLAN_HASHES_FILE, new Set(docks.map((s) => planPath(s.path))));
+    this.listed = now;
+  }
+
+  /** Drop from one of the feed's files what it keeps of a file that is not in `keep`. */
+  private forget(name: string, keep: Set<string>): void {
+    const file = join(this.dir, name);
+    const all = Object.entries(readJson<Record<string, unknown>>(file, {}));
+    const left = all.filter(([path]) => keep.has(path));
+    if (left.length === all.length) return;
+    writeJson(file, Object.fromEntries(left));
+    for (const [path] of all) if (!keep.has(path)) this.counted.delete(path);
   }
 
   private last: Promise<unknown> = Promise.resolve();
@@ -614,6 +701,7 @@ class LiveFeed implements Feed {
   private async connection(): Promise<FeedStore> {
     if (this.conn !== undefined) return this.conn;
     this.bugsHeld = undefined;
+    this.listed = undefined;
     if (this.to !== undefined) {
       this.conn = await this.to.open();
       this.cache.clear();
@@ -883,10 +971,7 @@ class LiveFeed implements Feed {
 
   private async tail(c: FeedStore): Promise<void> {
     const file = join(this.dir, POSITIONS_FILE);
-    const docks = (
-      this.o.spacedocks ??
-      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
-    )();
+    const docks = this.docks();
     const batch = this.o.batch ?? FEED_BATCH;
     for (const s of docks) {
       const ledger = ledgerPath(s.path);
@@ -962,10 +1047,7 @@ class LiveFeed implements Feed {
 
   private async plans(c: FeedStore): Promise<void> {
     const file = join(this.dir, PLAN_HASHES_FILE);
-    const docks = (
-      this.o.spacedocks ??
-      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
-    )();
+    const docks = this.docks();
     for (const s of docks) {
       const pf = planPath(s.path);
       let mtimeMs: number;
@@ -1055,10 +1137,8 @@ class LiveFeed implements Feed {
 
   /** Task P30.SS2.SH2.T2: nothing sent a bug to the store, so the Bugs page of every joined machine was empty. */
   private async bugs(c: FeedStore): Promise<void> {
-    const docks = (
-      this.o.spacedocks ??
-      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
-    )();
+    const docks = this.docks();
+    if (docks.length === 0) return; // not read: no bug is known to be gone
     const { values, unread } = bugValues(this.machine, docks, (path) =>
       this.bugsOf(path),
     );
@@ -1162,10 +1242,7 @@ class LiveFeed implements Feed {
     this.berthsDue = true;
     this.gateDue = true;
     const at = new Date(this.now()).toISOString();
-    const docks = (
-      this.o.spacedocks ??
-      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
-    )();
+    const docks = this.docks();
     const current: Current = (b, k) => {
       const v = this.cache.get(idOf(b, k));
       return v === null ? undefined : v;
@@ -1208,6 +1285,11 @@ class LiveFeed implements Feed {
           current,
         ),
       );
+    }
+    // A terminal still open in a project that is not registered any more would put its rows back.
+    if (passes !== null && docks.length > 0) {
+      const names = new Set(docks.map((s) => nameToken(s.name)));
+      passes = passes.filter((a) => names.has(nameToken(a.spacedock)));
     }
     // null: the terminals could not be read this pass, so nothing is known about them and no status is taken off.
     if (passes !== null) {
