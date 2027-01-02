@@ -11,7 +11,7 @@ import { rollUpStatuses } from "./planmodel.js";
 import { entries, entryAt, editor, sourceOf, applyChange, placeAfter } from "./proposaledit.js";
 
 export const PROPOSAL_WORDS = "Proposal: not the plan yet";
-const READ_ONLY_WHY = "This is a proposal, not the plan yet. Change it under \"Change the proposal\" above; Approve makes it the plan.";
+const READ_ONLY_WHY = "This is a proposal, not the plan yet. Change it under \"Change the proposal\" (close this panel if it covers the page); Approve makes it the plan.";
 const FAST = 5000, SLOW = 30000; // how often it is read: while something is expected to change, else
 const SETTLE_MS = 90000; // how long the proposal's picture stands in for a plan that is not read again yet
 const P = (globalThis.__fvProposals ??= new Map()); // project key -> what was read of it
@@ -141,7 +141,7 @@ function stateOf(ctx, cx, tree, scan) {
     cx.spawn(async (cx) => {
       // A change made while this read was out is newer than what it brings.
       try { const read = await readProposalState(ctx, (argv) => fleetctlNow(ctx.fleet, argv), tree, s.settle ? null : s.done); if (gen === s.gen) keep(s, read); }
-      catch (e) { s.read = { proposal: null, approved: false, err: firstLine(e?.message ?? e) }; }
+      catch (e) { if (gen === s.gen) s.read = { proposal: null, approved: false, err: firstLine(e?.message ?? e) }; }
       if (gen !== s.gen) return;
       s.at = Date.now(); s.busy = false;
       cx.notify();
@@ -163,7 +163,7 @@ function keep(s, read) {
  * The page keeps the open entry and the open branches by id, and an id is a place in a list: each is moved to where its
  * entry is now, so a change never leaves another entry open in its place.
  */
-export function follow(key, was, now, before, after, c) {
+export function follow(key, was, now, before, after, c, held = {}) {
   const A = globalThis.__fvArt;
   if (!A) return;
   const to = (id) => {
@@ -181,6 +181,8 @@ export function follow(key, was, now, before, after, c) {
       for (const id of Object.keys(open)) delete open[id];
       Object.assign(open, Object.fromEntries(kept));
     }
+    // The entry the card holds while no panel is open.
+    if (held[ns]) held[ns] = to(held[ns]);
     const pick = A.pick?.[ns];
     if (!pick) continue;
     const next = to(pick);
@@ -213,7 +215,7 @@ function sender(s, a) {
         if (read.err) s.ed.error = { at, text: `The proposal could not be read again: ${read.err}` };
         else {
           keep(s, read);
-          if (done.ok && read.proposal) follow(a.key, was, s.items, before, read.proposal, c);
+          if (done.ok && read.proposal) follow(a.key, was, s.items, before, read.proposal, c, s.ed.held);
         }
       } catch (e) { s.ed.error = { at, text: firstLine(e?.message ?? e) }; }
       s.at = Date.now(); s.busy = false; s.ed.busy = false;
@@ -226,7 +228,11 @@ function editCard(t, s, a, tab) {
   const ns = `${tab === "map" ? "m" : "a"}:${a.key}`;
   const proposal = s.read.proposal, send = sender(s, a);
   const off = s.approving ? "Being approved" : s.ed.busy ? "A change is being saved" : "";
-  const item = s.items.find((x) => x.id === globalThis.__fvArt?.pick?.[ns]);
+  // The card keeps the entry opened last: in a narrow page (the LCARS look's always is) its panel covers the page, and
+  // closing the panel is how the card is reached.
+  const held = (s.ed.held ??= {}), pick = globalThis.__fvArt?.pick?.[ns];
+  if (pick) held[ns] = pick;
+  const item = s.items.find((x) => x.id === held[ns]);
   const ref = item?.entry ?? null, at = ref ? entryAt(proposal, ref) : null;
   const unsure = entries(proposal).filter((x) => x.entry.sure === false);
   const title = (text) => div().text_size(T.text.sm).font_semibold().whitespace_normal().child(text);
@@ -234,8 +240,14 @@ function editCard(t, s, a, tab) {
   const card = v_flex().id("mp-art-edit").p(T.pad.card).gap(T.sp.lg).rounded(T.r.panel).border_1().border_color(t.border)
     .child(v_flex().gap(T.sp.xxs).child(title("Change the proposal"))
       .child(small("Click an entry to see what it was read from, and to rename, drop, move, merge or split it.")));
+  const close = (_e, cx) => {
+    delete held[ns]; delete globalThis.__fvArt?.pick?.[ns];
+    s.ed.form = null; s.ed.error = null;
+    cx.notify();
+  };
   if (at) card.child(v_flex().id("mp-art-edit-open").gap(T.sp.md)
-    .child(title(`${ref}  ${at.entry.title}`))
+    .child(h_flex().gap(T.sp.md).items_start().child(div().flex_1().min_w(0).child(title(`${ref}  ${at.entry.title}`)))
+      .child(button(t, "mp-art-edit-close", "Close", close, { small: true, ghost: true })))
     .child(sourceOf(t, "mp-art-edit-source", at.entry))
     .child(editor(t, s.ed, proposal, ref, send, off)));
   card.child(editor(t, s.ed, proposal, null, send, off));

@@ -290,3 +290,15 @@ test("an entry not sure of is marked and says why; the open one says what it was
   for (const w of ["card.ts:88", "issue #12", "Rename", "Move to…", "Drop"])
     expect(open.said).toContain(w);
 });
+
+test("the card still holds the entry once its panel is closed", () => {
+  // In a narrow page the panel covers the card, and closing it takes the pick away.
+  const first = card("Take a card");
+  (globalThis as Any).__fvArt.pick = {};
+  const said = first.got
+    .lines("tree", () => {})
+    .flatMap(words)
+    .join("\n");
+  expect(said).toContain("Take a card.ts");
+  expect(said).toContain("Rename");
+});
