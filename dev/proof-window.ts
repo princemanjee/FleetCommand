@@ -7,7 +7,8 @@
 //            its own, so that a click on the owner's icon never lands on it, with dev/proof-window-helper.m loaded into it
 //            alone: its windows have no opacity and take no click, and it is in no Dock; `herdr-app shot` still draws
 //            its frame. Without the helper Herdr puts the window on the screen, so such a window is ended at once.
-//            A run closes its window when it ends, fails or is stopped; what a killed run left, the next one closes.
+//            A run closes its window when it ends, fails or is stopped; what a killed run left, the next one closes,
+//            also one older code started from the app itself.
 //   Linux    a virtual display (`xvfb-run -a`); with none installed the proof refuses rather than show a window.
 //
 // A worker that must show a window asks first; once the owner said yes it passes `show: true` (a dev script's
@@ -229,22 +230,54 @@ const environmentOf = (pid: number, run: typeof spawnSync): string =>
   );
 
 /**
- * End the hidden windows whose run is gone (killed, so it could not close them). Only a program of a copy of the app is
- * looked at, never the installed app; it must carry the mark, which names the run's process.
+ * Whether the run that opened the window with this mark has ended; undefined where the mark does not say which run it
+ * was. Since task P32.SS1.SH2.T64 a mark is `run-<pid>-<name>-<id>`. Before that it was `<name>-<id>`, and most proofs
+ * put their own process id in the name, some beside a short counter: every number of three digits or more is taken for
+ * a run's, and all of them must be gone.
  */
-function endLeftWindows(run: typeof spawnSync): void {
+function runEnded(mark: string): boolean | undefined {
+  const named = /^run-(\d+)-/.exec(mark)?.[1];
+  const name = /^(.*)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.exec(
+    mark,
+  )?.[1];
+  const pids =
+    named !== undefined
+      ? [named]
+      : (name?.split("-").filter((part) => /^\d{3,}$/.test(part)) ?? []);
+  if (pids.length === 0) return undefined;
+  return pids.every((p) => !alive(Number(p)));
+}
+
+/**
+ * End the hidden windows whose run is gone (killed, so it could not close them): of a copy of the app, or of the
+ * installed app, which older code started them from. A person's window carries no mark and no home of its own
+ * (HERDR_APP_HOME), and is never ended. One that cannot be told apart is left, and its process id is said.
+ */
+function endLeftWindows(installed: string[], run: typeof spawnSync): void {
   const r = run("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
   for (const line of String(r.stdout ?? "").split("\n")) {
-    const m =
-      /^\s*(\d+)\s+.*\/fleetctl-proof-window\/app-[^/]+\/[^/]+\.app\/Contents\/MacOS\//.exec(
-        line,
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    const program = m?.[2] ?? "";
+    const ofCopy =
+      /\/fleetctl-proof-window\/app-[^/]+\/[^/]+\.app\/Contents\/MacOS\//.test(
+        program,
       );
-    if (!m) continue;
+    if (!m || !(ofCopy || installed.includes(program))) continue;
     const pid = Number(m[1]);
-    const of = new RegExp(`${WINDOW_MARK}=run-(\\d+)-`).exec(
-      environmentOf(pid, run),
-    );
-    if (!of || alive(Number(of[1]))) continue;
+    const env = environmentOf(pid, run);
+    const mark = new RegExp(` ${WINDOW_MARK}=(\\S+)`).exec(env)?.[1];
+    // Every window's environment has HOME: without it, this one's could not be read.
+    const readable = / HOME=/.test(env);
+    if (mark === undefined && readable && !/ HERDR_APP_HOME=/.test(env))
+      continue;
+    const ended = mark === undefined ? undefined : runEnded(mark);
+    if (ended === undefined) {
+      console.error(
+        `Herdr window, process ${pid}: it may be a hidden one an earlier run left, but that cannot be told, so it is left open`,
+      );
+      continue;
+    }
+    if (!ended) continue;
     try {
       process.kill(pid);
       for (let i = 0; i < 20 && alive(pid); i++) run("sleep", ["0.25"]);
@@ -423,12 +456,12 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
       throw new Error(
         `${o.app} is not inside an .app bundle, so it cannot be opened hidden; pass --show-window only after the owner said yes`,
       );
-    endLeftWindows(run);
-    const copy = (o.appCopy ?? ((b) => macAppCopy(b, run)))(bundle);
     let exe = o.app;
     try {
       exe = realpathSync(o.app);
     } catch {}
+    endLeftWindows([o.app, exe], run);
+    const copy = (o.appCopy ?? ((b) => macAppCopy(b, run)))(bundle);
     // A Mac path on every system the tests run on, so put together as text.
     exe = `${copy}${exe.slice(bundle.length)}`;
     const helper = o.helper ?? { file: macHelper(run), isIn: saidIn };
