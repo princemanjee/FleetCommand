@@ -138,42 +138,153 @@ function readHoldAnswer(hold: Hold): IntakeAnswer | undefined {
   };
 }
 
+interface HoldEntry {
+  id: string;
+  hold: Hold;
+  /** When the question was asked (plan item creation, hold asked time, or first hold step). */
+  time?: string;
+}
+
+function holdTime(hold: Hold, created?: string): string | undefined {
+  return created ?? hold.asked ?? hold.path?.[0]?.at;
+}
+
+/** Sort by own time oldest first; entries with no time sort last. */
+function compareByTime(a: HoldEntry, b: HoldEntry): number {
+  if (a.time === b.time) return 0;
+  if (a.time === undefined) return 1;
+  if (b.time === undefined) return -1;
+  return a.time.localeCompare(b.time);
+}
+
+/**
+ * Group chronologically sorted grill decisions into rounds.
+ *
+ * What groups questions into one round:
+ * 1. Explicit `source` (when set and non-empty): decisions sharing the same `hold.source` belong
+ *    to the same round, in order.
+ * 2. Timed batch (when `created`, `hold.asked`, or `hold.path[0].at` is present): consecutive
+ *    questions asked strictly before the earliest `answer.at` in the current batch share a round.
+ *    Once any question in the batch has been answered at time T, a question asked at or after T
+ *    starts the next round.
+ * 3. Untimed batch (`fleetctl hold` today records neither `item.created` nor `hold.asked`):
+ *    consecutive untimed decisions without a `source` share one round (they still sort after all
+ *    timed decisions).
+ */
+function groupIntoRounds(entries: HoldEntry[]): HoldEntry[][] {
+  const batches: HoldEntry[][] = [];
+  const bySource = new Map<string, HoldEntry[]>();
+  let current: HoldEntry[] = [];
+  let currentTimed: boolean | undefined;
+  let earliestAnswer: string | undefined;
+
+  const flush = () => {
+    if (current.length > 0) {
+      batches.push(current);
+      current = [];
+      currentTimed = undefined;
+      earliestAnswer = undefined;
+    }
+  };
+
+  for (const e of entries) {
+    const src = e.hold.source?.trim() || undefined;
+    if (src !== undefined) {
+      flush();
+      const existing = bySource.get(src);
+      if (existing !== undefined) {
+        existing.push(e);
+      } else {
+        const batch = [e];
+        bySource.set(src, batch);
+        batches.push(batch);
+      }
+      continue;
+    }
+
+    const timed = e.time !== undefined;
+    const startsNewBatch =
+      current.length === 0 ||
+      currentTimed !== timed ||
+      (timed &&
+        earliestAnswer !== undefined &&
+        (e.time as string) >= earliestAnswer);
+
+    if (startsNewBatch) {
+      flush();
+      current = [e];
+      currentTimed = timed;
+      earliestAnswer = e.hold.answer?.at;
+    } else {
+      current.push(e);
+      const ansAt = e.hold.answer?.at;
+      if (
+        ansAt !== undefined &&
+        (earliestAnswer === undefined || ansAt < earliestAnswer)
+      ) {
+        earliestAnswer = ansAt;
+      }
+    }
+  }
+  flush();
+  return batches;
+}
+
+function toQuestion(e: HoldEntry): IntakeQuestion {
+  const state: IntakeRoundState =
+    e.hold.state === "answered" ? "answered" : "waiting";
+  const answer = readHoldAnswer(e.hold);
+  return {
+    hold: e.id,
+    prompt: e.hold.prompt,
+    options: normalizeOptions(e.hold.options),
+    multi: Boolean(e.hold.multi),
+    reasons: e.hold.reasons,
+    state,
+    ...(answer === undefined ? {} : { answer }),
+  };
+}
+
 function roundsForTasks(
   root: string,
   plan: Plan | undefined,
   grillIds: Set<string>,
+  specDecisionId?: string,
 ): IntakeRound[] {
   if (grillIds.size === 0) return [];
-  const entries: { id: string; hold: Hold; created?: string }[] = [
+  const entries: HoldEntry[] = [
     ...(plan?.items ?? []).flatMap((i) =>
       i.hold === undefined
         ? []
-        : [{ id: i.id, hold: i.hold, created: i.created }],
+        : [{ id: i.id, hold: i.hold, time: holdTime(i.hold, i.created) }],
     ),
-    ...fileOnlyDecisions(root, plan).map((r) => ({ id: r.id, hold: r })),
+    ...fileOnlyDecisions(root, plan).map((r) => ({
+      id: r.id,
+      hold: r,
+      time: holdTime(r),
+    })),
   ];
   const relevant = entries
-    .filter((e) => grillIds.has(e.hold.origin) && e.hold.kind !== "permission")
-    .sort((a, b) => (a.created ?? "").localeCompare(b.created ?? ""));
+    .filter(
+      (e) =>
+        grillIds.has(e.hold.origin) &&
+        e.hold.kind !== "permission" &&
+        e.id !== specDecisionId,
+    )
+    .sort(compareByTime);
 
-  return relevant.map((e, i) => {
-    const state: IntakeRoundState =
-      e.hold.state === "answered" ? "answered" : "waiting";
-    const answer = readHoldAnswer(e.hold);
-    const question: IntakeQuestion = {
-      hold: e.id,
-      prompt: e.hold.prompt,
-      options: normalizeOptions(e.hold.options),
-      multi: Boolean(e.hold.multi),
-      reasons: e.hold.reasons,
-      state,
-      ...(answer === undefined ? {} : { answer }),
-    };
+  return groupIntoRounds(relevant).map((batch, i) => {
+    const questions = batch.map(toQuestion);
+    const state: IntakeRoundState = questions.every(
+      (q) => q.state === "answered",
+    )
+      ? "answered"
+      : "waiting";
     return {
       round: i + 1,
-      hold: e.id,
+      hold: (batch[0] as HoldEntry).id,
       state,
-      questions: [question],
+      questions,
     };
   });
 }
@@ -226,12 +337,13 @@ export function readProjectIntake(
   const task = primaryGrillTask(grillTasks);
   const folder = detailText(task, ASK_KEYS.folder);
   const grillIds = new Set(grillTasks.map((t) => t.id));
+  const spec = specState(root, plan, folder);
   return {
     project,
     ...(task === undefined ? {} : { task: task.id }),
     ...(folder === undefined ? {} : { folder }),
-    rounds: roundsForTasks(root, plan, grillIds),
-    spec: specState(root, plan, folder),
+    rounds: roundsForTasks(root, plan, grillIds, spec.decision),
+    spec,
     proposal: proposalState(root),
   };
 }

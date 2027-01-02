@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
+import { writeDecisionFile } from "../src/decision-files.ts";
 import { writeProposal } from "../src/project-proposal-store.ts";
 
 let root: string;
@@ -212,10 +213,10 @@ describe("project intake", () => {
     );
   });
 
-  test("reports approved spec and names the waiting proposal", async () => {
-    const { task } = await createGrillTask();
-    const specFile = "docs/spec.md";
-    mkdirSync(join(repo, "docs"), { recursive: true });
+  test("reports approved spec and names the waiting proposal, without counting spec approval as a round", async () => {
+    const { task, folder } = await createGrillTask();
+    const specFile = `${folder}/spec.md`;
+    mkdirSync(join(repo, folder), { recursive: true });
     writeFileSync(join(repo, specFile), "# Demo spec\n");
     git("add", specFile);
     git("commit", "-q", "-m", "add spec");
@@ -273,6 +274,7 @@ describe("project intake", () => {
     expect(data.spec.file).toBe(specFile);
     expect(data.spec.commit).toBe(commit);
     expect(data.spec.decision).toBe(holdId);
+    expect(data.rounds).toEqual([]);
     expect(data.proposal.waiting).toBe(true);
     expect(data.proposal.name).toBe(".fleet-plan/proposal");
     expect(data.proposal.areas).toBe(1);
@@ -285,6 +287,159 @@ describe("project intake", () => {
     expect(textRes.out).toContain(
       "proposal: waiting (.fleet-plan/proposal, 1 area)",
     );
+  });
+
+  test("groups one question batch into one round with several questions", async () => {
+    const { task } = await createGrillTask();
+    const h1 = await askRound(task, "First question?", "A", "B");
+    const h2 = await askRound(task, "Second question?", "C", "D");
+
+    const res = await fleetctl("project", "intake", "demo", "--json");
+    expect(res.code).toBe(0);
+    const data = JSON.parse(res.out);
+    expect(data.rounds).toHaveLength(1);
+    expect(data.rounds[0].round).toBe(1);
+    expect(data.rounds[0].hold).toBe(h1);
+    expect(data.rounds[0].state).toBe("waiting");
+    expect(
+      data.rounds[0].questions.map((q: { hold: string }) => q.hold),
+    ).toEqual([h1, h2]);
+
+    // Answering only one question keeps the round waiting.
+    const ans1 = await fleetctl(
+      "hold",
+      "answer",
+      h1,
+      "--option",
+      "1",
+      "--words",
+      "A",
+      "--owner-words",
+    );
+    expect(ans1.code).toBe(0);
+    const mid = JSON.parse(
+      (await fleetctl("project", "intake", "demo", "--json")).out,
+    );
+    expect(mid.rounds).toHaveLength(1);
+    expect(mid.rounds[0].state).toBe("waiting");
+    expect(mid.rounds[0].questions[0].state).toBe("answered");
+    expect(mid.rounds[0].questions[1].state).toBe("waiting");
+
+    // Answering the second question marks the whole round answered.
+    const ans2 = await fleetctl(
+      "hold",
+      "answer",
+      h2,
+      "--option",
+      "1",
+      "--words",
+      "C",
+      "--owner-words",
+    );
+    expect(ans2.code).toBe(0);
+    const done = JSON.parse(
+      (await fleetctl("project", "intake", "demo", "--json")).out,
+    );
+    expect(done.rounds).toHaveLength(1);
+    expect(done.rounds[0].state).toBe("answered");
+    expect(
+      done.rounds[0].questions.map((q: { state: string }) => q.state),
+    ).toEqual(["answered", "answered"]);
+  });
+
+  test("groups timed questions asked before an answer into one round, and later ones into the next", async () => {
+    const { task } = await createGrillTask();
+    const base = {
+      origin: task,
+      origin_title: "Grill, spec and tickets: Build demo sign in",
+      title: "Timed decision",
+      options: [
+        { text: "Yes", recommended: true, reason: "First" },
+        { text: "No", recommended: false, reason: "Second" },
+      ],
+      reasons: "Because",
+      held_on: "other-machine",
+    };
+    writeDecisionFile(repo, {
+      ...base,
+      id: "R1-Q1",
+      prompt: "Round 1 Q1?",
+      state: "answered",
+      asked: "2027-01-01T10:00:00.000Z",
+      answer: {
+        option: "Yes",
+        words: "Yes",
+        at: "2027-01-01T10:05:00.000Z",
+      },
+    });
+    writeDecisionFile(repo, {
+      ...base,
+      id: "R1-Q2",
+      prompt: "Round 1 Q2?",
+      state: "open",
+      asked: "2027-01-01T10:01:00.000Z",
+    });
+    writeDecisionFile(repo, {
+      ...base,
+      id: "R2-Q1",
+      prompt: "Round 2 Q1?",
+      state: "open",
+      asked: "2027-01-01T10:06:00.000Z",
+    });
+
+    const res = await fleetctl("project", "intake", "demo", "--json");
+    expect(res.code).toBe(0);
+    const data = JSON.parse(res.out);
+    expect(data.rounds).toHaveLength(2);
+    expect(
+      data.rounds[0].questions.map((q: { hold: string }) => q.hold),
+    ).toEqual(["R1-Q1", "R1-Q2"]);
+    expect(data.rounds[0].state).toBe("waiting");
+    expect(
+      data.rounds[1].questions.map((q: { hold: string }) => q.hold),
+    ).toEqual(["R2-Q1"]);
+    expect(data.rounds[1].state).toBe("waiting");
+  });
+
+  test("sorts file-only decisions by their own time, and puts ones without a time last", async () => {
+    const { task } = await createGrillTask();
+    const base = {
+      origin: task,
+      origin_title: "Grill, spec and tickets: Build demo sign in",
+      title: "File decision",
+      options: [
+        { text: "Yes", recommended: true, reason: "First" },
+        { text: "No", recommended: false, reason: "Second" },
+      ],
+      reasons: "Because",
+      state: "open" as const,
+      held_on: "other-machine",
+    };
+    writeDecisionFile(repo, {
+      ...base,
+      id: "D-NO-TIME",
+      prompt: "Untimed decision?",
+    });
+    writeDecisionFile(repo, {
+      ...base,
+      id: "D-LATE",
+      prompt: "Later decision?",
+      asked: "2027-01-01T12:00:00.000Z",
+    });
+    writeDecisionFile(repo, {
+      ...base,
+      id: "D-EARLY",
+      prompt: "Earlier decision?",
+      asked: "2027-01-01T10:00:00.000Z",
+    });
+
+    const res = await fleetctl("project", "intake", "demo", "--json");
+    expect(res.code).toBe(0);
+    const data = JSON.parse(res.out);
+    const order = data.rounds.flatMap((r: { questions: { hold: string }[] }) =>
+      r.questions.map((q) => q.hold),
+    );
+    expect(order).toEqual(["D-EARLY", "D-LATE", "D-NO-TIME"]);
   });
 
   test("handles a project with no plan yet", async () => {
