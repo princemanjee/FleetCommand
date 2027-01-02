@@ -402,7 +402,7 @@ const PLAN_LINE = [
   num("Planets", "planets", /^([\d,]+) Planets ·/),
   num("Space Stations", "stations", /· ([\d,]+) Space Stations ·/),
   num("Ships", "ships", /· ([\d,]+) Ships ·/),
-  num("Tasks", "tasks", /· ([\d,]+) Tasks(?: ·|$)/),
+  num("Missions", "tasks", /· ([\d,]+) (?:Missions|Tasks)(?: ·|$)/),
 ];
 const BOARD_LINE = (
   [

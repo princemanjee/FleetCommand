@@ -173,6 +173,17 @@ describe("the live window check", () => {
     expect(bad.text).toContain("says there are none, fleetctl says 2");
   });
 
+  test("the plan's line is read with today's word for a Task and the old one", async () => {
+    for (const word of ["Missions", "Tasks"]) {
+      const r = await run(
+        [page(comparesFor("project-epics"))],
+        [view(`1 Planets · 2 Space Stations · 3 Ships · 4 ${word}`)],
+        [{ planets: 1, stations: 2, ships: 3, tasks: 4 }],
+      );
+      expect(r.code).toBe(0);
+    }
+  });
+
   test("no page at all is not a pass", async () => {
     expect((await run([], [view()], [{}])).code).toBe(1);
   });
