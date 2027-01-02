@@ -635,7 +635,7 @@ describe("a project's plan under Artifacts, in a window that reads the live stor
     expect(text).toContain("planet P1");
     art().tab = "plan";
     text = await w.page();
-    expect(text).toContain("4 of 20 Tasks done.");
+    expect(text).toContain("4 of 20 Missions done.");
     expect(JSON.stringify(art().lazy.t.items()).length).toBeLessThan(4000);
   });
 

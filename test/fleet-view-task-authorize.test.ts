@@ -176,14 +176,14 @@ describe("the Start work button", () => {
     ];
     for (const id of ["P1", "P1.SS1", "P1.SS1.SH1"])
       expect(texts(page(tasks, id).part("start"))).toEqual([
-        "Start work on 3 Tasks",
+        "Start work on 3 Missions",
       ]);
     const p = page(tasks, "P1.SS1.SH1");
     await p.press("start");
     expect(calls[0]?.slice(1, 3)).toEqual(["authorize", "P1.SS1.SH1"]);
     expect(p.part("start")).toBeUndefined();
     expect(p.said()).toMatch(
-      /^Authorized \d\d:\d\d · 3 Tasks: 3 starting Take back$/,
+      /^Authorized \d\d:\d\d · 3 Missions: 3 starting Take back$/,
     );
     for (const i of [1, 2, 3]) expect(p.mark(`P1.SS1.SH1.T${i}`)).toBeDefined();
     expect(p.mark("P1.SS1.SH1.T5")).toBeUndefined();
@@ -217,7 +217,7 @@ describe("the Start work button", () => {
   test("on a Target it starts its Task, and says that Task's line with Take back", async () => {
     const p = page([task(1), step], step.id);
     expect(texts(p.part("start"))).toEqual(["Start work"]);
-    expect(arg(p.part("start"), "tooltip")).toBe("Starts its Task Task 1");
+    expect(arg(p.part("start"), "tooltip")).toBe("Starts its Mission Task 1");
     await p.press("start");
     expect(calls[0]?.slice(1, 3)).toEqual(["authorize", step.id]);
     expect(p.part("start")).toBeUndefined();
@@ -294,9 +294,9 @@ describe("what the panel says of an authorized Task", () => {
       "P1.SS1.SH1",
     );
     expect(p.said()).toMatch(
-      /· 2 Tasks: 1 working, 1 waiting P1\.SS1\.SH1\.T2: Waits for room for an agent Take back$/,
+      /· 2 Missions: 1 working, 1 waiting P1\.SS1\.SH1\.T2: Waits for room for an agent Take back$/,
     );
-    expect(texts(p.part("start"))).toEqual(["Start work on 1 Task"]);
+    expect(texts(p.part("start"))).toEqual(["Start work on 1 Mission"]);
   });
 });
 
