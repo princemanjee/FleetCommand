@@ -169,14 +169,12 @@ describe("the Board", () => {
     expect(lib.liveProjectsNow().find((p: Any) => p.slug === SLUG).desc).toBe(
       plan.title,
     );
-  }, 30000);
-
-  test("a demo project's Board is drawn from its own tasks", () => {
+    // And a demo project's Board, which reads no store, is still drawn from its own tasks.
     mock.sharedStore.set("mp.demo", true);
     const s = board.boardState(demo.DEMO_PROJECT, null);
     expect(s.err).toBe("");
     expect(s.board.counts.targets).toBe(
       demo.DEMO_PROJECT.tasks.filter((x: Any) => x.kind !== "epic").length,
     );
-  });
+  }, 30000);
 });
