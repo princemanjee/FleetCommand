@@ -49,8 +49,8 @@ export function sha256(text) {
 export const proposalMark = (proposal) => sha256(JSON.stringify(proposal)).slice(0, 16);
 
 // ------------------------------------------------------------ the proposal as a plan
-const source = (e) => `From: ${(e.from ?? []).join(", ")}${e.sure === false ? `\nNot sure: ${e.why}` : ""}`;
-const day = (d) => `${d}T00:00:00.000Z`;
+const source = (e) => `Read from: ${(e.from ?? []).join(", ")}${e.sure === false ? `\nNot sure: ${e.why}` : ""}`;
+const day = (d) => d;
 /** The items Approve would write into an empty plan, under the ids it would give them. */
 export function proposalItems(proposal) {
   const items = [];

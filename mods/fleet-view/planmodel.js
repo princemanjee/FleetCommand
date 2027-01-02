@@ -544,10 +544,14 @@ export function descParts(desc, title = "") {
 
 const pad = (n) => String(n).padStart(2, "0");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "16 Dec 2026 10:20" in this computer's time; the text itself when it is not a time. */
+const DAY_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** "16 Dec 2026 10:20" in this computer's time; a bare day as "4 Mar 2026"; the text itself when it is not a time. */
 export function whenText(iso) {
-  const d = new Date(String(iso ?? ""));
-  if (!iso || Number.isNaN(d.getTime())) return String(iso ?? "");
+  const s = String(iso ?? "");
+  const m = DAY_ONLY.exec(s);
+  if (m) return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+  const d = new Date(s);
+  if (!iso || Number.isNaN(d.getTime())) return s;
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 /** "1 h 37 min" between two times; "" when either is missing or the end is before the start. */

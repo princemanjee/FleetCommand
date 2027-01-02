@@ -20,6 +20,8 @@ import {
   type PlanItem,
   settleStatuses,
   updatePlan,
+  withdrawingTask,
+  withdrawn,
 } from "./plan-store.ts";
 import { closedNext } from "./planet-closed.ts";
 import { proposedShipOf } from "./project-new-plan.ts";
@@ -261,24 +263,61 @@ function withProposal(
   };
 }
 
+/** Ids of scan Missions under "Registering" still sitting in review. */
+function openScanMissionIds(items: readonly PlanItem[]): string[] {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const underRegistering = (i: PlanItem): boolean => {
+    for (let p = byId.get(i.parent ?? ""); p; p = byId.get(p.parent ?? ""))
+      if (p.level === "epic") return p.title === "Registering";
+    return false;
+  };
+  return items
+    .filter(
+      (i) =>
+        i.level === "task" &&
+        i.status === "review" &&
+        i.title.startsWith("Scan ") &&
+        underRegistering(i),
+    )
+    .map((i) => i.id);
+}
+
 /** Write the project's proposal into its plan, in one save: the only write that adds Missions as done.Throws, with nothing written, when any part is refused. */
 export async function approveProposal(
   root: string,
   o: { actor: string },
 ): Promise<Approval> {
   const at = new Date().toISOString();
-  const result = await updatePlan(root, approvingProposal({}), (stored) => {
-    // Read under the plan's lock, so what is approved is what stands now.
-    const proposal = readProposal(root)?.proposal;
-    if (proposal === undefined) throw new ChangeError("there is no proposal");
-    const before =
-      stored ?? emptyPlan(repoName(root, process.platform as Platform));
-    const next = withProposal(before, proposal, at);
-    return {
-      plan: next.result.changed ? next.plan : undefined,
-      result: next.result,
-    };
-  });
+  const result = await updatePlan(
+    root,
+    withdrawingTask(approvingProposal({})),
+    (stored) => {
+      // Read under the plan's lock, so what is approved is what stands now.
+      const proposal = readProposal(root)?.proposal;
+      if (proposal === undefined) throw new ChangeError("there is no proposal");
+      const before =
+        stored ?? emptyPlan(repoName(root, process.platform as Platform));
+      const next = withProposal(before, proposal, at);
+      if (!next.result.changed) return { plan: undefined, result: next.result };
+      const scanIds = openScanMissionIds(next.plan.items);
+      if (scanIds.length === 0) return { plan: next.plan, result: next.result };
+      const close = new Set(scanIds);
+      const items = next.plan.items.map((i) =>
+        close.has(i.id) && i.status !== "done"
+          ? withdrawn(i, "proposal approved", at)
+          : i,
+      );
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const settle = new Set<string>();
+      for (const id of close)
+        for (let p = byId.get(id); p; p = byId.get(p.parent ?? ""))
+          settle.add(p.id);
+      return {
+        plan: settleStatuses({ ...next.plan, items }, at, settle).plan,
+        result: next.result,
+      };
+    },
+  );
   if (result.changed)
     await appendEvent(root, {
       kind: APPROVED_EVENT,
