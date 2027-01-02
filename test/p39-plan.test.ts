@@ -358,12 +358,15 @@ describe("the Plan tab", () => {
   }, 30000);
 });
 
-test("a small plan is one of the page's own reads, whole", () => {
-  const got = pagereads.readsOf(
-    { kind: "project", tab: "plan" },
-    { project: "Alpha", machine: "pc", small: true },
-  );
-  expect(pagereads.readsPlan(got)).toBe(true);
+test("a small plan is one of the page's own reads, whole, and a large one is not", () => {
+  const whole = (small: boolean) =>
+    pagereads.readsPlan(
+      pagereads.readsOf(
+        { kind: "project", tab: "plan" },
+        { project: "Alpha", machine: "pc", small },
+      ),
+    );
+  expect([whole(true), whole(false)]).toEqual([true, false]);
 });
 
 describe("a title that is not here", () => {
