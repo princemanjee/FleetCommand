@@ -4,9 +4,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASK_KEYS, detailText } from "./ask.ts";
 import { isGrillTask } from "./brief.ts";
-import { fileOnlyDecisions } from "./decision-files.ts";
+import {
+  AUTO_WORDS,
+  fileOnlyDecisions,
+  OLD_AUTO_WORDS,
+} from "./decision-files.ts";
 import { type DecisionOption, normalizeOptions } from "./decision-options.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { approvedSpec } from "./plan-gate.ts";
 import {
@@ -54,7 +59,8 @@ export type IntakeSpecState =
   | "written"
   | "waiting"
   | "approved"
-  | "refused";
+  | "refused"
+  | "not-accepted";
 
 export interface IntakeSpec {
   written: boolean;
@@ -63,6 +69,7 @@ export interface IntakeSpec {
   state: IntakeSpecState;
   decision?: string;
   commit?: string;
+  reason?: string;
 }
 
 export interface IntakeProposal {
@@ -254,18 +261,54 @@ function toQuestion(e: HoldEntry): IntakeQuestion {
 }
 
 const SPEC_WORD = /(^|[^a-z])spec(ification)?s?([^a-z]|$)/i;
-const APPROVE_WORD = /\bapprove\b/i;
 const SPEC_FILE =
   /(?<![\w./~-])(?:\.?[A-Za-z0-9_~])[\w./~-]*\.(?:md|markdown|txt|html|adoc|pdf)\b/;
 const SPEC_COMMIT = /\b[0-9a-f]{7,40}\b/;
+const YES_WORD = /^\s*(yes|approved?|go ahead)\b/i;
+const NOT_AS_IT_IS =
+  /\b(not|but|except|unless|after|once|with changes|change it)\b/i;
 
 /** Whether a hold asks the owner to approve the spec (never a grilling round). */
 function isSpecApprovalHold(hold: Hold): boolean {
   if (hold.kind === "permission") return false;
   if (!SPEC_WORD.test(hold.prompt)) return false;
-  if (APPROVE_WORD.test(hold.prompt)) return true;
   const text = `${hold.prompt}\n${hold.reasons}`;
   return SPEC_FILE.test(text) && SPEC_COMMIT.test(text);
+}
+
+function isYesAnswer(answer: Hold["answer"]): boolean {
+  if (answer === undefined) return false;
+  const said =
+    (answer.chosen ?? []).length > 0
+      ? (answer.chosen as string[])
+      : [answer.own ?? answer.words];
+  return (
+    said.length > 0 &&
+    said.every((s) => YES_WORD.test(s) && !NOT_AS_IT_IS.test(s))
+  );
+}
+
+function gateRejectionReason(
+  root: string,
+  hold: Hold,
+  file: string | undefined,
+  commit: string | undefined,
+): string {
+  const answer = hold.answer;
+  if (answer?.by !== undefined && answer.by !== "fleet-admiral") {
+    return `the answer was by ${answer.by}, not the owner (fleet-admiral)`;
+  }
+  if (answer?.words === AUTO_WORDS || answer?.words === OLD_AUTO_WORDS) {
+    return "an automatic answer does not count as the owner's approval";
+  }
+  if (file !== undefined && commit !== undefined) {
+    if (
+      runGitHidden(root, ["cat-file", "-e", `${commit}:${file}`]).code !== 0
+    ) {
+      return `${file} was not found in git at commit ${commit}`;
+    }
+  }
+  return "the plan gate did not accept the approval";
 }
 
 function collectGrillHolds(
@@ -340,13 +383,19 @@ function specState(
       file !== undefined &&
       existsSync(join(root, file)) &&
       readFileSync(join(root, file), "utf8").trim() !== "";
+    const answered = latest.hold.state === "answered";
+    const unacceptedYes = answered && isYesAnswer(latest.hold.answer);
+    const reason = unacceptedYes
+      ? gateRejectionReason(root, latest.hold, file, commit)
+      : undefined;
     return {
       written,
       ...(file === undefined ? {} : { file }),
       approved: false,
-      state: latest.hold.state === "answered" ? "refused" : "waiting",
+      state: unacceptedYes ? "not-accepted" : answered ? "refused" : "waiting",
       decision: latest.id,
       ...(commit === undefined ? {} : { commit }),
+      ...(reason === undefined ? {} : { reason }),
     };
   }
   if (folder !== undefined) {
@@ -428,6 +477,10 @@ function formatIntake(info: ProjectIntake): string[] {
   } else if (info.spec.state === "waiting") {
     lines.push(
       `spec: waiting (${info.spec.file ?? "spec"}, decision ${info.spec.decision})`,
+    );
+  } else if (info.spec.state === "not-accepted") {
+    lines.push(
+      `spec: answered yes, but ${info.spec.reason ?? "the plan gate did not accept it"} (${info.spec.file ?? "spec"}, decision ${info.spec.decision})`,
     );
   } else if (info.spec.state === "refused") {
     lines.push(
