@@ -17,14 +17,14 @@ import { settings, shared, setShared } from "herdr";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
-  STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
+  STATUSES, buildPlanModel, levelNames, planListCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
   waitingOn, pathNames, childrenOf, countsOf, isCounted, chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, readLabels, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -73,11 +73,8 @@ export async function loadPlan(p, s = {}) {
     rows = r.json ?? [];
   }
   let labels = s.labels ?? null;
-  if (!labels) {
-    const r = await fc(p, planLabelsCall(rootOf(p)));
-    labels = labelsFromExport(r.ok ? r.out : "");
-  }
-  return { error: null, model: buildPlanModel(rows, labels), labels, rows };
+  if (!labels) labels = await readLabels(planCtx(p) ?? { fleet: p?.fleet, name: p?.name, root: rootOf(p) });
+  return { error: null, model: buildPlanModel(rows, labels ?? levelNames(null)), labels, rows };
 }
 
 export function reloadPlan(host, p, cx) {
@@ -287,8 +284,8 @@ function planExtras(host, p, s, cx) {
   s.extras = true;
   cx.spawn(async (cx) => {
     if (!s.labels) {
-      const r = await fc(p, planLabelsCall(rootOf(p)));
-      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) renamed(s, levelNames(s.labels)); cx.notify(); }
+      const got = await readLabels(planCtx(p) ?? { fleet: p?.fleet, name: p?.name, root: rootOf(p) });
+      if (got) { s.labels = got; keepLabels(planCtx(p), got); if (s.model) renamed(s, levelNames(got)); cx.notify(); }
     }
     await readBeside(p, s);
     cx.notify();
@@ -890,7 +887,11 @@ export function planLastView(t, slug) {
 /** The project's plan as this tab holds it, read when it is due: its state, with `model` once there is one (also for its Epics page). */
 export function planHeld(host, p, cx) {
   const s = state(host, p);
-  s.labels ??= labelsFor(planCtx(p));
+  // The store's names may arrive after the model was built.
+  if (!s.labels) {
+    const got = labelsFor(planCtx(p));
+    if (got) { s.labels = got; if (s.model) renamed(s, levelNames(got)); }
+  }
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
   if (held && livePlanRows(p) !== p.planItems) p = { ...p, planItems: livePlanRows(p) };
@@ -911,7 +912,7 @@ export function planTab(host, t, p, cx) {
   const had = state(host, p);
   const inParts = planInParts(p);
   // Where the summary counts the plan, the page waits for its own reads alone: nothing else is coming.
-  const reading = !demo() && (planByParts(p) ? inParts && !livePageReady() : liveReadingPlans(had.model ? had.rows : p?.planItems));
+  const reading = !demo() && (inParts ? !livePageReady() : !planByParts(p) && liveReadingPlans(had.model ? had.rows : p?.planItems));
   const count = reading ? liveReadingCount(p) : null;
   // Until the plan is in and built, its last rows (task P30.SS1.SH1.T64).
   const last = () => (demo() ? null : planLastView(t, p?.slug));

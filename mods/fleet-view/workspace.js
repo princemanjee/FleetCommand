@@ -325,7 +325,7 @@ export class Workspace {
         this.loadedKey = key;
         if (fresh) cx.notify(); // later reads draw below, where something changed
       }
-      const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
+      const fromMemory =(v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "vm" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
