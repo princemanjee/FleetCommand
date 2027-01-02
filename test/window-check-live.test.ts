@@ -184,6 +184,16 @@ describe("the live window check", () => {
     }
   });
 
+  test("the machines header is read with a degraded machine said after it", async () => {
+    const working = comparesFor("machines").filter((c) => c.fact === "working");
+    const r = await run(
+      [page(working)],
+      [view("9 machines · 8 online · 1 agent working · 1 degraded")],
+      [{ working: 1 }],
+    );
+    expect(r.code).toBe(0);
+  });
+
   test("no page at all is not a pass", async () => {
     expect((await run([], [view()], [{}])).code).toBe(1);
   });
@@ -280,6 +290,9 @@ describe("what the hidden window may run", () => {
       ["spend", "--period", "history", "--refresh"],
       ["usage", "--json", "backfill"],
       ["waste", "add"],
+      ["shipslog", "--fleet", "pc", "send", "first-mate", "hi"],
+      ["sandbox", "--fleet", "pc", "on"],
+      ["project", "proposal", "approve", "/x"],
     ])
       expect({ a, allowed: readAllowed(a) }).toEqual({ a, allowed: false });
   });
@@ -297,6 +310,8 @@ describe("what the hidden window may run", () => {
       ["spend", "panel", "--json"],
       ["spend", "--period", "history", "--json"],
       ["--fleet", "pc", "bearings", "--json"],
+      ["stats", "--fleet", "pc"],
+      ["project", "proposal", "show", "/x", "--json"],
     ])
       expect({ a, allowed: readAllowed(a) }).toEqual({ a, allowed: true });
   });

@@ -539,7 +539,7 @@ const PAGES: Record<string, Compare[]> = {
       in: "header",
     }),
     num("machines online", "online", /· (\d+) online ·/),
-    num("agents working", "working", /· (\d+) agents? working$/),
+    num("agents working", "working", /· (\d+) agents? working(?: ·|$)/),
     names("machine names", "machineNames"),
   ],
   machine: [names("spacedock names", "dockNames")],
@@ -607,6 +607,7 @@ const READS = [
   "plan list",
   "plan ls",
   "pr list",
+  "project proposal show",
   "screen assimilations",
   "screen events",
   "secret requests",
@@ -686,7 +687,8 @@ function optionsRead(a: string[]): boolean {
 }
 
 export function readAllowed(argv: string[], scratch?: string): boolean {
-  const a = argv[0] === "--fleet" ? argv.slice(2) : argv;
+  // `--fleet <name>` only says on which machine, wherever it stands.
+  const a = argv.filter((w, i) => w !== "--fleet" && argv[i - 1] !== "--fleet");
   const said = a.join(" ");
   // The Activity page's read: a request file in, an answer file out, both in the run's own folder.
   if (a[0] === "screen" && a[1] === "activity" && a.length === 4)
