@@ -133,7 +133,11 @@ function matchTranscriptDir(
  */
 function missionFolder(where: string, cwd?: string): string {
   if (cwd !== undefined && cwd.trim() !== "") {
-    const base = cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+    const base =
+      cwd
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .pop() ?? "";
     const berth = /^(?:cmd|ftr)-(.+)$/i.exec(base);
     if (berth?.[1]) return safeSegment(berth[1], "unknown");
     if (base.toLowerCase() === "first-mate") return "first-mate";
@@ -233,7 +237,11 @@ async function execThere(
     idempotent: timeout <= 20,
   });
   const text = (b: Uint8Array) => Buffer.from(b).toString("utf8").trim();
-  return { ok: !r.timedOut && r.code === 0, out: text(r.stdout), err: text(r.stderr) };
+  return {
+    ok: !r.timedOut && r.code === 0,
+    out: text(r.stdout),
+    err: text(r.stderr),
+  };
 }
 
 /** Lists all `.jsonl` files under the remote machine's Claude Code `projects` folder. */
@@ -249,7 +257,7 @@ async function listRemoteTranscriptFiles(
     : [
         "/bin/sh",
         "-c",
-        'd="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; [ -d "$d" ] && find "$d" -maxdepth 2 -name "*.jsonl" -type f 2>/dev/null || true',
+        'if [ -n "$CLAUDE_CONFIG_DIR" ]; then d="$CLAUDE_CONFIG_DIR/projects"; else d="$HOME/.claude/projects"; fi; [ -d "$d" ] && find "$d" -maxdepth 2 -name "*.jsonl" -type f 2>/dev/null || true',
       ];
   const r = await execThere(client, machine, argv, 60);
   if (!r.ok) throw new Error(r.err || "could not list transcripts");
@@ -354,7 +362,9 @@ async function readAllPeers(
 }
 
 /** Parses an existing `sessions/machines.md` so already-read machines stay recorded across retries. */
-function readExistingMachines(file: string): Map<string, MachineArchiveSummary> {
+function readExistingMachines(
+  file: string,
+): Map<string, MachineArchiveSummary> {
   const map = new Map<string, MachineArchiveSummary>();
   if (!existsSync(file)) return map;
   let text: string;
@@ -392,8 +402,7 @@ export async function archiveSessions(
   const root = run.projectPath;
   if (root === null) throw new Error(`${run.project} has no folder`);
   const fleetHome = options.localChats?.fleetHome ?? getFleetHome();
-  const localName =
-    options.localMachine ?? hereMachine({ fleetHome }).name;
+  const localName = options.localMachine ?? hereMachine({ fleetHome }).name;
 
   const local: MachineSessions = {
     name: localName,
@@ -412,7 +421,11 @@ export async function archiveSessions(
     if (machine.status === "off") {
       // Keep a prior successful read if this machine was already archived in an earlier pass.
       if (merged.get(machine.name)?.status !== "read") {
-        merged.set(machine.name, { name: machine.name, status: "off", count: 0 });
+        merged.set(machine.name, {
+          name: machine.name,
+          status: "off",
+          count: 0,
+        });
       }
       continue;
     }

@@ -6,7 +6,6 @@
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveSessions } from "./archive-sessions.ts";
-import { CHAT_KINDS } from "./chat-log.ts";
 import {
   chatFilesDir,
   fmtSize,
@@ -14,6 +13,7 @@ import {
   isImageName,
   safeName,
 } from "./chat-files.ts";
+import { CHAT_KINDS } from "./chat-log.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import type { StepDefinition } from "./project-runs.ts";

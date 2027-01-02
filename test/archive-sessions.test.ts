@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -19,14 +20,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import {
-  defaultFleetSettings,
-  writeFleetSettings,
-} from "../src/fleet-home.ts";
+import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
 import { encodeProjectPath } from "../src/past-chats.ts";
 import { archiveChats } from "../src/project-archive.ts";
+import { runProjectDeregister } from "../src/project-deregister.ts";
 import type { ProjectRun } from "../src/project-runs.ts";
+
+// Made up, built here so no key-shaped text stands in the file.
+const KEY = `sk-${"Ab8Cd3Ef6Gh9".repeat(3)}`;
+const REMOVED = "[secret removed]";
 
 const KEYS = [
   "FLEET_HOME",
@@ -128,7 +131,10 @@ function readFileOnTwo(p: Record<string, unknown>) {
   return { first, last, lines, text: slice.join("") };
 }
 
-function coreAnswer(method: string, p: Record<string, unknown>) {
+async function coreAnswer(
+  method: string,
+  p: Record<string, unknown>,
+): Promise<unknown> {
   const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
   if (method === "server.status") return { core: { id: "one", name: "one" } };
   if (method === "machine.list")
@@ -344,5 +350,306 @@ describe("archiving agent conversations from every machine", () => {
     // Originals are never touched.
     expect(readFileSync(oneFile)).toEqual(oneBefore);
     expect(readFileSync(twoFile)).toEqual(twoBefore);
+  });
+
+  test("tool output in a conversation is not in the archive; owner and agent words are, secrets replaced", async () => {
+    const berth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T3");
+    writeTranscript(oneClaude, berth, "sess-tools", [
+      {
+        type: "summary",
+        summary: "BOOKKEEPING_SUMMARY_NOT_IN_ARCHIVE",
+      },
+      {
+        type: "user",
+        timestamp: "2027-01-02T01:00:00.000Z",
+        message: { content: `Owner asks: inspect auth using ${KEY}` },
+      },
+      {
+        type: "assistant",
+        timestamp: "2027-01-02T01:00:10.000Z",
+        message: {
+          content: [
+            { type: "text", text: "Agent replies: checking auth now." },
+            {
+              type: "tool_use",
+              id: "tu_1",
+              name: "Read",
+              input: { file_path: "/etc/secret", note: "TOOL_CALL_INPUT_XYZ" },
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        timestamp: "2027-01-02T01:00:15.000Z",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tu_1",
+              content: "TOOL_OUTPUT_SECRET_BLOB_12345",
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        timestamp: "2027-01-02T01:00:20.000Z",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tu_2",
+              content: "MIXED_TOOL_OUTPUT_99999",
+            },
+            {
+              type: "text",
+              text: "Owner follow-up: rotate DB_PASSWORD=made-up-secret-value-99",
+            },
+          ],
+        },
+      },
+      {
+        type: "assistant",
+        timestamp: "2027-01-02T01:00:30.000Z",
+        message: {
+          content: [
+            { type: "thinking", thinking: "INTERNAL_THINKING_NOT_ARCHIVED" },
+            { type: "text", text: "Agent replies: rotated and verified." },
+          ],
+        },
+      },
+    ]);
+
+    await archiveChats(makeRun());
+
+    const out = join(
+      archive,
+      "sessions",
+      "one",
+      "P1.SS1.SH1.T3",
+      "sess-tools.jsonl",
+    );
+    expect(existsSync(out)).toBe(true);
+    const raw = readFileSync(out, "utf8");
+    const lines = raw
+      .trimEnd()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+
+    expect(lines).toEqual([
+      {
+        role: "user",
+        ts: "2027-01-02T01:00:00.000Z",
+        text: `Owner asks: inspect auth using ${REMOVED}`,
+      },
+      {
+        role: "assistant",
+        ts: "2027-01-02T01:00:10.000Z",
+        text: "Agent replies: checking auth now.",
+      },
+      {
+        role: "user",
+        ts: "2027-01-02T01:00:20.000Z",
+        text: `Owner follow-up: rotate DB_${REMOVED}`,
+      },
+      {
+        role: "assistant",
+        ts: "2027-01-02T01:00:30.000Z",
+        text: "Agent replies: rotated and verified.",
+      },
+    ]);
+
+    expect(raw).not.toContain("TOOL_CALL_INPUT_XYZ");
+    expect(raw).not.toContain("TOOL_OUTPUT_SECRET_BLOB_12345");
+    expect(raw).not.toContain("MIXED_TOOL_OUTPUT_99999");
+    expect(raw).not.toContain("BOOKKEEPING_SUMMARY_NOT_IN_ARCHIVE");
+    expect(raw).not.toContain("INTERNAL_THINKING_NOT_ARCHIVED");
+    expect(raw).not.toContain(KEY);
+    expect(raw).not.toContain("made-up-secret-value-99");
+  });
+
+  test("First Mate, Commander and Fighter conversations are archived; another project's are not", async () => {
+    const firstMate = join(oneRepo, ".fleet", "home", "first-mate");
+    const commander = join(oneRepo, ".fleet", "spacedock", "cmd-P2.SS1.SH1.T1");
+    const fighter = join(
+      oneRepo,
+      ".fleet",
+      "spacedock",
+      "ftr-P2.SS1.SH1.T1.TG1",
+    );
+    const otherProject = join(base, "unrelated-project");
+
+    writeTranscript(oneClaude, firstMate, "fm-1", [
+      { type: "user", message: { content: "First Mate status check." } },
+    ]);
+    writeTranscript(oneClaude, commander, "cmd-1", [
+      { type: "assistant", message: { content: "Commander reporting." } },
+    ]);
+    writeTranscript(oneClaude, fighter, "ftr-1", [
+      { type: "assistant", message: { content: "Fighter target complete." } },
+    ]);
+    writeTranscript(oneClaude, otherProject, "other-1", [
+      { type: "user", message: { content: "UNRELATED_PROJECT_WORDS" } },
+    ]);
+
+    await archiveChats(makeRun());
+
+    expect(
+      readFileSync(
+        join(archive, "sessions", "one", "first-mate", "fm-1.jsonl"),
+        "utf8",
+      ),
+    ).toContain("First Mate status check.");
+    expect(
+      readFileSync(
+        join(archive, "sessions", "one", "P2.SS1.SH1.T1", "cmd-1.jsonl"),
+        "utf8",
+      ),
+    ).toContain("Commander reporting.");
+    expect(
+      readFileSync(
+        join(archive, "sessions", "one", "P2.SS1.SH1.T1.TG1", "ftr-1.jsonl"),
+        "utf8",
+      ),
+    ).toContain("Fighter target complete.");
+
+    const allFiles = readdirSync(join(archive, "sessions"), {
+      recursive: true,
+    }) as string[];
+    const allText = allFiles
+      .map((f) => {
+        try {
+          return readFileSync(join(archive, "sessions", f), "utf8");
+        } catch {
+          return "";
+        }
+      })
+      .join("\n");
+    expect(allText).not.toContain("UNRELATED_PROJECT_WORDS");
+  });
+
+  test("with the second home not answering: archive says 'not read: off', the run goes on, and go-on reads it when it is back", async () => {
+    const oneBerth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T1");
+    const twoBerth = join(twoRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T2");
+    writeTranscript(oneClaude, oneBerth, "sess-one", [
+      { type: "user", message: { content: "Work from machine one." } },
+    ]);
+    writeTranscript(twoClaude, twoBerth, "sess-two", [
+      { type: "user", message: { content: "Work from machine two." } },
+    ]);
+
+    twoState = "unreachable";
+
+    // Start a real deregister run and advance it to step 5 ("Archiving the chats").
+    const startCode = await runProjectDeregister(
+      ["demo", "--confirm", "demo"],
+      { out: () => {}, err: () => {} },
+      { carry: async () => "t1" },
+    );
+    expect(startCode).toBe(0);
+
+    const listed = await fleetctl(oneHome, "project", "runs", "--json");
+    const runRec = JSON.parse(listed.out).runs[0] as ProjectRun;
+    const runFile = join(oneHome, "project-runs", `${runRec.id}.json`);
+    const date = runRec.createdAt.slice(0, 10);
+    const runArchive = join(oneRepo, ".fleet-archive", date);
+
+    // Mark steps 1..4 done so `go-on` starts at step 5 ("Archiving the chats") and proceeds to step 6.
+    const saved = JSON.parse(readFileSync(runFile, "utf8")) as ProjectRun;
+    for (const s of saved.steps.slice(0, 4)) s.state = "done";
+    // Keep step 6 passed over on the first go-on check? No: let step 6 run to prove the run goes on!
+    writeFileSync(runFile, JSON.stringify(saved));
+
+    const first = await fleetctl(oneHome, "project", "go-on", runRec.id);
+    expect(first.code).toBe(0);
+
+    const afterFirst = JSON.parse(readFileSync(runFile, "utf8")) as ProjectRun;
+    const archiveStep = afterFirst.steps.find(
+      (s) => s.name === "Archiving the chats",
+    );
+    const lastStep = afterFirst.steps.at(-1);
+    expect(archiveStep?.state).toBe("done");
+    expect(archiveStep?.result).toContain("not read: off");
+    expect(lastStep?.state).toBe("done");
+
+    expect(
+      existsSync(
+        join(runArchive, "sessions", "one", "P1.SS1.SH1.T1", "sess-one.jsonl"),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(runArchive, "sessions", "two", "P1.SS1.SH1.T2", "sess-two.jsonl"),
+      ),
+    ).toBe(false);
+    expect(
+      readFileSync(join(runArchive, "sessions", "machines.md"), "utf8"),
+    ).toContain("- two: not read: off");
+
+    // Machine two comes back: re-running step 5 via `go-on` reads its conversation and clears "not read: off".
+    twoState = "connected";
+    const retry = JSON.parse(readFileSync(runFile, "utf8")) as ProjectRun;
+    const step5 = retry.steps.find((s) => s.name === "Archiving the chats");
+    if (step5) step5.state = "waiting";
+    writeFileSync(runFile, JSON.stringify(retry));
+
+    const second = await fleetctl(oneHome, "project", "go-on", runRec.id);
+    expect(second.code).toBe(0);
+
+    const twoOut = join(
+      runArchive,
+      "sessions",
+      "two",
+      "P1.SS1.SH1.T2",
+      "sess-two.jsonl",
+    );
+    expect(existsSync(twoOut)).toBe(true);
+    expect(readFileSync(twoOut, "utf8")).toContain("Work from machine two.");
+    expect(
+      existsSync(
+        join(runArchive, "sessions", "one", "P1.SS1.SH1.T1", "sess-one.jsonl"),
+      ),
+    ).toBe(true);
+    const machinesAfter = readFileSync(
+      join(runArchive, "sessions", "machines.md"),
+      "utf8",
+    );
+    expect(machinesAfter).not.toContain("not read: off");
+    expect(machinesAfter).toContain("- two: 1 conversation archived");
+  });
+
+  test("a connected peer that fails mid-read is recorded 'not read: off' and re-running is idempotent", async () => {
+    const oneBerth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T1");
+    const twoBerth = join(twoRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T2");
+    writeTranscript(oneClaude, oneBerth, "sess-1", [
+      { type: "user", message: { content: "Local words." } },
+    ]);
+    writeTranscript(twoClaude, twoBerth, "sess-2", [
+      { type: "user", message: { content: "Remote words." } },
+    ]);
+
+    failTwoExec = true;
+    const firstResult = await archiveChats(makeRun());
+    expect(firstResult).toContain("two: not read: off");
+    expect(
+      readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
+    ).toContain("- two: not read: off");
+
+    failTwoExec = false;
+    await archiveChats(makeRun());
+    await archiveChats(makeRun());
+
+    const twoOut = join(
+      archive,
+      "sessions",
+      "two",
+      "P1.SS1.SH1.T2",
+      "sess-2.jsonl",
+    );
+    expect(readFileSync(twoOut, "utf8").trimEnd().split("\n")).toHaveLength(1);
+    expect(
+      readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
+    ).not.toContain("not read: off");
   });
 });
