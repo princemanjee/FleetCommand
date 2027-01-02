@@ -12,13 +12,14 @@ import { liveNews,
   currentSlug, startAgent, loadProject, watchData, liveAgent, crewOfProject, agentsText, terminalsKnown, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile, openDecisions,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
-  isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
+  isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate, liveReadMoreChat, liveChatLimit,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate, seen, reachMate, mateComesBack, noteMateHere, withAnswered, SEND_LIMIT_MS,
   pause, claimJob, chatUnread, chatNote, liveInboxNow, liveNewest, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo, ORCHESTRATOR, orchestratorTalk, orchestratorTerminal, agentOnShow, shortAgentName, liveHandle, openPath, openerFor, hostOs, planHolds,
 } from "./lib.js";
 import { drawNews, numberOf } from "./drawpace.js";
+import { CHAT_MORE } from "./reads-chat.js";
 import { modOf } from "./modreg.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines, terminalLines } from "./ownerkeep.js";
 import { temporaryFolder } from "./livestore.js";
@@ -1270,11 +1271,20 @@ export class Chat {
     for (let i = 0; i < n; i++) if ((y += this.linePlaceH?.[i] || LINE_GUESS) > at.y + 1) return i;
     return Math.max(0, n - 1);
   }
+  // Task P39.SS2.SH2.T11: the chat starts with CHAT_LINES (100) from the store; when "Earlier" nears the start of what is held,
+  // ask the store for CHAT_MORE more lines.
+  readMoreLines() {
+    const name = this.firstMateHome() ? this.homeChat?.name ?? "FleetCommand" : this.project?.name;
+    if (!name) return false;
+    liveReadMoreChat(name, liveChatLimit(name) + CHAT_MORE);
+    return true;
+  }
   // Older lines, with the reader's place kept: the line on top stays on screen, a few older ones above it.
   earlier(cx) {
     const all = Chat.prototype.lines.call(this);
     const from = this.page.earlier, top = from + Chat.prototype.topLine.call(this);
     const start = Math.max(0, from - EARLIER_STEP);
+    if (start < EARLIER_STEP) Chat.prototype.readMoreLines.call(this);
     // Room under the line on top for a screenful, so what was on screen stays in the page.
     const size = Math.min(PAGE * 2, Math.max(PAGE, top + 30 - start));
     this.first = all[start];
@@ -1282,6 +1292,7 @@ export class Chat {
     this.back = Math.max(0, all.length - start - size);
     this.held = null; this.jumped = null; this.selMsg = null; this.hoverMsg = null;
     this.endWas = { y: 0, end: false };
+    this.linesAsked = null;
     this.placing = { line: Math.max(0, top - start - EARLIER_LEAD), all: scrollPlace(this.scroll)?.all ?? 0, asked: false, tries: 0 };
     Chat.prototype.placeLine.call(this, cx);
     cx.notify();
@@ -1306,7 +1317,7 @@ export class Chat {
   }
   // The lines of `list` as the list's children: those near the part on screen drawn, a room for each other one (lineRooms).
   lineEls(t, cx, list, read) {
-    const draw = (e, i) => read(this.item(t, e, i, list[i - 1], list)), at = this.linesFollowed ? scrollPlace(this.scroll) : null;
+    const draw = (e, i) => read(this.item(t, e, i, list[i - 1], list)), at = this.linesFollowed && !this.placing ? scrollPlace(this.scroll) : null;
     if (!at) return list.map(draw);
     const now = Date.now(), zoom = settings().zoom || 1, sign = `${this.w}|${Boolean(this.fullOn)}|${zoom}|${t.background}`;
     if (sign !== this.linesSign) { this.linesSign = sign; this.lineH = new Map(); this.linesWas = null; }

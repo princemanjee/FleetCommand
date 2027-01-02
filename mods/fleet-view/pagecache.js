@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, WASTE_LIST } from "./pagereads.js";
+import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, CHAT_LINES, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -162,13 +162,18 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // The projects whose chat is on screen: the one in view, and the open Task's.
   // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.
   const talked = () => [...new Set([chat()?.name ?? null, panel(), mate()].filter(Boolean))];
+  const ACTIVITY_LINES = 400; // Activity tab still reads the 400 lines per machine it showed before CHAT_LINES became 100
+  const chatDepth = new Map(); // token(project) -> requested last (when "Earlier" read more than CHAT_LINES)
   const chats = () => talked().map((name) => {
     const own = token(meta()?.here ?? ""), sd = token(name), machines = [];
     for (const [k] of values.entries("spacedocks")) {
       const p = splitKey(k);
       if (p?.spacedock === sd && /\.listing$/.test(k) && p.machine !== own) machines.push(p.machine);
     }
-    return { project: name, machines: machines.sort() };
+    const v = view();
+    const act = v?.kind === "project" && v.tab === "activity" && token(project()?.name ?? "") === sd;
+    const last = Math.max(chatDepth.get(sd) ?? CHAT_LINES, act ? ACTIVITY_LINES : 0);
+    return { project: name, machines: machines.sort(), ...(last !== CHAT_LINES ? { last } : {}) };
   });
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;
@@ -589,6 +594,14 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     },
     /** Whether those of every chat on screen are. */
     chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
+    /** Task P39.SS2.SH2.T11: "Earlier" in the chat asks for up to `last` lines of `name`. Returns whether the limit grew. */
+    readMoreChat(name, last) {
+      const sd = token(name);
+      if (!sd || !(last > (chatDepth.get(sd) ?? CHAT_LINES))) return false;
+      chatDepth.set(sd, last);
+      return true;
+    },
+    chatLimit: (name) => chatDepth.get(token(name)) ?? CHAT_LINES,
     saves: () => saves,
   };
 }

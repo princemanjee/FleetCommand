@@ -1718,6 +1718,11 @@ export function liveReadNow(slug, what) {
   if (c && LIVE.pages?.readNow?.(c, what)) livePollNow();
 }
 export const liveReadIn = (slug, what) => { const c = storeItem(slug, ""); return !c || !LIVE.pages?.readIn || LIVE.pages.readIn(c, what); };
+/** Task P39.SS2.SH2.T11: ask the live store for up to `last` log lines of project `name` (when "Earlier" is pressed). */
+export function liveReadMoreChat(name, last) {
+  if (name && LIVE.pages?.readMoreChat?.(name, last)) livePollNow();
+}
+export const liveChatLimit = (name) => (name && LIVE.pages?.chatLimit ? LIVE.pages.chatLimit(name) : CHAT_LINES);
 // Whether the chat of the project `name` comes from the local copy, and whether its lines are in it yet.
 const chatFromCopy = (name) => liveUsable() && livePaged() && Boolean(name) && (projectInView() === name || panelProject() === name || mateChatProject() === name);
 /**
@@ -4535,7 +4540,8 @@ const WHOLE_READ = new WeakMap(); // a live part -> { base, all }, so the same l
 function liveLogCut(p) {
   const sd = liveToken(p.name), here = isLocalFleet(p.fleet), m = here ? LIVE.here : liveToken(String(p.fleet));
   let n = 0;
-  for (const [k] of LIVE.values.entries("log")) { const at = liveSplitKey(k); if (at?.spacedock === sd && (here || at.machine === m) && ++n >= CHAT_LINES) return true; }
+  const lim = liveChatLimit(p.name);
+  for (const [k] of LIVE.values.entries("log")) { const at = liveSplitKey(k); if (at?.spacedock === sd && (here || at.machine === m) && ++n >= lim) return true; }
   return false;
 }
 /**
