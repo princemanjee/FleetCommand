@@ -3335,7 +3335,7 @@ const PROJECT_INTAKE: ButtonRule[] = [
     "mp-intake-refresh",
     '"Refresh"',
     "The project's grilling rounds and spec are read again.",
-    { quiet: true },
+    { same: "view" },
   ),
   opensPage(
     "project-intake",
@@ -3383,7 +3383,7 @@ const PROJECT_INTAKE: ButtonRule[] = [
     "mp-intake-retry",
     '"Try again"',
     "The project's grilling and spec state is read again.",
-    { quiet: true },
+    { same: "view" },
     { skip: "shown only when reading project intake fails" },
   ),
 ];
