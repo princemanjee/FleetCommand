@@ -24,6 +24,7 @@ import {
   isInTempFolder,
   readSpacedockRegistry,
   registryKey,
+  setAsideUnreadableRegistry,
   spacedockMirrorDir,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
@@ -180,6 +181,7 @@ export function removeMissingSpacedock(
     home: o.home,
     fleetHome: o.fleetHome,
   });
+  setAsideUnreadableRegistry(homeDir);
   const entries = readSpacedockRegistry(homeDir);
   const isMissing = (path: string): boolean => {
     try {
@@ -317,6 +319,7 @@ export function decommission(
     home: o.home,
     fleetHome: o.fleetHome,
   });
+  setAsideUnreadableRegistry(homeDir);
   const entries = readSpacedockRegistry(homeDir);
   const canonical = new Set([
     normalizePath(root, p),

@@ -24,6 +24,7 @@ import {
   getFleetHome,
   readSpacedockRegistry,
   registryKey,
+  setAsideUnreadableRegistry,
   type SpacedockRecord,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
@@ -272,6 +273,7 @@ function putAwayLanded(root: string): number {
 function takeOffThisList(run: ProjectRun, root: string): void {
   const home = getFleetHome();
   const key = registryKey(root, { platform });
+  setAsideUnreadableRegistry(home);
   const entries = readSpacedockRegistry(home);
   const isIt = (e: { path: string }) =>
     registryKey(String(e.path), { platform }) === key;

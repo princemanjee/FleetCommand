@@ -8,6 +8,8 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -649,16 +651,59 @@ export interface SpacedockRecord extends SpacedockEntry {
   gone: boolean;
 }
 
-export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
-  const p = { platform: process.platform as Platform };
-  const file = joinPath(p, homeDir, "spacedocks.json");
-  if (!existsSync(file)) return [];
+const registryFile = (homeDir: string): string =>
+  joinPath(
+    { platform: process.platform as Platform },
+    homeDir,
+    "spacedocks.json",
+  );
+
+/** The list on disk. A missing file is an empty list; one that cannot be read is not. */
+function loadRegistry(homeDir: string): {
+  entries: SpacedockEntry[];
+  unreadable: boolean;
+} {
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+    const parsed = JSON.parse(readFileSync(registryFile(homeDir), "utf8"));
+    if (Array.isArray(parsed)) return { entries: parsed, unreadable: false };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return { entries: [], unreadable: false };
   }
+  return { entries: [], unreadable: true };
+}
+
+/** The projects listed; none when the file is missing or cannot be read. */
+export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
+  return loadRegistry(homeDir).entries;
+}
+
+/** Written beside the list and renamed over it, so a reader never sees half a list. */
+function replaceRegistry(file: string, entries: SpacedockEntry[]): void {
+  const tmp = `${file}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(entries, null, 2)}\n`);
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * For a person's registration or removal of a project: a list that cannot be read is kept under
+ * another name, a new one is started, and the command says so. Does nothing to any other list.
+ */
+export function setAsideUnreadableRegistry(homeDir: string): void {
+  if (!loadRegistry(homeDir).unreadable) return;
+  refuseRealWrite(homeDir, "the real project registry");
+  const file = registryFile(homeDir);
+  const kept = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  renameSync(file, kept);
+  replaceRegistry(file, []);
+  console.error(
+    `The list of projects could not be read, so it was kept as ${kept} and a new list was started.`,
+  );
 }
 
 /**
@@ -673,11 +718,14 @@ export function writeSpacedockRegistry(
 ): void {
   refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
-  const p = { platform: process.platform as Platform };
-  const file = joinPath(p, homeDir, "spacedocks.json");
-  const before = o.marks === false ? [] : readSpacedockRegistry(homeDir);
-  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
-  if (o.marks !== false) noteRegistryChange(homeDir, before, entries);
+  const file = registryFile(homeDir);
+  const stored = loadRegistry(homeDir);
+  if (stored.unreadable)
+    throw new Error(
+      `the list of projects ${file} cannot be read, so nothing was written over it`,
+    );
+  replaceRegistry(file, entries);
+  if (o.marks !== false) noteRegistryChange(homeDir, stored.entries, entries);
 }
 
 export interface RegisterSpacedockOptions extends FleetHomeOptions {
@@ -847,6 +895,7 @@ export function registerSpacedock(
     };
   }
   const { homeDir } = ensureFleetHome(opts);
+  setAsideUnreadableRegistry(homeDir);
 
   const entries = readSpacedockRegistry(homeDir);
   const key = registryKey(normalizedPath, p);

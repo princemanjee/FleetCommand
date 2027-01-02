@@ -20,6 +20,7 @@ import {
   listSpacedocks,
   readSpacedockRegistry,
   type SpacedockRecord,
+  setAsideUnreadableRegistry,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
@@ -354,6 +355,7 @@ export async function runProjectDeregister(
   const asked = [p.flags.has("check"), confirm, runId].filter(Boolean);
   if (name === undefined || p.positional.length !== 1 || asked.length !== 1)
     return fail("takes a project's name and --check or --confirm <name>");
+  if (confirm === name) setAsideUnreadableRegistry(getFleetHome());
 
   const all = listSpacedocks();
   let hits = all.filter((s) => s.name === name);
