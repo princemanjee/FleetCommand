@@ -3170,7 +3170,7 @@ const PROJECTS: ButtonRule[] = [
   ),
   on("projects")(
     "form",
-    "field:Feature",
+    "field:Feature*",
     "A feature's title",
     "The words stand in the field.",
     { opens: "form" },
@@ -3178,7 +3178,7 @@ const PROJECTS: ButtonRule[] = [
   ),
   on("projects")(
     "form",
-    "field:Note (optional)",
+    "field:Note (optional)*",
     "A feature's note",
     "The words stand in the field.",
     { opens: "form" },
@@ -3216,7 +3216,8 @@ const PROJECTS: ButtonRule[] = [
     '"Read again" over the GitHub list',
     "The list is read again; the form stays open.",
     { opens: "form" },
-    { first: [at("view", "mp-pj-register")] },
+    // The button is off while the lists are read as the form opens.
+    { first: [at("view", "mp-pj-register", { wait: 15 })] },
   ),
   on("projects")(
     "form",
@@ -3225,6 +3226,21 @@ const PROJECTS: ButtonRule[] = [
     "The words stand in the field.",
     { opens: "form" },
     { first: [at("view", "mp-pj-register")], text: "/tmp/sample-repo" },
+  ),
+  on("projects")(
+    "form",
+    "mp-reg-to-*",
+    "A machine under the typed folder",
+    "It is the chosen one.",
+    { opens: "form" },
+    {
+      first: [
+        at("view", "mp-pj-register"),
+        at("form", "field:/path/to/repo or https://github.com/owner/name", {
+          text: "/tmp/sample-repo",
+        }),
+      ],
+    },
   ),
 ];
 
