@@ -355,7 +355,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     // A read of all under a name (`>`) is covered by another such read only: a `*` is one word, never the rest.
     return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && (!rest.endsWith(">") || r.filter.endsWith(">")) && keyMatches(r.filter, rest)));
   }
-  const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|")));
+  // The summaries' task rows go with them: a page that is left holds them no longer.
+  const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|"))) || (id.startsWith("spacedocks|") && id.endsWith(".rows"));
   /** The caches of pages that are left, whose values no page in view needs all of. */
   const left = (reads) => [...readsKept].filter(([name, own]) => name !== current() && name !== reading
     && own.some((r) => LET_GO.has(r.bucket) && !covered(reads, `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`)));
@@ -393,7 +394,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       for (const id of [...places.keys()]) if (planId(id) && !covered(reads, id.replace(/ at$/, ""))) places.delete(id);
       for (const m of [planRead, planSeen]) for (const f of [...m.keys()]) if (!covered(reads, `tasks|${f}`)) m.delete(f);
       let gone = false, from = now();
-      for (const b of LET_GO) for (const k of values.keys(b)) {
+      for (const b of [...LET_GO, "spacedocks"]) for (const k of values.keys(b)) {
+        if (b === "spacedocks" && !k.endsWith(".rows")) continue;
         if (now() - from >= SAVE_SLICE_MS) { await sleep(1); reads = readsNow(kept); from = now(); } // another page may be open by now
         if (inReads(reads, b, k)) continue;
         put(b, k, undefined);

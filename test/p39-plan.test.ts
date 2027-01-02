@@ -244,7 +244,38 @@ describe("the Plan tab", () => {
     expect(text).toContain(model.summaryLine(whole));
     expect(text).toContain(items[0].title);
     expect(text).toContain(done("P1")); // of a Planet none of whose tickets is here
-    expect(text).not.toContain("Reading");
+  }, 30000);
+
+  test("the board's rows are read when it comes on screen, and given back when the page is left", async () => {
+    const w = await windowOn();
+    // A window of 900 pixels: the top list of 263 rows stands over the board.
+    let top = 0;
+    w.host.bandFollowed = true;
+    w.host.pageBand = () => ({ top, bottom: top + 900 });
+    let sent = (await w.go("plan")).bytes;
+    let page = await w.draw();
+    sent += (await w.poll()).bytes;
+    page = await w.draw();
+    expect(sent).toBeLessThanOrEqual(0.15 * MB);
+    expect(page.text).toContain("Reading the board…");
+    expect(cards(page.el)).toEqual([]);
+    // Scrolled down to it.
+    top = 20000;
+    await w.draw();
+    await w.poll();
+    page = await w.draw();
+    expect(page.text).not.toContain("Reading");
+    expect(page.text).toContain("Board: every task");
+    const rows = () =>
+      (w.values.keys("spacedocks") as string[]).filter((k) =>
+        k.endsWith(".rows"),
+      );
+    expect(rows()).toEqual(["pc.Alpha.rows"]);
+    mock.sharedStore.set("mp.view", { kind: "settings" });
+    await w.pages.open();
+    await w.poll();
+    await w.pages.letGo();
+    expect(rows()).toEqual([]);
   }, 30000);
 
   test("an opened row sends its children only, and says it reads until they are here", async () => {
@@ -282,6 +313,8 @@ describe("the Plan tab", () => {
   test("a clicked ticket's texts are read then, and let go when another is clicked", async () => {
     const w = await windowOn();
     await w.go("plan");
+    await w.draw();
+    await w.poll(); // the board is on screen here: its rows
     let page = await w.draw();
     // The first two cards the board draws.
     const [OPEN, OTHER] = cards(page.el).map((id) => ({

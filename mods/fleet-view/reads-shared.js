@@ -27,9 +27,7 @@ export const ofProject = (c, ...buckets) =>
 export const wholeProject = (c) => ofProject(c, "tasks", "agents", "decisions", "bugs");
 /** The Planets and Space Stations alone (keys of one or two parts); a project with no machine known is read whole. */
 export const topReads = (c) => (c.project && c.machine
-  ? [...["*", "*.*"].map((f) => ({ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.${f}` })),
-    // The board's cards: this project's rows of its summary, and no other's.
-    { bucket: "spacedocks", filter: `${token(c.machine)}.${token(c.project)}.rows` }]
+  ? ["*", "*.*"].map((f) => ({ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.${f}` }))
   : wholeProject(c));
 /** Whether a read takes every key one project has in its bucket. */
 export const isWhole = (r) => !r.keys && /^[^.>]+\.[^.>]+\.>$/.test(String(r.filter ?? ""));
@@ -42,7 +40,7 @@ export const itemKey = (c, id) => `${token(c.machine)}.${token(c.project)}.${Str
  * item `kids` (with `targets`, their children too), or `all` of it. What the shared call reads (lib.js liveReadNow), and the
  * side panel.
  */
-export function pickReads(c, { ids = [], branch = null, kids = null, targets = false, all = false } = {}) {
+export function pickReads(c, { ids = [], branch = null, kids = null, targets = false, all = false, rows = false } = {}) {
   if (!c?.project || !c.machine) return [];
   const keys = [...new Set(ids.filter((x) => x != null && x !== "").map((id) => itemKey(c, id)))].sort();
   return [
@@ -51,6 +49,8 @@ export function pickReads(c, { ids = [], branch = null, kids = null, targets = f
     ...(branch ? [{ bucket: "tasks", filter: `${itemKey(c, branch)}.>` }] : []),
     ...(kids ? (targets ? ["*", "*.*"] : ["*"]).map((f) => ({ bucket: "tasks", filter: `${itemKey(c, kids)}.${f}` })) : []),
     ...(all ? [{ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.>` }] : []),
+    // The summary's task rows of this project, which a board draws its cards from.
+    ...(rows ? [{ bucket: "spacedocks", filter: `${token(c.machine)}.${token(c.project)}.rows` }] : []),
   ];
 }
 

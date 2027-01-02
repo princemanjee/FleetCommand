@@ -123,6 +123,8 @@ const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of c
 // an opened row's children when it is opened and an item's texts when it is clicked. The Tasks not finished come from the
 // project's summary, which every page has, and so do the counts. With the whole plan here nothing below applies.
 const ALL = { all: true };
+// The summary's task rows of the project: asked for when the board comes on screen, and given back when the page is left.
+const ROWS_READ = { rows: true, read: true };
 // A plan this small is read whole on opening: it costs what its parts would, and the board keeps every card it had.
 export const SMALL_PLAN = 200;
 /** The summary of the copy of `p` the page shows, or null. */
@@ -156,11 +158,18 @@ const kidsWhat = (p, x) => ({ ...(x.level === "feature" && !summaryFor(p)?.finis
 /** The rows of a part of a plan, each Planet, Station and Ship with the summary's counts (`counted`), its status by them (`rolled`) and whether its children are still to be read (`more`). */
 function partialItems(p, s, rows) {
   const sum = summaryFor(p);
-  // The Tasks not finished under each item: all of them are here, from the summary.
+  // The Tasks not finished under each item: all of them are here, from the summary's rows. Before those are read (the
+  // board asks for them), the head says the status of each by its parent's id.
   const byId = new Map(rows.map((x) => [x.id, x])), open = new Map();
+  const under = (id, x) => (open.get(id) ?? open.set(id, []).get(id)).push(x);
   for (const x of rows) {
     if (!isTaskItem(x) || x.status === "done") continue;
-    for (let up = byId.get(x.parent), hops = 0; up && hops < 64; up = byId.get(up.parent), hops++) (open.get(up.id) ?? open.set(up.id, []).get(up.id)).push(x);
+    for (let up = byId.get(x.parent), hops = 0; up && hops < 64; up = byId.get(up.parent), hops++) under(up.id, x);
+  }
+  if (!liveReadIn(p.slug, ROWS_READ)) for (const [parent, tasks] of Object.entries(sum?.settled ?? {})) {
+    const working = Object.values(tasks).filter((v) => typeof v === "string" && v !== "done");
+    // An id says what stands above it by its parts.
+    for (let up = parent; up && working.length; up = up.slice(0, Math.max(0, up.lastIndexOf(".")))) if (byId.has(up)) for (const status of working) under(up, { status });
   }
   return rows.map((x) => {
     if (x.level === "task" || x.level === "item") {
@@ -233,7 +242,18 @@ export function partsOfPlan(p, s, cx) {
 function partsSign(p, s) {
   if (!planInParts(p)) return "whole";
   return [...(s.wanted ?? [])].filter((id) => { const x = s.model?.byId.get(id); return x && liveReadIn(p.slug, kidsWhat(p, x)); }).join()
-    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}`;
+    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}|${liveReadIn(p.slug, ROWS_READ)}`;
+}
+/**
+ * Whether the board of a plan read in parts has its cards: a small plan is read whole; of another the rows are asked for
+ * while the board is on screen.
+ */
+function boardReady(p, s, host) {
+  if (!planInParts(p) || totalOf(p) <= SMALL_PLAN) return true;
+  if (liveReadIn(p.slug, ROWS_READ) || liveReadIn(p.slug, ALL)) return true;
+  // `s.treeH`: the height of the tree as last drawn (of the rows it draws, not of all it has). A short first draw does not ask.
+  if (!host.shortDraw && boardNear(host, s)) liveReadNow(p.slug, ROWS_READ);
+  return false;
 }
 
 // Task P30.SS1.SH1.T13 (message 28): the plan of the local copy is drawn as soon as its model is built, with the default level
@@ -969,7 +989,8 @@ export function planTab(host, t, p, cx) {
   // wrapped text) are drawn again at every draw of the window.
   // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
   s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
-  const cards = reading ? null : board(o, host, t, s);
+  const boarded = !reading && boardReady(p, s, host);
+  const cards = boarded ? board(o, host, t, s) : null;
   if (!cards && o.blocks) blocksOff(o.blocks, "cards", []);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
@@ -982,9 +1003,9 @@ export function planTab(host, t, p, cx) {
       .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, s, reading)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : !boarded ? "Reading the board…" : scope ?`Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // What the board holds and that it scrolls (review, message 2): it showed three columns and hid the rest.
-      .when(!reading && Boolean(boardSign(boardCols(s), TASK_EN)), (el) => el.child(div().id("mp-plan-board-sign").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(boardSign(boardCols(s), TASK_EN))))
+      .when(boarded && Boolean(boardSign(boardCols(s), TASK_EN)),(el) => el.child(div().id("mp-plan-board-sign").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(boardSign(boardCols(s), TASK_EN))))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .when(Boolean(cards), (el) => el.child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(cards))))
     .when(Boolean(panel) && !aside, (el) => el.child(v_flex().id("mp-plan-panel").w(400).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).child(panel)));

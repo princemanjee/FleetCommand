@@ -343,14 +343,11 @@ describe("each page and tab names its own reads", () => {
   test("they are the ones of before", () => {
     const whole = of("tasks", "agents", "decisions", "bugs");
     const rows = "spacedocks *.*.rows";
-    // The Plan and Epics tabs read the Planets and Space Stations and their own project's rows (task P39.SS2.SH2.T1).
+    // The Plan and Epics tabs read the Planets and Space Stations alone (task P39.SS2.SH2.T1); the Plan's board asks
+    // for the rows when it comes on screen.
     for (const tab of ["plan", "epics"]) {
       const view = { kind: "project", slug: SLUG, tab };
-      expect(text(view)).toEqual([
-        "tasks pc.Alpha.*",
-        "tasks pc.Alpha.*.*",
-        "spacedocks pc.Alpha.rows",
-      ]);
+      expect(text(view)).toEqual(["tasks pc.Alpha.*", "tasks pc.Alpha.*.*"]);
       expect(reads.cacheName(view, c)).toBe(`project-${tab}--Alpha--pc`);
       expect(reads.readsProject(view, c)).toBe(false);
     }
