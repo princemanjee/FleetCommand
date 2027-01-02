@@ -133,6 +133,8 @@ async function overTheLink(
 
 /** Commit the dated folder on main and push it. Safe to run twice. */
 async function commitAndPush(root: string, date: string): Promise<string> {
+  if (runGitHidden(root, ["rev-parse", "--verify", "--quiet", "HEAD"]).code)
+    return `not committed: this repository has no commit yet; the archive stays in ${ARCHIVE_DIR}/${date}, out of git`;
   const main = defaultBase(root).replace(/^origin\//, "");
   const head = runGitHidden(root, [
     "symbolic-ref",
@@ -322,7 +324,7 @@ export async function settleArchiveAnswer(
   let line = "The archive of chats stays out of git.";
   if (push) {
     allowArchivePush(root, date);
-    line = `The archive of chats of ${date} was ${await commitAndPush(root, date)}.`;
+    line = `The archive of chats of ${date}: ${await commitAndPush(root, date)}.`;
   }
   // Only the owner accepts a Mission as done: this one goes back to the backlog, where nothing starts it.
   await updatePlan(root, {}, (current) => ({

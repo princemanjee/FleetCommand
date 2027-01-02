@@ -155,6 +155,25 @@ describe("a private repository", () => {
       "De-registering",
     );
   });
+
+  test("a repository with no commit is told in a sentence, and the folder stays out of git", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "private";
+    const empty = join(base, "empty");
+    git(base, "init", "-q", "-b", "main", empty);
+    mkdirSync(join(empty, ARCHIVE), { recursive: true });
+    writeFileSync(join(empty, ".fleet-archive", ".gitignore"), "*\n");
+    writeFileSync(join(empty, ARCHIVE, "README.md"), "private\n");
+
+    const line = await publishArchive(
+      { ...run(), projectPath: empty },
+      noOthers,
+    );
+
+    expect(line).toBe(
+      `not committed: this repository has no commit yet; the archive stays in ${ARCHIVE}, out of git`,
+    );
+    expect(git(empty, "status", "--porcelain")).toBe("");
+  });
 });
 
 for (const [answer, words] of [
