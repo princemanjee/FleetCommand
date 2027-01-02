@@ -200,6 +200,23 @@ describe("a press on the Blocked tile", () => {
       );
       op(find(page, /^mp-tasks-showall$/)[0], "on_click")(null, cx);
       expect(mock.sharedStore.get("mp.view")).toEqual({ kind: "tasks-page" });
+
+      // A Task is blocked after the Dashboard's last read: the tile and the list still count the same.
+      live.set("tasks", "mac.Gamma.T6", {
+        id: "T6",
+        level: "task",
+        title: "Job T6",
+        status: "blocked",
+      });
+      mock.sharedStore.set("mp.view", { kind: "dashboard" });
+      const after = find(dash.dashboardView(ws, t, cx), /^mp-dk-t2$/)[0];
+      mock.sharedStore.set("mp.view", {
+        kind: "tasks-page",
+        only: "blocked",
+      });
+      const list = tasks.tasksView(ws, t, cx);
+      expect(find(list, /^mp-tasks-blocked-.*:T\d$/)).toHaveLength(5);
+      expect(texts(after).slice(0, 2)).toEqual(["Blocked", "5"]);
     } finally {
       mock.setRecordElements(false);
       dash.forgetDash();

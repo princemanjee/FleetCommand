@@ -973,13 +973,13 @@ export function stillCurrent(rows, freed, aged = agedText) {
  * and the rows cannot differ.
  */
 export const blockedNow = (projects, freed = S.freed) => stillCurrent(taskSets(projects).blocked, freed);
-/** The projects that list is made from: the live values as they are now, else the Dashboard's last read (made when it is old). */
+const fromLastRead = () => demo() || !liveUsable();
+/** The projects the tile counts and the list shows: the live values as they are now, else the Dashboard's last read. */
+const blockedProjects = () => (fromLastRead() || !liveProjectsReady() ? S.projects : liveProjectsNow());
+/** Those projects for the list, and whether they are read; with no live values an old read is made again. */
 export function blockedSource(cx) {
-  if (demo() || !liveUsable()) {
-    if (!busy(S) && (!S.at || Date.now() - S.at > 6000)) refresh(cx);
-    return { projects: S.projects, ready: Boolean(S.at) };
-  }
-  return { projects: liveProjectsNow(), ready: liveProjectsReady() };
+  if (fromLastRead() && !busy(S) && (!S.at || Date.now() - S.at > 6000)) refresh(cx);
+  return { projects: blockedProjects(), ready: fromLastRead() ? Boolean(S.at) : liveProjectsReady() };
 }
 /**
  * Whether the live store was read and no machine has put a report of this kind there: nothing is being read then, so no tile
@@ -1011,7 +1011,7 @@ function tileList(t, G, X, cx) {
   const TSd = taskSets(S.projects);
   const { review: mbReview } = S.blockedReview ?? { review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
-  const blockedRows = blockedNow(S.projects);
+  const blockedRows = blockedNow(blockedProjects());
   const old = oldText() || planOld(S.projects), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = blockedRows.length, review = TSd.review.length || mbReview;
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
