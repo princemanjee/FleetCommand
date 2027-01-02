@@ -78,7 +78,7 @@ function spec(p) {
       note("steps", "What happens, in this order", STEPS),
       note("kept", "Nothing is deleted", KEPT),
       // A type of its own: a typed confirmation is never kept as a draft, which would fill it in the next time.
-      { key: "name", label: `Type ${name} to confirm`, type: "confirm-name", ph: name },
+      { key: "name", label: `Type ${name} to confirm`, type: "confirm-name", ph: "Project name" },
     ],
     ready: (values) => Boolean(c && !c.error) && values.name === c.name,
   };
