@@ -1397,7 +1397,7 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
       return [
-        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, cx); },
+        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, host.page.cx); },
         () => keepDash(P.tiles, keptRows(G)),
         ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), fill: name.startsWith("tile"), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
@@ -1465,7 +1465,7 @@ export function dashboardView(ws, t, cx) {
   const cw = ws.contentW?.() ?? 1200;
   const host = here ? null : (ws.parts ??= newParts("dashboard"));
   if (host) {
-    host.page = { t, cw, ws };
+    host.page = { t, cw, ws, cx }; // the page's own `cx`: the look also runs from a panel's, whose notify draws that panel only
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }

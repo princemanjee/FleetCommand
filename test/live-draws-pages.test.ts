@@ -410,6 +410,9 @@ describe("every other page: a real change within 2 seconds, and no draw for a re
           tokens_by_task: [],
         },
       });
+    // A file run before may leave a spend read marked as running that never ran: the page waits 3 minutes for it.
+    for (const k of ["__fvSpend", "__fvSpendHist"])
+      (globalThis as Any)[k].loading = 0;
     panel(12.34);
     await page({ kind: "spend" }, "$12.34", () => panel(56.78), "$56.78");
   }, 30_000);
