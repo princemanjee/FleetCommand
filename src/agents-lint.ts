@@ -5,6 +5,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { joinPath, type Platform } from "./paths.ts";
 
+const TASK_VERBS = [
+  "add",
+  "list",
+  "show",
+  "set",
+  "start",
+  "done",
+  "block",
+  "accept",
+  "reject",
+  "proof",
+];
+
 /**
  * Every command fleetctl has, by first word. A list is the subcommands that word takes; an
  * empty list means it takes arguments only. Keep in step with the usage line in `cli.ts`
@@ -38,18 +51,8 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "needs-plan",
     "tickets",
   ],
-  task: [
-    "add",
-    "list",
-    "show",
-    "set",
-    "start",
-    "done",
-    "block",
-    "accept",
-    "reject",
-    "proof",
-  ],
+  task: TASK_VERBS,
+  mission: TASK_VERBS,
   proof: ["run", "check"],
   retro: ["run", "show", "settle", "epic", "make", "drop"],
   brief: ["render"],

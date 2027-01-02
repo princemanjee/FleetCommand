@@ -10,6 +10,8 @@
 // says how many there are of the kind (`each` presses all of them). A line may instead say why its control is not
 // pressed (`skip`): it is then in the report as not pressed, never as right.
 // Standard library only.
+import { siblingsOf } from "./plan-order.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
 import type { Capture, Finding, Part } from "./window-check.ts";
 
 /** One control as the window says it. */
@@ -67,6 +69,11 @@ export interface After {
   changes?: string;
   /** The part must look as before: a choice that is already made. */
   same?: string;
+  /**
+   * A line of the plan must have moved so in the plan file. The view is not judged: two moves inside one minute leave
+   * the same "Place saved at …", and the line may be folded away (task P32.SS1.SH2.T55).
+   */
+  moves?: Way;
   /** What must have been handed to the browser or the clipboard. The check writes it down and lets nothing out. */
   out?: string;
   /** fleetctl on the throwaway fleet must say this: its answer has one text and lacks another. */
@@ -76,6 +83,14 @@ export interface After {
     has?: string;
     lacks?: string;
   };
+}
+
+export type Way = "up" | "down" | "top";
+
+/** The items of each made-up plan a line may be moved in, as their files held them before and after a press. */
+export interface Plans {
+  before: PlanItem[][];
+  after: PlanItem[][];
 }
 
 export interface ButtonRule {
@@ -296,6 +311,53 @@ const pageOf = (c: Capture) =>
 const holds = (words: string[], text: string) =>
   words.some((w) => w.includes(text)) || words.join(" ").includes(text);
 
+/** The line a move is of: the one the menu was opened on, else the one whose panel is on the view. */
+function movedLine(rule: ButtonRule, before: Capture): string | undefined {
+  const opened = [...(rule.first ?? [])]
+    .reverse()
+    .find((s) => s.name.startsWith("right:"));
+  if (opened !== undefined) return /P\d+(\.[A-Z]+\d+)*$/.exec(opened.name)?.[0];
+  return before.parts
+    .flatMap((p) => p.controls ?? [])
+    .map((c) => /-panel-prio-(P\d+(\.[A-Z]+\d+)*)$/.exec(c.name)?.[1])
+    .find((id) => id !== undefined);
+}
+
+/** Where a line stands among its own, as the page lists them: what is done below what is not. */
+function placeOf(items: PlanItem[], id: string) {
+  const item = items.find((i) => i.id === id);
+  if (item === undefined) return undefined;
+  const own = siblingsOf({ items } as Plan, item).filter(
+    (i) => (i.status === "done") === (item.status === "done"),
+  );
+  return own.findIndex((i) => i.id === id) + 1;
+}
+
+/**
+ * What is wrong with a move. Ids stand in more than one plan: the move is in the one where the line's place changed.
+ * The way is judged, not one exact place: the page may list a Ship's decisions between its Tasks where the file has
+ * them after, and then one step on the page passes several lines of the file.
+ */
+function judgeMove(way: Way, line: string, plans: Plans): string[] {
+  const held = plans.before.flatMap((items, n) => {
+    const was = placeOf(items, line);
+    const is = placeOf(plans.after[n] ?? [], line);
+    return was && is ? [{ was, is }] : [];
+  });
+  if (held.length === 0) return [`no plan file holds ${line}`];
+  const moved = held.filter(({ was, is }) => was !== is);
+  if (moved.length === 0)
+    return [`the order of the plan did not change for ${line}`];
+  const right = (was: number, is: number) =>
+    ({ up: is < was, down: is > was, top: is === 1 })[way];
+  return moved
+    .filter(({ was, is }) => !right(was, is))
+    .map(
+      ({ was, is }) =>
+        `${line} went from place ${was} to place ${is}, which is not "${way}"`,
+    );
+}
+
 /** What is wrong after a press, held against its line. Empty: a person would have seen what is written. */
 export function judgePress(
   rule: ButtonRule,
@@ -304,6 +366,7 @@ export function judgePress(
   out: { url?: string; clipboard?: string }[] = [],
   answer?: string,
   pressed: string = rule.name,
+  plans?: Plans,
 ): string[] {
   const wrong: string[] = [];
   const a = rule.after ?? {};
@@ -352,6 +415,12 @@ export function judgePress(
     wrong.push(`nothing changed on the ${a.changes}`);
   if (a.same !== undefined && look(before, a.same) !== look(after, a.same))
     wrong.push(`the ${a.same} changed, and it should not have`);
+  if (a.moves !== undefined) {
+    const line = movedLine(rule, before);
+    if (line === undefined) wrong.push("which line was to move is not known");
+    else if (plans === undefined) wrong.push("the plan file was not read");
+    else wrong.push(...judgeMove(a.moves, line, plans));
+  }
   if (a.out !== undefined) {
     const want = a.out;
     if (!out.some((o) => (o.url ?? o.clipboard ?? "").includes(want)))
@@ -623,6 +692,17 @@ const DECISIONS: ButtonRule[] = [
   ),
   decisions(
     "view",
+    "mp-dec-more",
+    '"Read older answers" under the answered decisions, or "Try again"',
+    "It says Reading… while older answers are read, then they are listed too.",
+    { changes: "view" },
+    {
+      skip: "no decision of the check's made-up fleet is answered, so there are no older ones to read; test/p39-decisions.test.ts presses for them",
+      notDrawn: true,
+    },
+  ),
+  decisions(
+    "view",
     "right:mp-sel-*-title-w",
     "The question of a decision, pressed with the right button",
     'A small menu with "Copy".',
@@ -884,6 +964,68 @@ const fill = (first: Step[], hint: string, what: string, text: string) =>
     { opens: "form" },
     { first, text },
   );
+/** What stands in the New project form, on each page that opens it; nothing is created by these presses. */
+const newProjectForm = (page: string, first: Step[]): ButtonRule[] => [
+  on(page)(
+    "form",
+    "field:my-project",
+    "The new project's name",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [...first], text: "sample-new" },
+  ),
+  on(page)(
+    "form",
+    "field:What the project is for",
+    "The new project's description",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [...first], text: "A made-up project" },
+  ),
+  on(page)(
+    "form",
+    "field:Feature*",
+    "A feature's title",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [...first], text: "A basket" },
+  ),
+  on(page)(
+    "form",
+    "field:Note (optional)*",
+    "A feature's note",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [...first], text: "For two cups" },
+  ),
+  on(page)(
+    "form",
+    "mp-f-rows-features-*-x",
+    "The cross on a feature's row",
+    "The row goes.",
+    { opens: "form", changes: "form" },
+    {
+      first: [...first, at("form", "mp-f-rows-features-add")],
+    },
+  ),
+  on(page)(
+    "form",
+    "mp-f-rows-features-add",
+    '"Add feature"',
+    "Another empty row stands in the list.",
+    { opens: "form", changes: "form" },
+    { first: [...first] },
+  ),
+  on(page)(
+    "form",
+    "mp-f-sw-github",
+    "The switch for a private GitHub repository",
+    "It is on, or off.",
+    { opens: "form", changes: "form" },
+    { first: [...first] },
+  ),
+];
+
 const newTeam = [newAgent, at("form", "mp-ch-mode-team")];
 const github = [
   ...newSecret,
@@ -1230,12 +1372,8 @@ const FORMS: ButtonRule[] = [
     { first: [...newAssimilation, at("form", "mp-f-dd-project")] },
   ),
   // ---- a project, and an agent with no project
-  fill(
-    newDock,
-    "/path/to/repo",
-    "The folder of the project",
-    "/tmp/sample-new",
-  ),
+  // The side list is open on the projects when the frame's run starts: pressing their icon would fold it away.
+  ...newProjectForm("frame", [at("sidebar", "mp-tr-add-projects")]),
   fill(
     newLoose,
     "architect",
@@ -1734,6 +1872,13 @@ const FRAME: ButtonRule[] = [
     "The project's overview opens.",
     { page: "project/overview" },
     { first: [at("status", "mp-sb-work")] },
+  ),
+  frame(
+    "header",
+    "mp-h-intake",
+    '"Grilling & Spec" in the header',
+    "The project's Grilling & Spec tab opens.",
+    { page: "project/intake" },
   ),
   frame(
     "header",
@@ -3074,7 +3219,77 @@ const PROJECTS: ButtonRule[] = [
     "The page Decisions.",
     "decisions",
   ),
+  dialog("projects", "mp-pj-new", '"New project"', "Its form opens."),
+  dialog(
+    "projects",
+    "mp-pj-register",
+    '"Register a project"',
+    "Its form opens.",
+  ),
+  // A card's own controls stand before "A project", whose name theirs would match.
+  on("projects")(
+    "view",
+    "mp-pj-ctl-*-dereg",
+    '"De-register" on a project\'s card',
+    "Its dialog opens, with what happens and what stays. Nothing is de-registered.",
+    {
+      opens: "form",
+      at: "form",
+      shows: ["What happens", "Nothing is deleted"],
+    },
+  ),
+  on("projects")(
+    "view",
+    "mp-pj-ctl-*-pause",
+    '"Pause" on a project\'s card',
+    'The card says "Paused" and offers "Resume".',
+    { at: "view", shows: ["Paused", "Resume"] },
+    // It changes the made-up fleet: pressed after the page's other lines.
+    { late: 1 },
+  ),
+  on("projects")(
+    "form",
+    "field:Project name",
+    "The name to type in the De-register form",
+    "The words stand in the field. Nothing is de-registered.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-ctl-*-dereg")], text: "not-the-name" },
+  ),
   opensPage("projects", "mp-pj-*", "A project", "Its own page.", "project"),
+  // ---- what stands in the two forms; nothing is created or registered by these presses
+  ...newProjectForm("projects", [at("view", "mp-pj-new")]),
+  on("projects")(
+    "form",
+    "mp-reg-again",
+    '"Read again" over the GitHub list',
+    "The list is read again; the form stays open.",
+    { opens: "form" },
+    // The button is off while the lists are read as the form opens.
+    { first: [at("view", "mp-pj-register", { wait: 15 })] },
+  ),
+  on("projects")(
+    "form",
+    "field:/path/to/repo or https://github.com/owner/name",
+    "The folder path or GitHub address",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-register")], text: "/tmp/sample-repo" },
+  ),
+  on("projects")(
+    "form",
+    "mp-reg-to-*",
+    "A machine under the typed folder",
+    "It is the chosen one.",
+    { opens: "form" },
+    {
+      first: [
+        at("view", "mp-pj-register"),
+        at("form", "field:/path/to/repo or https://github.com/owner/name", {
+          text: "/tmp/sample-repo",
+        }),
+      ],
+    },
+  ),
 ];
 
 const OVERVIEW: ButtonRule[] = [
@@ -3315,6 +3530,22 @@ const PROJECT_SETTINGS: ButtonRule[] = [
     "The form with the project's name.",
   ),
 ];
+const PROJECT_INTAKE: ButtonRule[] = [
+  opensPage(
+    "project-intake",
+    "mp-intake-decisions",
+    '"Decisions"',
+    "The Decisions page opens for this project.",
+    "decisions",
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-refresh",
+    '"Refresh"',
+    "The project's grilling rounds and spec are read again.",
+    { same: "view" },
+  ),
+];
 
 const artifactTabs = (page: string): ButtonRule[] => [
   opensPage(
@@ -3366,6 +3597,14 @@ const artifactTabs = (page: string): ButtonRule[] => [
     "mp-art-proposal-link",
     '"See it as a list" or "See it on the map" over a proposal',
     "The other of Breakdown and Map.",
+    { changes: "view" },
+    { skip: "the sample fleet has no proposal", notDrawn: true },
+  ),
+  on(page)(
+    "view",
+    "mp-art-edit-close",
+    '"Close" on the entry under "Change the proposal"',
+    "The entry and its controls are gone from the card, and its side panel closes.",
     { changes: "view" },
     { skip: "the sample fleet has no proposal", notDrawn: true },
   ),
@@ -3932,18 +4171,21 @@ const planPanel = (
       '"Move down"',
       "The line moves one place down.",
       [...move],
+      { moves: "down" },
     ],
     [
       `mp-pe-${ns}-up`,
       '"Move up"',
       "The line moves one place up.",
       [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      { moves: "up" },
     ],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
       [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      { moves: "top" },
     ],
     [
       `mp-pe-${ns}-close`,
@@ -4077,18 +4319,21 @@ const planMenu = (
         '"Down" beside the menu',
         "The menu closes and the line moves one place down.",
         roll("move"),
+        { moves: "down" },
       ],
       [
         item("move-up"),
         '"Up" beside the menu',
         "The menu closes and the line moves one place up.",
         lower,
+        { moves: "up" },
       ],
       [
         item("move-top"),
         '"To top" beside the menu',
         "The menu closes and the line is the first of its own.",
         lower,
+        { moves: "top" },
       ],
       [
         item("edit"),
@@ -6238,6 +6483,7 @@ const PAGE_RULES: ButtonRule[] = [
   ...PRS,
   ...PROJECT_MACHINES,
   ...PROJECT_SETTINGS,
+  ...PROJECT_INTAKE,
   ...artifactTabs("artifacts"),
   ...artifactTabs("plan-tree"),
   ...artifactTabs("plan-map"),

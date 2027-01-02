@@ -16,6 +16,7 @@ import {
 import { type Berth, isClean, listBerths } from "./berth.ts";
 import { autocommitBerth, branchSha, pushBranches } from "./berth-push.ts";
 import { loadCharter } from "./charter.ts";
+import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { runInFleet } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
@@ -23,8 +24,13 @@ import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { ackInbox, awayOf, inboxHistory, sendInbox } from "./inbox.ts";
 import type { Platform } from "./paths.ts";
-import type { ProjectRun, StepDefinition } from "./project-runs.ts";
-import { repoVisibility } from "./repo-visibility.ts";
+import {
+  listRuns,
+  type ProjectRun,
+  type StepDefinition,
+  save,
+} from "./project-runs.ts";
+import { repoVisibility, type Visibility } from "./repo-visibility.ts";
 
 /**
  * How long the agents have to commit by themselves (`FLEETCTL_DEREG_WAIT_MS` overrides it). Kept
@@ -116,6 +122,58 @@ export function heldBack(run: ProjectRun): string[] {
   return Array.isArray(held) ? held.map(String) : [];
 }
 
+/**
+ * Which of `branches` no background push may take, and why: while the repository at `root` is not known to be
+ * private, those a de-register run of this project names in `heldBack`, and those made from one. A held commit
+ * that origin has already is public, so what was made after it is not held.
+ */
+export function notForPush(
+  root: string,
+  branches: string[],
+  visibility: (root: string) => Visibility = repoVisibility,
+): Map<string, string> {
+  const found = new Map<string, string>();
+  const project = mainCheckoutOf(root) ?? root;
+  const held = new Set(
+    listRuns().runs.flatMap((r) =>
+      r.workflow === "deregister" &&
+      r.projectPath !== null &&
+      sameFolder(r.projectPath, project)
+        ? heldBack(r)
+        : [],
+    ),
+  );
+  if (held.size === 0) return found;
+  const unseen = [...held].filter(
+    (b) =>
+      runGitHidden(root, [
+        "for-each-ref",
+        "--count=1",
+        `--contains=refs/heads/${b}`,
+        "refs/remotes/origin/",
+      ]).out === "",
+  );
+  const carries = branches.filter(
+    (branch) =>
+      held.has(branch) ||
+      unseen.some(
+        (b) =>
+          runGitHidden(root, [
+            "merge-base",
+            "--is-ancestor",
+            `refs/heads/${b}`,
+            `refs/heads/${branch}`,
+          ]).code === 0,
+      ),
+  );
+  if (carries.length === 0) return found;
+  const seen = visibility(root);
+  if (seen === "private") return found;
+  const reason = `unfinished work nobody looked at; the repository is ${seen === "public" ? "public" : "not known to be private"}`;
+  for (const branch of carries) found.set(branch, reason);
+  return found;
+}
+
 /** Commits what the berth holds uncommitted and pushes its branch, or tells `hold` of it; says what was done. */
 async function keep(
   root: string,
@@ -126,6 +184,8 @@ async function keep(
   const visibility = repoVisibility(berth.path);
   let committed = false;
   if (!isClean(berth.path)) {
+    // Held before it is committed, so that no push in the meantime takes it.
+    if (visibility !== "private") hold(branch);
     // A commit on this machine publishes nothing, so a repository that is not private gets one too.
     const c = await autocommitBerth(berth.path, berth.task, () => "private");
     if ("error" in c) throw new Error(c.error);
@@ -285,6 +345,8 @@ export const stopAgents: StepDefinition["run"] = async (run) => {
     const results = await Promise.allSettled([
       stopOurs(client, run.project, root, run.id, (branch) => {
         run.input.heldBack = [...new Set([...heldBack(run), branch])];
+        // On record now, not when the step ends: the watcher reads it from there.
+        save(run);
       }),
       ...[...away].map((m) => stopThere(m, run.project, run.id)),
     ]);

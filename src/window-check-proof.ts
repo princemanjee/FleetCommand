@@ -561,9 +561,13 @@ const LOOKS: Record<string, string> = {
   у: "y",
   х: "x",
 };
+const ANY_SIGN = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
+
 const plain = (s: string) =>
   s
     .toLowerCase()
+    // The reader gives an "i" in small letters now and then without its dot.
+    .replaceAll("ı", "i")
     .replace(/[авекмнорстух]/g, (c) => LOOKS[c] ?? c)
     // A zero with a stroke in it.
     .replace(/[θø]/g, "0")
@@ -775,9 +779,15 @@ export function provePicture(
   // Small letters over a line are read wrongly more often ("Sn1p's Loq" for "Ship's Log"). Where the page's own texts
   // are in the picture the page is the right one, and the header may then have one wrong letter in every four.
   const itsTexts = judged.length >= 5 && gone / judged.length < 0.2;
-  const headed =
-    nearIn(top, plain(o.head)) ||
-    (itsTexts && nearIn(loose(top), loose(plain(o.head)), { per: 4 }));
+  // The reader takes a "&" in small letters for another sign ("Grilling d Spec"): it may be read as any one.
+  const heads = o.head.includes("&")
+    ? [o.head, ...ANY_SIGN.map((c) => o.head.replaceAll("&", c))]
+    : [o.head];
+  const headed = heads.some(
+    (h) =>
+      nearIn(top, plain(h)) ||
+      (itsTexts && nearIn(loose(top), loose(plain(h)), { per: 4 })),
+  );
   if (!headed)
     out.wrong.push(
       `the picture's header does not say "${o.head}": the picture is of another page`,

@@ -69,7 +69,7 @@ import {
   type NatsConn,
   streamSubjects,
 } from "./livestore-nats.ts";
-import { SUMMARY_ID, Summaries } from "./livestore-summary.ts";
+import { isSummaryKey, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
@@ -334,7 +334,7 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
       const at = id.indexOf("/");
       const bucket = id.slice(0, at) as Bucket;
       const key = id.slice(at + 1);
-      if (bucket === "spacedocks" && key.endsWith(`.${SUMMARY_ID}`)) continue; // below
+      if (bucket === "spacedocks" && isSummaryKey(key)) continue; // below
       const watcherOnly =
         bucket === "agents" &&
         v !== null &&
@@ -366,11 +366,7 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
         puts.push({ bucket: ch.bucket, key: ch.key, value: ch.value });
     }
     for (const id of have.keys())
-      if (
-        id.startsWith("spacedocks/") &&
-        id.endsWith(`.${SUMMARY_ID}`) &&
-        !summed.has(id)
-      )
+      if (id.startsWith("spacedocks/") && isSummaryKey(id) && !summed.has(id))
         dels.push({ bucket: "spacedocks", key: id.slice(11) });
     const appends = [...want.log].filter(([s]) => !logHave.has(s));
     let logUnbacked = 0;

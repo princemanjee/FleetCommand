@@ -24,7 +24,7 @@
 // which has no npm packages, no setTimeout and no TextDecoder. Everything that touches the world (the socket, the
 // password, the clock, sleeping, files) comes in as a function; livestart.js passes the window's own.
 
-import { keyMatches } from "./pagereads.js";
+import { headOf, keyMatches, summedCopies } from "./pagereads.js";
 
 /** The key buckets the pages read (src/livestore-keys.ts BUCKETS), and the Ship's Log stream. */
 export const BUCKETS = ["fleet", "agents", "decisions", "tasks", "spacedocks", "spend", "bugs", "assimilations"];
@@ -35,8 +35,8 @@ export const LOG_TAIL = 200;
 export const LOG_KEEP = 1000;
 /** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
 export const LOG_LOOK_BACK = 2000;
-// A line of the main chat, as the log holds it: the owner's, the First Mate's or the Director's, or an approval.
-const isMain = (v) => /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director"].includes(v.from));
+// A line of the main chat, as the log holds it: the owner's, the First Mate's, the Orchestrator's or the Director's, or an approval.
+const isMain = (v) => /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director", "orchestrator"].includes(v.from));
 const isMainLine = (data) => { try { return isMain(JSON.parse(data || "null")); } catch { return false; } };
 
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
@@ -792,18 +792,21 @@ export function createLiveClient(o) {
         const news = values.keys("spacedocks").filter((k) => !isOld(k));
         let gone;
         if (bucket === "tasks") {
-          const sums = news.filter((k) => keyMatches(`${filter.slice(0, -1)}summary`, k)).map((k) => values.get("spacedocks", k)?.counts).filter(Boolean);
+          const fresh = new Set(news);
+          const sums = [...summedCopies(values)]
+            .filter((at) => keyMatches(`${filter.slice(0, -1)}summary`, `${at}.summary`) && (fresh.has(`${at}.head`) || fresh.has(`${at}.summary`)))
+            .map((at) => headOf(values, at)?.counts).filter(Boolean);
           const told = sums.length ? sums.reduce((n, c) => n + Object.values(c).reduce((a, b) => a + Number(b || 0), 0), 0) : null;
           // Its watcher has a plan (planAt) or has put a summary: a new summary will come. Else nothing will ever prove it whole,
           // and what the read lacks is gone.
           const of = (what) => values.keys("spacedocks").filter((k) => keyMatches(`${filter.slice(0, -1)}${what}`, k)).map((k) => values.get("spacedocks", k));
-          const canTell = of("listing").some((v) => v?.planAt) || of("summary").some((v) => v?.counts);
+          const canTell = of("listing").some((v) => v?.planAt) || [...of("head"), ...of("summary")].some((v) => v?.counts);
           const here = values.keys("tasks").filter((k) => keyMatches(filter, k) && !e.kept.has(k) && k.split(".").slice(2).join(".") !== "plan").length;
           if (e.kept.size && canTell && told !== here) continue;
           gone = [...e.kept];
         } else {
           const wrote = (m, what) => news.some((k) => k.startsWith(`${m}.`) && k.endsWith(`.${what}`));
-          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && wrote(m, "summary"); });
+          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && (wrote(m, "head") || wrote(m, "summary")); });
         }
         for (const k of gone) { e.kept.delete(k); put(bucket, k, null, true); }
         if (!e.kept.size) refills.delete(id);
@@ -898,7 +901,8 @@ export function createLiveClient(o) {
       if (!st) return;
       const { last, first, created } = st;
       const id = `log|${r.filter}`, cur = cursors.get(id);
-      const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
+      const wider = Boolean(cur) && r.last > (cur.last ?? r.last);
+      const delta = !wider && Boolean(cur) && cur.created === created && cur.seq <= last;
       if (delta && cur.seq === last) return;
       // Task P30.SS1.SH1.T96: with `r.main` the main chat's lines stay beyond the newest `r.last` (the third of a row says it is one).
       const newest = (got) => (got.length <= r.last ? got : got.filter((x, i) => i >= got.length - r.last || x[2]));
@@ -922,7 +926,7 @@ export function createLiveClient(o) {
         if (got.length >= r.last || start <= first) break;
       }
       for (const [key, data, , m] of newest(got)) { lineAt(key, m); put("log", key, data, false); }
-      cursors.set(id, { created, seq: st.last });
+      cursors.set(id, { created, seq: st.last, last: Math.max(wider ? 0 : (cur?.last ?? 0), r.last) });
     }
     const lineAt = (key, m) => lineSeq.set(key, Number(headerOf(m.headers, "Nats-Sequence") ?? 0));
     // A poll reads the whole tail; the kept link only the lines after the last read of it.

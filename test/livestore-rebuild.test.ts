@@ -344,7 +344,7 @@ test("keys no record backs are deleted; another machine's keys and the watcher's
 
   const res = await rebuild(opts(r, store));
   expect(res.deleted).toBe(3);
-  expect(res.put).toBe(1); // the spacedock's summary: the First Mate the watcher sees live is in it
+  expect(res.put).toBe(2); // the spacedock's summary and head: the First Mate the watcher sees live is in them
   expect(store.keys("tasks").has("pc.dock.P9")).toBe(false);
   expect(store.keys("agents").has("pc.dock.P8.T1")).toBe(false);
   expect(store.keys("spacedocks").has("pc.gone.listing")).toBe(false);
@@ -402,7 +402,7 @@ test("a changed value is put back; an agent's live status from the watcher is ke
   });
   store.put("tasks", "pc.dock.P1", { title: "wrong" });
   const res = await rebuild(opts(r, store));
-  expect(res.put).toBe(2); // the task, and the spacedock's summary with the agent live in it
+  expect(res.put).toBe(3); // the task, and the spacedock's summary and head with the agent live in them
   expect(
     JSON.parse(store.keys("tasks").get("pc.dock.P1") as string).title,
   ).toBe("task P1");

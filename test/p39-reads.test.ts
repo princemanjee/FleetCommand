@@ -342,11 +342,11 @@ describe("each page and tab names its own reads", () => {
 
   test("they are the ones of before", () => {
     const whole = of("tasks", "agents", "decisions", "bugs");
+    const rows = "spacedocks *.*.rows";
     for (const tab of [
       undefined,
       "overview",
       "activity",
-      "board",
       "plan",
       "epics",
       "tasks",
@@ -357,21 +357,29 @@ describe("each page and tab names its own reads", () => {
       "settings",
     ]) {
       const view = { kind: "project", slug: SLUG, tab };
-      expect(text(view)).toEqual(whole);
+      // The tabs that draw other projects' Tasks read their rows too (task P39.SS2.SH1.T3).
+      const drawsRows = [undefined, "overview", "agents", "agent"].includes(
+        tab,
+      );
+      expect(text(view)).toEqual(drawsRows ? [...whole, rows] : whole);
       expect(reads.cacheName(view, c)).toBe("project--Alpha--pc");
       expect(reads.readsProject(view, c)).toBe(true);
     }
+    // The Board draws what `fleetctl board` prints; only the plan's name is read (task P39.SS2.SH2.T2).
+    expect(text({ kind: "project", slug: SLUG, tab: "board" })).toEqual([
+      "tasks pc.Alpha.plan",
+    ]);
     const dock = "spacedocks *.*.dock";
     const pages: Record<string, string[]> = {
-      dashboard: ["spacedocks *.*.activity", dock],
-      "tasks-page": of("tasks", "agents"),
-      decisions: ["decisions pc.Alpha.Q1", dock, "assimilations >"],
-      map: [...of("tasks", "agents"), "assimilations >"],
-      "projects-page": [...of("tasks", "agents"), dock],
+      dashboard: ["spacedocks *.*.activity", dock, rows],
+      "tasks-page": [...of("tasks", "agents"), rows],
+      decisions: ["decisions pc.Alpha.Q1", dock, "assimilations >", rows],
+      map: [...of("tasks", "agents"), "assimilations >", rows],
+      "projects-page": [dock, rows],
       shipslog: ["log tail"],
-      bugs: ["bugs >", ...of("tasks")],
+      bugs: ["bugs >"],
       assimilations: ["assimilations >"],
-      mailbox: [],
+      mailbox: [rows],
       topology: [],
       machines: [],
       vm: [],

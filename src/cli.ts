@@ -11,6 +11,7 @@ import { runTemplateNew } from "./agent-template-new.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
+import { oldSpelling } from "./args.ts";
 import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
@@ -191,10 +192,10 @@ export const HELP_LINES: readonly string[] = [
   "Commands:",
   "  commission [path]           Register a repository",
   "  spacedock ls                List registered repositories",
-  "  task add --title <text>     Add a task to the plan",
-  "  task list                   List tasks and their status",
-  "  task show <id>              Show task details and acceptance",
-  "  task accept <id> <words>    Accept a completed task (a FleetView change needs task proof)",
+  "  mission add --title <text>  Add a task to the plan",
+  "  mission list                List tasks and their status",
+  "  mission show <id>           Show task details and acceptance",
+  "  mission accept <id> <words> Accept a completed task (a FleetView change needs task proof)",
   "  dispatch <task>             Start an agent on a task in an isolated copy",
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
@@ -203,7 +204,7 @@ export const HELP_LINES: readonly string[] = [
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
-  "  status [--task <id>]        Where every task is, what is open, what was decided",
+  "  status [--mission <id>]     Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
@@ -413,7 +414,8 @@ export function main(
     err(expect.refusal);
     return expect.code;
   }
-  args = expect.rest;
+  // `mission` and `--mission` are read as `task` and `--task` before anything looks at the words.
+  args = oldSpelling(expect.rest);
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
