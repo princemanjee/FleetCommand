@@ -114,7 +114,10 @@ function judgedBy(root: string, task: string, o: ProofIo): Judged {
 }
 
 type Records = ReturnType<typeof readLedger>["records"];
-const recordsOf = (root: string, o: ProofIo): Records =>
+const recordsOf = (
+  root: string,
+  o: Pick<ProofIo, "platform" | "home">,
+): Records =>
   readLedger(ledgerPath(root, { platform: o.platform, home: o.home })).records;
 
 /** Where a Task's proof is run again: its isolated copy, or the repository itself on the branch's commit. */
@@ -673,16 +676,12 @@ type AcceptOptions = ProofIo & {
   merged?: boolean;
 };
 
-/**
- * The two rules a build Task dispatched with them is held to (src/task-tried.ts): every new test failed without the
- * work, and another agent than its builder tried every step on the head commit. Looked at before the proof, and apart
- * from it: `--proof-override` does not reach it, only the owner's own accept does.
- */
-async function rulesGate(
+/** What the accept holds `task` to under the two rules, or undefined when it does not ask them of it. */
+function rulesAsked(
   root: string,
   task: string,
-  o: AcceptOptions,
-): Promise<AcceptProof> {
+  o: Pick<ProofIo, "platform" | "home">,
+) {
   const popts = { platform: o.platform, home: o.home };
   const records = recordsOf(root, o);
   const plan = readPlan(root, popts);
@@ -696,7 +695,96 @@ async function rulesGate(
     !isBuildTask(root, task, lastDispatch(records, task), popts) ||
     (done !== undefined && quietLoopRun(root, task, records, done.line))
   )
-    return { ok: true, lines: [] };
+    return undefined;
+  return { records, item, done, record };
+}
+
+/** What an accept would look at of one Task, read from what this machine has: nothing is fetched or run. */
+export interface ReadyProof {
+  /** Why no done report stands for the head commit; undefined when one does, or none is asked. */
+  done?: string;
+  /** No done report is asked of it. */
+  noBuild?: true;
+  /** The Task whose done report and branch stand for this one: its own, or its carrier's. */
+  subject: string;
+  /** The commit the Task's work is on here. */
+  head?: string;
+  /** Set when the new tests and the try-it steps are asked: the steps with no pass by another agent. */
+  rules?: { untried: number[] };
+}
+
+export function readyProof(
+  root: string,
+  task: string,
+  o: Pick<ProofIo, "platform" | "home"> = {},
+): ReadyProof {
+  const popts = { platform: o.platform, home: o.home };
+  const records = recordsOf(root, o);
+  const plan = readPlan(root, popts);
+  const carrier = plan?.items.find((i) => i.id === task)?.lands_with;
+  // A rider never reported done itself is closed on its carrier's report and branch.
+  const own = doneReport(records, task, plan);
+  const subject = own === undefined && carrier !== undefined ? carrier : task;
+  const done = own ?? doneReport(records, subject, plan);
+  const record = done?.record;
+  const head =
+    record !== undefined
+      ? originBranch(root, subject, false).head
+      : branchHead(root, subject);
+  const asked = rulesAsked(root, task, o);
+  const found = {
+    subject,
+    ...(head === undefined ? {} : { head }),
+    ...(asked === undefined
+      ? {}
+      : {
+          rules: {
+            untried: triedFaults(records, asked.item, head ?? "").missing,
+          },
+        }),
+  };
+  if (
+    record?.none !== undefined ||
+    !isBuildTask(root, subject, lastDispatch(records, subject), popts) ||
+    (done !== undefined && quietLoopRun(root, subject, records, done.line))
+  )
+    return { ...found, noBuild: true };
+  const of = subject === task ? task : `${subject}, which carries ${task},`;
+  if (done?.sha256 === undefined)
+    // Landed before a proof was asked for: the accept passes it.
+    return done !== undefined && head !== undefined && onOriginMain(root, head)
+      ? found
+      : {
+          ...found,
+          done:
+            done === undefined
+              ? `${of} has no done report`
+              : `${of} was reported done without a proof`,
+        };
+  if (head === undefined)
+    return { ...found, done: `the branch of ${subject} is not here` };
+  if (done.commit !== undefined && done.commit !== head)
+    return {
+      ...found,
+      done: `the done report is of commit ${done.commit.slice(0, 7)}`,
+    };
+  return found;
+}
+
+/**
+ * The two rules a build Task dispatched with them is held to (src/task-tried.ts): every new test failed without the
+ * work, and another agent than its builder tried every step on the head commit. Looked at before the proof, and apart
+ * from it: `--proof-override` does not reach it, only the owner's own accept does.
+ */
+async function rulesGate(
+  root: string,
+  task: string,
+  o: AcceptOptions,
+): Promise<AcceptProof> {
+  const popts = { platform: o.platform, home: o.home };
+  const asked = rulesAsked(root, task, o);
+  if (asked === undefined) return { ok: true, lines: [] };
+  const { records, item, done, record } = asked;
 
   const berth = record === undefined ? berthOfTask(root, task) : undefined;
   const head =

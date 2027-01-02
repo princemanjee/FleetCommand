@@ -563,6 +563,8 @@ function writeProofs(root: string, rec: ProofRecord): void {
 }
 
 export interface ProofOptions {
+  /** Judge by what is on this machine: nothing is fetched (`task ready`). */
+  here?: boolean;
   platform?: Platform;
   home?: string;
   now?: () => Date;
@@ -696,7 +698,7 @@ export function windowGate(
   o: ProofOptions = {},
 ): GateResult {
   const g = gateAsKnown(root, task, o);
-  if (g.state !== "refused") return g;
+  if (g.state !== "refused" || o.here === true) return g;
   if (freshenOrigin(root)) return gateAsKnown(root, task, o);
   const unreached = originUnreached(root);
   return unreached === undefined

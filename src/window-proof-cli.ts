@@ -20,6 +20,7 @@ import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
+import { carrierAfter, readyLines, readyText } from "./task-ready.ts";
 import { recordOwnerWord, wholeTestGate } from "./whole-test-result.ts";
 import {
   wholeTestGateAnywhere,
@@ -94,19 +95,6 @@ function takeFlag(
   return { value, rest };
 }
 
-/** The Task whose merge carries this one's work (`task lands-with`), or undefined. */
-function carrierOf(
-  root: string,
-  task: string,
-  o: { platform?: Platform; home?: string },
-): string | undefined {
-  try {
-    return readPlan(root, o)?.items.find((i) => i.id === task)?.lands_with;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Run the gate for `task` before `command`. Returns null when the command may go on, else the
  * lines to print. `override` is the owner's words from `--owner-override`.
@@ -141,14 +129,14 @@ export async function passGate(
           : await windowGateAnywhere(root, subject, { ...popts, env: o.env });
       break;
     } catch (e) {
-      if (
-        missingBranch !== "pass" ||
-        !(e instanceof WindowProofError) ||
-        !e.message.startsWith("the branch ")
-      )
-        throw e;
-      const carrier =
-        subject === task ? carrierOf(root, task, popts) : undefined;
+      const carrier = carrierAfter(
+        root,
+        task,
+        subject,
+        popts,
+        e,
+        missingBranch,
+      );
       if (carrier === undefined) return { ok: true, lines: [] };
       subject = carrier;
     }
@@ -220,6 +208,30 @@ export async function runTaskAccept(
     fleet?: Parameters<typeof acceptProof>[2]["fleet"];
   },
 ): Promise<number> {
+  let at: { root: string; task: string } | undefined;
+  const code = await acceptOne(args, o, (found) => {
+    at = found;
+  });
+  // Refused: everything the accept asks at once, not the first fault alone (task P32.SS1.SH2.T67).
+  if (code !== 0 && at !== undefined)
+    try {
+      const all = readyLines(at.root, at.task, {
+        platform: o.platform,
+        home: o.home,
+      });
+      if (all.some((t) => t.lines.some((l) => !l.there)))
+        for (const l of readyText(all)) o.err(`fleetctl task: ${l}`);
+    } catch {
+      // The refusal above stands without the list.
+    }
+  return code;
+}
+
+async function acceptOne(
+  args: string[],
+  o: Parameters<typeof runTaskAccept>[1],
+  looking: (at: { root: string; task: string }) => void,
+): Promise<number> {
   try {
     const { value: override, rest: some } = takeFlag(args, "owner-override");
     const { value: why, rest } = takeFlag(some, "proof-override");
@@ -239,6 +251,7 @@ export async function runTaskAccept(
         platform: o.platform,
         home: o.home,
       });
+      looking({ root, task });
       const g = await passGate(root, task, "accept", override, o, "pass");
       if (!g.ok) {
         for (const l of g.lines) o.err(`fleetctl task: ${l}`);
@@ -305,6 +318,41 @@ export async function runTaskAccept(
     });
   } catch (e) {
     if (e instanceof WindowProofError || e instanceof PlanError) {
+      for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+export const READY_USAGE = "Usage: fleetctl task ready <task> [--root <path>]";
+
+/** `fleetctl task ready <task>`: what an accept asks, each there or missing. Reads only; exit 1 while one is missing. */
+export function runTaskReady(args: string[], o: PlanCommandOptions): number {
+  try {
+    const { value: rootArg, rest } = takeFlag(args, "root");
+    const [task, ...more] = rest;
+    if (task === undefined || task.startsWith("--") || more.length > 0)
+      throw new WindowProofError(READY_USAGE);
+    const popts = { platform: o.platform, home: o.home };
+    // From an agent's isolated copy, the plan and the ledger are the main copy's.
+    const root =
+      rootArg !== undefined
+        ? findRepoRoot(rootArg, popts)
+        : resolveSpacedock(
+            o.cwd ?? ".",
+            o.platform ?? (process.platform as Platform),
+            o.home,
+          ).root;
+    const all = readyLines(root, task, popts);
+    for (const l of readyText(all)) o.out(l);
+    return all.some((t) => t.lines.some((l) => !l.there)) ? 1 : 0;
+  } catch (e) {
+    if (
+      e instanceof WindowProofError ||
+      e instanceof PlanError ||
+      e instanceof ReportError
+    ) {
       for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);
       return 1;
     }

@@ -183,7 +183,11 @@ import {
 import { runWindowCheckEntry } from "./window-check-entry.ts";
 import { runWindowResult } from "./window-check-fetch.ts";
 import { switchWindow } from "./window-layout.ts";
-import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
+import {
+  runTaskAccept,
+  runTaskProof,
+  runTaskReady,
+} from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
@@ -780,6 +784,8 @@ export function main(
       args.slice(2),
       { out, err, home: homedir() },
     );
+  if (args[0] === "task" && args[1] === "ready")
+    return runTaskReady(args.slice(2), { out, err, home: homedir() });
   // A retro on a finished agent (task P29.SS3.SH1.T2).
   if (args[0] === "retro")
     return runRetroCommand(args.slice(1), { out, err, home: homedir() });
