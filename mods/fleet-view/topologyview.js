@@ -8,11 +8,11 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, shared } from "herdr";
 import { asOfText } from "./chatsaved.js";
-import { noteLater } from "./drawpace.js";
+import { drawRead, drawn, noteLater } from "./drawpace.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, offBefore, liveTopologyNow,topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo } from "./lib.js";
-import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, offBefore, liveTopologyNow,topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead, livePageUnread, demo, liveNews } from "./lib.js";
+import { selectedFleet, topologyFleets, fleetBar, fleetChoicesNow } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
 const does = (a) => a.say ?? AGENT_WORDS[a.word ?? agentWord(a.state, a.task_status)];
@@ -133,6 +133,19 @@ function topoLast() {
   } catch { return null; }
 }
 
+// Task P32.SS1.SH2.T41: what the page shows of its tree: its rows as they are drawn, the fleets to pick, and the counts.
+function shownRows() {
+  const last = S.at || S.error ? null : topoLast();
+  return { last, rows: last ? last.rows : topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet())) };
+}
+const pageNews = ({ last, rows } = shownRows()) => liveNews(Boolean(S.at), S.error ?? null, Boolean(S.down), last?.at ?? 0, rows, terminalsKnown() ? crewNow().working.length : null, fleetChoicesNow(), selectedFleet());
+export const topologyDraw = (cx) => drawRead(S, cx, pageNews());
+const due = (cx) => runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
+/** The view's own read came back: the tree is built again, and drawn where it changed. */
+export function topologyRead(cx) {
+  if (!busy(S)) due(cx);
+}
+
 async function refresh(cx) {
   // Out of the drawing pass first: a spawn body starts at once, and the live branch below notified while the page drew
   // ("cx.notify() is not allowed during the render phase", the PC's proof window, task P30.SS1.SH1.T13).
@@ -143,7 +156,7 @@ async function refresh(cx) {
     S.fleets = [...topologyWithFleet(liveTopologyNow())].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.down = false; S.at = Date.now(); S.loading = 0;
     keepTopology(S.fleets);
-    cx.notify();
+    topologyDraw(cx);
     return;
   }
   // Not yet known whether a store is joined, or the store is down (D4): `topology` reaches every machine, so it does not run.
@@ -178,10 +191,10 @@ export function openTopologyAgent(r) {
 export function topologyView(ws, t, cx) {
   // While the window still puts its copy together the last tree stands, and no read starts.
   if (livePageUnread()) { try { cx.timer.after(500, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
-  else if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
+  else if (Date.now() - S.at > 8000 && !busy(S)) due(cx);
   // The agents in it are the crew's at this draw (task P30.SS1.SH1.T63); the tree itself is read every 8 s.
-  const last = S.at || S.error ? null : topoLast();
-  const rows = last ? last.rows : topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
+  const shown = shownRows(), { last, rows } = shown;
+  drawn(S, pageNews(shown));
   // Of fleets that were not read no nought and no "none" is said (the rule of mailbox.js).
   const unread = Boolean(S.error || S.down);
   const working = S.at && terminalsKnown() ? crewNow().working.length || (unread ? null : 0) : null;

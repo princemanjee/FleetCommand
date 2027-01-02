@@ -550,7 +550,8 @@ test("the owner's own note from the window keeps the owner's name", async () => 
   const repo = await repoWithTask();
   await dispatched(repo);
   env = WINDOW;
-  const at = new Date().toISOString();
+  // Later than the dispatch for certain: of two records of one millisecond the dispatch could come last.
+  const at = new Date(Date.now() + 1000).toISOString();
   const input = ownerInput("oi-own", "Keep it", at);
   const args = ["Keep it", ...OWNER, "--input", input, "--at", at];
   expect((await task(repo, "note", "T1", ...args)).err).toEqual([]);

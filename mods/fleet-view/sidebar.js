@@ -13,12 +13,12 @@ import { selectedFleet, setSelectedFleet, filterByFleet, showsFleet, fleetFilter
 import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
 import { View, div, image } from "gpui-kit";
-import { pageWords } from "./drawpace.js";
+import { drawNews, pageWords } from "./drawpace.js";
 import { wordsBegin, wordsEnd, wordsGone } from "./words.js";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import * as herdrApp from "herdr"; // `window` from the namespace: an app without it means "seen"
-import {
+import { liveNews, projectsNews, rowsNews,
   demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   statusRev, crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
@@ -375,7 +375,7 @@ export class Sidebar {
     // Task P30.SS1.SH1.T13: the local copy's watchdog. On 23 Dec the PC window's fill stood still for five hours (its
     // timers had gone with their view): a fill that stalls is started again on this view's timers.
     repeat(cx, 15000, (cx) => { modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
-    watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
+    watchData(cx, (cx) => this.reload(cx, true), 4000, "sidebar");
   }
 
   /** The side list's view closed: the icons' view is let go. */
@@ -425,7 +425,12 @@ export class Sidebar {
     }
   }
 
-  reload(cx) {
+  // `quiet`: the view's own loop asked, so it draws only when it shows something else than before (drawpace.js drawNews).
+  reload(cx, quiet = false) {
+    const draw = (cx) => {
+      if (!quiet) { cx.notify(); return; }
+      drawNews(this, cx, liveNews(projectsNews(this.projects), rowsNews(this.machines), this.copyGroups, this.detail, this.listsCounted, this.listsRead, this.listsFailed, this.machinesRead, this.machinesFailed));
+    };
     cx.spawn(async (cx) => {
       // The tour is over: the owner's own lists as they were kept (never the made-up ones), at once. The read below may
       // take its time: the made-up projects stood there for 8 seconds and more in the window (task P30.SS2.SH2.T1).
@@ -443,7 +448,7 @@ export class Sidebar {
       this.listsCounted = listsKnown();
       this.listsRead = read || this.listsRead;
       keepLists({ projects: this.projects }, read);
-      cx.notify(); // the lists now; the machines, locks and counts below take longer
+      draw(cx); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
       // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
@@ -470,7 +475,7 @@ export class Sidebar {
       const v = view();
       // No project open (startup, after a tour or a delete): show the Dashboard.
       if (v.kind === "project" && !v.slug) openDashboard();
-      cx.notify();
+      draw(cx);
     });
   }
 

@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
-import {
+import { view,
   demo, agentCount, runningAgents, agentsKnown, sharedRead, liveValues, liveSpendRev, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, taskWithId, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, isWaiting, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
@@ -33,7 +33,7 @@ import { ensureSpend, ensureHistory, spendTile, spendWeek, spendMonth, spendSinc
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { afterDraw, runRefresh, onePass, busy } from "./pagerefresh.js";
-import { newParts, noteLater, pageAt, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
+import { TOGETHER_MS, newParts, noteLater, pageAt, partAt, partIs, partsHere, partsLook, partsOff } from "./drawpace.js";
 import { asOfText } from "./chatsaved.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
@@ -220,7 +220,7 @@ export function sideRead(name, cx, work) {
       s.cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
         try { await s.work(cx, newest); } finally {
-          if (newest()) { s.from = 0; if (Date.now() - from < SIDE_LATE_MS) SIDE_GIVEN.delete(name); try { cx.notify(); } catch {} }
+          if (newest()) { s.from = 0; if (Date.now() - from < SIDE_LATE_MS) SIDE_GIVEN.delete(name); wake(cx); }
           done();
         }
       });
@@ -246,6 +246,17 @@ function sidesAgain(cx) {
     sideRead(name, cx, s.work);
   }
 }
+/**
+ * Task P32.SS1.SH2.T23: a read for the page ended. Once the page stands in its panels, what each shows is worked out again and the
+ * panels that changed are drawn; reads that end close together are looked at once. Else the page itself is drawn.
+ */
+let wakeDue = 0;
+function wake(cx) {
+  if (!S.look || !S.at || demo() || !liveUsable()) { try { cx.notify(); } catch {} return; }
+  if (wakeDue && Date.now() < wakeDue + 1000) return;
+  wakeDue = Date.now() + TOGETHER_MS;
+  try { cx.timer.after(TOGETHER_MS, (c) => { wakeDue = 0; if (view().kind === "dashboard") S.look?.(c ?? cx); }); } catch { wakeDue = 0; cx.notify(); }
+}
 function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
   // a read started then took the old programs, and while they ran every later refresh from the copy was held back.
@@ -255,7 +266,7 @@ function refresh(cx) {
     if (!demo()) ensureSpend(cx, true); // the whole fleet's spend, kept 30 s (spendview.js; bug B19)
   }
   runRefresh(S, cx, async (cx, beat) => {
-    const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
+    const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); if (!S.look || !liveUsable() || demo()) cx.notify(); };
     // A slice of its own for each heavy step (the runtime ends a long slice without a word).
     const nap = () => { beat(); return typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve(); };
     // Task P30.SS1.SH1.T13: the revision the read is of, taken before it: one taken after could name a build of the
@@ -304,7 +315,8 @@ function refresh(cx) {
     beside();
     await nap();
     // The charts' numbers and what each panel shows, here and not after two more draws: a window nobody sees draws none by itself.
-    if (S.look) { try { await countEvents(S.projects.map((p) => p.events), nap); series(); } catch {} await nap(); S.look(cx); }
+    if (S.look) { try { await countEvents(S.projects.map((p) => p.events), nap); series(); } catch {} await nap(); decisionRows(cx); S.look(cx); }
+    if (fromLive && S.liveRev !== liveRevNow()) cx.notify(); // changed while it was read: the draw begins the next read
   }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
@@ -431,7 +443,7 @@ function decisionRows(cx) {
       S.freed = new Set(all.filter((b) => !left.has(b)).map(blockedKey));
       S.decKey = key;
     } catch {} finally { S.decBusy = 0; }
-    cx.notify();
+    wake(cx);
   });
 }
 const blockedKey = ({ x, p }) => `${projectBase(p)}\t${x.id}`;
@@ -1367,6 +1379,9 @@ function layout(P, at) {
     .child(wide ? row().child(div().w(leftW).flex_none().child(needs)).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts))
     .child(wide ? row().child(cell("board")).child(div().w(320).flex_none().child(at("side"))) : v_flex().w_full().gap(T.sp.lg).child(at("board")).child(at("side")));
 }
+/** The Dashboard's figures in a line, for the checks that read the window's shared values: no view shows it. */
+let lineSaid = null;
+const sayLine = (sub) => { if (lineSaid !== sub) noteLater("mp.dashSub", (lineSaid = sub)); };
 /** After a draw: what each panel shows is worked out, a few at a time, and the panels that changed are drawn. */
 function lookAgain(host, cx) {
   let P;
@@ -1374,7 +1389,7 @@ function lookAgain(host, cx) {
   partsLook(host, cx, (cx) => {
     const { t, cw } = host.page;
     const G = dashboardRows(), sub = subLine(G);
-    if (shared("mp.dashSub") !== sub) setShared("mp.dashSub", sub);
+    sayLine(sub);
     const X = seriesNow(cx);
     if (!X) return [];
     sample(G);
@@ -1382,7 +1397,7 @@ function lookAgain(host, cx) {
       P = pageOf(t, cw, X, G);
       const list = (host.list = panels(P, cx)), names = new Set(list.map(([name]) => name));
       return [
-        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, cx); },
+        () => { if (host.places.get("page")?.front >= 0) tilesWait(host.page.ws, P.tiles, host.page.cx); },
         () => keepDash(P.tiles, keptRows(G)),
         ...list.map(([name, sig, draw, room, title, blank]) => () => say(name, sig(), draw, { room, blank: blank ?? (title ? () => blankPanel(t, name, room, title) : null), fill: name.startsWith("tile"), stay: name === "ask" ? Boolean(A.text) : name.startsWith("list") && Boolean(S.replyId) })),
         () => { partsOff(host, names); say("page", [cw, P.tiles.length, P.lists, P.strays, P.known, demo()], () => layout(P, (name) => partAt(host, name)), { room: 900, frame: true }); },
@@ -1434,17 +1449,23 @@ export function dashboardView(ws, t, cx) {
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
   if (due && !busy(S)) refresh(cx);
+  // A change less than a second after the last read, or while one ran: nothing else draws the page then (task P32.SS1.SH2.T23).
+  else if (liveUsable() && S.liveRev !== liveRevNow() && !(S.wake > Date.now() - 1000)) {
+    const ms = Math.max(100, 1020 - (Date.now() - S.at));
+    S.wake = Date.now() + ms;
+    try { cx.timer.after(ms, (cx) => { S.wake = 0; if (S.liveRev !== liveRevNow()) cx.notify(); }); } catch { S.wake = 0; }
+  }
   sidesAgain(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   decisionRows(cx);
   const here = partsHere(cx);
   const G = here ? dashboardRows() : null;
-  const said = (G) => { const sub = subLine(G); if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub)); };
+  const said = (G) => { const sub = subLine(G); if (S.at) sayLine(sub); };
   if (here) said(G);
   const cw = ws.contentW?.() ?? 1200;
   const host = here ? null : (ws.parts ??= newParts("dashboard"));
   if (host) {
-    host.page = { t, cw, ws };
+    host.page = { t, cw, ws, cx }; // the page's own `cx`: the look also runs from a panel's, whose notify draws that panel only
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }

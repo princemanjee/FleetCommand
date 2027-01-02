@@ -3803,6 +3803,13 @@ On 24 Dec the Mac was off the network from 09:17. The PC's window kept drawing t
 - **The plan home away.** While the plan home is not heard from this machine stands in for it: its own copy of a shared project is drawn, and an answer is recorded here.
 - **Counts.** `ownCurrent()` says whether this machine's values are current. While they are not, a count carries "as of", and "Nothing waiting" is not said. A decision only a silent machine lists stays on the page with its age, outside the count.
 - **An idle window stays still.** A read that finds everything as it was asks for no redraw and writes no shared value (`ownNews` in `ownread.js`), as T33's rules ask.
+- **One change is one frame** (task P32.SS1.SH2.T23). Any draw is a layout and paint of the whole window, and every `setShared` draws every view.
+  - A view's own loop ends its read with `drawNews(view, cx, liveNews(...))` (`drawpace.js`, `lib.js`), not `cx.notify()`. Give it all that the view holds from that read: it draws only when that has changed, and draws asked for within `TOGETHER_MS` go out together. `null` always draws, for a page whose data another module holds. What the owner pressed draws at once.
+  - What a view reads while it draws (the live values) is drawn by the one write of `mp.live`, after the projects are built.
+  - A value no view shows is written with `noteLater`, never `setShared`.
+  - A value that differs only in a time no page shows (`UNSEEN` in `livestore.js`) waits for the next real change, a minute at most.
+  - A page that reads at most once a second must ask for its own draw when a change came within that second: no other draw comes by chance any more (`S.wake` in `dashboard.js`).
+  - `test/live-draws.test.ts` runs a whole window over a stand-in store: each page and bar has to show a real change within 2 seconds. Add a new page there. `bun dev/p32-t17-idle-window.ts --causes` counts the draws of a real window by what asked for them.
 - **Which agents run.** A machine that keeps a summary of a project says itself which agents it runs, so another machine's old word about one it does not list is left out (`agentEcho` in `livepages.js`). With the store away this machine's herdr-core says it for every machine it is connected to, as `fleetctl agent ls` does (`away` in `pageValues`).
 - **Notices after a break.** An item is news only when it was written after the time up to which the last look could see (`createNews` in `notifier.js`, `storeHeardAt` in `lib.js`), less 10 minutes for a late watcher. A plain message must also be at most 10 minutes old, and is not said to need the owner.
 

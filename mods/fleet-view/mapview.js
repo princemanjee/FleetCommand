@@ -26,7 +26,8 @@ import {
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
-  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown } from "./lib.js";
+  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown, liveNews } from "./lib.js";
+import { drawRead, drawn, numberOf, revOf } from "./drawpace.js";
 import { readState, stateText } from "./readstate.js";
 import { shownTags } from "./activityview.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
@@ -90,6 +91,8 @@ async function load(beat) {
   const fromLive = liveUsable();
   const nap = () => { beat?.(); return pause(1); };
   let from = Date.now();
+  // What each project here was made from: one built anew is another object (lib.js projectsNews).
+  const sources = [];
   for (const p0 of fromLive ? await listAllProjectsLiveSliced(nap) : await listAllProjects()) {
     if (fromLive && Date.now() - from >= 15) { await nap(); from = Date.now(); }
     const full = await loadProject(p0.slug).catch(() => null);
@@ -97,14 +100,17 @@ async function load(beat) {
     const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));
     const p = { ...(full ?? {}), ...p0, agents, pastAgents, tasks: arr(full?.tasks) };
     all.push(p);
+    sources.push([p.slug, numberOf(full), numberOf(p0.tasks), agents.map((a) => a.name), pastAgents.map((a) => a.name)]);
     if (agents.length || pastAgents.length) out.push(p);
   }
   // This list's blocked ships are gathered here, not in the first draw after (task P30.SS1.SH1.T101).
   if (fromLive) await readyForDraws(all, nap);
   S.taskProjects = all;
+  S.sourcesRev = revOf(S, "sources", JSON.stringify(sources));
   if (fromLive) {
     const items = liveAssimilationsNow().flatMap((g) => arr(g.items).map((i) => ({ fleet: g.fleet, ...i })));
     S.assim = { ...(S.assim ?? {}), assimilations: items };
+    S.assimRev = revOf(S, "assim", JSON.stringify(items));
     try { await loadAssimilations({ force: true }); } catch {}
     return out;
   }
@@ -142,13 +148,21 @@ export function endedAgents(projects) {
   for (const r of crewNow(projects).ended) add(r.p, r.a.name);
   return { n: names.size, all };
 }
+// Task P32.SS1.SH2.T41: all the map shows of its read; its agents' states are in liveNews, what is pressed draws itself.
+const pageNews = () => liveNews(Boolean(S.at), S.err ? String(S.err?.message ?? S.err) : null, S.ended ?? null, S.sourcesRev ?? 0, S.assimRev ?? 0, assimState().list, S.result?.at ?? 0, liveWaiting());
+const mapDraw = (cx) => drawRead(S, cx, pageNews());
+/** The view's own read came back: a change is read now, not at the map's next tick. */
+export function mapRead(cx) {
+  if (!liveWaiting() && !busy(S)) refresh(cx);
+}
+
 function refresh(cx) {
   runRefresh(S, cx, async (cx, beat) => {
     // A read that failed keeps the ships of the one before, and the map says so.
     try { S.projects = await load(beat); S.err = null; S.okAt = Date.now(); } catch (e) { S.err = e; }
     try { S.ended = endedAgents(S.taskProjects ?? S.projects); } catch {}
     S.at = Date.now();
-    cx.notify();
+    mapDraw(cx);
   }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
@@ -1032,6 +1046,7 @@ export function mapShipFacts(projects) {
 
 // ------------------------------------------------------------ view
 export function mapView(ws, t, cx) {
+  drawn(S, pageNews());
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
   else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && !busy(S)) refresh(cx);
