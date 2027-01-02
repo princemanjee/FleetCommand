@@ -24,7 +24,7 @@
 // which has no npm packages, no setTimeout and no TextDecoder. Everything that touches the world (the socket, the
 // password, the clock, sleeping, files) comes in as a function; livestart.js passes the window's own.
 
-import { keyMatches } from "./pagereads.js";
+import { headOf, keyMatches, summedCopies } from "./pagereads.js";
 
 /** The key buckets the pages read (src/livestore-keys.ts BUCKETS), and the Ship's Log stream. */
 export const BUCKETS = ["fleet", "agents", "decisions", "tasks", "spacedocks", "spend", "bugs", "assimilations"];
@@ -792,18 +792,21 @@ export function createLiveClient(o) {
         const news = values.keys("spacedocks").filter((k) => !isOld(k));
         let gone;
         if (bucket === "tasks") {
-          const sums = news.filter((k) => keyMatches(`${filter.slice(0, -1)}summary`, k)).map((k) => values.get("spacedocks", k)?.counts).filter(Boolean);
+          const fresh = new Set(news);
+          const sums = [...summedCopies(values)]
+            .filter((at) => keyMatches(`${filter.slice(0, -1)}summary`, `${at}.summary`) && (fresh.has(`${at}.head`) || fresh.has(`${at}.summary`)))
+            .map((at) => headOf(values, at)?.counts).filter(Boolean);
           const told = sums.length ? sums.reduce((n, c) => n + Object.values(c).reduce((a, b) => a + Number(b || 0), 0), 0) : null;
           // Its watcher has a plan (planAt) or has put a summary: a new summary will come. Else nothing will ever prove it whole,
           // and what the read lacks is gone.
           const of = (what) => values.keys("spacedocks").filter((k) => keyMatches(`${filter.slice(0, -1)}${what}`, k)).map((k) => values.get("spacedocks", k));
-          const canTell = of("listing").some((v) => v?.planAt) || of("summary").some((v) => v?.counts);
+          const canTell = of("listing").some((v) => v?.planAt) || [...of("head"), ...of("summary")].some((v) => v?.counts);
           const here = values.keys("tasks").filter((k) => keyMatches(filter, k) && !e.kept.has(k) && k.split(".").slice(2).join(".") !== "plan").length;
           if (e.kept.size && canTell && told !== here) continue;
           gone = [...e.kept];
         } else {
           const wrote = (m, what) => news.some((k) => k.startsWith(`${m}.`) && k.endsWith(`.${what}`));
-          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && wrote(m, "summary"); });
+          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && (wrote(m, "head") || wrote(m, "summary")); });
         }
         for (const k of gone) { e.kept.delete(k); put(bucket, k, null, true); }
         if (!e.kept.size) refills.delete(id);

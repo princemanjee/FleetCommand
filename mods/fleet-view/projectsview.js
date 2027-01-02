@@ -26,7 +26,7 @@ import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectSummary, cardNow, notKnownNow,planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, progressOfCounts, cardNow, notKnownNow,planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -296,7 +296,8 @@ async function liveFill() {
     let got = null, unread = false;
     for (const c of [...sources, ...cs.filter((x) => !sources.includes(x))]) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
-      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      // A summary has no row of a Task finished long ago: its counts alone say there is a plan (task P39.SS2.SH2.T6).
+      if (p && Array.isArray(p.planItems) && (p.planItems.length || (planHolds(p) === "open" && progressOfCounts(p.counts).total))) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
       if (!p || planHolds(p) === null) unread = true;
     }
     const from = sources[0]?.fleet ?? cs[0]?.fleet ?? null, at = new Date().toISOString();

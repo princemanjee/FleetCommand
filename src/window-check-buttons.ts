@@ -623,6 +623,17 @@ const DECISIONS: ButtonRule[] = [
   ),
   decisions(
     "view",
+    "mp-dec-more",
+    '"Read older answers" under the answered decisions, or "Try again"',
+    "It says Reading… while older answers are read, then they are listed too.",
+    { changes: "view" },
+    {
+      skip: "no decision of the check's made-up fleet is answered, so there are no older ones to read; test/p39-decisions.test.ts presses for them",
+      notDrawn: true,
+    },
+  ),
+  decisions(
+    "view",
     "right:mp-sel-*-title-w",
     "The question of a decision, pressed with the right button",
     'A small menu with "Copy".',

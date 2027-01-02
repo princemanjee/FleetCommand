@@ -7,7 +7,7 @@ import { setShared, run } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadEvents, loadMachines, loadSecrets, selectProject, openVm, openSecrets, openClipboard, showCenter,
   tile, iconEl, TASK_EN, TASK_COLOR, fmtTime, clear, colorFor, scrollY,
-  agentsText,
+  agentsText, liveNeedRows,
 } from "./lib.js";
 import { oneLine } from "./answershape.js";
 import { loadClips } from "./clipboard.js";
@@ -19,6 +19,7 @@ let cache = null;
 export async function buildIndex() {
   if (cache && Date.now() - cache.at < TTL) return cache.items;
   const items = [];
+  await liveNeedRows();
   const projects = await listAllProjects();
   for (const p of projects) {
     items.push({ kind: "project", title: p.name, sub: p.desc || `${p.machines.length} machines · ${agentsText(p)}`, hay: `${p.name} ${p.desc ?? ""}`, p });
