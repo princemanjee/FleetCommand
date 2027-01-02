@@ -210,15 +210,17 @@ function allNote(p) {
   return total ? `Reading the whole plan: ${Math.min(loadedOf(p), total)} of ${total}` : "Reading the whole plan…";
 }
 /** Ask for all of it, and draw again until it is in. */
-function readAll(p, s, cx = null) {
-  s.askedAll = true;
+function readAll(p, s, cx = null, said = true) {
+  if (said) s.askedAll = true; // a press asked for it: the head says how far it is
   liveReadNow(p.slug, ALL);
-  if (cx && !s.allTick) { s.allTick = true; cx.timer?.after?.(300, (cx) => { s.allTick = false; cx.notify(); }); }
+  // A timer of a page that was left never runs: after a second another is set.
+  if (cx && !(Date.now() - (s.allTick ?? 0) < 1000)) { s.allTick = Date.now(); cx.timer?.after?.(300, (cx) => { s.allTick = 0; cx.notify(); }); }
 }
 /** What is on screen is asked for: the children of the rows that stand open, and the item that is clicked. */
 function see(p, s, { pick = null, open = [], all = false }, cx) {
   if (!planInParts(p)) return;
-  if (all || s.askedAll || !summaryFor(p)?.progress || totalOf(p) <= SMALL_PLAN) return readAll(p, s, cx);
+  if (all || s.askedAll) return readAll(p, s, cx);
+  if (!summaryFor(p)?.progress || totalOf(p) <= SMALL_PLAN) return readAll(p, s, cx, false);
   s.wanted ??= new Set();
   for (const id of open) {
     const x = s.model?.byId.get(id);
@@ -932,6 +934,8 @@ export function planTab(host, t, p, cx) {
   }
   const had = state(host, p);
   const inParts = planInParts(p);
+  // A small plan is asked for whole before its first draw: drawn from the Planets first, it was drawn twice over.
+  if (inParts && totalOf(p) > 0 && totalOf(p) <= SMALL_PLAN) liveReadNow(p.slug, ALL);
   // Where the summary counts the plan, the page waits for its own reads alone: nothing else is coming.
   const reading = !demo() && (inParts ? !livePageReady() : !planByParts(p) && liveReadingPlans(had.model ? had.rows : p?.planItems));
   const count = reading ? liveReadingCount(p) : null;
