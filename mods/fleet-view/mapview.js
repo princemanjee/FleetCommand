@@ -176,7 +176,8 @@ function askReads(projects, ships, past, cx) {
   for (const p of arr(projects)) {
     const c = storeItem(p.slug, "");
     if (!c) continue;
-    for (const x of arr(p.tasks)) if (x.status === "review" || (x.status === "done" && Date.parse(x.completed ?? "") >= since)) agents.push(itemKey(c, x.id));
+    // One finished with no date on record stays docked for good (lib.js shipState), so it is asked for too.
+    for (const x of arr(p.tasks)) if (x.status === "review" || (x.status === "done" && !(Date.parse(x.completed ?? "") < since))) agents.push(itemKey(c, x.id));
   }
   // The draw calls this, and the store may not be asked from inside a draw: asking redraws.
   const asks = [], done = (here) => { if (asks.length) cx.timer.after(1, () => { for (const ask of asks) ask(); }); return here; };

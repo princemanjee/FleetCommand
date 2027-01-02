@@ -33,7 +33,10 @@ const ENDED = tasks.filter((x) => x.status === "done").slice(0, 87);
 /** One whose Task finished within the hour: its ship still stands on the map. */
 const DOCKED = tasks.filter((x) => x.status === "done").at(-1) as Any;
 DOCKED.completed = new Date(Date.now() - 600_000).toISOString();
-const ON_MAP = [...RUNNING, DOCKED];
+/** One finished with no date on record: its ship stays docked too. */
+const UNDATED = tasks.filter((x) => x.status === "done").at(-2) as Any;
+delete UNDATED.completed;
+const ON_MAP = [...RUNNING, DOCKED, UNDATED];
 
 const agent = (x: Any, live: boolean) => ({
   task: x.id,
