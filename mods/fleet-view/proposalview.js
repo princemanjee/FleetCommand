@@ -166,7 +166,7 @@ function keep(s, read) {
 export function follow(key, was, now, before, after, c, held = {}) {
   const A = globalThis.__fvArt;
   if (!A) return;
-  const to = (id) => {
+  const to = function to(id) {
     const x = was.find((y) => y.id === id);
     if (!x) return null;
     // A Ship is no entry of its own: it goes where its feature goes.
