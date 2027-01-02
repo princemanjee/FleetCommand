@@ -367,7 +367,7 @@ describe("each page and tab names its own reads", () => {
       "tasks-page": of("tasks", "agents"),
       decisions: ["decisions pc.Alpha.Q1", dock, "assimilations >"],
       map: [...of("tasks", "agents"), "assimilations >"],
-      "projects-page": [...of("tasks", "agents"), dock],
+      "projects-page": [dock],
       shipslog: ["log tail"],
       bugs: ["bugs >", ...of("tasks")],
       assimilations: ["assimilations >"],
