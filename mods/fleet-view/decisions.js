@@ -15,7 +15,8 @@ import {
   demo, arr, showAgentTerminal, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
-  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady, liveNews, projectsNews } from "./lib.js";
+  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, liveValues, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady, liveNews, projectsNews } from "./lib.js";
+import { RECENT_STEP, recentLimit, setRecentLimit, resetRecentLimit, moreRecentCount } from "./reads-decisions.js";
 import { afterDraw } from "./pagerefresh.js";
 import { drawRead, drawn, revOf } from "./drawpace.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -928,6 +929,34 @@ function unsyncedBanner(t) {
  * pushed change calls it. Publishes the badge's count (publishShared), the one number the page and the badge share.
  * Returns true when it read the values again.
  */
+/** Task P39.SS2.SH2.T10: whether every copy's newly requested answered decisions are now in `values`. */
+function moreLoaded(values = liveValues()) {
+  if (!values?.entries || !values?.has) return true;
+  const target = G.moreTarget ?? recentLimit();
+  for (const [k, v] of values.entries("spacedocks")) {
+    if (!k.endsWith(".summary") || !Array.isArray(v?.recent)) continue;
+    const copy = k.slice(0, -".summary".length);
+    for (const id of v.recent.slice(0, target)) if (!values.has("decisions", `${copy}.${id}`)) return false;
+  }
+  return true;
+}
+/**
+ * Task P39.SS2.SH2.T10: ask for the next `step` answered decisions per project copy when the user scrolls
+ * to older answers (or presses "Read older answers"). Shows "Reading…" until they arrive.
+ */
+export function loadMoreAnswers(step = RECENT_STEP) {
+  if (!liveUsable()) return false;
+  const values = liveValues();
+  if (!moreRecentCount(values)) return false;
+  G.moreTarget = setRecentLimit(recentLimit() + step);
+  G.moreLoading = true;
+  G.moreAt = Date.now();
+  changed();
+  livePollNow();
+  return true;
+}
+export { resetRecentLimit };
+
 export function liveSync(force = false) {
   if (!liveUsable()) return false;
   const rev = liveRevNow();
@@ -964,6 +993,7 @@ export function liveSync(force = false) {
   G.at = G.okAt = Date.now();
   G.wasRead = true;
   G.busy = 0;
+  if (G.moreLoading && moreLoaded()) G.moreLoading = false;
   publishShared(G.projects);
   return true;
 }
@@ -989,7 +1019,8 @@ export function syncForDraw(cx, sel = selectedFleet()) {
 const pageNews = () => {
   const assim = globalThis.__fvAssim;
   return liveNews(Boolean(G.at), G.rawRev ?? 0, projectsNews(G.projects), G.error, G.unsynced, G.sel, fleetChoicesNow(), oldText(), liveDown(),
-    Object.entries(G.sug).map(([k, v]) => [k, v?.options ?? null]), [...G.done.keys()], assim?.list ?? null, assim?.shows ?? null);
+    Object.entries(G.sug).map(([k, v]) => [k, v?.options ?? null]), [...G.done.keys()], assim?.list ?? null, assim?.shows ?? null,
+    recentLimit(), Boolean(G.moreLoading));
 };
 export const decisionsDraw = (cx) => drawRead(G, cx, pageNews());
 /** The view's own read came back: a suggestion that did not come is asked for again, and the page draws what changed. */
@@ -1688,6 +1719,23 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(on.before > 0, (el) => el.child(turn("mp-dec-prev", "Previous", on.page - 1)))
     .child(div().text_size(T.text.sm).text_color(t.muted).child(`${on.before + 1} to ${on.total - on.after} of ${on.total}`))
     .when(on.after > 0, (el) => el.child(turn("mp-dec-next", `Next (${on.after})`, on.page + 1))) : null;
+  if (G.moreLoading && moreLoaded()) G.moreLoading = false;
+  const more = liveUsable() ? moreRecentCount(liveValues()) : 0;
+  const moreBar = G.moreLoading
+    ? div().id("mp-dec-more-reading").text_size(T.text.sm).text_color(t.muted).child("Reading…")
+    : more > 0 && on.after === 0
+      ? button(t, "mp-dec-more", `Read older answers (${more})`, (_e, cx2) => { if (loadMoreAnswers()) cx2.notify(); }, { small: true })
+      : null;
+  const nearBottom = () => {
+    try {
+      const sh = ws?.pageScroll;
+      if (!sh) return false;
+      const allH = sh.content_size?.().height ?? 0;
+      const seenH = sh.viewport_size?.().height ?? 0;
+      const offY = sh.offset?.().y ?? 0;
+      return seenH > 0 && allH > seenH && -offY + seenH >= allH - 200;
+    } catch { return false; }
+  };
   const nPrompts = tabTotal(groups, "prompts");
   const onlyPrompts = onTab === "decisions" && decisionsRead() ? onlyPromptsNote(groups) : "";
   const tab = (id, label, n, on) => h_flex().id(`mp-dec-tab-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -1711,6 +1759,9 @@ export function decisionsView(ws, t, cx, openForm) {
   const none = theirs ? "No other level holds a question here." : heldHere ? `Nothing waits on you here. Other levels hold ${heldHere} question${heldHere === 1 ? "" : "s"}.` : "";
   const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
+    .when(more > 0 && !G.moreLoading, (el) => el.on_scroll_wheel((e, cx2) => {
+      if ((e?.delta?.y ?? 0) < 0 && nearBottom() && loadMoreAnswers()) cx2.notify();
+    }))
     .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
     .child(bar)
     .child(tabs)
@@ -1724,7 +1775,8 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(shown.length === 0, (el) => el.child(empty(t, G.error ? `Whether ${G.tab === "prompts" ? "a permission prompt" : "something"} waits on you${fname ? ` in ${fname}` : ""} is not known. ${lastGood()}` : noneText(G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`))))
     .when(shown.length > 0 && on.total === 0 && G.tab !== "prompts" && Boolean(none), (el) => el.child(empty(t, G.error ? `Whether something waits on you here is not known. ${lastGood()}` : noneText(none))))
     .children(on.lists.map(group))
-    .when(Boolean(turns), (el) => el.child(turns));
+    .when(Boolean(turns), (el) => el.child(turns))
+    .when(Boolean(moreBar), (el) => el.child(moreBar));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
