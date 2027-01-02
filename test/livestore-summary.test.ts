@@ -166,7 +166,11 @@ describe("a spacedock's summary", () => {
     expect(s.changes()).toEqual([]);
     s.note("spend", "pc._.panel", {});
     s.note("tasks", "pc.B.T1", { id: "T1", status: "doing" });
-    expect(s.changes().map((c) => c.key)).toEqual(["pc.B.summary"]);
+    expect(s.changes().map((c) => c.key)).toEqual([
+      "pc.B.summary",
+      "pc.B.rows",
+      "pc.B.head",
+    ]);
   });
 
   test("every Planet and Station says how far it is, a finished one with no row too", () => {

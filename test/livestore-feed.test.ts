@@ -527,17 +527,18 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   write(items("one, changed"));
   await feed?.pass();
   const taskPuts = store.puts() - before;
-  // the changed task, the spacedock's summary and the machine's own beat at most; never the three tasks
+  // the changed task, the spacedock's summary under its three keys and the machine's own beat at most; never the
+  // three tasks
   expect(
     JSON.parse(store.kv.get("$KV.tasks.pc.dock.P1.T1") as string).title,
   ).toBe("one, changed");
-  expect(taskPuts).toBeLessThanOrEqual(3);
+  expect(taskPuts).toBeLessThanOrEqual(5);
   const before2 = store.puts();
   await Bun.sleep(20);
   write(items("one, changed").slice(0, 2));
   await feed?.pass();
   expect(store.deleted).toContain("$KV.tasks.pc.dock.P1.T3");
-  expect(store.puts() - before2).toBeLessThanOrEqual(3);
+  expect(store.puts() - before2).toBeLessThanOrEqual(5);
 });
 
 // Task P21.SS2.SH1.T2: a card's number of comments travels with its row.

@@ -19,6 +19,7 @@ import { ROWS, ROWS_TOP, drawnPart, rowBlocks, countWide, moreRows, planSort, so
 
 import { pause, planHolds, planOld, planPartText, planStopped, planSavedComing, liveHere,liveListed, liveRevNow, liveValues } from "./lib.js";
 import { token as liveToken } from "./livestore-read.js";
+import { headOf } from "./pagereads.js";
 import { createPlanTree, planReaderNow, planSourceOf } from "./plantree.js";
 import { FOLLOW_MS } from "./planeditview.js";
 import { readState, stateLine } from "./readstate.js";
@@ -287,7 +288,7 @@ function lazyPlan(a, cx) {
     z.go = null;
   }
   // The project's own numbers come with what every page shares: they move when its plan does.
-  const sum = liveValues().get("spacedocks", `${liveToken(z.copy.machine)}.${liveToken(z.copy.name)}.summary`);
+  const sum = headOf(liveValues(), `${liveToken(z.copy.machine)}.${liveToken(z.copy.name)}`);
   if (z.waits?.rev !== t.rev()) z.waits = { rev: t.rev(), on: t.items().some((x) => x.authorized?.at && !x.authorized.off && ["backlog", "todo", "blocked"].includes(x.status)) };
   const every = !z.asked ? 0 : t.err() ? TREE_AGAIN : sum !== z.sum ? TREE_SOON : z.waits.on ? FOLLOW_MS : TREE_EVERY;
   const reads = z.reading && now - z.reading < TREE_LOST;

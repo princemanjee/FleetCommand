@@ -22,7 +22,7 @@ import { liveNews, projectsNews, rowsNews,
   demo, primeFleetctl, fleetctlAlive, MAX_ALIVE, everyPageRead, everyPageReady, listsKnown, planSlugOf, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   statusRev, crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, barPicture, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber, sharedRead } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, barPicture, spacedockData, liveDownNote, centerShown, liveHasProjects, planHolds, planNumber, sharedRead } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { projectKey } from "./planmodel.js";
 import { limitWindows, limitFigure } from "./limitstext.js";
@@ -466,7 +466,8 @@ export class Sidebar {
       const flight = {};
       for (const c of dupes.flatMap((g) => g.copies)) {
         const sd = this.projects.find((p) => p.slug === c.slug);
-        flight[c.slug] = inFlightCount((await spacedockData(sd).catch(() => null))?.plan);
+        // By the summary's counts where it has them: a page may not have the rows (task P39.SS2.SH1.T3).
+        flight[c.slug] = sd?.counts ? Number(sd.counts["task:doing"] ?? 0) : inFlightCount((await spacedockData(sd).catch(() => null))?.plan);
       }
       this.copyGroups = projectCopies(this.projects, flight);
       await loadLocks().catch(() => {});
@@ -474,7 +475,9 @@ export class Sidebar {
       for (const p of this.projects) {
         if (p.loose || !(this.expanded ??= new Set()).has(p.slug)) continue;
         const full = await loadProject(p.slug).catch(() => null);
-        if (full) (this.detail ??= {})[p.slug] = { tasks: planNumber(full, openTaskCount(full.tasks)), epics: planNumber(full, openPlanetCount(full.tasks)) };
+        // A whole plan counts itself; else the summary's own counts, for its rows may not be read here.
+        const told = full && planHolds(full) !== "all" ? full.unfinished : null;
+        if (full) (this.detail ??= {})[p.slug] = told ? { tasks: told.tasks, epics: told.planets } : { tasks: planNumber(full, openTaskCount(full.tasks)), epics: planNumber(full, openPlanetCount(full.tasks)) };
       }
       const v = view();
       // No project open (startup, after a tour or a delete): show the Dashboard.
