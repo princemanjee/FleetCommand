@@ -4,6 +4,15 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- **Eight built-in agent templates** in Agents > Templates and `fleetctl agent template list`: New Project, Register, De-register, Retrospective, Hindsight, OmniRoute, FleetCommand architect and Agent builder. The Register and De-register commands come later (P34) (P32.SS1.SH2.T35).
+- A machine that comes back no longer shows its old, answered questions as open on the Decisions page or in the badge; one question counts once. The cause was found by P32.SS1.SH2.T32, which changed nothing (P32.SS1.SH2.T34).
+- The split dialog of a Planet lists tickets only. Decisions are in no row and no count, and go with their ticket, so each count matches the Plan page (P32.SS1.SH2.T26).
+- A Task that another machine adds under a closed Planet is kept and marked as an exception when the plans merge, and a second merge changes nothing (P32.SS1.SH2.T28).
+- A note or hand-over with no `--by` takes the name of the agent that runs the command. With no agent known it is refused, and the refusal names `--by`; it is never signed as the owner (P32.SS1.SH2.T25).
+- A permission prompt's notice names what is asked in plain words, goes to the chat of the agent's own project, and closes when the prompt is gone (P32.SS1.SH2.T27).
+- A Task held by an open owner decision is left out of the Orchestrator's lines and the standstill alarm until the decision is answered, and finished agents are no longer counted as running (P32.SS1.SH2.T24).
+- The window check's text reader finds every text of a part, so cut text is checked there too; its line is taken out of the known faults (P32.SS1.SH2.T30).
+- The two-machine order test in `test/branch-scope.test.ts` no longer fails now and then under load: its origin is no longer repacked or upkept while it is cloned. Tests only, no change to the program (P32.SS1.SH2.T31).
 - A branch with two merge bases with main no longer counts main's files as its own in a retro, `test:targeted`, `test:shifted`, sync, the decision push, a landing and a quiet loop run (P32.SS1.SH2.T19).
 - **Right-click a ticket, Planet, Space Station or Ship for a menu:** Open, Activate, Start work, Start work NOW, Take back, Change priority, Change status (a ticket), Move, Edit… and Split…, and on a Planet Close for new Tasks. A line that cannot be used is greyed and says why. It is on the Plan tab, a plan under Artifacts, and for a ticket also on a project's Tasks tab and the Tasks page; the Menu key and Shift+F10 open it on the keyboard's row (P33.SS1.SH2.T1, T4, T9, T7).
 - Activate, and Activate N Tasks on a Planet, Space Station or Ship, puts Backlog Tasks in To do in one save (`fleetctl task activate`). They start in their turn; where `[director] start` is not true, the menu and the notice say the First Mate starts them. It is not an order to start at once (P33.SS1.SH2.T2, T4).
