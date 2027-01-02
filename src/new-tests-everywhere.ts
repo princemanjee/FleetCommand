@@ -156,6 +156,22 @@ export function ranOn(
   );
 }
 
+/** The tests that ran and passed in every pass of `commit` kept here: what is known without asking or running. */
+export function ranKept(
+  checkout: string,
+  commit: string,
+): Record<string, string[]>[] {
+  const common = git(checkout, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]);
+  if (common === undefined) return [];
+  return resultsOf(dirname(common), commit).flatMap((k) =>
+    k.state === "passed" && k.ran !== undefined ? [k.ran] : [],
+  );
+}
+
 const resultName = (machine: string): string =>
   `${machine.replace(/[^\w.-]/g, "_")}.json`;
 

@@ -17,11 +17,18 @@ import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import {
   type EverywhereOptions,
   newTestsEverywhere,
+  ranKept,
   ranOn,
 } from "./new-tests-everywhere.ts";
 import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
-import { findItem, type Plan, PlanError, readPlan } from "./plan-store.ts";
+import {
+  findItem,
+  type Plan,
+  PlanError,
+  type PlanItem,
+  readPlan,
+} from "./plan-store.ts";
 import {
   copyState,
   isTestCommand,
@@ -103,7 +110,11 @@ function notRunLine(n: NotRun): string {
 }
 
 /** What the Task is judged by now, or "" when it is not in the plan. */
-function judgedBy(root: string, task: string, o: ProofIo): Judged {
+function judgedBy(
+  root: string,
+  task: string,
+  o: Pick<ProofIo, "platform" | "home">,
+): Judged {
   const plan = readPlan(root, { platform: o.platform, home: o.home });
   try {
     return plan === undefined ? "" : findItem(plan, task);
@@ -699,18 +710,182 @@ function rulesAsked(
   return { records, item, done, record };
 }
 
+/** The commit a Task's tries are held against: its branch, its carrier's, or the one that was reported, once those are gone. */
+function triedHead(
+  root: string,
+  item: PlanItem,
+  plan: Plan | undefined,
+): string | undefined {
+  const ids = [item.id, item.lands_with].filter((t) => t !== undefined);
+  return (
+    ids.map((t) => branchHead(root, t)).find((h) => h !== undefined) ??
+    ids
+      .map((t) => proofRecordOf(plan?.items.find((i) => i.id === t))?.commit)
+      .find((c) => c !== undefined && c !== "")
+  );
+}
+
+/**
+ * The try-it steps of `task` that no agent but its builder has passed on its head commit; undefined when none are asked.
+ */
+export function untriedSteps(
+  root: string,
+  task: string,
+  o: Pick<ProofIo, "platform" | "home"> = {},
+): { steps: number[]; head?: string } | undefined {
+  const asked = rulesAsked(root, task, o);
+  if (asked === undefined) return undefined;
+  const plan = readPlan(root, { platform: o.platform, home: o.home });
+  const head = triedHead(root, asked.item, plan);
+  return {
+    steps: triedFaults(asked.records, asked.item, head ?? "").missing,
+    ...(head === undefined ? {} : { head }),
+  };
+}
+
+/** How the done report of a Task is judged, for the accept and for `task ready` alike. */
+type Verdict =
+  /** It goes on, for this reason, with no proof to run. */
+  | { passed: string }
+  | { refused: string }
+  /** There is a proof to hold the work to. `fault` is what is wrong with it already. */
+  | {
+      stands: Done & { sha256: string };
+      p?: ReturnType<typeof readProof>;
+      fault?: string;
+    };
+
+interface DoneJudged {
+  records: Records;
+  done?: Done;
+  at?: Place;
+  onOrigin?: ReturnType<typeof originBranch>;
+  verdict: Verdict;
+}
+
+function judgeDone(
+  root: string,
+  task: string,
+  o: Pick<AcceptOptions, "platform" | "home" | "merged" | "reportedOn" | "run">,
+): DoneJudged {
+  const popts = { platform: o.platform, home: o.home };
+  const records = recordsOf(root, o);
+  const done = doneReport(records, task, readPlan(root, popts));
+  const record = done?.record;
+  // Another machine's work is what origin has of it: a branch or an isolated copy left here is of an earlier run.
+  const berth = record === undefined ? berthOfTask(root, task) : undefined;
+  const onOrigin =
+    record === undefined ? undefined : originBranch(root, task, o.run);
+  const branch = record === undefined ? branchHead(root, task) : onOrigin?.head;
+  const at: Place | undefined =
+    berth !== undefined
+      ? { dir: berth, ...copyState(berth) }
+      : branch !== undefined
+        ? { dir: root, head: branch, dirty: false, gone: true }
+        : undefined;
+  return {
+    records,
+    ...(done === undefined ? {} : { done }),
+    ...(at === undefined ? {} : { at }),
+    ...(onOrigin === undefined ? {} : { onOrigin }),
+    verdict: verdict(),
+  };
+
+  function verdict(): Verdict {
+    const noBuild = `${task} is no build work, so it has no proof and nothing was run again`;
+    if (record?.none !== undefined) {
+      if (record.none === "quiet" && (at !== undefined || !onOrigin?.gone)) {
+        if (at === undefined) return { refused: onOrigin?.why as string };
+        if (!changesNothing(root, newestBase(root), at.head))
+          return {
+            refused: `${task} was reported done as a run that found nothing, and its branch changes files`,
+          };
+      }
+      return { passed: noBuild };
+    }
+    if (done?.sha256 === undefined) {
+      if (
+        !isBuildTask(root, task, lastDispatch(records, task), popts) ||
+        (done !== undefined && quietLoopRun(root, task, records, done.line))
+      )
+        return { passed: noBuild };
+      // Reported done before a proof was asked for, and landed: only the owner or the First Mate puts work on
+      // origin's default branch, so it was accepted then. A done report without a proof cannot be made any more.
+      const landed =
+        o.merged === true || (at !== undefined && onOriginMain(root, at.head));
+      if (done !== undefined && landed)
+        return {
+          passed: `${task} was reported done before proofs were asked for, and its work is on ${originBase(root)} already`,
+        };
+      if (o.reportedOn !== undefined && landed)
+        return {
+          passed: `${task} was reported done on ${o.reportedOn}, and its work is on ${originBase(root)} already`,
+        };
+      return {
+        refused:
+          done === undefined
+            ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
+            : `${task} is a build Task that was reported done without a proof, so nothing shows that it works`,
+      };
+    }
+    // Proven, and landed from the machine that has it, which only the owner or the First Mate does.
+    if (record !== undefined && o.merged === true)
+      return {
+        passed: `${task} was reported done on another machine, and its work is on ${originBase(root)} already`,
+      };
+    if (at === undefined)
+      return {
+        refused:
+          onOrigin?.why ??
+          `the branch of ${task} is not on this machine, so its proof cannot be run again here`,
+      };
+    const stands = { ...done, sha256: done.sha256 };
+    let p: ReturnType<typeof readProof> | undefined;
+    if (record === undefined)
+      try {
+        p = readProof(join(at.dir, proofFile(task)), task);
+        const fault =
+          p.sha256 === done.sha256
+            ? proofFault(
+                p,
+                judgedBy(root, task, o),
+                recordedProof(records, task),
+              )
+            : "the proof is not the one it was reported done with";
+        // A file nobody can vouch for is not run.
+        if (fault !== undefined && at.gone !== true)
+          return { refused: `${fault}: ${proofHelp(task)}` };
+        if (fault !== undefined) p = undefined;
+      } catch (e) {
+        if (!(e instanceof ProofError)) throw e;
+        if (at.gone !== true) return { refused: e.message };
+      }
+    const fault =
+      done.commit !== undefined && done.commit !== at.head
+        ? `the proof is of commit ${done.commit.slice(0, 7)}, and the branch is on ${at.head.slice(0, 7)}`
+        : p === undefined
+          ? undefined
+          : staleProof(p.proof, at);
+    return {
+      stands,
+      ...(p === undefined ? {} : { p }),
+      ...(fault === undefined ? {} : { fault }),
+    };
+  }
+}
+
 /** What an accept would look at of one Task, read from what this machine has: nothing is fetched or run. */
 export interface ReadyProof {
   /** Why no done report stands for the head commit; undefined when one does, or none is asked. */
   done?: string;
-  /** No done report is asked of it. */
-  noBuild?: true;
+  /** Why no done report is asked of it. */
+  passed?: string;
   /** The Task whose done report and branch stand for this one: its own, or its carrier's. */
   subject: string;
   /** The commit the Task's work is on here. */
   head?: string;
   /** Set when the new tests and the try-it steps are asked: the steps with no pass by another agent. */
-  rules?: { untried: number[] };
+  rules?: { untried: number[]; newTests?: string };
 }
 
 export function readyProof(
@@ -723,52 +898,63 @@ export function readyProof(
   const plan = readPlan(root, popts);
   const carrier = plan?.items.find((i) => i.id === task)?.lands_with;
   // A rider never reported done itself is closed on its carrier's report and branch.
-  const own = doneReport(records, task, plan);
-  const subject = own === undefined && carrier !== undefined ? carrier : task;
-  const done = own ?? doneReport(records, subject, plan);
-  const record = done?.record;
-  const head =
-    record !== undefined
-      ? originBranch(root, subject, false).head
-      : branchHead(root, subject);
-  const asked = rulesAsked(root, task, o);
-  const found = {
+  const subject =
+    doneReport(records, task, plan) === undefined && carrier !== undefined
+      ? carrier
+      : task;
+  const j = judgeDone(root, subject, { ...popts, run: false });
+  const v = j.verdict;
+  const why = "refused" in v ? v.refused : "stands" in v ? v.fault : undefined;
+  const untried = untriedSteps(root, task, o);
+  const head = j.at?.head ?? untried?.head;
+  const newTests =
+    untried === undefined ? undefined : newTestsLack(root, subject, j);
+  return {
     subject,
     ...(head === undefined ? {} : { head }),
-    ...(asked === undefined
+    ...("passed" in v ? { passed: v.passed } : {}),
+    ...(why === undefined
+      ? {}
+      : { done: subject === task ? why : `${why} (it carries ${task})` }),
+    ...(untried === undefined
       ? {}
       : {
           rules: {
-            untried: triedFaults(records, asked.item, head ?? "").missing,
+            untried: untried.steps,
+            ...(newTests === undefined ? {} : { newTests }),
           },
         }),
   };
-  if (
-    record?.none !== undefined ||
-    !isBuildTask(root, subject, lastDispatch(records, subject), popts) ||
-    (done !== undefined && quietLoopRun(root, subject, records, done.line))
-  )
-    return { ...found, noBuild: true };
-  const of = subject === task ? task : `${subject}, which carries ${task},`;
-  if (done?.sha256 === undefined)
-    // Landed before a proof was asked for: the accept passes it.
-    return done !== undefined && head !== undefined && onOriginMain(root, head)
-      ? found
-      : {
-          ...found,
-          done:
-            done === undefined
-              ? `${of} has no done report`
-              : `${of} was reported done without a proof`,
-        };
-  if (head === undefined)
-    return { ...found, done: `the branch of ${subject} is not here` };
-  if (done.commit !== undefined && done.commit !== head)
-    return {
-      ...found,
-      done: `the done report is of commit ${done.commit.slice(0, 7)}`,
-    };
-  return found;
+}
+
+/**
+ * Why the record the done report was made with does not show that every new test failed without the work: the proof's
+ * own list, which the report was held to. Undefined when it does, or when the proof is a refactor's.
+ */
+function newTestsLack(
+  root: string,
+  task: string,
+  j: DoneJudged,
+): string | undefined {
+  const v = j.verdict;
+  if ("passed" in v) return undefined;
+  if ("refused" in v || v.fault !== undefined)
+    return "no done report on this commit, so no record of the new tests";
+  if (v.stands.shows === "refactor") return undefined;
+  if (v.stands.record !== undefined)
+    return v.stands.record.rules === undefined
+      ? "the report made on another machine keeps no record of the new tests"
+      : undefined;
+  const dir = j.at?.dir ?? root;
+  if (v.p === undefined) return "the record of the new tests is not here";
+  const tests = v.p.proof.new_tests;
+  if (tests === undefined)
+    return "the proof does not say how the new tests end without the work";
+  const faults = [
+    ...newTestFaults(tests),
+    ...skippedFaults(tests, ranKept(dir, v.p.proof.commit)),
+  ];
+  return faults.length === 0 ? undefined : faults.join("; ");
 }
 
 /**
@@ -792,10 +978,7 @@ async function rulesGate(
       ? originBranch(root, task, o.run).head
       : berth !== undefined
         ? copyState(berth).head
-        : (branchHead(root, task) ??
-          (item.lands_with === undefined
-            ? undefined
-            : branchHead(root, item.lands_with)));
+        : triedHead(root, item, readPlan(root, popts));
   const faults: string[] = [];
   // Run now, on the commit that is accepted: a test added since the done report is run too.
   if (o.run && head !== undefined && done?.shows !== "refactor")
@@ -860,20 +1043,8 @@ async function acceptOnProof(
   o: AcceptOptions,
 ): Promise<AcceptProof> {
   const popts = { platform: o.platform, home: o.home };
-  const records = recordsOf(root, o);
-  const done = doneReport(records, task, readPlan(root, popts));
+  const { records, done, at, onOrigin, verdict } = judgeDone(root, task, o);
   const record = done?.record;
-  // Another machine's work is what origin has of it: a branch or an isolated copy left here is of an earlier run.
-  const berth = record === undefined ? berthOfTask(root, task) : undefined;
-  const onOrigin =
-    record === undefined ? undefined : originBranch(root, task, o.run);
-  const branch = record === undefined ? branchHead(root, task) : onOrigin?.head;
-  const at: Place | undefined =
-    berth !== undefined
-      ? { dir: berth, ...copyState(berth) }
-      : branch !== undefined
-        ? { dir: root, head: branch, dirty: false, gone: true }
-        : undefined;
   const given = {
     ...(at === undefined ? {} : { commit: at.head }),
     ...(record === undefined ? {} : { elsewhere: true as const }),
@@ -927,84 +1098,18 @@ async function acceptOnProof(
     };
   };
 
-  if (record?.none !== undefined) {
-    if (record.none === "quiet" && (at !== undefined || !onOrigin?.gone)) {
-      if (at === undefined) return await refuse([onOrigin?.why as string]);
-      if (!changesNothing(root, newestBase(root), at.head))
-        return await refuse([
-          `${task} was reported done as a run that found nothing, and its branch changes files`,
-        ]);
-    }
-    return await passOver(
-      `${task} is no build work, so it has no proof and nothing was run again`,
-    );
-  }
-  if (done?.sha256 === undefined) {
-    if (
-      !isBuildTask(root, task, lastDispatch(records, task), popts) ||
-      (done !== undefined && quietLoopRun(root, task, records, done.line))
-    )
-      return await passOver(
-        `${task} is no build work, so it has no proof and nothing was run again`,
-      );
-    // Reported done before a proof was asked for, and landed: only the owner or the First Mate puts work on origin's
-    // default branch, so it was accepted then. A done report without a proof cannot be made any more.
-    const landed =
-      o.merged === true || (at !== undefined && onOriginMain(root, at.head));
-    if (done !== undefined && landed)
-      return await passOver(
-        `${task} was reported done before proofs were asked for, and its work is on ${originBase(root)} already`,
-      );
-    if (o.reportedOn !== undefined && landed)
-      return await passOver(
-        `${task} was reported done on ${o.reportedOn}, and its work is on ${originBase(root)} already`,
-      );
-    return await refuse([
-      done === undefined
-        ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
-        : `${task} is a build Task that was reported done without a proof, so nothing shows that it works`,
-    ]);
-  }
-  // Proven, and landed from the machine that has it, which only the owner or the First Mate does.
-  if (record !== undefined && o.merged === true)
-    return await passOver(
-      `${task} was reported done on another machine, and its work is on ${originBase(root)} already`,
-    );
-  if (at === undefined)
-    return await refuse([
-      onOrigin?.why ??
-        `the branch of ${task} is not on this machine, so its proof cannot be run again here`,
-    ]);
-
-  let p: ReturnType<typeof readProof> | undefined;
-  let fault: string | undefined;
-  if (record === undefined)
-    try {
-      p = readProof(join(at.dir, proofFile(task)), task);
-      fault =
-        p.sha256 === done.sha256
-          ? proofFault(p, judgedBy(root, task, o), recordedProof(records, task))
-          : "the proof is not the one it was reported done with";
-      // A file nobody can vouch for is not run.
-      if (fault !== undefined && at.gone !== true)
-        return await refuse([`${fault}: ${proofHelp(task)}`]);
-      if (fault !== undefined) p = undefined;
-    } catch (e) {
-      if (!(e instanceof ProofError)) throw e;
-      if (at.gone !== true) return await refuse([e.message]);
-    }
-  fault =
-    done.commit !== undefined && done.commit !== at.head
-      ? `the proof is of commit ${done.commit.slice(0, 7)}, and the branch is on ${at.head.slice(0, 7)}`
-      : p === undefined
-        ? undefined
-        : staleProof(p.proof, at);
+  if ("passed" in verdict) return await passOver(verdict.passed);
+  if ("refused" in verdict) return await refuse([verdict.refused]);
+  // A proof stands only with a commit to run it on.
+  const place = at as Place;
+  const proven = verdict.stands;
+  let { p, fault } = verdict;
 
   if (!o.run) {
     if (fault !== undefined) return await refuse([fault]);
     // Nobody but the agent says that it is a refactor, so somebody looks at it.
     if (
-      (p === undefined ? done.shows : proofShows(p.proof.commands)) ===
+      (p === undefined ? proven.shows : proofShows(p.proof.commands)) ===
       "refactor"
     )
       return {
@@ -1018,10 +1123,10 @@ async function acceptOnProof(
         (r) =>
           r.kind === PROOF_CHECKED_EVENT &&
           r.data?.task === task &&
-          r.data?.sha256 === done.sha256,
+          r.data?.sha256 === proven.sha256,
       )
       .at(-1);
-    return checked?.data?.held === true && checked.data.commit === at.head
+    return checked?.data?.held === true && checked.data.commit === place.head
       ? { ok: true, lines: [], ...given }
       : {
           ok: false,
@@ -1035,7 +1140,7 @@ async function acceptOnProof(
   try {
     if (record !== undefined) return await fromRecord(record);
     if (p === undefined) return await fromSteps();
-    const mismatches = await rerun(root, p, at, fault, each, o);
+    const mismatches = await rerun(root, p, place, fault, each, o);
     for (const n of p.proof.not_run) o.out(`proof: ${notRunLine(n)}`);
     if (!p.proof.commands.some((c) => c.step !== undefined)) o.out(NO_STEP_RUN);
     if (mismatches.length === 0 && fault === undefined) {

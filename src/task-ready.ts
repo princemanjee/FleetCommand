@@ -1,6 +1,6 @@
 // Everything `fleetctl task accept` asks of a finished version, all at once (task P32.SS1.SH2.T67). The accept stops at
 // the first thing missing, so a version waited on steps nobody had started. Here each is looked at with the accept's own
-// functions, on this machine's copy: nothing is fetched, asked of another machine, run or written.
+// functions, other machines' results too: nothing is fetched, kept, run or written.
 
 import type { LedgerRecord } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
@@ -9,7 +9,12 @@ import { readyProof } from "./proof-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 import { dueOf, retroRefusal } from "./retro-record.ts";
 import type { WakeEntry } from "./wake-queue.ts";
-import { wholeTestGate } from "./whole-test-result.ts";
+import { type WholeGate, wholeTestGate } from "./whole-test-result.ts";
+import {
+  type FetchOptions,
+  wholeTestGateAnywhere,
+  windowGateAnywhere,
+} from "./window-check-fetch.ts";
 import {
   type GateResult,
   WindowProofError,
@@ -65,18 +70,7 @@ export interface TaskReady {
 const short = (sha: string | undefined): string =>
   sha === undefined ? "its head commit" : sha.slice(0, 7);
 
-function windowLine(root: string, task: string, o: Options): ReadyLine {
-  let subject = task;
-  let gate: GateResult | undefined;
-  while (gate === undefined) {
-    try {
-      gate = windowGate(root, subject, { ...o, here: true });
-    } catch (e) {
-      const carrier = carrierAfter(root, task, subject, o, e, "pass");
-      if (carrier === undefined) break;
-      subject = carrier;
-    }
-  }
+function windowLine(gate: GateResult | undefined): ReadyLine {
   const command = "bun src/cli.ts window check";
   if (gate === undefined || gate.state === "not-gated")
     return {
@@ -85,19 +79,78 @@ function windowLine(root: string, task: string, o: Options): ReadyLine {
       how: "-",
     };
   const what = `window check of every changed page on ${short(gate.head)}`;
-  // The gate's own words name the pages, and a machine that already has a result.
+  // The gate's own words name the pages, and what other machines answered.
   return gate.state === "passed"
     ? { there: true, what, how: command }
     : { there: false, what, how: gate.message };
 }
 
-function wholeLine(root: string, task: string, o: Options): ReadyLine {
-  const g = wholeTestGate(root, task, o);
+const wholeLine = (g: WholeGate): ReadyLine => ({
+  there: g.refused === undefined,
+  what: "a clean whole test of this commit",
+  how: g.refused ?? g.lines[0] ?? "-",
+});
+
+/** The two gates of one Task, as `task ready` or the wake asked them. */
+interface Gates {
+  window: GateResult | undefined;
+  whole: WholeGate;
+}
+
+/** From what this machine has alone. */
+function gatesHere(root: string, task: string, o: Options): Gates {
+  let subject = task;
+  let window: GateResult | undefined;
+  while (window === undefined) {
+    try {
+      window = windowGate(root, subject, { ...o, here: true });
+    } catch (e) {
+      const carrier = carrierAfter(root, task, subject, o, e, "pass");
+      if (carrier === undefined) break;
+      subject = carrier;
+    }
+  }
+  return { window, whole: wholeTestGate(root, task, o) };
+}
+
+/** As the accept asks them, other machines' results too; nothing of theirs is kept. */
+async function gatesAnywhere(
+  root: string,
+  task: string,
+  o: FetchOptions,
+): Promise<Gates> {
+  const look = { ...o, look: true };
+  const window = await carriedGate(
+    root,
+    task,
+    o,
+    (subject) => windowGateAnywhere(root, subject, look),
+    "pass",
+  );
   return {
-    there: g.refused === undefined,
-    what: "a clean whole test of this commit",
-    how: g.refused ?? g.lines[0] ?? "-",
+    window: window?.gate,
+    whole: await wholeTestGateAnywhere(root, task, look),
   };
+}
+
+/** The Task's window gate, or its carrier's when its work is built in another Task's branch; undefined with neither. */
+export async function carriedGate(
+  root: string,
+  task: string,
+  o: Options,
+  gateOf: (subject: string) => Promise<GateResult>,
+  missingBranch: "pass" | "refuse",
+): Promise<{ subject: string; gate: GateResult } | undefined> {
+  let subject = task;
+  for (;;) {
+    try {
+      return { subject, gate: await gateOf(subject) };
+    } catch (e) {
+      const carrier = carrierAfter(root, task, subject, o, e, missingBranch);
+      if (carrier === undefined) return undefined;
+      subject = carrier;
+    }
+  }
 }
 
 function retroLine(
@@ -121,14 +174,15 @@ function linesOf(
   root: string,
   item: PlanItem,
   o: Options,
+  gates: Gates,
   reportedAt?: string,
 ): TaskReady {
   const task = item.id;
   const p = readyProof(root, task, o);
   const on = short(p.head);
   const report = `fleetctl proof run, then fleetctl report done "<what>" --proof .fleet/proof/${p.subject}.json`;
-  const done: ReadyLine = p.noBuild
-    ? { there: true, what: "done report: none asked, no build work", how: "-" }
+  const done: ReadyLine = p.passed
+    ? { there: true, what: "done report: none needed", how: p.passed }
     : {
         there: p.done === undefined,
         what: `done report on ${on}`,
@@ -142,9 +196,12 @@ function linesOf(
           how: "-",
         }
       : {
-          there: done.there,
+          there: p.rules.newTests === undefined,
           what: "every new test failed without the work, by the done report",
-          how: report,
+          how:
+            p.rules.newTests === undefined
+              ? report
+              : `${p.rules.newTests}: ${report}`,
         };
   const untried = p.rules?.untried ?? [];
   const steps = `${untried.length === 1 ? "step" : "steps"} ${untried.join(", ")}`;
@@ -169,8 +226,8 @@ function linesOf(
     ...(p.head === undefined ? {} : { head: p.head }),
     lines: [
       done,
-      windowLine(root, task, o),
-      wholeLine(root, task, o),
+      windowLine(gates.window),
+      wholeLine(gates.whole),
       retroLine(root, item, o, reportedAt),
       tests,
       tries,
@@ -178,24 +235,47 @@ function linesOf(
   };
 }
 
-/** The six things for `task`, then for every Task that lands with it: each closes only with its own tries and retro. */
+/** `task`, then every Task that lands with it: each closes only with its own tries and retro. */
+function asked(root: string, task: string, o: Options): PlanItem[] {
+  const plan = readPlan(root, o);
+  const item = plan?.items.find((i) => i.id === task);
+  if (plan === undefined || item === undefined)
+    throw new PlanError(`no item ${task} in the plan`);
+  if (item.level !== "task") throw new PlanError(`${task} is not a task`);
+  return [
+    item,
+    ...plan.items.filter((i) => i.lands_with === task && i.status !== "done"),
+  ];
+}
+
+/** The six things for each, from this machine alone: what the watcher's wake says. */
 export function readyLines(
   root: string,
   task: string,
   o: Options = {},
   reportedAt?: string,
 ): TaskReady[] {
-  const plan = readPlan(root, o);
-  const item = plan?.items.find((i) => i.id === task);
-  if (plan === undefined || item === undefined)
-    throw new PlanError(`no item ${task} in the plan`);
-  if (item.level !== "task") throw new PlanError(`${task} is not a task`);
-  const riders = plan.items.filter(
-    (i) => i.lands_with === task && i.status !== "done",
+  return asked(root, task, o).map((i) =>
+    linesOf(
+      root,
+      i,
+      o,
+      gatesHere(root, i.id, o),
+      i.id === task ? reportedAt : undefined,
+    ),
   );
-  return [item, ...riders].map((i) =>
-    linesOf(root, i, o, i === item ? reportedAt : undefined),
-  );
+}
+
+/** The six things for each, asked as the accept asks them, other machines' results too. */
+export async function readyLinesAnywhere(
+  root: string,
+  task: string,
+  o: FetchOptions = {},
+): Promise<TaskReady[]> {
+  const all: TaskReady[] = [];
+  for (const i of asked(root, task, o))
+    all.push(linesOf(root, i, o, await gatesAnywhere(root, i.id, o)));
+  return all;
 }
 
 const lineText = (l: ReadyLine, n: number): string =>
@@ -203,7 +283,7 @@ const lineText = (l: ReadyLine, n: number): string =>
 
 export function readyText(all: readonly TaskReady[]): string[] {
   return all.flatMap((t) => [
-    `${t.task}${t.with === undefined ? "" : ` (lands with ${t.with})`} on ${short(t.head)}, as this machine has it:`,
+    `${t.task}${t.with === undefined ? "" : ` (lands with ${t.with})`} on ${short(t.head)}:`,
     ...t.lines.map(lineText),
   ]);
 }

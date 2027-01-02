@@ -20,7 +20,7 @@ import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { retroRefusal } from "./retro-record.ts";
-import { carrierAfter, readyLines, readyText } from "./task-ready.ts";
+import { carriedGate, readyLinesAnywhere, readyText } from "./task-ready.ts";
 import { recordOwnerWord, wholeTestGate } from "./whole-test-result.ts";
 import {
   wholeTestGateAnywhere,
@@ -117,30 +117,19 @@ export async function passGate(
         `${why}; only the owner passes --owner-override, from the owner's own terminal. Nothing was ${command === "accept" ? "accepted" : "merged"}`,
       );
   }
-  // The Task whose branch is looked at: its own, or its carrier's when its work is built in another Task's branch.
-  let subject = task;
-  let gate: ReturnType<typeof windowGate>;
-  for (;;) {
-    try {
-      // The owner's word needs no result, so no other machine is asked for one.
-      gate =
-        override !== undefined
-          ? windowGate(root, subject, popts)
-          : await windowGateAnywhere(root, subject, { ...popts, env: o.env });
-      break;
-    } catch (e) {
-      const carrier = carrierAfter(
-        root,
-        task,
-        subject,
-        popts,
-        e,
-        missingBranch,
-      );
-      if (carrier === undefined) return { ok: true, lines: [] };
-      subject = carrier;
-    }
-  }
+  // The owner's word needs no result, so no other machine is asked for one.
+  const found = await carriedGate(
+    root,
+    task,
+    popts,
+    async (subject) =>
+      override !== undefined
+        ? windowGate(root, subject, popts)
+        : await windowGateAnywhere(root, subject, { ...popts, env: o.env }),
+    missingBranch,
+  );
+  if (found === undefined) return { ok: true, lines: [] };
+  const { subject, gate } = found;
   if (gate.state === "not-gated") return { ok: true, lines: [] };
   if (gate.state === "passed")
     return {
@@ -215,9 +204,10 @@ export async function runTaskAccept(
   // Refused: everything the accept asks at once, not the first fault alone (task P32.SS1.SH2.T67).
   if (code !== 0 && at !== undefined)
     try {
-      const all = readyLines(at.root, at.task, {
+      const all = await readyLinesAnywhere(at.root, at.task, {
         platform: o.platform,
         home: o.home,
+        env: o.env,
       });
       if (all.some((t) => t.lines.some((l) => !l.there)))
         for (const l of readyText(all)) o.err(`fleetctl task: ${l}`);
@@ -328,7 +318,10 @@ async function acceptOne(
 export const READY_USAGE = "Usage: fleetctl task ready <task> [--root <path>]";
 
 /** `fleetctl task ready <task>`: what an accept asks, each there or missing. Reads only; exit 1 while one is missing. */
-export function runTaskReady(args: string[], o: PlanCommandOptions): number {
+export async function runTaskReady(
+  args: string[],
+  o: PlanCommandOptions,
+): Promise<number> {
   try {
     const { value: rootArg, rest } = takeFlag(args, "root");
     const [task, ...more] = rest;
@@ -344,7 +337,10 @@ export function runTaskReady(args: string[], o: PlanCommandOptions): number {
             o.platform ?? (process.platform as Platform),
             o.home,
           ).root;
-    const all = readyLines(root, task, popts);
+    const all = await readyLinesAnywhere(root, task, {
+      ...popts,
+      env: o.env,
+    });
     for (const l of readyText(all)) o.out(l);
     return all.some((t) => t.lines.some((l) => !l.there)) ? 1 : 0;
   } catch (e) {

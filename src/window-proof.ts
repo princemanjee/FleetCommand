@@ -42,6 +42,7 @@ import {
   judgeRuns,
   knownFaultsAt,
   openWords,
+  type Run,
   readRuns,
 } from "./window-check-result.ts";
 
@@ -565,6 +566,8 @@ function writeProofs(root: string, rec: ProofRecord): void {
 export interface ProofOptions {
   /** Judge by what is on this machine: nothing is fetched (`task ready`). */
   here?: boolean;
+  /** Runs another machine gave that are not kept here (`task ready`): judged beside this machine's own. */
+  also?: Extract<Run, { result: CheckResult }>[];
   platform?: Platform;
   home?: string;
   now?: () => Date;
@@ -743,7 +746,18 @@ function gateAsKnown(root: string, task: string, o: ProofOptions): GateResult {
   const gated = gatedFiles(change.files);
   if (gated.length === 0) return { state: "not-gated", head };
   const pages = requiredPages(gated);
-  const runs = readRuns(root, head, o);
+  const kept = readRuns(root, head, o);
+  const also = (o.also ?? []).filter(
+    (a) =>
+      a.result.commit === head &&
+      !kept.some((k) => "text" in k && k.text === a.text),
+  );
+  const runs =
+    also.length === 0
+      ? kept
+      : [...kept, ...also].sort((a, b) =>
+          basename(b.file).localeCompare(basename(a.file)),
+        );
   const judged = judgeRuns(
     runs,
     pages,

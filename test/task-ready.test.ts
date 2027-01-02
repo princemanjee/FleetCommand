@@ -1,11 +1,22 @@
 // Task P32.SS1.SH2.T67: `fleetctl task ready` names everything an accept asks, riders included, and a refused accept
 // and the First Mate's done wake carry the same lines.
 //   bun test test/task-ready.test.ts
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
+  existsSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -13,7 +24,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { SHIP_CLASSES, type ShipClass } from "../src/adapters.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
@@ -21,13 +32,30 @@ import type { Terminal } from "../src/herdr/types.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { recordStartOverride } from "../src/plan-gate.ts";
-import { addItem, setLandsWith } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  addItem,
+  findItem,
+  moveItem,
+  requirePlan,
+  setLandsWith,
+} from "../src/plan-store.ts";
 import { runProofCommand } from "../src/proof-cli.ts";
 import { REPORT_KIND, report } from "../src/report.ts";
+import { settleReviews } from "../src/review-close.ts";
+import type { ServicesFleet } from "../src/services-fleet.ts";
 import { readyLines, readyText, withMissing } from "../src/task-ready.ts";
-import { wakeFromRecord } from "../src/wake-queue.ts";
-import { startWholeRun } from "../src/whole-test-result.ts";
+import {
+  listPending,
+  wakeFromRecord,
+  wakeQueuePaths,
+} from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
+import { startWholeRun, type WholeRun } from "../src/whole-test-result.ts";
+import { otherMachines } from "../src/window-check-fetch.ts";
+import { resultsDir } from "../src/window-check-result.ts";
 import { runTaskAccept, runTaskReady } from "../src/window-proof-cli.ts";
+import { checkBranch } from "./window-check-run.ts";
 
 setDefaultTimeout(180_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-ready-")));
@@ -35,6 +63,12 @@ const home = join(base, "home");
 process.env.FLEET_HOME = home;
 process.env.FLEETCTL_NO_RETRO = "1";
 afterAll(() => rmSync(base, { recursive: true, force: true }));
+const real = { ...otherMachines };
+// No test reaches the running fleet.
+beforeEach(() => pcHolds(() => ({})));
+afterEach(() => {
+  Object.assign(otherMachines, real);
+});
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync(
@@ -102,7 +136,7 @@ function fakeCore() {
 }
 
 /** A build Task dispatched with the rules and reported done, in a repository whose whole test is asked. */
-async function reported(extra?: string) {
+async function reported(extra?: string, say = true) {
   const repo = join(base, `repo${n++}`);
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
@@ -152,6 +186,12 @@ async function reported(extra?: string) {
   git(berth, "add", ...files);
   git(berth, "commit", "-qm", "check");
   await proof(["run"], berth);
+  if (say) await reportDone(berth);
+  return { repo, berth };
+}
+type Sample = Awaited<ReturnType<typeof reported>>;
+
+async function reportDone(berth: string) {
   await report(
     { state: "done", line: "finished", proof: ".fleet/proof/T1.json" },
     {
@@ -164,9 +204,45 @@ async function reported(extra?: string) {
       fleetHome: home,
     },
   );
-  return { repo, berth };
 }
-type Sample = Awaited<ReturnType<typeof reported>>;
+
+/** The other machines of the fleet, as this one reaches them: a PC that holds these results. */
+function pcHolds(
+  given: (commit: string) => { runs?: WholeRun[]; whole?: WholeRun[] },
+) {
+  otherMachines.open = async (): Promise<ServicesFleet> => ({
+    here: "mac",
+    machines: [
+      { name: "mac", here: true },
+      { name: "pc", here: false },
+    ],
+    run: async () => ({ code: 1, out: "", err: "not used" }),
+    fleetctl: async (_machine, args) => {
+      const commit = args[2] as string;
+      return {
+        code: 0,
+        out: JSON.stringify({
+          commit,
+          dir: "/pc",
+          runs: [],
+          whole: [],
+          ...given(commit),
+        }),
+        err: "",
+      };
+    },
+    close: () => {},
+  });
+}
+
+const run = (name: string, result: object): WholeRun => {
+  const text = `${JSON.stringify(result)}\n`;
+  return {
+    name,
+    text,
+    sha256: createHash("sha256").update(text).digest("hex"),
+  };
+};
 
 async function tryAll(s: Sample, task = "T1") {
   for (const step of ["1", "2"])
@@ -177,10 +253,10 @@ async function tryAll(s: Sample, task = "T1") {
     );
 }
 
-function ready(s: Sample, task = "T1") {
+async function ready(s: Sample, task = "T1") {
   const out: string[] = [];
   const err: string[] = [];
-  const code = runTaskReady([task], {
+  const code = await runTaskReady([task], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd: s.repo,
@@ -195,7 +271,7 @@ describe("fleetctl task ready", () => {
   test("with all but the whole test: five there, one missing with its command; none once it is run", async () => {
     const s = await reported();
     await tryAll(s);
-    const r = ready(s);
+    const r = await ready(s);
     expect(r.code).toBe(1);
     expect(r.out.filter((l) => l.startsWith("there"))).toHaveLength(5);
     expect(missing(r.out)).toHaveLength(1);
@@ -203,7 +279,7 @@ describe("fleetctl task ready", () => {
     expect(missing(r.out)[0]).toContain("bun run test");
 
     await startWholeRun(s.berth)?.({ failures: [], unnamed: [] });
-    const after = ready(s);
+    const after = await ready(s);
     expect(after.code).toBe(0);
     expect(missing(after.out)).toEqual([]);
   });
@@ -214,9 +290,9 @@ describe("fleetctl task ready", () => {
     writeFileSync(join(s.berth, "more.txt"), "x\n");
     git(s.berth, "add", "more.txt");
     git(s.berth, "commit", "-qm", "more");
-    const lines = missing(ready(s).out).join("\n");
+    const lines = missing((await ready(s)).out).join("\n");
     expect(lines).toContain("1. done report on");
-    expect(lines).toContain("the done report is of commit");
+    expect(lines).toContain("the proof is of commit");
     expect(lines).toContain("5. every new test");
     expect(lines).toContain("6. try-it steps 1, 2 of T1");
   });
@@ -230,7 +306,7 @@ describe("fleetctl task ready", () => {
       s.repo,
       other,
     );
-    const { out } = ready(s);
+    const { out } = await ready(s);
     const at = out.findIndex((l) => l.startsWith("T2 (lands with T1)"));
     expect(at).toBe(7);
     const rider = out.slice(at + 1);
@@ -246,8 +322,8 @@ describe("fleetctl task ready", () => {
     const t = await reported().finally(() => {
       process.env.FLEETCTL_NO_RETRO = "1";
     });
-    expect(ready(s).out[4]).toStartWith("there    4.");
-    const line = ready(t).out[4];
+    expect((await ready(s)).out[4]).toStartWith("there    4.");
+    const line = (await ready(t)).out[4];
     expect(line).toStartWith("missing  4.");
     expect(line).toContain("fleetctl retro run T1");
   });
@@ -262,9 +338,11 @@ describe("fleetctl task ready", () => {
     });
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("missing  3.");
-    expect(ready(s, "T7").err).toContain("T7");
+    expect((await ready(s, "T7")).err).toContain("T7");
     // From the builder's isolated copy it reads the same plan.
-    expect(ready({ ...s, repo: s.berth }).out).toEqual(ready(s).out);
+    expect((await ready({ ...s, repo: s.berth })).out).toEqual(
+      (await ready(s)).out,
+    );
   });
 
   test("runs nothing and changes nothing, in the plan, the ledger or git", async () => {
@@ -295,7 +373,7 @@ describe("fleetctl task ready", () => {
       git(s.berth, "status", "--porcelain"),
     ];
     const before = state();
-    const r = ready(s);
+    const r = await ready(s);
     expect(r.code).toBe(1);
     expect(r.out[2]).toStartWith("missing  2. window check");
     expect(r.out[2]).toContain("window check");
@@ -338,5 +416,155 @@ describe("what else carries the lines", () => {
     expect(readyText(readyLines(s.repo, "T1")).join("\n")).not.toContain(
       "missing",
     );
+  });
+});
+
+describe("task ready and the accept judge alike", () => {
+  test("another machine's window check and whole test count, and nothing of them is kept", async () => {
+    const s = await reported("mods/fleet-view/bugsview.js");
+    await tryAll(s);
+    // The check is made, then lives on the PC alone.
+    await checkBranch(s.repo, { pages: ["bugs"], machine: "pc" });
+    const head = git(s.repo, "rev-parse", "fleet/cmd/T1").trim();
+    const dir = resultsDir(s.repo, head);
+    const name = readdirSync(dir).find((f) => f.endsWith(".json")) as string;
+    const text = readFileSync(join(dir, name), "utf8");
+    const checked: WholeRun = {
+      name,
+      text,
+      sha256: createHash("sha256").update(text).digest("hex"),
+    };
+    rmSync(dir, { recursive: true });
+    const here = missing((await ready(s)).out).map((l) => l.slice(9, 11));
+    expect(here).toEqual(["2.", "3."]);
+
+    pcHolds((commit) => ({
+      runs: [checked],
+      whole: [
+        run("1.json", {
+          at: new Date().toISOString(),
+          commit,
+          machine: "pc",
+          failures: [],
+          unnamed: [],
+          main: [],
+        }),
+      ],
+    }));
+    const ledger = readFileSync(ledgerPath(s.repo), "utf8");
+    const r = await ready(s);
+    expect(missing(r.out)).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(join(s.repo, ".fleet", "whole-test-results", head))).toBe(
+      false,
+    );
+    expect(readFileSync(ledgerPath(s.repo), "utf8")).toBe(ledger);
+  });
+
+  test("a proof changed after the done report: the report is missing, in the accept's words", async () => {
+    const s = await reported();
+    const file = join(s.berth, ".fleet", "proof", "T1.json");
+    writeFileSync(file, `${readFileSync(file, "utf8")}\n`);
+    const line = (await ready(s)).out[1];
+    expect(line).toStartWith("missing  1. done report");
+    expect(line).toContain(
+      "the proof is not the one it was reported done with",
+    );
+    expect(line).not.toContain("null");
+  });
+
+  test("line 5 is the new-test record's: gone, it is missing though the report stands", async () => {
+    const s = await reported();
+    git(s.repo, "worktree", "remove", "--force", s.berth);
+    rmSync(join(s.repo, ".fleet", "proof", "T1.json"));
+    const { out } = await ready(s);
+    expect(out[1]).toStartWith("there    1.");
+    expect(out[5]).toStartWith("missing  5.");
+    expect(out[5]).toContain("the record of the new tests is not here");
+  });
+});
+
+describe("a rider never reported done", () => {
+  test("does not close by itself while a try-it step of it has no pass", async () => {
+    const s = await reported();
+    await setLandsWith(s.repo, "T2", "T1");
+    git(
+      s.repo,
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "Merge fleet/cmd/T1 into main",
+      "fleet/cmd/T1",
+    );
+    await acceptItem(s.repo, "T1", "ok", {});
+    await moveItem(s.repo, "T1", "done", {});
+    const status = () => findItem(requirePlan(s.repo), "T2").status;
+    // Who is told why: the machine that writes automatic approvals, which the tests otherwise switch off.
+    const off = process.env.FLEETCTL_NO_AUTO_APPROVE;
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    onTestFinished(() => {
+      process.env.FLEETCTL_NO_AUTO_APPROVE = off;
+    });
+
+    const held = await settleReviews(s.repo);
+    expect(held.closed).not.toContain("T2");
+    expect(status()).not.toBe("done");
+    expect(held.looks.map((l) => l.why).join()).toContain("try-it steps 1, 2");
+
+    // Landed, and the branch deleted: the tries are still of the commit that was reported done.
+    git(s.repo, "worktree", "remove", "--force", s.berth);
+    git(s.repo, "branch", "-q", "-D", "fleet/cmd/T1");
+    await tryAll(s, "T2");
+    expect((await settleReviews(s.repo)).closed).toContain("T2");
+    expect(status()).toBe("done");
+  });
+});
+
+describe("a running watcher", () => {
+  test("its done wake carries what the accept still lacks", async () => {
+    const s = await reported(undefined, false);
+    const stop = new AbortController();
+    const until = Date.now() + 60_000;
+    let passes = 0;
+    let said: Promise<void> | undefined;
+    const wake = () =>
+      listPending(wakeQueuePaths(home)).find(
+        (w) => w.spacedock === basename(s.repo) && w.state === "done",
+      );
+    await runWatcher({
+      fleetHome: home,
+      connect: null,
+      pollMs: 50,
+      verifyMs: null,
+      landMs: null,
+      monitorMs: null,
+      clonesMs: null,
+      rosterMs: null,
+      presenceMs: null,
+      berthPushMs: null,
+      providerMs: null,
+      routeMs: null,
+      memoryMs: null,
+      kernelMs: null,
+      brandMs: null,
+      budgetCheckMs: null,
+      supervisorMs: null,
+      nudgePollMs: null,
+      chatPollMs: null,
+      unblockMs: null,
+      homePullMs: null,
+      answerMs: null,
+      signal: stop.signal,
+      onPass: () => {
+        passes++;
+        if (passes === 5) said = reportDone(s.berth);
+        if (wake() !== undefined || Date.now() > until) stop.abort();
+      },
+    });
+    await said;
+    expect(wake()?.line).toContain("before accept: T1: missing  3.");
+    expect(wake()?.line).toContain("T1: missing  6.");
   });
 });

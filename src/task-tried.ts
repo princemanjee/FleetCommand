@@ -24,6 +24,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { judgedSteps, ProofError } from "./proof.ts";
+import { proofRecordOf } from "./proof-record.ts";
 import { resolveSpacedock } from "./report.ts";
 import { redactSecrets } from "./secrets-check.ts";
 
@@ -171,6 +172,10 @@ export async function recordTried(args: string[], o: TriedIo): Promise<number> {
       fetchBase(root, `${BERTH_BRANCH_PREFIX}${t}`, 60_000);
     commit = headHere();
   }
+  // Landed and its branch deleted: the commit that was reported done is the one that is tried.
+  commit ??= branches
+    .map((t) => proofRecordOf(plan.items.find((i) => i.id === t))?.commit)
+    .find((c) => c !== undefined && c !== "");
   if (commit === undefined)
     throw new ProofError(`the branch of ${task} is not here nor on origin`);
 
