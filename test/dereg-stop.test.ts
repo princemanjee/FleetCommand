@@ -504,14 +504,16 @@ describe("project deregister: stopping the agents", () => {
 
   test("so it does when the run could not even pause the project at first", async () => {
     if (process.platform === "win32") return;
-    const list = join(base, "home", "spacedocks.json");
-    chmodSync(list, 0o444);
+    // The list is written beside itself and renamed over: a home that takes no new file stops the pause.
+    const home = join(base, "home");
+    mkdirSync(join(home, "project-runs"), { recursive: true }); // the run itself can still be kept
+    chmodSync(home, 0o555);
     const code = await runProjectDeregister(
       ["demo", "--confirm", "demo"],
       { out: () => {}, err: () => {} },
       { carry: async () => "t9" },
     );
-    chmodSync(list, 0o644);
+    chmodSync(home, 0o755);
     expect(code).toBe(1);
     const [run] = await runs();
 
