@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
 import { agents, setShared, terminals } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, liveRevNow, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, liveRevNow, chatUnread, liveReadNow, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
 import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, readyRuns, runRow, shownTags } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -81,6 +81,11 @@ function state(ws, p) {
   return { f: ws.paFilter ?? "all", agent: ws.paAgent ?? null, limit: ws.paLimit ?? PAGE, mode: ws.paMode ?? "runs", run: ws.paRun ?? null };
 }
 const RUNS_PAGE = 40;
+// Task P39.SS2.SH2.T3: the tickets the runs on screen name are read by key, never the whole plan; until one is in, its run says
+// its id. Asked a page of runs at a time, so "Show more" does not have the ones already here sent again.
+function askTickets(p, runs) {
+  for (let i = 0; i < runs.length; i += RUNS_PAGE) liveReadNow(p.slug, { ids: runs.slice(i, i + RUNS_PAGE).map((r) => r.task) });
+}
 // Opens the full Activity view of a project: runs of one agent, or the raw steps of one run.
 export function openProjectActivity(ws, slug, { agent = null, run = null } = {}) {
   ws.paFor = slug; ws.paFilter = "all"; ws.paLimit = PAGE; ws.paSel = null; ws.paRunsN = RUNS_PAGE;
@@ -217,6 +222,8 @@ export function activitySection(ws, t, p) {
   const runs = projectRuns(ws, p, null);
   const err = activityError();
   const today = runs.filter((r) => dayOf(r.last) === dayOf(Date.now())).length;
+  const shown = runs.slice(0, ws.shortDraw ? 2 : 5);
+  askTickets(p, runs.slice(0, 5)); // the same five on a short draw: another list would be another read
   return card(t, "mp-pa-ov")
     .child(cardHead(t, "Activity", h_flex().id("mp-pa-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -225,7 +232,7 @@ export function activitySection(ws, t, p) {
       runs.length ? `${today} run${today === 1 ? "" : "s"} today` : null))
     .child(v_flex().px(T.sp.xs).pb(T.sp.xs)
       .when(runs.length === 0, (el) => el.child(noneLine(t, "mp-pa-ov-empty", ws, p, err)))
-      .children(runList(ws, t, p, runs.slice(0, ws.shortDraw ? 2 : 5), { showAgent: true, idp: "mp-pa-ov" })));
+      .children(runList(ws, t, p, shown, { showAgent: true, idp: "mp-pa-ov" })));
 }
 
 // ------------------------------------------------------------ full view
@@ -325,6 +332,7 @@ function runsView(ws, t, p, agent) {
   const all = projectRuns(ws, p, null);
   const runs = agent ? all.filter((r) => (r.names ?? [r.a]).some((n) => String(n).toLowerCase() === String(agent).toLowerCase())) : all;
   const shown = runs.slice(0, ws.paRunsN ?? RUNS_PAGE);
+  askTickets(p, shown);
   const groups = [];
   for (const r of shown) { const d = dayOf(r.last); if (groups[groups.length - 1]?.day !== d) groups.push({ day: d, runs: [] }); groups[groups.length - 1].runs.push(r); }
   const err = activityError();
