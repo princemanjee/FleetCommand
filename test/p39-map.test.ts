@@ -242,7 +242,9 @@ describe("the Map", () => {
     await w.pages.open();
     await w.poll();
     expect(await w.pages.letGo()).toBe(true); // the values were given back
+    w.s.bytes = 0;
     await w.openMap();
+    expect(w.s.bytes).toBeLessThanOrEqual(0.1 * MB);
     const { all } = ships();
     expect(all.map((f: Any) => f.a.name).sort()).toEqual(
       ON_MAP.map((x) => `cmd-${x.id}`).sort(),
