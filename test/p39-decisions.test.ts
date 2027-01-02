@@ -130,6 +130,10 @@ beforeEach(() => {
   G.liveRev = undefined;
   G.moreLoading = false;
   G.moreTarget = undefined;
+  G.moreError = null;
+  G.moreAt = 0;
+  G.moreWaitMs = undefined;
+  G.lastSlug = undefined;
   G.sugAt = Date.now();
   G.filter = null;
   G.tab = "decisions";
@@ -144,6 +148,9 @@ afterEach(() => {
   readsDec.resetRecentLimit();
   G.moreLoading = false;
   G.moreTarget = undefined;
+  G.moreError = null;
+  G.moreAt = 0;
+  G.moreWaitMs = undefined;
   restore();
   lib.liveValues().asOf = asOf;
 });
@@ -262,6 +269,7 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
 
     let polled = 0;
     lib.setLivePoll(() => polled++);
+    drawnDecisions(); // open the page first
 
     expect(dec.loadMoreAnswers()).toBe(true);
     expect(polled).toBe(1);
@@ -283,5 +291,57 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
     const w = await openDecisions(s);
     const got = await w.poll();
     expect(got.decisionBytes).toBeGreaterThan(0.15 * MB);
+  }, 30_000);
+
+  test("Reading… ends with a message when an answer is missing or the read fails", async () => {
+    const s = filled();
+    const w = await openDecisions(s);
+    await w.poll();
+
+    // Case A: a read fails (store goes down) while loading older answers.
+    drawnDecisions(); // open the page first
+    expect(dec.loadMoreAnswers()).toBe(true);
+    expect(drawnDecisions()).toContain("Reading…");
+    lib.setLiveState({ phase: "down", error: "store away" });
+    const afterDown = drawnDecisions();
+    expect(afterDown).not.toContain("Reading…");
+    expect(afterDown).toContain("Could not read older answers. Try again.");
+
+    // Case B: a summary names an answer missing from the store; after wait times out, Reading… ends and says so.
+    lib.setLiveState({ phase: "live", liveAt: Date.now(), error: null });
+    const sumKey = `pc.${PROJECTS[0]}.summary`;
+    const sum = w.values.get("spacedocks", sumKey);
+    w.values.set("spacedocks", sumKey, {
+      ...sum,
+      recent: ["P1.SS1.SH1.T999.Dmissing", ...(sum.recent ?? [])],
+    });
+    expect(dec.loadMoreAnswers()).toBe(true);
+    expect(drawnDecisions()).toContain("Reading…");
+    dec.checkMoreLoading(w.values, Date.now() + dec.MORE_WAIT_MS + 1);
+    const afterTimeout = drawnDecisions();
+    expect(afterTimeout).not.toContain("Reading…");
+    expect(afterTimeout).toContain(
+      "Could not read all older answers; some may be missing.",
+    );
+  }, 30_000);
+
+  test("leaving and reopening Decisions resets the limit back to 5", async () => {
+    const s = filled();
+    const w = await openDecisions(s);
+    await w.poll();
+
+    mock.sharedStore.set("mp.view", { kind: "decisions", at: 1 });
+    drawnDecisions();
+    expect(readsDec.recentLimit()).toBe(5);
+
+    expect(dec.loadMoreAnswers()).toBe(true);
+    expect(readsDec.recentLimit()).toBe(10);
+
+    // Reopen Decisions after leaving it (new mp.view timestamp).
+    mock.sharedStore.set("mp.view", { kind: "decisions", at: 2 });
+    drawnDecisions();
+    expect(readsDec.recentLimit()).toBe(5);
+    expect(G.moreLoading).toBe(false);
+    expect(G.moreError).toBeNull();
   }, 30_000);
 });

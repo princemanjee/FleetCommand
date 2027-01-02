@@ -929,6 +929,8 @@ function unsyncedBanner(t) {
  * pushed change calls it. Publishes the badge's count (publishShared), the one number the page and the badge share.
  * Returns true when it read the values again.
  */
+/** Task P39.SS2.SH2.T10: how long "Reading…" waits for older answers before ending with a message. */
+export const MORE_WAIT_MS = 15000;
 /** Task P39.SS2.SH2.T10: whether every copy's newly requested answered decisions are now in `values`. */
 function moreLoaded(values = liveValues()) {
   if (!values?.entries || !values?.has) return true;
@@ -940,9 +942,34 @@ function moreLoaded(values = liveValues()) {
   }
   return true;
 }
+/** Task P39.SS2.SH2.T10: end "Reading…" when older answers arrived, a read failed, or the wait timed out. */
+export function checkMoreLoading(values = liveValues(), now = Date.now()) {
+  if (!G.moreLoading) return;
+  if (moreLoaded(values)) {
+    G.moreLoading = false;
+    G.moreError = null;
+    G.moreTarget = undefined;
+    changed();
+    return;
+  }
+  if (G.error || liveDown()) {
+    G.moreLoading = false;
+    G.moreError = "Could not read older answers. Try again.";
+    G.moreTarget = undefined;
+    changed();
+    return;
+  }
+  const wait = G.moreWaitMs ?? MORE_WAIT_MS;
+  if (G.moreAt && now - G.moreAt >= wait) {
+    G.moreLoading = false;
+    G.moreError = "Could not read all older answers; some may be missing.";
+    G.moreTarget = undefined;
+    changed();
+  }
+}
 /**
  * Task P39.SS2.SH2.T10: ask for the next `step` answered decisions per project copy when the user scrolls
- * to older answers (or presses "Read older answers"). Shows "Reading…" until they arrive.
+ * to older answers (or presses "Read older answers"). Shows "Reading…" until they arrive, fail, or time out.
  */
 export function loadMoreAnswers(step = RECENT_STEP) {
   if (!liveUsable()) return false;
@@ -950,6 +977,7 @@ export function loadMoreAnswers(step = RECENT_STEP) {
   if (!moreRecentCount(values)) return false;
   G.moreTarget = setRecentLimit(recentLimit() + step);
   G.moreLoading = true;
+  G.moreError = null;
   G.moreAt = Date.now();
   changed();
   livePollNow();
@@ -993,7 +1021,7 @@ export function liveSync(force = false) {
   G.at = G.okAt = Date.now();
   G.wasRead = true;
   G.busy = 0;
-  if (G.moreLoading && moreLoaded()) G.moreLoading = false;
+  checkMoreLoading();
   publishShared(G.projects);
   return true;
 }
@@ -1020,7 +1048,7 @@ const pageNews = () => {
   const assim = globalThis.__fvAssim;
   return liveNews(Boolean(G.at), G.rawRev ?? 0, projectsNews(G.projects), G.error, G.unsynced, G.sel, fleetChoicesNow(), oldText(), liveDown(),
     Object.entries(G.sug).map(([k, v]) => [k, v?.options ?? null]), [...G.done.keys()], assim?.list ?? null, assim?.shows ?? null,
-    recentLimit(), Boolean(G.moreLoading));
+    recentLimit(), Boolean(G.moreLoading), G.moreError ?? null);
 };
 export const decisionsDraw = (cx) => drawRead(G, cx, pageNews());
 /** The view's own read came back: a suggestion that did not come is asked for again, and the page draws what changed. */
@@ -1517,6 +1545,10 @@ export function decisionsView(ws, t, cx, openForm) {
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
     G.whose = "mine"; // the page opens on what waits for the owner (task P28.SS5.SH1.T1)
+    resetRecentLimit();
+    G.moreLoading = false;
+    G.moreTarget = undefined;
+    G.moreError = null;
   }
   const bar0 = fleetBar(t, cx, "mp-dec-fleet");
   // Task P10.SS1.SH1.T68: an offline machine (e.g. ROG) never breaks the view; selecting it shows a calm notice
@@ -1719,13 +1751,22 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(on.before > 0, (el) => el.child(turn("mp-dec-prev", "Previous", on.page - 1)))
     .child(div().text_size(T.text.sm).text_color(t.muted).child(`${on.before + 1} to ${on.total - on.after} of ${on.total}`))
     .when(on.after > 0, (el) => el.child(turn("mp-dec-next", `Next (${on.after})`, on.page + 1))) : null;
-  if (G.moreLoading && moreLoaded()) G.moreLoading = false;
+  checkMoreLoading();
   const more = liveUsable() ? moreRecentCount(liveValues()) : 0;
+  const scrollCmd = shared("mp.pageScroll");
+  if (scrollCmd?.dir === "page:bottom" && scrollCmd.n !== G.lastScrollN && Date.now() - scrollCmd.n < 5000) {
+    G.lastScrollN = scrollCmd.n;
+    if (more > 0 && !G.moreLoading) loadMoreAnswers();
+  }
   const moreBar = G.moreLoading
     ? div().id("mp-dec-more-reading").text_size(T.text.sm).text_color(t.muted).child("Reading…")
-    : more > 0 && on.after === 0
-      ? button(t, "mp-dec-more", `Read older answers (${more})`, (_e, cx2) => { if (loadMoreAnswers()) cx2.notify(); }, { small: true })
-      : null;
+    : G.moreError
+      ? h_flex().id("mp-dec-more-error").gap(T.sp.md).items_center()
+        .child(div().text_size(T.text.sm).text_color(WARN).child(G.moreError))
+        .when(more > 0, (el) => el.child(button(t, "mp-dec-more", `Try again (${more})`, (_e, cx2) => { if (loadMoreAnswers()) cx2.notify(); }, { small: true })))
+      : more > 0 && on.after === 0
+        ? button(t, "mp-dec-more", `Read older answers (${more})`, (_e, cx2) => { if (loadMoreAnswers()) cx2.notify(); }, { small: true })
+        : null;
   const nearBottom = () => {
     try {
       const sh = ws?.pageScroll;
