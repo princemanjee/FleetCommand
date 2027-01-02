@@ -66,7 +66,7 @@ export function projectControls(_ws, t, r, _cx) {
     // Greyed, but its click still ends here and does not open the project.
     : plain("dereg", "De-register").text_color(t.dim).on_click(stop).tooltip(NOT_YET);
   const parts = [];
-  if (paused) parts.push(div().flex_1().text_color("#9aa3ad").child("Paused"));
+  if (paused) parts.push(div().flex_1().text_color(t.muted).child("Paused"));
   if (canSwitch) parts.push(plain("pause", paused ? "Resume" : "Pause").cursor_pointer().on_click(toggle));
   parts.push(dereg);
 
