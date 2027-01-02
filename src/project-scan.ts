@@ -18,7 +18,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import { parseArgs } from "./args.ts";
 import { readClaudeResult } from "./claude-result.ts";
@@ -592,6 +592,25 @@ function present(name: string): SpacedockRecord {
   return found;
 }
 
+/**
+ * What an estimate reads: a registered project, or any git folder not registered yet, so that the Register form can
+ * say the cost first (task P36.SS12.SH1.T1). A scan itself takes a registered project only.
+ */
+function estimateRoot(name: string, cwd: string): string {
+  const path = normalizePath(name, {
+    platform: process.platform as Platform,
+  });
+  const listed = listSpacedocks().some(
+    (s) => s.name === name || s.path === path,
+  );
+  const folder = resolve(cwd, name);
+  if (!listed && statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    const top = runGitHidden(folder, ["rev-parse", "--show-toplevel"]);
+    if (top.code === 0 && top.out.trim() !== "") return resolve(top.out.trim());
+  }
+  return present(name).path;
+}
+
 /** What a run that has just scanned has to say. */
 const said = new WeakMap<ProjectRun, string[]>();
 
@@ -664,7 +683,7 @@ defineWorkflow(WORKFLOW, [{ name: "scan", run: scan }]);
 
 /** What each depth would read and use, said before it starts. Nothing is written and no agent is asked. */
 function sayEstimates(name: string, io: ProjectIo): void {
-  const { path: root } = present(name);
+  const root = estimateRoot(name, io.cwd ?? process.cwd());
   const records = withIssues(root, readRecords(root));
   for (const depth of ["quick", "deep"] as const)
     io.out(
