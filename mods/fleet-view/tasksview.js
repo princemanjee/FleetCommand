@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { pause, crewNow, crewSign, iconEl, OK, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug } from "./lib.js";
+import { pause, crewNow, crewSign, iconEl, OK, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, plansPart, view, planHolds, planOld, planPartText, planStopped, isEngineProject, spacedockSlug } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { decisionsWaiting, isPrompt } from "./decisions.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
@@ -23,6 +23,7 @@ import { fullPlan, planCtx, planView, saveNote } from "./planedit.js";
 import { levelNames } from "./planmodel.js";
 import { openInPlan } from "./planview.js";
 import { openTaskPanel } from "./taskpanel.js";
+import { blockedNow, blockedSource, byProject, openTask } from "./dashboard.js";
 
 // ---------------------------------------------------------------- a ticket's menu here and on a project's Tasks tab
 // Task P33.SS1.SH2.T7: the menu of the plan pages (planeditview.js), wired to the plan of the ticket's own project `sd`
@@ -272,6 +273,52 @@ function nearList(root, ws) {
     end() { close(); return root; },
   };
 }
+/** What a `blocked_reason` line (src/blocked-review.ts) says, in plain words; a line in free words stands as written. */
+export function plainReason(text) {
+  const line = String(text ?? "").trim();
+  const m = /^(decision|after|login|machine|owner|report)((?: +[A-Za-z0-9][A-Za-z0-9._-]*)+) *(?::(.*))?$/is.exec(line);
+  const args = m ? m[2].trim().split(/ +/) : [];
+  const kind = m?.[1].toLowerCase();
+  if (!m || args.length !== (kind === "login" ? 2 : 1)) return line || "No reason was given";
+  const [a, b] = args;
+  const said = {
+    decision: `Waits for an answer to decision ${a}`,
+    after: `Waits for ${a} to be finished`,
+    login: `Waits for a sign-in to ${b} on ${a}`,
+    machine: `Waits for the machine ${a} to be back`,
+    owner: `Waits for the owner to do something (${a})`,
+    report: `Its agent reported it is stuck (${a})`,
+  }[kind];
+  const words = (m[3] ?? "").trim();
+  return words ? `${said}: ${words}` : said;
+}
+
+/** The Tasks page with the blocked ones only (task P32.SS1.SH2.T49): what the Dashboard's Blocked tile counts, by project. */
+function blockedView(t, cx) {
+  const root = v_flex().id("mp-tasks").gap(2).w_full()
+    .child(div().id("mp-tasks-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Blocked tasks"))
+    .child(div().id("mp-tasks-showall").text_size(T.text.sm).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.8))
+      .on_click((_e, cx2) => { setShared("mp.view", { kind: "tasks-page" }); cx2.notify(); })
+      .child("Show all tasks"));
+  const { projects, ready } = blockedSource(cx);
+  if (!ready) return root.child(line(t, "mp-tasks-loading", t.dim, "Reading the projects…"));
+  const rows = blockedNow(projects);
+  if (plansPart(projects)) root.child(line(t, "mp-tasks-blocked-part", t.dim, "Not every plan is read yet"));
+  if (!rows.length) return root.child(line(t, "mp-tasks-blocked-none", t.dim, "No task is blocked"));
+  for (const [name, own] of byProject(rows)) {
+    root.child(heading(t, `mp-tasks-blockedin-${name}`, `${name} · ${own.length}`));
+    for (const { x, p } of [...own].sort((a, b) => String(a.x.id).localeCompare(String(b.x.id), undefined, { numeric: true })))
+      root.child(h_flex().id(`mp-tasks-blocked-${p.slug}:${x.id}`).flex_none().w_full().min_w(0).items_start().gap(T.sp.md).py(T.sp.xs)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx2) => { openTask(p.slug, x.id)(); cx2.notify(); })
+        .child(div().flex_none().w(150).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(String(x.id)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(String(x.title ?? "")))
+          .child(div().whitespace_normal().text_size(T.text.xs).text_color(t.muted).child(plainReason(x.blocked_reason)))));
+  }
+  return root;
+}
+
 export function tasksView(ws, t, cx, now = Date.now()) {
   // A read when the answer is old (one at a time), and a redraw a few seconds on, so a change shows by itself.
   // Task P26.SS4.SH1.T2: from the live values the page is read again when a value it draws changed (a memory read, at most
@@ -280,6 +327,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   // Task P10.SS1.SH1.T222: until the window knows whether a store is joined (and has drawn live/last.json), read nothing:
   // a store that is down is answered by the last values, never by today's local programs.
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return v_flex().id("mp-tasks").w_full().child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading the last values…")); }
+  if (view().only === "blocked") return blockedView(t, cx);
   const due = live ? !S.at || (S.liveRev !== liveKeyNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
   if (due && !busy(S))
     runRefresh(S, cx, async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });

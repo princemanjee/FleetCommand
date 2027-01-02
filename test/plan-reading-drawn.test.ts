@@ -180,13 +180,13 @@ describe("the Plan tab between the end of the read and the draw of it", () => {
         "1/1 done",
       ]);
       expect(part).toContain("reading…");
-      expect(part.join("\n")).not.toMatch(/ · \d+ Task|Board: every task/);
+      expect(part.join("\n")).not.toMatch(/ · \d+ Mission|Board: every task/);
       put(v, PLAN.slice(5));
       pages.end();
       await build();
       await draw();
       const whole = texts(await draw());
-      expect(whole.join("\n")).toMatch(/2 Planets · .* · 2 Tasks/);
+      expect(whole.join("\n")).toMatch(/2 Planets · .* · 2 Missions/);
       expect(whole).toContain("0/1 done");
       expect(whole).not.toContain("reading…");
       expect(whole).toContain("Board: every task");

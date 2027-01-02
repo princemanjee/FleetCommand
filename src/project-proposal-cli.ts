@@ -1,9 +1,12 @@
 // `fleetctl project proposal show|set|approve` (spec parts 4.4 and 4.5). Wired in by
 // src/project-cli.ts.
+import { refuseAgent } from "./agent-guard.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
+import { pullFromHome } from "./plan-home.ts";
 import type { ProjectIo } from "./project-cli.ts";
 import type { Proposal, ProposalEntry } from "./project-proposal.ts";
+import { approveProposal } from "./project-proposal-approve.ts";
 import {
   type Change,
   ChangeError,
@@ -117,6 +120,41 @@ function show(stored: StoredProposal, json: boolean, io: ProjectIo): void {
     );
 }
 
+/** Gate 2: the owner's word that the proposal is the plan. Nothing in it starts before his `task authorize`. */
+async function approve(root: string, io: ProjectIo): Promise<void> {
+  await refuseAgent("approves a proposal", {
+    ...(io.cwd === undefined ? {} : { cwd: io.cwd }),
+    ...(io.home === undefined ? {} : { home: io.home }),
+  });
+  // Not the plan home: the home's plan first, so the new ids are free there too.
+  const pulled = await pullFromHome(root);
+  if (pulled.state === "timed-out" || pulled.state === "failed")
+    io.err(`fleetctl project proposal: ${pulled.line}`);
+  const others = readProposal(root)?.alsoChanged ?? [];
+  const r = await approveProposal(root, {
+    actor: (process.env.FLEET_AGENT ?? "").trim() || "owner",
+  });
+  if (!r.changed) {
+    io.out("this proposal is already in the plan: nothing changed");
+    return;
+  }
+  const { epic, feature, task } = r.added;
+  io.out(
+    `approved: the proposal is in the plan. Added: Planets ${epic}, Space Stations ${feature}, Missions ${task}`,
+  );
+  for (const d of r.differ)
+    io.out(
+      `note: ${d.id} "${d.title}" is ${d.plan} in the plan and not in the proposal: left as it is`,
+    );
+  if (others.length > 0)
+    io.out(
+      `note: the proposal was also changed on ${others.join(", ")}, and that change was not approved`,
+    );
+  io.out(
+    "nothing new starts before the owner's go: fleetctl task authorize <a Planet, Space Station, Ship or Mission>",
+  );
+}
+
 /** The change the words after `set <name>` ask for. */
 function changeOf(words: string[], flags: Map<string, string[]>): Change {
   const [op, ...rest] = words;
@@ -191,18 +229,23 @@ export async function runProjectProposal(
   io: ProjectIo,
 ): Promise<number> {
   const [verb, ...rest] = args;
-  if (verb === "approve") {
-    io.err("fleetctl project proposal approve: not built yet");
-    return 1;
-  }
   try {
     const { words, flags, json } = parse(rest);
     const [name, ...change] = words;
-    if ((verb !== "show" && verb !== "set") || name === undefined)
+    if (
+      (verb !== "show" && verb !== "set" && verb !== "approve") ||
+      name === undefined
+    )
       throw new UsageError("");
     const root = projectRoot(name);
     if (readProposal(root) === undefined)
       throw new ChangeError(`${name} has no proposal`);
+    if (verb === "approve") {
+      if (change.length > 0 || flags.size > 0 || json)
+        throw new UsageError("approve takes the project and nothing else");
+      await approve(root, io);
+      return 0;
+    }
     if (verb === "set") {
       await changeProposal(root, changeOf(change, flags));
       io.out("ok");

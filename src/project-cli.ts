@@ -40,7 +40,7 @@ export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl project intake <name> [--json]
        fleetctl project deregister <name> --check | --confirm <name>
        fleetctl project runs [--json]
-       fleetctl project go-on <run>`;
+       fleetctl project go-on <run> [--without-github]`;
 
 export const SOURCE_USAGE = `Usage: fleetctl source add <name> [--kind K] [--url U] [--branch B] [--secret S] [--local PATH] [--vm MACHINE:/PATH] [--spacedock NAME]
        fleetctl source set <name> [same options]

@@ -28,6 +28,7 @@ import {
   runLandQueue,
 } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
+import { LEVEL_WORDS, levelWord } from "./level-words.ts";
 import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
   isAbsolutePath,
@@ -774,7 +775,7 @@ async function nextTasks(root: string, plan: Plan) {
 function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   const lines = [
     `id: ${item.id}`,
-    `level: ${item.level} (${plan.labels[item.level]})`,
+    `level: ${item.level} (${levelWord(item.level, plan.labels[item.level])})`,
     `parent: ${item.parent ?? "none"}`,
     `title: ${item.title}`,
     `status: ${statusWords(item.status)}`,
@@ -843,13 +844,7 @@ export function emptyPlan(
   return {
     title: title ?? `${name} plan`,
     project: project ?? name,
-    labels: {
-      epic: "Planet",
-      feature: "Space Station",
-      sprint: "Ship",
-      task: "Task",
-      item: "Target",
-    },
+    labels: { ...LEVEL_WORDS },
     items: [],
   };
 }

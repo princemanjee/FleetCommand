@@ -16,6 +16,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { LEVEL_WORDS } from "./level-words.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -386,7 +387,7 @@ export async function importTasks(
             epic: "Planet",
             feature: "Space Station",
             sprint: "Ship",
-            task: "Task",
+            task: LEVEL_WORDS.task,
             item: "Target",
           },
           items: [],

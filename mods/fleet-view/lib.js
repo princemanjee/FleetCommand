@@ -1688,6 +1688,36 @@ export function panelProject() {
   const slug = shared("mp.taskPanel")?.slug;
   return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
 }
+// One item of a project in the store: { project, machine (the copy `slug` names), id }; null for a space that has no plan there.
+function storeItem(slug, id) {
+  const at = !demo() && slug && id != null && !isHerdrSlug(slug) && !String(slug).startsWith(LOOSE_PREFIX) ? parseSpacedockSlug(slug) : null;
+  const machine = at && (isLocalFleet(at.fleet) ? LIVE.here : liveToken(String(at.fleet)));
+  return at?.name && machine ? { project: at.name, machine, id: String(id) } : null;
+}
+/** The ticket open in the side panel and whose copy of it, or null: it is read alone, on any page (task P39.SS2.SH1.T2). */
+export const panelTicket = () => { const tp = shared("mp.taskPanel"); return storeItem(tp?.slug, tp?.id); };
+/**
+ * Task P39.SS2.SH1.T2: what a ticket of project `slug` still waits for: "reading" while the rest of it is on its way, "down" when
+ * the store stopped answering first, or null. `x`: the ticket as it is drawn now, which its short row in the summary may be.
+ */
+export function ticketWait(slug, id, x = null) {
+  const c = LIVE.pages?.ticketRead && liveUsable() ? storeItem(slug, id) : null;
+  if (!c) return null;
+  const has = LIVE.pages.ticketRead(c), v = has?.value;
+  // Nothing of that name is there, or no ticket (a Ship has no panel); else it is here once the project is built with it.
+  if (has && (!v || (v.level && v.level !== "task" && v.level !== "epic") || (x && (v.desc == null || x.desc != null)))) return null;
+  return has || LIVE.state?.phase !== "down" ? "reading" : "down";
+}
+/**
+ * Task P39.SS2.SH1.T2, the shared call for a page that reads less than the whole project: read these items of `slug`'s plan (`ids`),
+ * or all that stands below one (`branch`), now, ahead of anything else. They stay, and follow their changes, while the page is
+ * open. `liveReadIn` says whether they are here; until then the page says "Reading…".
+ */
+export function liveReadNow(slug, what) {
+  const c = storeItem(slug, "");
+  if (c && LIVE.pages?.readNow?.(c, what)) livePollNow();
+}
+export const liveReadIn = (slug, what) => { const c = storeItem(slug, ""); return !c || !LIVE.pages?.readIn || LIVE.pages.readIn(c, what); };
 // Whether the chat of the project `name` comes from the local copy, and whether its lines are in it yet.
 const chatFromCopy = (name) => liveUsable() && livePaged() && Boolean(name) && (projectInView() === name || panelProject() === name || mateChatProject() === name);
 /**

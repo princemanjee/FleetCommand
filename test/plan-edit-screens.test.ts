@@ -1072,7 +1072,7 @@ describe("the open item", () => {
     for (const [id, words] of [
       ["p-P1", "Epic P1"],
       ["s-P1.SS1", "Space Station P1.SS1"],
-      ["t-P1.SS1.SH1.T1", "Task P1.SS1.SH1.T1"],
+      ["t-P1.SS1.SH1.T1", "Mission P1.SS1.SH1.T1"],
       ["up", "Ship P1.SS1.SH1"],
     ] as const) {
       click(byId(map(), `mp-pm-m62-${id}`));

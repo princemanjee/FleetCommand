@@ -30,7 +30,7 @@ import { onlyShellIn } from "./agent-here.ts";
 import { type ChainRank, RANKS, rankForLevel, superiorOf } from "./chain.ts";
 import { loadCharter } from "./charter.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, spacedockNameOf } from "./dispatch.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { isHeld, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { HeldError } from "./herdr/held.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
@@ -369,7 +369,7 @@ export async function standingPass(o: StandingOptions): Promise<StandingPass> {
     const before = readBook(file);
     const book: Book = { ...before };
     for (const s of o.spacedocks) {
-      if (s.exists === false || s.status === "paused") continue;
+      if (s.exists === false || isHeld(s.status)) continue;
       try {
         book[s.path] = passOver(s, before[s.path] ?? {}, o, out);
       } catch (e) {

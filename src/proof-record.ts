@@ -26,6 +26,8 @@ export interface ProofRecord {
   cut?: true;
   /** Reported done without a proof: a scout or a written report (`not-build`), or a loop's run that found nothing. */
   none?: "not-build" | "quiet";
+  /** The Task is held to the two newer rules (src/task-tried.ts): an accept elsewhere has no dispatch record of it. */
+  rules?: 1;
 }
 
 /** The record of a proof that was reported done at `at`. */
@@ -40,6 +42,7 @@ export function proofRecord(
     commit,
     sha256: p.sha256,
     ...(shows === undefined ? {} : { shows }),
+    ...(p.proof.rules === undefined ? {} : { rules: p.proof.rules }),
   };
   const full: ProofRecord = {
     ...short,

@@ -127,18 +127,6 @@ test("project new without --name says a name is needed and exits 1", async () =>
   expect(r.err).toContain("--name is needed");
 });
 
-test("every other project command, and retro project, is wired in and not built yet", async () => {
-  for (const args of [
-    ["project", "register", "x", "--keep-plan"],
-    ["project", "intake", "x", "--json"],
-    ["retro", "project", "x"],
-  ]) {
-    const r = await run(args);
-    expect(r).toMatchObject({ code: 1, out: "" });
-    expect(r.err).toContain("not built yet");
-  }
-});
-
 test("project alone prints a usage that lists every project command", async () => {
   const r = await run(["project"]);
   expect(r.code).toBe(1);

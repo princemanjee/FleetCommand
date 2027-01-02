@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { setShared, shared, appHome } from "herdr";
-import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote, centerShown } from "./lib.js";
+import { readTextFile, writeTextFile, fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, panelTicket, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote, centerShown } from "./lib.js";
 import { held, liveNewest } from "./lib.js";
 import { createLiveClient, parseJoin, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
@@ -391,7 +391,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     values: liveValues(),
     was: before,
     cursors: (FILL.cursors ??= new Map()),
-    view: pageShown, project: copyShown, chat: projectCopy, panel: panelProject, mate: mateChatProject, wasteList: wasteListWanted, meta, sleep,
+    view: pageShown, project: copyShown, chat: projectCopy, panel: panelProject, ticket: panelTicket, mate: mateChatProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
       const home = HOME ?? rememberedHome();
       return home ? asked(`${page}'s saved copy`, () => readTextFile(`${copyDir(home)}/pages/${page}/${name}`)) : null;
@@ -624,7 +624,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
               if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
               await saves((x) => plan.done(x));
               changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"
-              if (pages.current() === plan.name && pages.chatsReady()) return changed;
+              if (pages.current() === plan.name && pages.chatsReady() && !plan.behind()) return changed;
               if (changed) copyChanged();
             }
           },
@@ -663,7 +663,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       if (!alive()) return;
       FILL.beat = Date.now();
       let v = null;
-      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(copyShown())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}|${centerShown()}`; } catch {}
+      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(copyShown())}|${panelProject() ?? ""}|${panelTicket()?.id ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}|${centerShown()}`; } catch {}
       const first = keeper.look(Date.now()), away = liveState()?.phase !== "live" || FILL.own?.on();
       if (keeper.over(Date.now())) leftAt = Date.now() - LET_GO_MS; // at the next look that may
       if (first && !away) await letGo(pages, sleep, () => redraw.request(), { soon: true }).catch(() => null);

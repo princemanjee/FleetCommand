@@ -26,6 +26,7 @@ import { LABEL_ROLE, LABEL_TASK } from "./dispatch.ts";
 import { sameMachine } from "./dispatch-template.ts";
 import { ROLE_FIGHTER } from "./fighter.ts";
 import {
+  isHeld,
   listSpacedocks,
   readFleetSettings,
   spacedockMirrorDir,
@@ -598,7 +599,7 @@ export async function standstillPass(
   const docks: Dock[] = [];
   let unread = false;
   for (const s of listSpacedocks({ fleetHome })) {
-    if (!s.exists || s.status === "paused") continue;
+    if (!s.exists || isHeld(s.status)) continue;
     try {
       const plan = readPlan(s.path);
       if (plan === undefined) continue;

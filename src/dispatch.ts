@@ -1529,6 +1529,8 @@ export async function dispatchTask(
           ...(cardLines === null ? {} : { rule_card: true }),
           ...(mode === null ? {} : { permission_mode: mode }),
           machine: deps.machine ?? thisSector(),
+          // A Task sent with it is held to the proof's two newer rules (src/task-tried.ts).
+          proof_rules: 1,
         },
       },
       deps.ledger ?? popts,

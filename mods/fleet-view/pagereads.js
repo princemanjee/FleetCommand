@@ -5,7 +5,30 @@
 // rest) or { bucket, keys } (exact keys). The client (livestore.js pollOne) fetches a read whole once and after that only
 // what changed since. What every page shares (the machine and project lists and each project's summary numbers) is BASE:
 // a few hundred small values, read for the sidebar, the badges and the status bar.
+//
+// Each page, and each tab of a project, names its own reads in a file of its own, reads-<name>.js (task P39.SS2.SH1.T2). This
+// file puts them together with what every page shares.
 import { token } from "./livestore-read.js";
+import { isWhole, itemKey, pickReads, wholeProject } from "./reads-shared.js";
+import { chatReads, CHAT_LINES } from "./reads-chat.js";
+import { ticketReads } from "./reads-ticket.js";
+import { reads as dashboard } from "./reads-dashboard.js";
+import { reads as tasksPage } from "./reads-tasks-page.js";
+import { reads as decisions } from "./reads-decisions.js";
+import { reads as map } from "./reads-map.js";
+import { reads as projects } from "./reads-projects.js";
+import { reads as shipslog } from "./reads-shipslog.js";
+import { reads as bugs } from "./reads-bugs.js";
+import { reads as assimilations } from "./reads-assimilations.js";
+import { reads as overview } from "./reads-overview.js";
+import { reads as activity } from "./reads-activity.js";
+import { reads as board } from "./reads-board.js";
+import { reads as plan } from "./reads-plan.js";
+import { reads as epics } from "./reads-epics.js";
+import { reads as tasksTab } from "./reads-tasks-tab.js";
+import { reads as agents } from "./reads-agents.js";
+
+export { chatReads, CHAT_LINES, isWhole, itemKey, pickReads, ticketReads };
 
 // The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
 // value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
@@ -38,10 +61,6 @@ export function keepsSummaries(values, m) {
   return !day || day >= SUMMARIES_SINCE;
 }
 
-// One copy of the project, the one the page shows (`machine`); the other machines' copies are in their summaries.
-const ofProject = (c, ...buckets) =>
-  (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
-
 /**
  * The plan of the project in view, read first (task P10.SS1.SH1.T230): the Planets (keys with one token after the project),
  * then all of it in large pages. Without a machine the project is read whole, as before. The reads carry `plan` and
@@ -68,30 +87,17 @@ export function planetReadsOf(c, id) {
   return [{ bucket: "tasks", filter: `${base}.${id}.>`, ...plan }];
 }
 
+/** A project's tabs. One that is not named here (Pull requests, Machines, Settings) reads the whole project. */
+const TABS = { overview, activity, board, plan, epics, tasks: tasksTab, agents, agent: agents };
+const tabReads = (view) => TABS[view?.tab ?? "overview"] ?? wholeProject;
+const none = () => [];
 /**
- * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
- * projects' tasks and agents come to is in their summaries, in BASE, so the Dashboard, Mailbox, Topology and Machines ask
- * for no task and no agent.
+ * Each page's own reads (`c`: reads-shared.js). What the other projects' tasks and agents come to is in their summaries, in
+ * BASE, so the Dashboard, Mailbox, Topology and Machines ask for no task and no agent.
  */
 const OWN = {
-  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, { bucket: "spacedocks", filter: "*.*.dock" }],
-  "tasks-page": (c) => ofProject(c, "tasks", "agents"),
-  project: (c) => ofProject(c, "tasks", "agents", "decisions", "bugs"),
-  decisions: (c) => [
-    { bucket: "decisions", name: "recent", keys: c.recent ?? [] },
-    { bucket: "spacedocks", filter: "*.*.dock" },
-    { bucket: "assimilations", filter: ">" },
-  ],
-  mailbox: () => [],
-  map: (c) => [...ofProject(c, "tasks", "agents"), { bucket: "assimilations", filter: ">" }],
-  "projects-page": (c) => [...ofProject(c, "tasks", "agents"), { bucket: "spacedocks", filter: "*.*.dock" }],
-  topology: () => [],
-  machines: () => [],
-  vm: () => [],
-  spend: () => [],
-  shipslog: () => [{ bucket: "log", tail: true }],
-  bugs: (c) => [{ bucket: "bugs", filter: ">" }, ...ofProject(c, "tasks")],
-  assimilations: () => [{ bucket: "assimilations", filter: ">" }],
+  dashboard, "tasks-page": tasksPage, project: (c, view) => tabReads(view)(c), decisions, mailbox: none, map, "projects-page": projects,
+  topology: none, machines: none, vm: none, spend: none, shipslog, bugs, assimilations,
 };
 
 /**
@@ -109,13 +115,7 @@ export const olderReads = (d) => [
 /** Whether one of those values is over (an answered decision): no page needs it for its first draw. */
 export const isOver = (bucket, v) => bucket === "decisions" && (Boolean(v?.answer) || v?.state === "answered");
 
-/** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
-export const CHAT_LINES = 400;
-/** What the chat beside every page reads: the project in view's messages, reports and approvals, on every machine. */
-// Task P30.SS1.SH1.T96: and each other machine's (`machines`) by itself. A busy machine's reports filled the newest 400 of all of
-// them, and no line written on the other two was among them. `main`: the owner's, First Mate's and Director's lines beyond the 400.
-export const chatReads = (c = {}) => (c.project ? ["*", ...(c.machines ?? []).map(token)].map((m) => ({ bucket: "log", filter: `${m}.${token(c.project)}.>`, last: CHAT_LINES, ...(m === "*" ? {} : { main: true }) })) : []);
-/** The name of that read's own cache: the same on every page, so a page change reads nothing again. */
+/** The name of the chat's own cache (reads-chat.js): the same on every page, so a page change reads nothing again. */
 export const chatCache = (c = {}) => (c.project ? `chat--${token(c.project)}`.slice(0, 120) : null);
 
 /** The list of the waste report, read when it is opened (never kept in a page's cache: it is over a megabyte). */
@@ -127,14 +127,20 @@ export const PAGES = Object.keys(OWN);
 /** The page's own reads for `view` (shared "mp.view"); BASE is read beside them. */
 export function readsOf(view, c = {}) {
   const f = OWN[view?.kind];
-  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
+  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }, view) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
 }
 
-/** Whether `view` reads the tasks and agents of the project in view; every other page draws that project from its summary. */
+/** Whether these reads take the whole plan of a project: only then is there a plan to wait for, and to count. */
+export const readsPlan = (reads) => reads.some((r) => r.bucket === "tasks" && isWhole(r));
+
+/**
+ * Whether `view` reads all the tasks and agents of the project in view; every other page draws that project from its summary and
+ * the rows that are here.
+ */
 export function readsProject(view, c) {
-  // By the page's kind alone, once: the Dashboard and the Map ask it for every project, several times a draw (task P30.SS1.SH1.T101).
-  const kind = view?.kind, k = `${kind}|${c?.project ? 1 : 0}`;
-  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind }, { project: c?.project ? "x" : null }).some((r) => r.bucket === b)));
+  // By the page and its tab alone, once: the Dashboard and the Map ask it for every project, several times a draw (task P30.SS1.SH1.T101).
+  const kind = view?.kind, tab = kind === "project" ? view.tab : undefined, k = `${kind}|${tab ?? ""}|${c?.project ? 1 : 0}`;
+  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind, tab }, { project: c?.project ? "x" : null }).some((r) => r.bucket === b && isWhole(r))));
   return READS_PROJECT.get(k);
 }
 const READS_PROJECT = new Map();
@@ -142,9 +148,14 @@ const READS_PROJECT = new Map();
 // The pages whose data is one project's: their cache is per project.
 const PER_PROJECT = new Set(["tasks-page", "project", "map", "projects-page", "bugs"]);
 
-/** The name of the file the page's data is kept in on this machine: one per page, and per project where it shows one. */
+const readText = (f) => JSON.stringify(f({ project: "x", machine: "m", recent: [] }));
+/**
+ * The name of the file the page's data is kept in on this machine: one per page, and per project where it shows one. The tabs of a
+ * project that read all of it share one; a tab with reads of its own keeps its own.
+ */
 export function cacheName(view, c = {}) {
-  const kind = token(view?.kind ?? "dashboard");
+  const own = view?.kind === "project" && tabReads(view) !== wholeProject && readText(tabReads(view)) !== readText(wholeProject);
+  const kind = `${token(view?.kind ?? "dashboard")}${own ? `-${token(view.tab ?? "overview")}` : ""}`;
   return PER_PROJECT.has(view?.kind) && c.project ? `${kind}--${token(c.project)}${c.machine ? `--${token(c.machine)}` : ""}`.slice(0, 120) : kind;
 }
 

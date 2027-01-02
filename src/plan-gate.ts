@@ -86,7 +86,8 @@ const detailText = (i: PlanItem, key: string): string | undefined => {
 const YES = /^\s*(yes|approved?|go ahead)\b/i;
 const NOT_AS_IT_IS =
   /\b(not|but|except|unless|after|once|with changes|change it)\b/i;
-const FILE = /[A-Za-z0-9_~][\w./~-]*\.(?:md|markdown|txt|html|adoc|pdf)\b/g;
+const FILE =
+  /(?<![\w./~-])(?:\.?[A-Za-z0-9_~])[\w./~-]*\.(?:md|markdown|txt|html|adoc|pdf)\b/g;
 const COMMIT = /\b[0-9a-f]{7,40}\b/g;
 const SPEC_WORD = /(^|[^a-z])spec(ification)?s?([^a-z]|$)/i;
 

@@ -86,6 +86,9 @@ export interface Proof {
   commands: ProofCommand[];
   not_run: NotRun[];
   pictures?: ProofPicture[];
+  /** Set for a Task held to the two newer rules (src/task-tried.ts), with each test its branch adds. */
+  rules?: 1;
+  new_tests?: NewTest[];
 }
 
 /** The proof's place in the Task's isolated copy, as `report done --proof` takes it. */
@@ -1051,6 +1054,218 @@ export async function prove(
 }
 
 // ---------------------------------------------------------------------------
+// Every new test, one by one (task P32.SS1.SH2.T53)
+
+/** A test the branch adds, and how it ended on the default branch without the work. */
+export interface NewTest {
+  file: string;
+  /** Its describe blocks and its own name; "" for a file whose tests cannot be told apart here. */
+  name: string;
+  /** `unknown`: the run ran out of time. `not-run`: the file cannot be run test by test. */
+  main: "failed" | "passed" | "unknown" | "not-run";
+  /** For one that passed there: how it ended once the changed code does nothing. Only `failed` lets it count. */
+  nothing?: "failed" | "not-failed";
+  /** For `not-run`: the branch adds the file, so it may not be done. */
+  added?: true;
+}
+
+type Ended = "passed" | "failed" | "skipped";
+
+const xmlText = (s: string) =>
+  s.replace(
+    /&(amp|lt|gt|quot|apos|#\d+);/g,
+    (_, e: string) =>
+      ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[e] ??
+      String.fromCodePoint(Number(e.slice(1))),
+  );
+
+/** Each test of a JUnit report as bun writes it, by its full name. */
+function testCases(xml: string): Map<string, Ended> {
+  const out = new Map<string, Ended>();
+  for (const m of xml.matchAll(
+    /<testcase\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+  )) {
+    const attr = (name: string) =>
+      xmlText(
+        new RegExp(`\\s${name}="([^"]*)"`).exec(m[1] as string)?.[1] ?? "",
+      );
+    // bun names the describe blocks from the innermost out.
+    const within = xmlText(attr("classname")).split(" > ").reverse();
+    const full = [...within, attr("name")].filter(Boolean).join(" > ");
+    let key = full;
+    for (let n = 2; out.has(key); n++) key = `${full} #${n}`;
+    const body = m[2] ?? "";
+    out.set(
+      key,
+      /<(?:failure|error)\b/.test(body)
+        ? "failed"
+        : /<skipped\b/.test(body)
+          ? "skipped"
+          : "passed",
+    );
+  }
+  return out;
+}
+
+const BUN_TEST = /[._-](?:test|spec)\.[cm]?[jt]sx?$/;
+
+/**
+ * Every test the branch adds, run on the default branch without its work, as {@link prove} runs a command there: the
+ * branch's tests beside its new names doing nothing. None for a branch that changes only tests or only documents.
+ */
+export async function newTestsOnMain(
+  task: string,
+  dir: string,
+  commit: string,
+  base: string,
+): Promise<NewTest[]> {
+  const fork = forkPoint(dir, base, commit);
+  if (fork === undefined)
+    throw new ProofError(`cannot tell where ${commit} left ${base} in ${dir}`);
+  const names = (filter: string) =>
+    gitIn(dir, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      filter,
+      "-z",
+      fork,
+      commit,
+    ])
+      .split("\0")
+      .filter(Boolean);
+  const every = names("--diff-filter=ACDMT");
+  if (!every.some((f) => !inTests(f) && !DOCUMENT.test(f))) return [];
+  const changed = names("--diff-filter=d");
+  /** A file whose tests cannot be told apart; one the branch adds holds the work up. */
+  const notRun = (file: string): NewTest => ({
+    file,
+    name: "",
+    main: "not-run",
+    ...(fileAt(dir, fork, file) === undefined ? { added: true } : {}),
+  });
+  const out: NewTest[] = changed
+    .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f))
+    .map(notRun);
+  const files = changed.filter((f) => BUN_TEST.test(f));
+  if (files.length === 0) return out;
+
+  const top = join(dir, ".fleet", "proof");
+  mkdirSync(top, { recursive: true });
+  const reports = mkdtempSync(join(top, "tests-"));
+  const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+  let runs = 0;
+  /** The tests of each of `list`, run in a fresh copy of `at`; undefined for a run ended at its limit. */
+  const run = async (
+    list: readonly string[],
+    at: Parameters<typeof runCommands>[3],
+  ): Promise<Map<string, Map<string, Ended> | undefined>> => {
+    const xml = list.map(() =>
+      join(reports, `${runs++}.xml`).replaceAll("\\", "/"),
+    );
+    const done = await runCommands(
+      task,
+      dir,
+      list.map((f, i) => ({
+        command: `bun test ${quoted(`./${f}`)} --reporter=junit --reporter-outfile=${quoted(xml[i] as string)}`,
+      })),
+      at,
+    );
+    return new Map(
+      list.map((f, i) => {
+        const file = xml[i] as string;
+        return [
+          f,
+          done[i]?.exit === TIMED_OUT
+            ? undefined
+            : testCases(existsSync(file) ? readFileSync(file, "utf8") : ""),
+        ];
+      }),
+    );
+  };
+  try {
+    const now = await run(files, { commit });
+    const before = files.filter((f) => fileAt(dir, fork, f) !== undefined);
+    const gone = names("--diff-filter=D").filter((f) => BUN_TEST.test(f));
+    const old = await run([...before, ...gone], { commit: fork });
+    // A test moved out of a file that is gone is not a new one.
+    const moved = new Set(gone.flatMap((f) => [...(old.get(f)?.keys() ?? [])]));
+    const onMain = await run(files, {
+      commit: fork,
+      overlay: { from: commit, files: changed.filter(inTests) },
+      written: emptied(dir, fork, commit, changed, false),
+    });
+    for (const file of files) {
+      const here = now.get(file);
+      if (here === undefined || here.size === 0) {
+        out.push(notRun(file));
+        continue;
+      }
+      const there = onMain.get(file);
+      for (const [name, ended] of here) {
+        if (ended === "skipped" || old.get(file)?.has(name) || moved.has(name))
+          continue;
+        const was = there?.get(name);
+        out.push({
+          file,
+          name,
+          // Not in the report: the file could not be loaded there, which is a failure for want of the work.
+          main:
+            there === undefined
+              ? "unknown"
+              : was === undefined || was === "failed"
+                ? "failed"
+                : "passed",
+        });
+      }
+    }
+    // As `prove` does for a refactor: one that passes without the work must fail once the changed code does nothing.
+    const passed = out.filter((t) => t.main === "passed");
+    if (passed.length > 0) {
+      const hollow = emptied(dir, fork, commit, changed, true);
+      const onNothing =
+        hollow.size === 0
+          ? undefined
+          : await run([...new Set(passed.map((t) => t.file))], {
+              commit: fork,
+              overlay: { from: commit, files: changed.filter(inTests) },
+              written: hollow,
+            });
+      // Seen to fail, by name: a file that does not load there says nothing of the test.
+      for (const t of passed)
+        t.nothing =
+          onNothing?.get(t.file)?.get(t.name) === "failed"
+            ? "failed"
+            : "not-failed";
+    }
+    return out;
+  } finally {
+    rmSync(reports, { recursive: true, force: true });
+  }
+}
+
+/** Why the new tests do not let the work be done, one line for each test that did not fail without it. */
+export function newTestFaults(tests: readonly NewTest[]): string[] {
+  return tests.flatMap((t) => {
+    if (t.main === "not-run")
+      return t.added === true
+        ? [
+            `new test file ${t.file} cannot be run test by test, so nothing shows that its tests can fail`,
+          ]
+        : [];
+    if (t.main === "unknown")
+      return [
+        `new test "${t.name}" in ${t.file} was not seen to fail without the work: its run there ran out of time`,
+      ];
+    return t.main === "passed" && t.nothing !== "failed"
+      ? [
+          `new test "${t.name}" in ${t.file} passes on the default branch without the work, and does not fail once the changed code does nothing, so it shows nothing of the work`,
+        ]
+      : [];
+  });
+}
+
+// ---------------------------------------------------------------------------
 // The file
 
 const sha256Of = (text: string) =>
@@ -1063,8 +1278,10 @@ export function writeProof(
   notRun: NotRun[],
   now: Date = new Date(),
   pictures: ProofPicture[] = [],
+  newTests?: NewTest[],
 ): { proof: Proof; sha256: string } {
   const proof: Proof = {
+    ...(newTests === undefined ? {} : { rules: 1, new_tests: newTests }),
     schema_version: 1,
     task,
     at: now.toISOString(),
