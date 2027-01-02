@@ -1,3 +1,5 @@
+import { headOf, summedCopies } from "./reads-shared.js";
+
 /** How many of each project's newest answered decisions the Decisions page reads first (task P39.SS2.SH2.T10). */
 export const RECENT_FIRST = 5;
 /** How many more per project each scroll or "Read older answers" asks for. */
@@ -30,11 +32,11 @@ export function firstRecent(keys, n = STATE.limit) {
 
 /** How many answered decisions beyond `limit` per copy the summaries still name. */
 export function moreRecentCount(values, limit = STATE.limit) {
-  if (!values?.entries) return 0;
+  if (!values?.keys) return 0;
   let more = 0;
-  for (const [k, v] of values.entries("spacedocks")) {
-    if (!k.endsWith(".summary") || !Array.isArray(v?.recent)) continue;
-    if (v.recent.length > limit) more += v.recent.length - limit;
+  for (const copy of summedCopies(values)) {
+    const recent = headOf(values, copy)?.recent;
+    if (Array.isArray(recent) && recent.length > limit) more += recent.length - limit;
   }
   return more;
 }

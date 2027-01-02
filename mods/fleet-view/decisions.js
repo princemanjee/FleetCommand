@@ -17,6 +17,7 @@ import {
   OK, WARN, BAD, INFO,
   fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, liveValues, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady, liveNews, projectsNews } from "./lib.js";
 import { RECENT_STEP, recentLimit, setRecentLimit, resetRecentLimit, moreRecentCount } from "./reads-decisions.js";
+import { headOf, summedCopies } from "./pagereads.js";
 import { afterDraw } from "./pagerefresh.js";
 import { drawRead, drawn, revOf } from "./drawpace.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -923,22 +924,14 @@ function unsyncedBanner(t) {
     .children(rows.map((r, i) => selectable(t, `mp-sel-unsynced-${i}`, `${r.spacedock} (fleet ${fleetLabel(r.fleet)}) · ${r.id} · ${r.option} · ${r.reason}`, { color: BAD })));
 }
 
-/**
- * Task P26.SS4.SH1.T1: bring the page's data up to the live values (G.raw from the open and answered holds, G.projects
- * from the plans), when they changed since the last time or `force`. Cheap when nothing changed, so every redraw and every
- * pushed change calls it. Publishes the badge's count (publishShared), the one number the page and the badge share.
- * Returns true when it read the values again.
- */
 /** Task P39.SS2.SH2.T10: how long "Reading…" waits for older answers before ending with a message. */
 export const MORE_WAIT_MS = 15000;
 /** Task P39.SS2.SH2.T10: whether every copy's newly requested answered decisions are now in `values`. */
 function moreLoaded(values = liveValues()) {
-  if (!values?.entries || !values?.has) return true;
+  if (!values?.keys || !values?.has) return true;
   const target = G.moreTarget ?? recentLimit();
-  for (const [k, v] of values.entries("spacedocks")) {
-    if (!k.endsWith(".summary") || !Array.isArray(v?.recent)) continue;
-    const copy = k.slice(0, -".summary".length);
-    for (const id of v.recent.slice(0, target)) if (!values.has("decisions", `${copy}.${id}`)) return false;
+  for (const copy of summedCopies(values)) {
+    for (const id of arr(headOf(values, copy)?.recent).slice(0, target)) if (!values.has("decisions", `${copy}.${id}`)) return false;
   }
   return true;
 }
@@ -991,6 +984,12 @@ export function loadMoreAnswers(step = RECENT_STEP) {
 }
 export { resetRecentLimit };
 
+/**
+ * Task P26.SS4.SH1.T1: bring the page's data up to the live values (G.raw from the open and answered holds, G.projects
+ * from the plans), when they changed since the last time or `force`. Cheap when nothing changed, so every redraw and every
+ * pushed change calls it. Publishes the badge's count (publishShared), the one number the page and the badge share.
+ * Returns true when it read the values again.
+ */
 export function liveSync(force = false) {
   if (!liveUsable()) return false;
   const rev = liveRevNow();

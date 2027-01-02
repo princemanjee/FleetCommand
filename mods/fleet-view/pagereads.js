@@ -9,7 +9,7 @@
 // Each page, and each tab of a project, names its own reads in a file of its own, reads-<name>.js (task P39.SS2.SH1.T2). This
 // file puts them together with what every page shares.
 import { token } from "./livestore-read.js";
-import { isWhole, itemKey, pickReads, wholeProject } from "./reads-shared.js";
+import { headOf, isWhole, itemKey, pickReads, summedCopies, wholeProject } from "./reads-shared.js";
 import { chatReads, CHAT_LINES } from "./reads-chat.js";
 import { ticketReads } from "./reads-ticket.js";
 import { reads as dashboard } from "./reads-dashboard.js";
@@ -28,7 +28,7 @@ import { reads as epics } from "./reads-epics.js";
 import { reads as tasksTab } from "./reads-tasks-tab.js";
 import { reads as agents } from "./reads-agents.js";
 
-export { chatReads, CHAT_LINES, isWhole, itemKey, pickReads, ticketReads };
+export { chatReads, CHAT_LINES, headOf, isWhole, itemKey, pickReads, summedCopies, ticketReads };
 
 // The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
 // value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
@@ -49,18 +49,7 @@ export const BASE = [
   ...SPEND,
 ];
 
-// A summary is put under three keys (task P39.SS2.SH1.T3, src/livestore-summary.ts): `head`, which every page reads, with
-// the counts and only the rows every page draws; `rows`, every row, read by the pages that draw them; and `summary`, all of
-// it in one, which a machine with an older watcher puts alone.
-const PARTS = /\.(head|summary)$/;
-/** "<machine>.<spacedock>" of every copy that has a summary, head or whole. */
-export function summedCopies(values) {
-  const out = new Set();
-  for (const k of values.keys("spacedocks")) if (PARTS.test(k)) out.add(k.replace(PARTS, ""));
-  return out;
-}
-/** What a summary of the copy `at` says beside its rows (counts, agents, decisions), or undefined. */
-export const headOf = (values, at) => values.get("spacedocks", `${at}.head`) ?? values.get("spacedocks", `${at}.summary`);
+// The three keys a summary is put under: reads-shared.js.
 /** Whether the copy `at` has a head here and not its rows: only the few every page draws. */
 export const lacksRows = (values, at) => values.has("spacedocks", `${at}.head`) && !values.has("spacedocks", `${at}.rows`);
 /**

@@ -309,7 +309,7 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
 
     // Case B: a summary names an answer missing from the store; after wait times out, Reading… ends and says so.
     lib.setLiveState({ phase: "live", liveAt: Date.now(), error: null });
-    const sumKey = `pc.${PROJECTS[0]}.summary`;
+    const sumKey = `pc.${PROJECTS[0]}.head`;
     const sum = w.values.get("spacedocks", sumKey);
     w.values.set("spacedocks", sumKey, {
       ...sum,
@@ -351,7 +351,7 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
     await w.poll();
 
     // Put a missing answer in the summary and do not poll or call checkMoreLoading manually.
-    const sumKey = `pc.${PROJECTS[0]}.summary`;
+    const sumKey = `pc.${PROJECTS[0]}.head`;
     const sum = w.values.get("spacedocks", sumKey);
     w.values.set("spacedocks", sumKey, {
       ...sum,
