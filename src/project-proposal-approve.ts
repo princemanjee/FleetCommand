@@ -22,6 +22,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { closedNext } from "./planet-closed.ts";
+import { proposedShipOf } from "./project-new-plan.ts";
 import type {
   Proposal,
   ProposalEntry,
@@ -143,6 +144,7 @@ function placeFeature(
   planet: string,
   f: ProposalFeature,
   differ: Approval["differ"],
+  shipOf: (entry: ProposalEntry) => string | undefined,
 ): void {
   const note = f.state === "gone" ? "No longer there.\n" : "";
   const { id } = place(m, "feature", planet, f, note);
@@ -171,8 +173,13 @@ function placeFeature(
         });
       return false;
     });
-  const ship = (title: string): PlanItem =>
-    ships.find((i) => i.title === title) ?? m.add("sprint", id, title, {});
+  const ship = (title: string): PlanItem => {
+    const found = ships.find((i) => i.title === title);
+    if (found !== undefined) return found;
+    const made = m.add("sprint", id, title, {});
+    ships.push(made);
+    return made;
+  };
 
   const finished = lacking(f.done, true);
   if (finished.length > 0) {
@@ -185,21 +192,20 @@ function placeFeature(
       });
   }
   const open = lacking(f.left, false);
-  if (open.length > 0) {
-    const into = ship(LEFT_SHIP);
+  for (const w of open) {
+    const into = ship(shipOf(w) ?? LEFT_SHIP);
     // A standing press of Start work above would start it unseen, so it carries a take back until he presses again.
     const pressed = goOver(m.byId, into);
     const waits =
       pressed === undefined || pressed.off === true
         ? {}
         : { authorized: { at: m.at, off: true as const } };
-    for (const w of open)
-      m.add("task", into.id, w.title, {
-        desc: source(w),
-        detail: { [GATE_KEYS.fromAsk]: "the approved proposal" },
-        detail_sources: { [GATE_KEYS.fromAsk]: "recorded" },
-        ...waits,
-      });
+    m.add("task", into.id, w.title, {
+      desc: source(w),
+      detail: { [GATE_KEYS.fromAsk]: "the approved proposal" },
+      detail_sources: { [GATE_KEYS.fromAsk]: "recorded" },
+      ...waits,
+    });
   }
 }
 
@@ -232,6 +238,7 @@ function withProposal(
   const differ: Approval["differ"] = [];
   if (plan.items.some((i) => i.detail?.[APPROVED_KEY] === mark))
     return { plan, result: { changed: false, added: m.added, differ } };
+  const shipOf = proposedShipOf(plan);
   for (const area of proposal.areas) {
     const planet = place(m, "epic", null, area);
     m.replace({
@@ -239,7 +246,8 @@ function withProposal(
       detail: { ...planet.detail, [APPROVED_KEY]: mark },
       detail_sources: { ...planet.detail_sources, [APPROVED_KEY]: "recorded" },
     });
-    for (const f of area.features) placeFeature(m, planet.id, f, differ);
+    for (const f of area.features)
+      placeFeature(m, planet.id, f, differ, shipOf);
   }
   // The new items and everything above them; the rest of an older plan is not touched.
   const settle = new Set<string>();
