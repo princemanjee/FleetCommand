@@ -16,6 +16,7 @@ const store: Any = await import(mod("livestore.js"));
 const cache: Any = await import(mod("pagecache.js"));
 const start: Any = await import(mod("livestart.js"));
 const map: Any = await import(mod("mapview.js"));
+const mapReads: Any = await import(mod("reads-map.js"));
 
 const MB = 1024 * 1024;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -97,6 +98,7 @@ afterEach(() => {
   lib.setLiveStepper(null);
   lib.setLivePoll(null);
   forgetLive(lib, mock.sharedStore);
+  mapReads.wantKeys([], []); // the next file of the same run starts with no ships named
   Object.assign(M(), {
     projects: [],
     taskProjects: null,

@@ -20,17 +20,20 @@ export const itemKey = (c, id) => `${token(c.machine)}.${token(c.project)}.${Str
 
 /**
  * Some of a project's plan alone: the items `ids` by their keys, and all that stands below the item `branch`. What the shared
- * call reads (lib.js liveReadNow), and the side panel. With `agents`, every agent of that copy too: the summary lists only
- * those that run, wait or sleep (the Map's "Past ships").
+ * call reads (lib.js liveReadNow), and the side panel. `agents`: the ids of tasks whose agent's record is wanted too.
+ * With `everyAgent`, every agent of that copy: the summary lists only those that run, wait or sleep (the Map's
+ * "Past ships").
  */
-export function pickReads(c, { ids = [], branch = null, agents = false } = {}) {
+export function pickReads(c, { ids = [], branch = null, agents = [], everyAgent = false } = {}) {
   if (!c?.project || !c.machine) return [];
-  const keys = [...new Set(ids.filter((x) => x != null && x !== "").map((id) => itemKey(c, id)))].sort();
+  const keysOf = (list) => [...new Set(list.filter((x) => x != null && x !== "").map((id) => itemKey(c, id)))].sort();
+  const keys = keysOf(ids), of = keysOf(agents);
   return [
+    ...(of.length ? [{ bucket: "agents", name: of.join(" "), keys: of }] : []),
     // A list is named by its keys: another list is another read, so what is here is not sent again for one item more.
     ...(keys.length ? [{ bucket: "tasks", name: keys.join(" "), keys }] : []),
     ...(branch ? [{ bucket: "tasks", filter: `${itemKey(c, branch)}.>` }] : []),
-    ...(agents ? ofProject(c, "agents") : []),
+    ...(everyAgent ? ofProject(c, "agents") : []),
   ];
 }
 

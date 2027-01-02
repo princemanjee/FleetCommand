@@ -435,7 +435,7 @@ describe("the window's values from this machine's records", () => {
     expect(c.ready()).toBe(false);
     c.ownRead(null, "pc");
     expect(c.ready()).toBe(true);
-    v = { kind: "tasks-page" };
+    v = { kind: "map" };
     c.ownRead(null, "pc");
     expect(c.ready()).toBe(false);
     c.ownRead("FC", "pc");

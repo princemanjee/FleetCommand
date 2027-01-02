@@ -25,7 +25,7 @@ function windowOn(home: string, s: FakeStore, clock = {}) {
   const values = new store.LiveValues();
   const cursors = new Map();
   const at = {
-    view: { kind: "tasks-page" } as { kind: string; slug?: string },
+    view: { kind: "map" } as { kind: string; slug?: string },
     project: "Alpha" as string | null,
   };
   const readFiles: string[] = [];
@@ -187,7 +187,7 @@ describe("a page's cache", () => {
         b.values.keys("tasks").every((k: string) => k.includes("Alpha")),
       ).toBe(true);
       const text = readFileSync(
-        join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
+        join(home, "live", "pages", "map--Alpha--mac", "last.json"),
         "utf8",
       );
       expect(text.includes("Beta.T")).toBe(false);
@@ -219,13 +219,11 @@ describe("a page's cache", () => {
         w.values.keys("tasks").every((k: string) => k.includes("Alpha")),
       ).toBe(true);
       expect(
-        existsSync(
-          join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
-        ),
+        existsSync(join(home, "live", "pages", "map--Alpha--mac", "last.json")),
       ).toBe(true);
-      expect(
-        existsSync(join(home, "live", "pages", "tasks-page--Beta--mac")),
-      ).toBe(false);
+      expect(existsSync(join(home, "live", "pages", "map--Beta--mac"))).toBe(
+        false,
+      );
     }));
 
   test("a quiet read saves nothing again", () =>

@@ -185,8 +185,8 @@ function askReads(projects, ships, past, cx) {
   const p = inViewOf(projects);
   if (!p) return done(true);
   // Kept for longer than the summaries reach: the older docked ships are among all the agents only.
-  if (past || days < 0 || days > 7) asks.push(() => liveReadNow(p.slug, { agents: true }));
-  if (!liveReadIn(p.slug, { agents: true })) return done(false);
+  if (past || days < 0 || days > 7) asks.push(() => liveReadNow(p.slug, { everyAgent: true }));
+  if (!liveReadIn(p.slug, { everyAgent: true })) return done(false);
   const ids = [...arr(p.agents), ...arr(p.pastAgents)].filter((a) => !a.liveStatus && a.task).map(taskOf);
   asks.push(() => liveReadNow(p.slug, { ids }));
   return done(liveReadIn(p.slug, { ids }));
