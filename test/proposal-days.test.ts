@@ -100,6 +100,27 @@ test("a station's name on the Map clears its planet even when it wraps", () => {
   expect(Math.abs(x - cx0)).toBeGreaterThanOrEqual(69 + 115);
 });
 
+test("a station directly above its planet puts its name above the station", () => {
+  const cx0 = 250;
+  const cy0 = 254;
+  const sy = 104;
+  const ring = 54;
+  const [lx, ly] = artifacts.stationLabelPos(
+    cx0,
+    sy,
+    ring,
+    "Card payment",
+    false,
+    cx0,
+    cy0,
+    1000,
+  );
+  expect(lx).toBe(cx0);
+  // Placed above the station (sy - ring - 32 = 18), well clear of the planet top (cy0 - 48 = 206).
+  expect(ly).toBe(sy - ring - 32);
+  expect(ly + 18).toBeLessThan(sy - ring * 0.82 + 20);
+});
+
 test("approve closes the scan's Mission instead of leaving it in review", async () => {
   const home = join(base, "home");
   const dir = join(base, "demo");

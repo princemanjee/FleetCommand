@@ -678,6 +678,11 @@ export function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
   const right = x >= cx0 ? cx0 + off + 115 <= W : cx0 - off - 115 < 0;
   return right ? cx0 + off : cx0 - off;
 }
+/** Where a station's name stands (its middle x, y): above the station when it sits directly above its planet, else under it (cleared of the planet). */
+export function stationLabelPos(sx, sy, ring, title, blocked, cx0, cy0, W) {
+  const y = sy < cy0 && Math.abs(sx - cx0) < 69 ? sy - ring - 32 : sy + ring + 39;
+  return [besidePlanet(sx, y, title, blocked, cx0, cy0, W), y];
+}
 // A plan's title and what it is of. It keeps its room: the tabs beside it go onto the next line in a narrow window, where
 // the title read "samp…" (task P30.SS2.SH3.T5).
 export const planHeading = (t, title, sub) => v_flex().flex_1().min_w(220)
@@ -821,13 +826,13 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       const [fw, fh] = built ? [46, 43] : [64, 48];
       els.push(at(lit(s.id, div().id(`mp-pm-${ns}-s-${s.id}`)).cursor_pointer().on_click(show(s.id)).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
       // The name wraps onto a second line under the station (task P30.SS2.SH3.T3), or above it when the station sits directly above its planet.
-      const ly = sy < cy0 && Math.abs(sx - cx0) < 69 ? sy - ring - 32 : sy + ring + 39;
+      const [lx, ly] = stationLabelPos(sx, sy, ring, s.title, sr.b > 0, cx0, cy0, W);
       els.push(at(h_flex().justify_center().items_start().child(h_flex().max_w(230).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
         .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))),
-        besidePlanet(sx, ly, s.title, sr.b > 0, cx0, cy0, W), ly, 230, 36));
+        lx, ly, 230, 36));
     });
   });
 

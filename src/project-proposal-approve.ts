@@ -280,9 +280,9 @@ export async function approveProposal(
   o: { actor: string },
 ): Promise<Approval> {
   const at = new Date().toISOString();
-  const { result, scanIds } = await updatePlan(
+  const result = await updatePlan(
     root,
-    approvingProposal({}),
+    withdrawingTask(approvingProposal({})),
     (stored) => {
       // Read under the plan's lock, so what is approved is what stands now.
       const proposal = readProposal(root)?.proposal;
@@ -290,22 +290,11 @@ export async function approveProposal(
       const before =
         stored ?? emptyPlan(repoName(root, process.platform as Platform));
       const next = withProposal(before, proposal, at);
-      return {
-        plan: next.result.changed ? next.plan : undefined,
-        result: {
-          result: next.result,
-          scanIds: next.result.changed
-            ? openScanMissionIds(next.plan.items)
-            : [],
-        },
-      };
-    },
-  );
-  if (scanIds.length > 0) {
-    await updatePlan(root, withdrawingTask({}), (stored) => {
-      if (stored === undefined) return { plan: undefined, result: null };
+      if (!next.result.changed) return { plan: undefined, result: next.result };
+      const scanIds = openScanMissionIds(next.plan.items);
+      if (scanIds.length === 0) return { plan: next.plan, result: next.result };
       const close = new Set(scanIds);
-      const items = stored.items.map((i) =>
+      const items = next.plan.items.map((i) =>
         close.has(i.id) && i.status !== "done"
           ? withdrawn(i, "proposal approved", at)
           : i,
@@ -316,11 +305,11 @@ export async function approveProposal(
         for (let p = byId.get(id); p; p = byId.get(p.parent ?? ""))
           settle.add(p.id);
       return {
-        plan: settleStatuses({ ...stored, items }, at, settle).plan,
-        result: null,
+        plan: settleStatuses({ ...next.plan, items }, at, settle).plan,
+        result: next.result,
       };
-    });
-  }
+    },
+  );
   if (result.changed)
     await appendEvent(root, {
       kind: APPROVED_EVENT,
