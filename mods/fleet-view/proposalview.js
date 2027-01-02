@@ -149,7 +149,7 @@ const holds = (tree, items) => {
  * { items (drawn in place of the plan's; null: the plan's own), waits (Approve is offered), why (the read-only words),
  * button(), lines(tab, go) }.
  */
-export function proposalFor(ws, t, cx, a, tree) {
+export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
   if (!a?.spacedock || !a.ctx) return null;
   const s = stateOf(a.ctx, cx);
   const r = s.read;
@@ -175,7 +175,8 @@ export function proposalFor(ws, t, cx, a, tree) {
       if (done.ok) {
         s.read = { ...s.read, approved: true }; s.settle = Date.now(); s.at = 0;
         projectAsked(a.key.slice(3));
-        toast("Approved", `The proposal is now ${a.project}'s plan. Nothing new starts before you authorize it.`, "success");
+        toast("Approved", `It is now ${a.project}'s plan.`, "success");
+        reread(); // the list of plans is read again at once, not at its next turn
         ws.reload?.(cx);
       } else {
         s.failed = firstLine(done.err) || "fleetctl gave no reason.";

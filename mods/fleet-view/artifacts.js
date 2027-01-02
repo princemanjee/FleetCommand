@@ -1046,7 +1046,7 @@ export function artifactsView(ws, t, cx) {
     .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => go(key, cx));
   const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   // A project's proposal that is not its plan yet is drawn on Breakdown and Map in the plan's place (proposalview.js).
-  const pv = proposalFor(ws, t, cx, a, tree), prop = pv?.items ?? null;
+  const pv = proposalFor(ws, t, cx, a, tree, () => { A.at = 0; }), prop = pv?.items ?? null;
   const mapW = wide ? ws.contentW() - 344 : ws.contentW();
   const propEdit = { host: ws, above, closed: true, ctx: null, why: pv?.why };
   const propExtra = { held: [], readAt: "", src: "" };
