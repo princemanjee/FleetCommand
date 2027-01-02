@@ -389,21 +389,21 @@ function crews(at = now) {
   }
 }
 const running = (w: Any) =>
-  w.said().find((x: string) => /of \d+ running/.test(x)) ?? "";
+  w.said().find((x: string) => /\d+ working · \d+ waiting/.test(x)) ?? "";
 
 test("the store away: the agents counted last stay, with their time, and are counted anew when it is back", async () => {
   fresh();
   crews();
   const w = newWindow();
   await w.run(20_000);
-  expect(running(w)).toContain("of 2 running");
+  expect(running(w)).toContain("2 working · 0 waiting");
   lib.setLiveState({ phase: "down", error: "no answer" });
   for (let i = 0; i < 12; i++) {
     w.wake();
     await w.run(10_000);
     expect([i, running(w)]).toEqual([
       i,
-      expect.stringContaining("of 2 running"),
+      expect.stringContaining("2 working · 0 waiting"),
     ]);
   }
   expect(running(w)).toContain("as of ");
@@ -411,7 +411,7 @@ test("the store away: the agents counted last stay, with their time, and are cou
   lib.setLiveState({ phase: "live", error: null });
   w.wake();
   await w.run(5_000);
-  expect(running(w)).toContain("of 2 running");
+  expect(running(w)).toContain("2 working · 0 waiting");
   crews();
   const v = lib.liveValues();
   v.set("agents", "rog.Orchard.T2", {
@@ -423,7 +423,7 @@ test("the store away: the agents counted last stay, with their time, and are cou
   });
   w.wake();
   await w.run(5_000);
-  expect(running(w)).toContain("of 1 running");
+  expect(running(w)).toContain("1 working · 0 waiting");
   expect(running(w)).not.toContain("as of ");
 });
 
@@ -482,7 +482,7 @@ test("the store away: every count of the Agents card and the Working list stay a
   await w.run(20_000);
   const before = running(w);
   expect(before).toBe(
-    "of 6 running · 1 waiting for orders · 1 asks a question · 1 finished · 1 asleep",
+    "3 working · 1 waiting for orders · 1 asks a question · 1 finished · 1 asleep",
   );
   expect(workingNow().length).toBe(3);
   expect(tab(w, "Working")).toBe("3");
@@ -506,7 +506,7 @@ test("the store away: every count of the Agents card and the Working list stay a
   w.wake();
   await w.run(5_000);
   expect(running(w)).toBe(
-    "of 3 running · 1 waiting for orders · 0 finished · 0 asleep",
+    "2 working · 1 waiting for orders · 0 finished · 0 asleep",
   );
   expect(tab(w, "Working")).toBe("2");
   expect(workingNow().join()).not.toContain("as of");
@@ -524,7 +524,7 @@ test("the store away before the Dashboard was opened: the counts are those of th
   setSystemTime(new Date(now));
   const w = newWindow();
   await w.run(20_000);
-  expect(running(w)).toContain("of 6 running");
+  expect(running(w)).toContain("3 working · 1 waiting for orders · 1 asks");
   expect(tab(w, "Working")).toBe("3");
 });
 

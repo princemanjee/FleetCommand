@@ -640,7 +640,7 @@ describe("9. the status bar's words for who waits are true (P30.SS2.SH4.T5)", ()
   it("the count is the crew's idle agents, under the word every page uses for them", () => {
     expect(lib.AGENT_WORDS.waiting).toBe("waiting for orders");
     expect(src("status.js")).toContain(
-      "const waiting = shipCounts(listNow).waiting;",
+      "const waiting = countsOf(crewNow(listNow).running).waiting;",
     );
   });
   // "agents: reading…" that never ended on a machine joined to no store (review, message 5) is main's liveBaseReady now

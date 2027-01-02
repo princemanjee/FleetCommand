@@ -495,12 +495,14 @@ describe("one test for each count", () => {
     await show(P, list);
     const rows = explorer(P, "projects").rows;
     const under = (key: string) => rows.find((r: Any) => r.key === key);
-    expect(under("p:local:Harbor/agents").right.count).toBe(4);
+    expect(under("p:local:Harbor/agents").right.count).toBe(2);
     expect(under("p:local:Harbor/agents/asleep").right.count).toBe(1);
     const listed = rows
       .filter((r: Any) => r.parent === "p:local:Harbor/agents" && !r.group)
       .map((r: Any) => r.label);
-    expect(listed.sort()).toEqual(["cmd-t1", "cmd-t2", "cmd-t3", "cmd-t6"]);
+    // cmd-t3 has finished: it is in the folded group of its own (task P32.SS1.SH2.T51).
+    expect(listed.sort()).toEqual(["cmd-t1", "cmd-t2", "cmd-t6"]);
+    expect(under("p:local:Harbor/agents/finished").right.count).toBe(1);
   });
 
   it("status.js: working in the open project counts every machine's copy", async () => {
@@ -523,7 +525,7 @@ describe("one test for each count", () => {
     expect(work.text).toBe("2 working in Harbor");
   });
 
-  it("agentsview.js: the Agents tab's line says how many run, work and sleep", async () => {
+  it("agentsview.js: the Agents tab's line says how many work, wait, finished and sleep", async () => {
     const P = await show(projects());
     const text = said(
       agentsview.agentsTab(
@@ -532,7 +534,9 @@ describe("one test for each count", () => {
         P[0],
       ),
     );
-    expect(text).toContain("4 running · 2 working · 1 asleep");
+    expect(text).toContain(
+      "2 working · 1 waiting for orders · 1 finished · 1 asleep",
+    );
   });
 
   it("lib.js: a project's agents are those that run, not those that sleep or work", async () => {

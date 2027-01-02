@@ -1,6 +1,8 @@
 // `fleetctl window check --live` (task P32.SS1.SH2.T52): what each page shows on the real fleet, held against what
 // fleetctl says in the same seconds. This file is the judging, which a test can run with a stand-in window; the hidden
 // window and the calls are in dev/window-check-live.ts. It only reads: `readAllowed` is all the window may run.
+import { agentWord } from "./agent-words.ts";
+import type { Status } from "./plan-store.ts";
 import type { Part } from "./window-check.ts";
 
 export type LiveFacts = Record<string, number | string[] | undefined>;
@@ -16,6 +18,8 @@ export interface Compare {
   before?: string;
   /** Group 1 is the number the page shows. */
   find?: RegExp;
+  /** The fact is a list of "name<TAB>model": beside each name the page shows that model. A name not listed is passed by. */
+  models?: boolean;
   /** The fact is a list of names, each of which the page must show. */
   names?: boolean;
   /**
@@ -57,6 +61,16 @@ const holds = (words: string[], name: string) => {
   return words.some((w) => re.test(w));
 };
 
+/** One model however it is written: "claude-opus-5-5" and "Opus 5.5". */
+const modelKey = (m: string) =>
+  m
+    .toLowerCase()
+    .replace(/^.*\//, "")
+    .replace(/^claude-/, "")
+    .replace(/-\d{8}$/, "")
+    .replace(/[- ](minimal|low|medium|high|xhigh|max|thinking)$/, "")
+    .replace(/[ .]/g, "-");
+
 export function compareOne(c: Compare, parts: Part[], facts: LiveFacts): Row {
   const row = (result: Row["result"], said: string): Row => ({
     what: c.what,
@@ -66,6 +80,29 @@ export function compareOne(c: Compare, parts: Part[], facts: LiveFacts): Row {
   const words = inPart(parts, c.in ?? "view");
   const want = facts[c.fact];
   if (want === undefined) return row("unproven", "fleetctl gave no answer");
+  if (c.models) {
+    if (!Array.isArray(want)) return row("unproven", "fleetctl gave no answer");
+    const wrong: string[] = [];
+    let seen = 0;
+    for (const pair of want) {
+      const [name = "", model = ""] = pair.split("\t");
+      const i = words.indexOf(name);
+      if (i < 0) continue;
+      seen++;
+      if (
+        !words.slice(i + 1, i + 6).some((w) => modelKey(w) === modelKey(model))
+      )
+        wrong.push(`${name} (fleetctl says ${model})`);
+    }
+    if (wrong.length)
+      return row(
+        "differs",
+        `another or no model on the page: ${wrong.join(", ")}`,
+      );
+    return seen || want.length === 0
+      ? row("same", `${seen} of ${want.length} listed, each with its model`)
+      : row("unproven", "the page lists none of these agents");
+  }
   if (c.names) {
     if (!Array.isArray(want)) return row("unproven", "fleetctl gave no answer");
     if (want.length === 0)
@@ -166,6 +203,9 @@ interface AgentRow {
   state?: string;
   status?: string;
   spacedock?: string;
+  model?: string;
+  task_status?: Status;
+  agent_missing?: boolean;
 }
 interface Dock {
   name: string;
@@ -227,6 +267,29 @@ export async function factsFor(
   };
   const docks = async () => list<Dock>(await q("spacedock", "ls"));
   const agents = async () => list<AgentRow>(await q("agent", "ls"));
+  /**
+   * The asleep ones of every machine (each lists its own only), by the window's one rule: one whose Task is done is over,
+   * not asleep (crew.js). Undefined when a connected machine gives no answer.
+   */
+  const slept = async () => {
+    const away = (await sectors())?.filter((m) => m.state === "connected");
+    const each = await Promise.all([
+      agents(),
+      ...(away ?? []).map(async (m) =>
+        list<AgentRow>(await q("agent", "ls", "--fleet", m.name)),
+      ),
+    ]);
+    if (!away || each.some((l) => l === undefined)) return;
+    const one = new Map<string, AgentRow>();
+    for (const a of (each as AgentRow[][]).flat())
+      if (a.state === "asleep" && a.task_status !== "done")
+        one.set(`${a.spacedock}\0${a.name}`, a);
+    return [...one.values()];
+  };
+  const doing = (a: AgentRow) =>
+    agentWord(a.agent_missing ? "lost" : a.state, a.task_status);
+  const saying = (word: string) => (a: AgentRow) =>
+    a.state !== "asleep" && doing(a) === word;
   /** One list of every spacedock's, or none at all when one of them does not answer. */
   const ofEvery = async <T>(argv: string[]): Promise<T[] | undefined> => {
     const all = await docks();
@@ -284,12 +347,26 @@ export async function factsFor(
   const source: Record<string, () => Promise<number | string[] | undefined>> = {
     working: async () => count(await agents(), working),
     running: async () => count(await agents(), live),
-    asleep: async () => count(await agents(), (a) => !live(a)),
+    asleep: async () => count(await slept()),
+    waiting: async () => count(await agents(), saying("waiting")),
+    finished: async () => count(await agents(), saying("finished")),
     workingNames: async () => namesOf((await agents())?.filter(working)),
     shopWorking: async () =>
       count(await agents(), (a) => inShop(a) && working(a)),
     shopRunning: async () => count(await agents(), (a) => inShop(a) && live(a)),
-    shopAsleep: async () => count(await agents(), (a) => inShop(a) && !live(a)),
+    shopAsleep: async () => count(await slept(), inShop),
+    shopWaiting: async () =>
+      count(await agents(), (a) => inShop(a) && saying("waiting")(a)),
+    shopFinished: async () =>
+      count(await agents(), (a) => inShop(a) && saying("finished")(a)),
+    // The finished ones stand in a folded group, so only the others are looked for.
+    shopModels: async () =>
+      (await agents())
+        ?.filter(
+          (a) =>
+            inShop(a) && live(a) && doing(a) !== "finished" && Boolean(a.model),
+        )
+        .map((a) => `${a.name}\t${a.model}`),
     open: async () => tasks(await planAll()),
     blocked: async () => tasks(await planAll(), "blocked"),
     review: async () => tasks(await planAll(), "review"),
@@ -420,10 +497,35 @@ const SIDE = [tile("SPACEDOCKS", "docks")].map((c) => ({
   ...c,
   in: "sidebar",
 }));
+/** The four numbers of the one line every place says: "3 working · 2 waiting for orders · 10 finished · 8 asleep". */
+const line = (
+  where: string,
+  facts: [string, string, string, string],
+  part?: string,
+): Compare[] =>
+  (
+    [
+      ["working", /(?:^|· )(\d+) working ·/],
+      ["waiting", /· (\d+) waiting for orders\b/],
+      ["finished", /· (\d+) finished\b/],
+      ["asleep", /· (\d+) asleep\b/],
+    ] as const
+  ).map(([word, find], i) =>
+    num(
+      `${word} agents ${where}`,
+      facts[i] as string,
+      find,
+      part ? { in: part } : {},
+    ),
+  );
+const ALL: [string, string, string, string] = [
+  "working",
+  "waiting",
+  "finished",
+  "asleep",
+];
 const STATUS = [
-  num("working agents in the status bar", "working", /· (\d+) working$/, {
-    in: "status",
-  }),
+  ...line("in the status bar", ALL, "status"),
   num("machines online in the status bar", "online", /^(\d+)\/\d+ online$/, {
     in: "status",
   }),
@@ -446,8 +548,7 @@ const DECISIONS_HEADER = num(
 const PAGES: Record<string, Compare[]> = {
   dashboard: [
     tile("Agents working", "working"),
-    num("running agents", "running", /^of (\d+) running\b/),
-    num("asleep agents", "asleep", /· (\d+) asleep$/),
+    ...line("under the tile", ALL),
     tile("Blocked", "blocked"),
     tile("Open tasks", "open"),
     num("tasks in review", "review", /· (\d+) in review\b/),
@@ -476,10 +577,16 @@ const PAGES: Record<string, Compare[]> = {
     tile("Blocked", "shopBlocked"),
     tile("Backlog", "shopBacklog"),
   ],
+  // Opened after other pages: the status bar's machines must still stand (a page change showed them "not heard from").
   "project-agents": [
-    num("running agents", "shopRunning", /^(\d+) running ·/),
-    num("working agents", "shopWorking", /· (\d+) working ·/),
-    num("asleep agents", "shopAsleep", /· (\d+) asleep$/),
+    ...line("in the heading", [
+      "shopWorking",
+      "shopWaiting",
+      "shopFinished",
+      "shopAsleep",
+    ]),
+    { what: "models of the agents", fact: "shopModels", models: true },
+    ...STATUS,
   ],
   "project-epics": PLAN_LINE,
   agent: [names("spacedock of the agent", "shopName")],

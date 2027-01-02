@@ -280,7 +280,7 @@ async function places(P: Any[], machineList: Any[]) {
         /(\d+) WORKING/,
       ),
       "Agents explorer": num(tree.note, /^(\d+) working/),
-      "status bar": num(statusText, /(\d+) working/),
+      "status bar": num(statusText, /^(\d+) working/),
       "Dashboard rows": dash.dashboardRows(P, [], new Set()).working.length,
       "Dashboard tile": lib.runningAgents(P).working,
       "Agent map": num(String(sharedStore.get("mp.mapSub")), /^(\d+) working/),
@@ -361,7 +361,9 @@ describe("P30.SS1.SH1.T63: one crew for every place", () => {
       expect(seen.panel).toContain(lib.shortAgentName(n).toUpperCase());
     // Each with its machine and its Task.
     expect(seen.panel).toContain("WORKING · ROG · P2.SS1.SH1.T2");
-    expect(seen.statusText).toBe("6 agents · 4 working");
+    expect(seen.statusText).toBe(
+      "4 working · 1 waiting for orders · 1 starting · 0 finished · 1 asleep",
+    );
   });
 
   it("the First Mate is one agent, though two projects list it", async () => {

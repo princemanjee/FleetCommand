@@ -4,6 +4,7 @@
 // Keyboard (workspace.js navMark): j/k move, Space / x select, Enter opens the agent, → its actions,
 // 1-9 sort by that column (again: reverse), a selects all / none.
 import { T } from "./tokens.js";
+import { countsOf, countsText, wordRank } from "./crew.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
 import { run, shared, setShared } from "herdr";
@@ -13,19 +14,18 @@ import {
   ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, stopNote, stopNoteShown, fmRefresh,
   sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
-  agentMachine, machineChip, agentTags, tagChips, modelName, toolName, arr, TASK_EN, isLocalFleet,
+  agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort, everyPageRead } from "./lib.js";
 import { readState, stateText as readText } from "./readstate.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { agentsThatRan, noneRunningText } from "./projectactivity.js";
 import { actCurrent, actTokens } from "./activity.js";
-import { KIND, isFirstMate, namesOfAgent, stepsOf, sessionModel, shownTags } from "./activityview.js";
+import { KIND, isFirstMate, namesOfAgent, stepsOf, shownTags } from "./activityview.js";
 import { lastLineFrom } from "./counts.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
 import { openAgentPage } from "./toolbar.js";
 
 const sum4 = (v) => (v ? v[0] + v[1] + v[2] + v[3] : 0);
-const STATUS_RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 
 // The machines an agent's row counts. A running terminal is on one machine whatever the spacedock lists (plan task
 // 159); with no machine recorded it is still on one (P8.SS1.SH1.T48: the PC's workers read "all 0").
@@ -54,8 +54,7 @@ export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   const tk = actTokens(p.slug, a.name);
   // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
   const tags = agentTags(a, live);
-  const tagModel = tags?.model && tags.model !== "default model" ? tags.model : "";
-  const model = tagModel || modelName(sessionModel(p.slug, a));
+  const model = tags?.model && tags.model !== "default model" ? tags.model : "";
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
   // What the Commander last said with `fleetctl report` (task P30.SS1.SH1.T70), from its terminal row.
@@ -65,7 +64,7 @@ export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
     a, live, cur, now: now && !now.done ? now : null, last, lastT, model, risk: riskOf(a),
     engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
     status: stateText(p, a, live), word: wordOf(p, a, live),
-    statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
+    statusRank: live ? wordRank(wordOf(p, a, live)) : wordRank("ended"),
     tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
     task: cur ? `#${cur.id} ${cur.title}` : linked ? `#${linked.id} ${linked.title} · ${TASK_EN[linked.status] ?? linked.status}` : next ? `Next: #${next.id} ${next.title}` : "",
@@ -288,7 +287,7 @@ export function projectAgents(ws, p, { brief = false } = {}) {
     if (own) mine.delete(r.a.name);
     return { ...agentFacts(ws, q, a, live), p: q, own, listed: r.listed !== false };
   };
-  const on = crew.running.map((r) => ({ ...factOf(r, crewLive(r)), works: r.state === "working", word: r.word, status: wordText(r.word) }));
+  const on = crew.running.map((r) => ({ ...factOf(r, crewLive(r)), works: r.state === "working", word: r.word, status: wordText(r.word), statusRank: wordRank(r.word) }));
   const asleep = crew.asleep.map((r) => ({ ...factOf(r, null), status: offText(r) }));
   if (brief) for (const r of [...crew.ended, ...crew.away.filter((m) => m.old).flatMap((m) => m.rows)]) if (r.p?.slug === p.slug) mine.delete(r.a.name);
   const ended = (brief ? [] : crew.ended).map((r) => ({ ...factOf(r, null), word: r.word, status: offText(r) }));
@@ -303,9 +302,10 @@ export function projectAgents(ws, p, { brief = false } = {}) {
     if (!a.asleep && !liveAgent(p, a.name)) { over++; if (brief) continue; }
     const f = { ...agentFacts(ws, p, a), p, own: true, listed: true };
     if (f.live) on.push({ ...f, works: false }); // started by hand, or known to this page alone
-    else (a.asleep ? asleep : ended).push({ ...f, status: offTextOf(a) });
+    // One the crew does not count as asleep (its Task is done) is in no list here either: this page said 27, the others 9.
+    else if (!a.asleep) ended.push({ ...f, status: offTextOf(a) });
   }
-  return { on, seen, asleep, ended, away, working: crew.working.length, over };
+  return { on, seen, asleep, ended, away, working: crew.working.length, over, counts: countsOf(crew.running, crew.asleep.length) };
 }
 
 /** What stands where no agent is listed: "none" only once the crew was read (readstate.js, task P30.SS2.SH2.T1). */
@@ -318,6 +318,7 @@ export function agentsTab(ws, t, p) {
   const cols = visibleCols(W);
   const A = projectAgents(ws, p);
   const every = sortAgents(ws, p, A.on), slept = sortAgents(ws, p, A.asleep), over = sortAgents(ws, p, A.ended);
+  const done = every.filter((f) => f.word === "finished"), busy = every.filter((f) => f.word !== "finished");
   const agents = [...every, ...A.seen, ...slept, ...over];
   const facts = agents.filter((f) => f.own); // the ones a selection can act on: this copy's
   const s = ws.agSort ?? { key: "status", dir: 1 };
@@ -347,20 +348,21 @@ export function agentsTab(ws, t, p) {
     .when(n != null, (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)))), ...(ws[key] ? rowsOf(l) : [])]);
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
-      .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(!agents.length && !everyPageRead() ? "reading" : `${every.length} running · ${A.working} working${slept.length ? ` · ${slept.length} asleep` : ""}`))
+      .child(div().text_size(T.text.lg).font_semibold().child(`Agents in ${p.name}`))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(!agents.length && !everyPageRead() ? "reading" : countsText(A.counts)))
       .when(Boolean(stopNote(p)), (el) => el.child(div().id("mp-agt-stopped").min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(stopNote(p))))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
     .child(card(t, "mp-agt").overflow_hidden()
       .when(agents.length === 0 && !A.away.length,(el) => el.child(emptyLine(t, "mp-agt-empty", noAgentsText("No agents yet."), ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
-      .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(every)).children(rowsOf(A.seen))
+      .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(busy)).children(rowsOf(A.seen))
         .children(A.away.map((m) => h_flex().id(`mp-agt-away-${m.machine}`).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center()
           .tooltip(m.rows.map((r) => r.a.name).join(", "))
           .child(iconEl("alert", WARN, 12))
           .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(machineShort(m.machine)))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(`${awayLine(m)} · ${m.rows.length} agent${m.rows.length === 1 ? "" : "s"} not counted`))))
+        .children(group("agFinished", "mp-agt-finished", "Finished", done, done.length))
         .children(group("agAsleep", "mp-agt-asleep", "Asleep", slept, slept.length))
         .children(group("agEnded", "mp-agt-ended", groupText(over), over))))
     .child(h_flex().gap(T.sp.lg).items_center().text_size(T.text.xs).text_color(t.dim)
