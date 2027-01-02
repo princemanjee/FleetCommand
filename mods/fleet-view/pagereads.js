@@ -45,9 +45,69 @@ const SPEND = [
 export const BASE = [
   { bucket: "fleet", filter: ">" },
   { bucket: "spacedocks", filter: "*.*.listing" },
-  { bucket: "spacedocks", filter: "*.*.summary" },
+  { bucket: "spacedocks", filter: "*.*.head" },
   ...SPEND,
 ];
+
+// A summary is put under three keys (task P39.SS2.SH1.T3, src/livestore-summary.ts): `head`, which every page reads, with
+// the counts and only the rows every page draws; `rows`, every row, read by the pages that draw them; and `summary`, all of
+// it in one, which a machine with an older watcher puts alone.
+const PARTS = /\.(head|summary)$/;
+/** "<machine>.<spacedock>" of every copy that has a summary, head or whole. */
+export function summedCopies(values) {
+  const out = new Set();
+  for (const k of values.keys("spacedocks")) if (PARTS.test(k)) out.add(k.replace(PARTS, ""));
+  return out;
+}
+/** What a summary of the copy `at` says beside its rows (counts, agents, decisions), or undefined. */
+export const headOf = (values, at) => values.get("spacedocks", `${at}.head`) ?? values.get("spacedocks", `${at}.summary`);
+/** Whether the copy `at` has a head here and not its rows: only the few every page draws. */
+export const lacksRows = (values, at) => values.has("spacedocks", `${at}.head`) && !values.has("spacedocks", `${at}.rows`);
+/**
+ * The summary of the copy `at` with the rows that are here: `.rows` under the head, which is read on every page and so has
+ * the last word on each row it names, and on the status of every Task it tells of (`settled`).
+ */
+export function summaryOf(values, at) {
+  const head = values.get("spacedocks", `${at}.head`);
+  if (!head) return values.get("spacedocks", `${at}.summary`);
+  const rows = values.get("spacedocks", `${at}.rows`)?.tasks;
+  if (!rows) return head;
+  const now = new Map((head.tasks ?? []).map((r) => [r.id, r]));
+  const tasks = [];
+  for (const r of rows) {
+    const named = now.get(r.id);
+    if (named) { now.delete(r.id); tasks.push(named); continue; }
+    const said = settledOf(head, r);
+    // Blocked, in review or asked by its row, and no longer by the head: it has moved on since the rows were read.
+    if (said === undefined) { if (!["blocked", "review"].includes(r.status) && r.held !== "open") tasks.push(r); continue; }
+    tasks.push(typeof said === "string" && said !== r.status ? { ...r, status: said } : typeof said === "number" && r.status !== "done" ? { ...r, status: "done", completed: new Date(said * 1000).toISOString() } : r);
+  }
+  return { ...head, tasks: [...tasks, ...now.values()] };
+}
+/** What a head says of a Task's state: its status, the second it was finished in, or undefined. */
+export function settledOf(head, row) {
+  const id = String(row.id), parent = String(row.parent ?? "");
+  const under = parent !== "" && id.startsWith(`${parent}.`);
+  return head?.settled?.[under ? parent : ""]?.[under ? id.slice(parent.length + 1) : id];
+}
+/** The whole summaries of the machines that list a project and put no head: an older watcher's. */
+export function olderSummaryReads(values) {
+  const listed = new Set(), headed = new Set();
+  for (const k of values.keys("spacedocks")) {
+    if (k.endsWith(".listing")) listed.add(k.split(".")[0]);
+    else if (k.endsWith(".head")) headed.add(k.split(".")[0]);
+  }
+  return [...listed].filter((m) => !headed.has(m)).sort().map((m) => ({ bucket: "spacedocks", filter: `${m}.*.summary` }));
+}
+
+/** Every row of every summary: for the pages that draw other projects' Tasks. */
+export const ROWS = { bucket: "spacedocks", filter: "*.*.rows" };
+// Besides a page that names them: something on screen that looks through every project's Tasks (the search box).
+let rowsWanted = false;
+export const wantRows = (on) => { rowsWanted = Boolean(on); };
+const ROW_PAGES = new Set(["dashboard", "tasks-page", "map", "projects-page", "mailbox", "decisions"]);
+const ROW_TABS = new Set(["overview", "agents", "agent"]);
+const drawsRows = (view) => (view?.kind === "project" ? ROW_TABS.has(view.tab ?? "overview") : ROW_PAGES.has(view?.kind));
 
 /**
  * The first day of a build whose watcher keeps the summaries (src/livestore-summary.ts). An older one puts none, but `livestore
@@ -127,7 +187,7 @@ export const PAGES = Object.keys(OWN);
 /** The page's own reads for `view` (shared "mp.view"); BASE is read beside them. */
 export function readsOf(view, c = {}) {
   const f = OWN[view?.kind];
-  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }, view) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
+  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }, view) : []), ...(drawsRows(view) || rowsWanted ? [ROWS] : []), ...(c.wasteList ? [WASTE_LIST] : [])];
 }
 
 /** Whether these reads take the whole plan of a project: only then is there a plan to wait for, and to count. */

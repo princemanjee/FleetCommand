@@ -9,7 +9,7 @@
 // the copy that counts (the plan write time, the copy on this machine) with the code they already have. A machine's name
 // in the keys is a fleet name; this machine's is "local" on the pages.
 import { splitKey, token } from "./livestore-read.js";
-import { keepsSummaries } from "./pagereads.js";
+import { headOf, keepsSummaries, lacksRows, settledOf, summaryOf, summedCopies } from "./pagereads.js";
 import { idPlace } from "./planedit.js";
 import { joinPieces } from "./answershape.js";
 
@@ -89,11 +89,10 @@ export function liveWaste(values, here) {
 export function pageValues(values, inView, { silent = null, summaries = true, away = null, named = null } = {}) {
   const over = { tasks: new Map(), agents: new Map() };
   const summed = new Set(); // "<machine>.<spacedock>" read from its summary
-  for (const [k, v] of summaries ? values.entries("spacedocks") : []) {
-    const p = splitKey(k);
-    if (p?.id !== "summary" || !v) continue;
-    const at = `${p.machine}.${p.spacedock}`;
-    if (at === inView) continue;
+  const copies = summaries ? [...summedCopies(values)] : [];
+  for (const at of copies) {
+    const p = splitKey(`${at}.summary`), v = summaryOf(values, at);
+    if (!p || !v || at === inView) continue;
     const kept = keepsSummaries(values, p.machine);
     if (kept) summed.add(at);
     for (const row of arr(v.tasks)) {
@@ -104,6 +103,7 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
     }
     if (kept) for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
   }
+  siblingRows(values, copies, inView, over.tasks);
   const ofSummary = (k) => { const p = splitKey(k); return Boolean(p) && summed.has(`${p.machine}.${p.spacedock}`); };
   // An agent loaded earlier that the summary no longer lists does not run any more.
   const settled = (bucket, k, v) => {
@@ -134,6 +134,31 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
   };
 }
 
+/**
+ * A copy whose rows are not read (task P39.SS2.SH1.T3) still has to say that it moved on a Task another copy shows blocked
+ * or in review, or the Mailbox counts the older copy's. Its head says the state; the title is the other copy's.
+ */
+function siblingRows(values, copies, inView, out) {
+  const named = new Map(); // spacedock token -> id -> row
+  for (const at of copies) {
+    for (const row of arr(values.get("spacedocks", `${at}.head`)?.tasks)) {
+      const sd = at.split(".")[1];
+      (named.get(sd) ?? named.set(sd, new Map()).get(sd)).set(str(row.id), row);
+    }
+  }
+  for (const at of copies) {
+    const others = named.get(at.split(".")[1]);
+    if (!others || at === inView || !lacksRows(values, at)) continue;
+    const head = values.get("spacedocks", `${at}.head`);
+    for (const [id, row] of others) {
+      const k = `${at}.${id}`, said = settledOf(head, row);
+      if (said === undefined || out.has(k) || values.has("tasks", k)) continue;
+      out.set(k, { id, title: row.title, level: row.level, parent: row.parent,
+        ...(typeof said === "number" ? { status: "done", completed: new Date(said * 1000).toISOString() } : { status: said }) });
+    }
+  }
+}
+
 const sameAs = (said, v) => said === v || (typeof said === "string" ? typeof v === "string" && said.length === 200 && v.startsWith(said) // cut there
   : Boolean(said) && Boolean(v) && typeof said === "object" && typeof v === "object" && Object.keys(said).length === Object.keys(v).length
     && Object.keys(said).every((k) => sameAs(said[k], v[k])));
@@ -155,7 +180,7 @@ function rowOver(loaded, row) {
  * (task P30.SS2.SH2.T9). Where it does not, the project is the same built from either, once its whole plan is loaded.
  */
 export function summaryNews(values, at) {
-  const sum = obj(values.get("spacedocks", `${at}.summary`)), kept = keepsSummaries(values, at.split(".")[0]);
+  const sum = obj(summaryOf(values, at)), kept = keepsSummaries(values, at.split(".")[0]);
   const news = (bucket, id, row) => {
     const v = values.get(bucket, `${at}.${id}`);
     return !v || Object.entries(row).some(([k, said]) => !(k === "live" ? said?.status === v.live?.status && said?.at === v.live?.at : saysSame(k, said, v)));
@@ -387,7 +412,7 @@ export function agentEcho(values, p, v) {
   const its = values.get("agents", key(owner, p.spacedock, own));
   if (values.away && values.away === p.machine) return Boolean(its?.live);
   if (its != null) return true;
-  if (values.get("spacedocks", key(owner, p.spacedock, "summary")) && keepsSummaries(values, owner)) return true;
+  if (headOf(values, `${owner}.${p.spacedock}`) && keepsSummaries(values, owner)) return true;
   // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
   for (const m of machinesWithValues(values)) {
     if (m >= p.machine) break;
@@ -536,9 +561,11 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       planGate: listing.planGate ?? null,
       proofs: proofs.get(sd) ?? {},
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
-      counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
+      counts: obj(headOf(values, `${m}.${sd}`)).counts ?? null,
       // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
-      undated: obj(values.get("spacedocks", key(m, sd, "summary"))).undated ?? 0,
+      undated: obj(headOf(values, `${m}.${sd}`)).undated ?? 0,
+      // The open Tasks and Planets by the summary, for where its rows are not read (task P39.SS2.SH1.T3).
+      unfinished: obj(headOf(values, `${m}.${sd}`)).unfinished ?? null,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.
       liveAgents: Object.fromEntries(normalized.filter((a) => a.liveStatus).map((a) => [a.name, { status: a.liveStatus, address: a.address, fleet }])),
     };

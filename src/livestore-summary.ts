@@ -7,10 +7,19 @@
 // feature, sprint and task that is not finished and each task finished in the last week, the agents running now or with an
 // open report, and which decisions are open. So that a page need not read a whole plan (task P39.SS2.SH1.T1): how far
 // every Planet and Space Station is, the Tasks made and finished on each of the last 30 days, and the newest finished.
+//
+// A window reads it on every page as `<...>.head`: the same without the rows, but for the ones every page draws (task
+// P39.SS2.SH1.T3); the rows are in `<...>.rows`, read by the pages that draw them. `.summary` stays as it was for
+// windows that read it, until every machine writes the new keys.
 import { type KeyChange, liveKey } from "./livestore-keys.ts";
 import { localDay } from "./session-logs.ts";
 
 export const SUMMARY_ID = "summary";
+export const HEAD_ID = "head";
+export const ROWS_ID = "rows";
+/** Whether `key` is one of the keys a summary is put under. */
+export const isSummaryKey = (key: string): boolean =>
+  [SUMMARY_ID, HEAD_ID, ROWS_ID].some((id) => key.endsWith(`.${id}`));
 /** A finished task stays in the summary this long (the Dashboard lists a week of them). */
 export const DONE_DAYS = 7;
 /** Days a finished task keeps a row of its dates alone: the Dashboard's charts show 30, by task finished and made. */
@@ -48,6 +57,56 @@ export interface SummaryValue {
   perDay: Record<string, { made: number; done: number }>;
   /** The ids of the NEWEST_DONE Tasks finished last, newest first. */
   newest: string[];
+}
+
+/** What every page reads of a summary. */
+export interface SummaryHead extends Omit<SummaryValue, "tasks"> {
+  /** The rows every page draws: what is blocked or in review (the Mailbox badge) and the open questions kept in the
+   * plan, which say whether a blocked one waits on the owner. */
+  tasks: Obj[];
+  /** The status of every other Task that has a row, by parent and then the rest of its id; a finished one as the
+   * second it was finished in. So a window tells that a copy of the project has moved a Task on without reading rows. */
+  settled: Record<string, Record<string, string | number>>;
+  /** The Tasks and Planets not finished, as the side list counts them. */
+  unfinished: { tasks: number; planets: number };
+}
+
+const NEEDS = ["blocked", "review"];
+
+/** The head of a summary. */
+function headOf(v: SummaryValue): SummaryHead {
+  const needs: Obj[] = [];
+  const settled: SummaryHead["settled"] = {};
+  const unfinished = { tasks: 0, planets: 0 };
+  for (const row of v.tasks) {
+    const level = row.level ?? "task";
+    if (level === "item") continue;
+    const id = String(row.id);
+    // An open question kept in the plan is no Task (counts.js isDecision).
+    const decision =
+      Boolean(row.held) && !(row.held !== "open" && /\.T\d+$/.test(id));
+    if (row.status !== "done" && !decision) {
+      if (level === "task") unfinished.tasks++;
+      else if (level === "epic") unfinished.planets++;
+    }
+    if (NEEDS.includes(String(row.status)) || row.held === "open") {
+      needs.push(row);
+      continue;
+    }
+    if (level !== "task") continue;
+    const parent = String(row.parent ?? "");
+    const under = parent !== "" && id.startsWith(`${parent}.`);
+    const at = Date.parse(String(row.completed ?? ""));
+    settled[under ? parent : ""] ??= {};
+    (settled[under ? parent : ""] as Record<string, string | number>)[
+      under ? id.slice(parent.length + 1) : id
+    ] =
+      row.status === "done" && !Number.isNaN(at)
+        ? Math.floor(at / 1000)
+        : String(row.status ?? "");
+  }
+  const { tasks: _, ...rest } = v;
+  return { ...rest, tasks: needs, settled, unfinished };
 }
 
 interface Progress {
@@ -232,17 +291,21 @@ export class Summaries {
 
   /** The summary puts for what moved since the last `sent`. */
   changes(): KeyChange[] {
-    return [...this.moved].sort().map((w) => {
+    return [...this.moved].sort().flatMap((w) => {
       const d = this.docks.get(w) as Dock;
-      return {
+      const value = this.valueOf(d);
+      const put = (id: string, v: unknown): KeyChange => ({
         bucket: "spacedocks",
-        key: liveKey(
-          { machine: d.machine, spacedock: d.spacedock },
-          SUMMARY_ID,
-        ),
+        key: liveKey({ machine: d.machine, spacedock: d.spacedock }, id),
         op: "put",
-        value: this.valueOf(d),
-      };
+        value: v,
+      });
+      // The rows before the head that no longer has them.
+      return [
+        put(SUMMARY_ID, value),
+        put(ROWS_ID, { tasks: value.tasks }),
+        put(HEAD_ID, headOf(value)),
+      ];
     });
   }
 
