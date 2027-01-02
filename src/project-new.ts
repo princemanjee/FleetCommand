@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { flagString, parseArgs } from "./args.ts";
 import { commission } from "./commission.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   listSpacedocks,
   type ProjectState,
@@ -165,6 +166,11 @@ function check(args: string[]): Request | string {
   if (machine !== undefined && machine.toLowerCase() !== mine.toLowerCase())
     return `this command makes a project on this machine (${mine}) only: run it on ${machine}`;
 
+  try {
+    assertRegistryReadable(getFleetHome());
+  } catch (e) {
+    return (e as Error).message;
+  }
   if (listSpacedocks().some((s) => s.name.toLowerCase() === name.toLowerCase()))
     return `a project named ${name} exists${howToGoOn(name)}`;
   const folder = projectsRoot();

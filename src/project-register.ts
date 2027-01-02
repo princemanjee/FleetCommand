@@ -10,6 +10,7 @@ import { homeElsewhere, sameFolder } from "./clones.ts";
 import { commission } from "./commission.ts";
 import { runProgram } from "./director.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   listSpacedocks,
   type ProjectState,
@@ -211,6 +212,7 @@ async function register(
   depth: "quick" | "deep",
   io: ProjectIo,
 ): Promise<number> {
+  assertRegistryReadable(getFleetHome());
   const folder = resolve(io.cwd ?? process.cwd(), target);
   const { root, address } = statSync(folder, {
     throwIfNoEntry: false,

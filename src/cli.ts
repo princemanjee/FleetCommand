@@ -61,7 +61,11 @@ import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { inFeedThread, runFeedThread } from "./feeds.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
-import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  UnreadableRegistryError,
+} from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
 import { runFleetDoctor } from "./fleet-versions.ts";
@@ -406,6 +410,25 @@ export function main(
   args: string[],
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
+): number | Promise<number> {
+  // A command refused for a project list that cannot be read says so in its one sentence.
+  const refused = (e: unknown): number => {
+    if (!(e instanceof UnreadableRegistryError)) throw e;
+    err(`fleetctl: ${e.message}`);
+    return 1;
+  };
+  try {
+    const code = runCommand(args, out, err);
+    return typeof code === "number" ? code : code.catch(refused);
+  } catch (e) {
+    return refused(e);
+  }
+}
+
+function runCommand(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
 ): number | Promise<number> {
   // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
   // before doing anything, so that machine asks the version again and sends the command once more.

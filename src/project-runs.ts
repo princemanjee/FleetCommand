@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { getFleetHome } from "./fleet-home.ts";
+import { assertRegistryReadable, getFleetHome } from "./fleet-home.ts";
 import { writeAtomic } from "./rename-over.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
@@ -182,6 +182,8 @@ async function runSteps(run: ProjectRun, retry = false): Promise<ProjectRun> {
     });
     save(run);
     try {
+      // A step clones, makes a repository or moves files before it comes to the list.
+      assertRegistryReadable(getFleetHome());
       const definition = definitions.find((d) => d.name === step.name);
       if (!definition)
         throw new Error(`${run.workflow} has no step named ${step.name}`);

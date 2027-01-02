@@ -12,6 +12,7 @@ import { cpSync, existsSync, statSync } from "node:fs";
 import { remoteOf } from "./clones.ts";
 import { commission, SILO_DIR } from "./commission.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   listSpacedocks,
   readSpacedockRegistry,
@@ -319,6 +320,8 @@ export function applyOne(
   const platform = o.platform ?? (process.platform as Platform);
   const p = { platform };
   const fleetHome = o.fleetHome ?? getFleetHome({ home: o.home, env: o.env });
+  // Before anything is cloned or copied.
+  assertRegistryReadable(fleetHome);
   const lines: string[] = [];
   if (c.clone) {
     const origin = git(c.from, ["config", "--get", "remote.origin.url"]);
