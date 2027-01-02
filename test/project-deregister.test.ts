@@ -23,6 +23,7 @@ import {
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
 import {
   type Carry,
+  carrierLaunch,
   type DeregisterDeps,
   runProjectDeregister,
 } from "../src/project-deregister.ts";
@@ -284,6 +285,52 @@ describe("project deregister", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/no de-register agent was started: .*herdr/i);
     expect(r.out).toContain(`go on with: fleetctl project go-on ${run.id}`);
+  });
+
+  test("the de-register agent is started with its template's strict tool list and nothing more", () => {
+    const { options } = carrierLaunch(
+      { runId: "deregister-1-abcdef", project: "demo", projectPath: project },
+      {
+        ruleCard: () => ["Rule card"],
+        readText: () => "{}",
+        probe: () => null,
+      },
+    );
+    const args = options.extraArgs;
+    const value = (flag: string) =>
+      args.find((a) => a.startsWith(`${flag}=`))?.slice(flag.length + 1);
+
+    // The built-in tools there are: no Edit, no Write.
+    expect(value("--tools")).toBe("Read,Grep,Glob,Bash");
+    const allowed = value("--allowedTools")?.split(",") ?? [];
+    expect(allowed.filter((a) => a.startsWith("Bash(fleetctl "))).toEqual(
+      [
+        "agent ls",
+        "berth ls",
+        "berth diff",
+        "clashes",
+        "plan list",
+        "plan show",
+        "spacedock ls",
+        "inbox send",
+        "hold",
+        "report",
+        "inbox list",
+        "inbox ack",
+        "project go-on",
+        "project runs",
+      ].map((c) => `Bash(fleetctl ${c}:*)`),
+    );
+    expect(allowed).not.toContain("Bash");
+    expect(allowed).not.toContain("Edit");
+    expect(allowed).not.toContain("Write");
+    expect(args).toContain("--strict-mcp-config");
+    // The owner's own settings, with their allow rules, are left out.
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("project,local");
+    expect(options.message).toStartWith("Rule card\n");
+    expect(options.message).toContain(
+      "fleetctl project go-on deregister-1-abcdef",
+    );
   });
 
   test("--confirm with no agent to be had still records the run and says how to go on", async () => {

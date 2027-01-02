@@ -27,7 +27,11 @@ import {
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
-import { withLimitsEnv, writeLimitsFiles } from "./harness-limits.ts";
+import {
+  type LimitsContext,
+  withLimitsEnv,
+  writeLimitsFiles,
+} from "./harness-limits.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { normalizePath, type Platform } from "./paths.ts";
@@ -44,6 +48,7 @@ import {
 } from "./project-runs.ts";
 import { hasGitHubOrigin, repoVisibility } from "./repo-visibility.ts";
 import { runRetroProject } from "./retro-project.ts";
+import { launchFullPack, launchRuleCard } from "./rule-cards.ts";
 
 const WORKFLOW = "deregister";
 const here = { platform: process.platform as Platform };
@@ -225,16 +230,27 @@ export interface DeregisterDeps {
 }
 
 /**
- * The premade `deregister-project` agent, with its template's tools. Its terminal carries no
- * project label: it is not one of the project's agents, which the run stops.
+ * How the premade `deregister-project` agent is started: strictly, as dispatch starts a worker,
+ * so that its template's tool list and read-only binds it. Its terminal carries no project
+ * label: it is not one of the project's agents, which the run stops.
  */
-async function startCarrier(request: Carry): Promise<string> {
+export function carrierLaunch(
+  request: Carry,
+  ctx: Pick<LimitsContext, "readText" | "probe"> & {
+    /** The Commander's rule card, or the rule pack in its place; null when neither can be read. */
+    ruleCard?: () => string[] | null;
+  } = {},
+) {
   const loaded = loadTemplates({ repoRoot: request.projectPath }).find(
     (t) => t.slug === "deregister-project",
   );
   if (!loaded) throw new Error("no deregister-project template");
   const template = toAgentTemplate(loaded);
   const cls = findShipClass(template.class);
+  const card = (
+    ctx.ruleCard ??
+    (() => launchRuleCard("commander") ?? launchFullPack("commander"))
+  )();
   const limits = harnessLimits(
     cls,
     {
@@ -242,13 +258,17 @@ async function startCarrier(request: Carry): Promise<string> {
       tools: template.tools.allow,
       mcp: template.tools.mcp,
       readOnly: template.tools.read_only,
-      keepUserSettings: true,
     },
-    { model: template.model, probe: probeProgram },
+    {
+      model: template.model,
+      probe: ctx.probe ?? probeProgram,
+      ...(ctx.readText === undefined ? {} : { readText: ctx.readText }),
+      ruleCard: card !== null,
+    },
   );
-  writeLimitsFiles(limits);
   const model = limits.model ?? template.model;
   const message = [
+    ...(card === null ? [] : [...card, ""]),
     ...builtBlockLines({
       template,
       source: "level",
@@ -259,18 +279,28 @@ async function startCarrier(request: Carry): Promise<string> {
     "",
     `Your run: ${request.runId}. Start now with: fleetctl project go-on ${request.runId}`,
   ].join("\n");
-  const session = await connectHc({ timeoutMs: 5000 });
-  try {
-    const client = createHcClient(session);
-    await client.hello();
-    const { address } = await launchAgent(client, cls, {
+  return {
+    cls,
+    limits,
+    options: {
       cwd: request.projectPath,
       name: `dereg-${request.runId.slice(-6)}`,
       ...(model === undefined ? {} : { model }),
       extraArgs: limits.extraArgs,
       env: withLimitsEnv({ FLEET_HOME: getFleetHome() }, limits),
       message,
-    });
+    },
+  };
+}
+
+async function startCarrier(request: Carry): Promise<string> {
+  const { cls, limits, options } = carrierLaunch(request);
+  writeLimitsFiles(limits);
+  const session = await connectHc({ timeoutMs: 5000 });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const { address } = await launchAgent(client, cls, options);
     return address;
   } finally {
     session.close();
