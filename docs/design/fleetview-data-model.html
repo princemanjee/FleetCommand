@@ -4780,6 +4780,45 @@ Source: the window’s poll and <code class="language-plaintext highlighter-roug
   </tbody>
 </table>
 
+<h3 id="page-grilling--spec-projectintake">Page: Grilling &amp; Spec (<code class="language-plaintext highlighter-rouge">project:intake</code>)</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Value shown</th>
+      <th>Entity.field</th>
+      <th>Note</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Progress chips: grilling, spec, proposal</td>
+      <td><code class="language-plaintext highlighter-rouge">Project.name</code>, <code class="language-plaintext highlighter-rouge">Hold.state</code>, <code class="language-plaintext highlighter-rouge">Task.id</code></td>
+      <td>from <code class="language-plaintext highlighter-rouge">fleetctl project intake --json</code></td>
+    </tr>
+    <tr>
+      <td>Grilling rounds: questions, options, reasons, answers</td>
+      <td><code class="language-plaintext highlighter-rouge">Hold.id</code>, <code class="language-plaintext highlighter-rouge">Hold.prompt</code>, <code class="language-plaintext highlighter-rouge">Hold.options</code>, <code class="language-plaintext highlighter-rouge">Hold.reasons</code>, <code class="language-plaintext highlighter-rouge">Hold.state</code>, <code class="language-plaintext highlighter-rouge">Hold.answer</code></td>
+      <td>same held decisions as the Decisions page</td>
+    </tr>
+    <tr>
+      <td>Spec file, state, gate reason, text and Approve</td>
+      <td><code class="language-plaintext highlighter-rouge">Project.path</code>, <code class="language-plaintext highlighter-rouge">Project.fleet</code>, <code class="language-plaintext highlighter-rouge">Hold.id</code>, <code class="language-plaintext highlighter-rouge">Hold.options</code>, <code class="language-plaintext highlighter-rouge">Hold.state</code></td>
+      <td>spec text read from the project folder</td>
+    </tr>
+    <tr>
+      <td>Approved banner and link to proposal on Plan page</td>
+      <td><code class="language-plaintext highlighter-rouge">Project.slug</code>, <code class="language-plaintext highlighter-rouge">Hold.state</code></td>
+      <td>proposal area count from <code class="language-plaintext highlighter-rouge">fleetctl project intake --json</code></td>
+    </tr>
+    <tr>
+      <td>Loading or failure</td>
+      <td><code class="language-plaintext highlighter-rouge">SyncState.error</code></td>
+      <td> </td>
+    </tr>
+  </tbody>
+</table>
+
 <h3 id="page-project-settings-projectsettings">Page: Project settings (<code class="language-plaintext highlighter-rouge">project:settings</code>)</h3>
 
 <table>
