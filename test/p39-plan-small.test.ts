@@ -19,22 +19,26 @@ const view: Any = await import(mod("planview.js"));
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const SLUG = "local:Alpha";
-const plan = madeUpPlan("Alpha", 12);
-const changes = planChanges(
-  { machine: "pc", spacedock: "Alpha" },
-  null,
-  plan as Any,
-) as Any[];
-const summaries = new Summaries();
-for (const c of changes)
-  if (c.op === "put") summaries.note(c.bucket, c.key, c.value);
-
+/** A store holding a small made-up plan, Alpha, and a large one, Beta. */
 function filled() {
   const s = new FakeStore();
   s.put("fleet", "pc._.machine", { version: "1" });
-  s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha", path: "/x/Alpha" });
-  for (const c of [...changes, ...summaries.changes()] as Any[])
-    if (c.op === "put") s.put(c.bucket, c.key, c.value);
+  for (const [name, tickets] of [
+    ["Alpha", 12],
+    ["Beta", 600],
+  ] as const) {
+    const changes = planChanges(
+      { machine: "pc", spacedock: name },
+      null,
+      madeUpPlan(name, tickets) as Any,
+    ) as Any[];
+    const summaries = new Summaries();
+    for (const c of changes)
+      if (c.op === "put") summaries.note(c.bucket, c.key, c.value);
+    s.put("spacedocks", `pc.${name}.listing`, { name, path: `/x/${name}` });
+    for (const c of [...changes, ...summaries.changes()] as Any[])
+      if (c.op === "put") s.put(c.bucket, c.key, c.value);
+  }
   return s;
 }
 
@@ -113,6 +117,7 @@ async function windowOnPlan() {
   await pages.open();
   return {
     pages,
+    store: s,
     // As the window reads (livestart.js): again only while the read says it is behind. Nothing else asks the store
     // while nothing in it changes.
     async poll() {
@@ -152,5 +157,20 @@ describe("the Plan tab of a small plan", () => {
     const text = await w.draw();
     expect(text).not.toContain("Reading the plan");
     expect(text).not.toContain("The board shows once");
+
+    // A large plan opened next is asked for by its Planets and Stations, never whole.
+    mock.sharedStore.set("mp.project", "local:Beta");
+    mock.sharedStore.set("mp.view", {
+      kind: "project",
+      slug: "local:Beta",
+      tab: "plan",
+    });
+    w.store.sent = [];
+    await w.poll();
+    const sent = w.store.sent
+      .filter((x: string) => x.startsWith("$KV.tasks.pc.Beta."))
+      .map((x: string) => x.slice("$KV.tasks.pc.Beta.".length));
+    expect(sent).toContain("P1");
+    expect(sent.filter((id: string) => id.split(".").length > 2)).toEqual([]);
   }, 30000);
 });

@@ -80,7 +80,8 @@ afterAll(() => {
 let started: Promise<void>[] = [];
 let answer = () => {};
 
-beforeEach(() => {
+/** A page not yet read, its reads waiting for `answer`. */
+function fresh() {
   view.resetIntake();
   setRecordElements(true);
   started = [];
@@ -91,7 +92,8 @@ beforeEach(() => {
     await gate;
     return { code: 0, stdout: printed, stderr: "" };
   });
-});
+}
+beforeEach(fresh);
 
 const cx = {
   spawn: (fn: (c: unknown) => Promise<void>) => {
@@ -149,11 +151,12 @@ const age = () => {
   for (const s of state().values()) s.at = 0;
 };
 
-test("a first read, with nothing on the page yet, says that it reads", () => {
+test("Refresh says Reading… only for a press, until that read is in, and never for the page's own", async () => {
+  // A first read, with nothing on the page yet, says that it reads.
   expect(find(draw(), "mp-intake-loading")).not.toBeNull();
-});
 
-test("a refresh the page makes by itself leaves Refresh on the button", async () => {
+  // A refresh the page makes by itself changes no word.
+  fresh();
   await filled();
   age();
   draw();
@@ -162,9 +165,9 @@ test("a refresh the page makes by itself leaves Refresh on the button", async ()
   answer();
   await Promise.all(started);
   expect(words(button())).toEqual(["Refresh"]);
-});
 
-test("after a press the button says Reading… until the answer is in", async () => {
+  // After a press, until the answer is in.
+  fresh();
   await filled();
   press();
   expect(started).toHaveLength(1);
@@ -172,9 +175,9 @@ test("after a press the button says Reading… until the answer is in", async ()
   answer();
   await Promise.all(started);
   expect(words(button())).toEqual(["Refresh"]);
-});
 
-test("a press while the page is reading by itself says Reading… until that read is in", async () => {
+  // A press while the page is reading by itself.
+  fresh();
   await filled();
   age();
   draw();
