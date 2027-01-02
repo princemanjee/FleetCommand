@@ -121,8 +121,11 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
   const keys = (bucket) => {
     const list = values.keys(bucket);
     if (!over[bucket]) return list;
-    const have = new Set(list);
-    return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
+    // Task P39.SS2.SH2.T11: keep the summary's key order before rows loaded alone (e.g. an opened ticket's agent from
+    // ticketReads), so opening a ticket does not jump its agent to the front of the chat's side list.
+    const more = [...over[bucket].keys()];
+    const have = new Set(more);
+    return [...more, ...list.filter((k) => !have.has(k))];
   };
   return {
     get, keys, away,

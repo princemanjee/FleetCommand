@@ -15,6 +15,7 @@ const store: Any = await import(mod("livestore.js"));
 const cache: Any = await import(mod("pagecache.js"));
 const lib: Any = await import(mod("lib.js"));
 const chat: Any = await import(mod("chat.js"));
+const live: Any = await import(mod("livepages.js"));
 
 afterEach(() => {
   forgetLive(lib, mock.sharedStore);
@@ -248,5 +249,58 @@ describe("P39.SS2.SH2.T11: the chat reads the lines it shows", () => {
     expect(values.get("log", "pc.FleetCommand.a49")).toBeUndefined();
 
     pages.stop();
+  });
+
+  test("an opened ticket's agent loaded alone does not jump to the front of the chat's side list", () => {
+    const v = new store.LiveValues();
+    v.set("fleet", "pc._.machine", { version: "1" });
+    v.set("spacedocks", "pc.Alpha.listing", {
+      name: "Alpha",
+      path: "/x/Alpha",
+    });
+    v.set("spacedocks", "pc.Alpha.summary", {
+      agents: {
+        "P1.SS1.SH1.T1": {
+          name: "cmd-P1.SS1.SH1.T1",
+          task: "P1.SS1.SH1.T1",
+          live: { status: "working" },
+        },
+        "P1.SS1.SH1.T2": {
+          name: "cmd-P1.SS1.SH1.T2",
+          task: "P1.SS1.SH1.T2",
+          live: { status: "working" },
+        },
+        "P1.SS1.SH1.T3": {
+          name: "cmd-P1.SS1.SH1.T3",
+          task: "P1.SS1.SH1.T3",
+          live: { status: "working" },
+        },
+      },
+    });
+    // ticketReads loads the opened ticket's agent record alone before the rest of the roster.
+    v.set("agents", "pc.Alpha.P1.SS1.SH1.T3", {
+      name: "cmd-P1.SS1.SH1.T3",
+      task: "P1.SS1.SH1.T3",
+      class: "claude-code",
+      rank: "build",
+      live: { status: "working" },
+    });
+
+    const seen = live.pageValues(v, null);
+    const [project] = live.liveProjects(seen, {
+      here: "pc",
+      build: (planItems: Any[]) => ({
+        tasks: planItems,
+        ships: [],
+        spaceStations: [],
+      }),
+      slug: (f: string, n: string) => `${f}/${n}`,
+      normalizeAgent: (a: Any) => a,
+    });
+    expect(chat.sideAgents(project, [])).toEqual([
+      "cmd-P1.SS1.SH1.T1",
+      "cmd-P1.SS1.SH1.T2",
+      "cmd-P1.SS1.SH1.T3",
+    ]);
   });
 });
