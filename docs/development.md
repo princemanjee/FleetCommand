@@ -892,6 +892,15 @@ The check runs against throwaway commissioned repositories in a temporary direct
 
 The check pins the full text of both templates in a snapshot and renders through the command line against a throwaway commissioned repository in a temporary directory, the same command in PowerShell and zsh: `bun test test/brief.test.ts`.
 
+Every agent's brief gives the file of each skill its template lists, or says that it is not on this machine (P32.SS1.SH2.T39).
+
+## Projects: runs, scans, proposals and candidates
+
+- `fleetctl project runs [--json]` lists every run and step; `--json` gives `runs` and `unreadable`. `fleetctl project go-on <run>` runs from the first step not done (P34.SS3.SH1.T1).
+- `fleetctl sector merge --json` also carries projects (P34.SS4.SH1.T1).
+- `fleetctl project scan <name>`: the register-project agent reads with Read, Grep and Glob only (`--deep`: the code-search readers); `proposal.json` and `scan.json` go in `.fleet/scan/` (P36.SS4.SH1.T1).
+- The proposal is kept in `.fleet-plan/proposal/<machine>.json`: git carries it in a private repository, `fleetctl sync` over ssh otherwise. Change entries by the number `show` prints (P36.SS6.SH1.T1).
+
 ## Doctor and decommission
 
 `fleetctl doctor [path] [--fix]` checks the health of a commissioned repo and, with `--fix`, repairs what the fleet home mirror can. It exits non-zero while it finds a problem; `doctor ok: <repo>` and exit zero when healthy.
