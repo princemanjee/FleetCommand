@@ -18,7 +18,8 @@ import { dirname, join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { readPlan } from "../src/plan-store.ts";
-import { parseProposal } from "../src/project-proposal.ts";
+import type { Proposal } from "../src/project-proposal.ts";
+import { readProposal } from "../src/project-proposal-store.ts";
 import {
   type ScanCall,
   type ScanRecords,
@@ -158,15 +159,18 @@ async function run(...args: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-const proposalFile = (dir: string) =>
-  join(dir, ".fleet", "scan", "proposal.json");
-const proposalOf = (dir: string) =>
-  parseProposal(readFileSync(proposalFile(dir), "utf8"));
+function proposalOf(dir: string): Proposal {
+  const kept = readProposal(dir);
+  if (!kept) throw new Error(`no proposal is kept for ${dir}`);
+  return kept.proposal;
+}
 
-/** Every file of the folder outside .git and .fleet, with its bytes. */
+/** Every file of the folder outside .git, .fleet and the proposal's own folder, with its bytes. */
 function tree(dir: string, at = ""): string[] {
   return readdirSync(join(dir, at), { withFileTypes: true })
-    .filter((e) => !(at === "" && [".git", ".fleet"].includes(e.name)))
+    .filter(
+      (e) => !(at === "" && [".git", ".fleet", ".fleet-plan"].includes(e.name)),
+    )
     .flatMap((e) => {
       const rel = at === "" ? e.name : `${at}/${e.name}`;
       return e.isDirectory()
@@ -204,7 +208,7 @@ test("the proposal has two areas, done work from the history, and the two notes 
   expect(r.out).toContain("2 areas, 9 done, 2 left");
 });
 
-test("git status stays clean, every branch head stays, and the only new files are under .fleet/", async () => {
+test("git status stays clean, every branch head stays, and the only new files are the scan's and the proposal", async () => {
   const dir = shop("untouched");
   standIn();
   const before = { heads: heads(dir), tree: tree(dir) };
@@ -217,11 +221,37 @@ test("git status stays clean, every branch head stays, and the only new files ar
   } finally {
     process.env.FLEETCTL_NO_SHARED_PLAN = off;
   }
-  expect(git(dir, "status", "--porcelain")).toBe("");
+  // The tests take a repository for a private one: the proposal is there for fleetctl's commit, and nothing else is.
+  expect(git(dir, "status", "--porcelain")).toBe("?? .fleet-plan/\n");
   expect(heads(dir)).toBe(before.heads);
-  // The whole folder but .git and .fleet: no .fleet-plan/ either.
   expect(tree(dir)).toEqual(before.tree);
-  expect(existsSync(proposalFile(dir))).toBe(true);
+  // The shared plan itself is not written into the project: only the proposal.
+  expect(readdirSync(join(dir, ".fleet-plan"))).toEqual(["proposal"]);
+});
+
+test("after a scan, project proposal show shows the proposal the scan made", async () => {
+  shop("shown");
+  standIn();
+  const r = await run("shown");
+  expect(r.out).toContain("fleetctl project proposal show shown");
+  const out: string[] = [];
+  const code = await main(
+    ["project", "proposal", "show", "shown"],
+    (l) => out.push(l),
+    (l) => out.push(l),
+  );
+  expect(code).toBe(0);
+  expect(out.join("\n")).toContain("round to cents");
+  expect(out.join("\n")).toContain("billing: take a card");
+});
+
+test("the agent is told that every feature carries both lists, empty when there is nothing", async () => {
+  shop("lists");
+  const calls = standIn();
+  expect((await run("lists")).code).toBe(0);
+  expect(calls[0]?.system).toContain(
+    'Every feature carries both "done" and "left", as [] when there is nothing',
+  );
 });
 
 test("a README that gives orders is reported as text read and changes nothing in the proposal's rules", async () => {
@@ -260,7 +290,7 @@ test("an agent that obeys such orders is refused by the proposal's rules, and no
   const r = await run("obeys");
   expect(r.code).toBe(1);
   expect(r.err).toContain("has nothing under it");
-  expect(existsSync(proposalFile(dir))).toBe(false);
+  expect(readProposal(dir)).toBeUndefined();
 });
 
 test("the scan is a Mission of the register-project agent under Registering, with no name put on it", async () => {
@@ -289,10 +319,30 @@ test("a scan during which the repository changed is not kept", async () => {
   const r = await run("changed");
   expect(r.code).toBe(1);
   expect(r.err).toContain("changed while the scan ran (the working tree)");
-  expect(existsSync(proposalFile(dir))).toBe(false);
+  expect(readProposal(dir)).toBeUndefined();
   expect(readPlan(dir)?.items.find((i) => i.level === "task")?.status).toBe(
     "blocked",
   );
+});
+
+test("fleetctl's own commit of the plan during a scan is no change to the project; any other commit is", async () => {
+  const dir = shop("committed");
+  const commitDuring = (file: string) =>
+    standIn((c) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), "{}\n");
+      git(dir, "add", file);
+      git(dir, "commit", "-q", "-m", file);
+      return JSON.stringify(proposalFrom(recordsOf(c)));
+    });
+  commitDuring(".fleet-plan/proposal/other.json.txt");
+  const kept = await run("committed");
+  expect(kept.err).toBe("");
+  expect(kept.code).toBe(0);
+  commitDuring("src/cart/new.ts");
+  const refused = await run("committed");
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("changed while the scan ran (a branch or tag");
 });
 
 test("an agent that cannot be reached leaves the Mission blocked and says why", async () => {

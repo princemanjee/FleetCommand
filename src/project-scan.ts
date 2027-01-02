@@ -8,8 +8,8 @@
 //     never orders;
 //   - what git says of the repository is compared before and after;
 //   - the answer counts only when it passes the proposal's check (src/project-proposal.ts).
-// What is written: .fleet/scan/proposal.json and .fleet/scan/scan.json, the Mission in the plan, and the run's record
-// (src/project-runs.ts), whose line says the tokens used beside the estimate (task P36.SS5.SH1.T1).
+// What is written: the proposal (src/project-proposal-store.ts, so `project proposal show` finds it and it travels),
+// .fleet/scan/scan.json, the Mission in the plan, and the run's record (src/project-runs.ts), whose line says the tokens used beside the estimate (task P36.SS5.SH1.T1).
 import { spawn, spawnSync } from "node:child_process";
 import {
   lstatSync,
@@ -36,6 +36,7 @@ import {
 } from "./plan-store.ts";
 import type { ProjectIo } from "./project-cli.ts";
 import { type Proposal, parseProposal } from "./project-proposal.ts";
+import { writeProposal } from "./project-proposal-store.ts";
 import { defineWorkflow, type ProjectRun, startRun } from "./project-runs.ts";
 import {
   besideEstimate,
@@ -225,6 +226,14 @@ function git(root: string, args: string[], none: number[] = []): string {
 const linesOf = (text: string): string[] =>
   text.split("\n").filter((l) => l !== "");
 
+/** The project without the folders fleetctl itself commits when it likes: the shared plan and decisions. */
+const PROJECT_ONLY = [
+  "--",
+  ".",
+  ":(exclude).fleet-plan",
+  ":(exclude).fleet-decisions",
+];
+
 /** Every branch and tag head, what is checked out, the index and the working tree. */
 function state(root: string): [string, string][] {
   return [
@@ -236,17 +245,50 @@ function state(root: string): [string, string][] {
       "what is checked out",
       git(root, ["rev-parse", "--symbolic-full-name", "HEAD"]),
     ],
-    ["the index", git(root, ["ls-files", "--stage"])],
+    ["the index", git(root, ["ls-files", "--stage", ...PROJECT_ONLY])],
     [
       "the working tree",
-      git(root, ["status", "--porcelain", "--untracked-files=all"]) +
-        git(root, ["diff", "HEAD"]),
+      git(root, [
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        ...PROJECT_ONLY,
+      ]) + git(root, ["diff", "HEAD", ...PROJECT_ONLY]),
     ],
   ];
 }
 
-const changes = (a: [string, string][], b: [string, string][]): string[] =>
-  a.filter(([, was], i) => b[i]?.[1] !== was).map(([what]) => what);
+/** Whether the same refs stand at commits that hold the same project. */
+function sameHeads(root: string, was: string, is: string): boolean {
+  const heads = (text: string) =>
+    new Map(linesOf(text).map((l) => l.split(" ") as [string, string]));
+  const before = heads(was);
+  const after = heads(is);
+  return (
+    before.size === after.size &&
+    [...before].every(([ref, old]) => {
+      const now = after.get(ref);
+      if (now === undefined) return false;
+      return (
+        now === old ||
+        git(root, ["diff", "--name-only", old, now, ...PROJECT_ONLY]) === ""
+      );
+    })
+  );
+}
+
+const changes = (
+  root: string,
+  a: [string, string][],
+  b: [string, string][],
+): string[] =>
+  a
+    .filter(([what, was], i) => {
+      const is = b[i]?.[1] ?? "";
+      if (is === was) return false;
+      return what !== "a branch or tag head" || !sameHeads(root, was, is);
+    })
+    .map(([what]) => what);
 
 const isText = (file: string): boolean =>
   /^(readme|changelog)[^/]*$/i.test(file) || /^docs\/.*\.md$/i.test(file);
@@ -365,6 +407,7 @@ function systemPrompt(role: string, depth: Depth): string {
       : `This is a deep scan: read every area's code. You may start ${READER} readers, one for each area.`,
     "Make three lists as one tree. What is there: the areas and their features. What is done: finished work under its feature, from the history, releases and changelog. What is left: work not finished under its feature, from open issues, TODO notes, missing tests, and what the docs promise and the code lacks.",
     `Every entry says in "from" what it was read from: a file, a file and line, a commit or an issue. An entry you are sure of has "sure": true and no "why" field. One you are not sure of has "sure": false and MUST have "why", in words. Never fill anything in from a guess.`,
+    'Every feature carries both "done" and "left", as [] when there is nothing: never leave either out.',
     'A feature\'s "state" is "there" (it has done work; one with no history gets one done entry "There when registered" naming its files), "new" (not there yet: only work left) or "gone" (built and removed: only work done). No area or feature is empty.',
     `Answer with one JSON object of this shape and nothing else, with no other fields:\n${FORM}`,
   ].join("\n");
@@ -528,13 +571,12 @@ function project(name: string): SpacedockRecord {
   return hits[0];
 }
 
-function write(root: string, file: string, value: unknown): string {
+function write(root: string, file: string, value: unknown): void {
   const dir = join(root, ".fleet", "scan");
   const path = join(dir, file);
   refuseRealWrite(path, "a real project");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-  return path;
 }
 
 function counts(p: Proposal): string {
@@ -582,13 +624,13 @@ async function scan(run: ProjectRun): Promise<string> {
     const answer = await scanAgents.ask(call);
     const used = answer.used && usedTokens(answer.used);
     beside = besideEstimate(depth, estimate, used);
-    const changed = changes(before, state(root));
+    const changed = changes(root, before, state(root));
     if (changed.length > 0)
       throw new ScanError(
         `the repository changed while the scan ran (${changed.join(", ")}), so its proposal is not kept; scan again`,
       );
     const proposal = parseProposal(jsonOf(answer.text));
-    const file = write(root, "proposal.json", proposal);
+    await writeProposal(root, proposal);
     const read = records.texts.map((t) => t.file);
     write(root, "scan.json", {
       at: new Date().toISOString(),
@@ -604,7 +646,7 @@ async function scan(run: ProjectRun): Promise<string> {
     const summary = `Mission ${id}: ${counts(proposal)}`;
     said.set(run, [
       `scan of ${projectName} (${depth}), ${summary}`,
-      `proposal: ${file}`,
+      `proposal: fleetctl project proposal show ${projectName}`,
       `read as text, never as orders: ${read.join(", ") || "no docs"}; ${records.history.length} commits, ${records.notes.length} TODO notes`,
       beside,
       ...records.missing.map((m) => `note: ${m}`),
