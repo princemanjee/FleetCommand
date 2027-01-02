@@ -140,7 +140,9 @@ async function approve(
     actor: (process.env.FLEET_AGENT ?? "").trim() || "owner",
   });
   // Also when nothing changed: an approval cut short here is finished by approving again.
-  await completeApproval(root);
+  await completeApproval(root, {
+    err: (l) => io.err(`fleetctl project proposal: ${l}`),
+  });
   if (!r.changed) {
     io.out("this proposal is already in the plan: nothing changed");
     return;

@@ -31,6 +31,8 @@ import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /** On the Intake Task: what each ticket holds beyond its title, until its Mission is approved. */
 const PROPOSED_KEY = "ask_proposed";
+/** On the Intake Task: set until the proposal wake is queued, so a failed queue is tried again once. */
+const PROPOSAL_WAKE_KEY = "ask_proposal_wake";
 
 interface Kept {
   desc: string;
@@ -42,6 +44,104 @@ interface Kept {
 
 /** A ticket's source in the proposal. It stays with the entry through every rename and move. */
 const sourceOf = (folder: string, n: number) => `${folder}/tickets.json#${n}`;
+
+const proposalLine = (
+  project: string,
+  count: number | undefined,
+  intakeId: string,
+) =>
+  `the proposal for ${project} (${count === undefined ? "" : `${count} ticket${count === 1 ? "" : "s"} `}from ${intakeId}) is ready: read it with fleetctl project proposal show ${project} and approve it with fleetctl project proposal approve ${project}`;
+
+/** Read the tickets kept on an Intake Task; a damaged text is named and skipped. */
+function readKept(
+  intake: PlanItem,
+  warn?: (line: string) => void,
+): Kept[] | undefined {
+  const raw = detailText(intake, PROPOSED_KEY);
+  if (raw === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    warn?.(
+      `${intake.id}: damaged ${PROPOSED_KEY} (${e instanceof Error ? e.message : String(e)}); going on without it`,
+    );
+    return undefined;
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((k) => typeof k !== "object" || k === null || Array.isArray(k))
+  ) {
+    warn?.(
+      `${intake.id}: damaged ${PROPOSED_KEY} (expected an array of tickets); going on without it`,
+    );
+    return undefined;
+  }
+  return parsed as Kept[];
+}
+
+async function sendProposalWake(
+  root: string,
+  intakeId: string,
+  count: number | undefined,
+  at: string,
+  o: RecordOptions,
+): Promise<boolean> {
+  let queued: boolean;
+  try {
+    queued = enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), {
+      id: `proposal-${o.project}-${intakeId}`,
+      ts: at,
+      spacedock: o.project,
+      state: "proposal",
+      line: proposalLine(o.project, count, intakeId),
+      reason: "terminal-verb",
+    });
+  } catch (e) {
+    o.err?.(
+      `fleetctl plan tickets: the owner was not told: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return false;
+  }
+  await updatePlan(root, o, (stored) => {
+    const plan = stored as Plan;
+    const item = plan.items.find((i) => i.id === intakeId);
+    if (item?.detail === undefined || !(PROPOSAL_WAKE_KEY in item.detail))
+      return { plan: undefined, result: null };
+    const nextDetail = { ...item.detail };
+    delete nextDetail[PROPOSAL_WAKE_KEY];
+    return {
+      plan: {
+        ...plan,
+        items: plan.items.map((i) =>
+          i.id === intakeId ? { ...i, detail: nextDetail } : i,
+        ),
+      },
+      result: null,
+    };
+  });
+  return queued;
+}
+
+/** Queue any proposal wake that failed on an earlier run; returns how many were newly queued. */
+export async function retryProposalWakes(
+  root: string,
+  o: RecordOptions,
+): Promise<number> {
+  const plan = readPlan(root, o);
+  const owed =
+    plan?.items.filter((i) => detailText(i, PROPOSAL_WAKE_KEY) !== undefined) ??
+    [];
+  let sent = 0;
+  for (const intake of owed) {
+    const kept = readKept(intake, o.err);
+    const at =
+      detailText(intake, ASK_KEYS.tickets) ??
+      (o.now?.() ?? new Date()).toISOString();
+    if (await sendProposalWake(root, intake.id, kept?.length, at, o)) sent++;
+  }
+  return sent;
+}
 
 /**
  * Keep a new project's tickets as its proposal and say what was done. Undefined when `id` is no new project's Intake:
@@ -59,6 +159,8 @@ export async function proposeTickets(
   );
   if (plan === undefined || intake?.agent !== NEW_PROJECT_AGENT)
     return undefined;
+  if (detailText(intake, PROPOSAL_WAKE_KEY) !== undefined)
+    await retryProposalWakes(root, o);
   const stations = parseTickets(raw);
   const at = (o.now?.() ?? new Date()).toISOString();
   // Every refusal a ticket would meet in the plan it meets now; the plan this makes is thrown away.
@@ -118,6 +220,7 @@ export async function proposeTickets(
                 ...i.detail,
                 [ASK_KEYS.tickets]: at,
                 [PROPOSED_KEY]: JSON.stringify(kept),
+                [PROPOSAL_WAKE_KEY]: "pending",
               },
             }
           : i,
@@ -134,21 +237,7 @@ export async function proposeTickets(
     },
     o,
   );
-  const line = `the proposal for ${o.project} (${kept.length} ticket${kept.length === 1 ? "" : "s"} from ${intake.id}) is ready: read it with fleetctl project proposal show ${o.project} and approve it with fleetctl project proposal approve ${o.project}`;
-  try {
-    enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), {
-      id: `proposal-${o.project}-${intake.id}`,
-      ts: at,
-      spacedock: o.project,
-      state: "proposal",
-      line,
-      reason: "terminal-verb",
-    });
-  } catch (e) {
-    o.err?.(
-      `fleetctl plan tickets: the owner was not told: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
+  await sendProposalWake(root, intake.id, kept.length, at, o);
   return [
     `${kept.length} ticket${kept.length === 1 ? "" : "s"} of ${intake.id} ${kept.length === 1 ? "is" : "are"} a proposal, not yet in the plan`,
     `the owner reads it with fleetctl project proposal show ${o.project} and approves it with fleetctl project proposal approve ${o.project}`,
@@ -158,12 +247,12 @@ export async function proposeTickets(
 /** Look up the Ship title kept for a proposal entry on any Intake Task in `plan`. */
 export function proposedShipOf(
   plan: Plan,
+  warn?: (line: string) => void,
 ): (entry: ProposalEntry) => string | undefined {
   const bySource = new Map<string, string>();
   for (const intake of plan.items) {
-    const raw = detailText(intake, PROPOSED_KEY);
-    if (raw === undefined) continue;
-    const kept = JSON.parse(raw) as Kept[];
+    const kept = readKept(intake, warn);
+    if (kept === undefined) continue;
     const folder = detailText(intake, ASK_KEYS.folder) ?? "";
     kept.forEach((k, i) => {
       if (typeof k.ship === "string" && k.ship.trim() !== "")
@@ -185,15 +274,14 @@ export function proposedShipOf(
  */
 export async function completeApproval(
   root: string,
-  o: PlanOptions = {},
+  o: PlanOptions & { err?: (line: string) => void } = {},
 ): Promise<void> {
   await updatePlan(root, o, (stored) => {
     const plan = stored as Plan;
     let items = plan.items;
     for (const intake of plan.items) {
-      const raw = detailText(intake, PROPOSED_KEY);
-      if (raw === undefined) continue;
-      const kept = JSON.parse(raw) as Kept[];
+      const kept = readKept(intake, o.err);
+      if (kept === undefined) continue;
       const folder = detailText(intake, ASK_KEYS.folder) ?? "";
       const numbersOf = (i: PlanItem): number[] =>
         kept.flatMap((_, k) => {
