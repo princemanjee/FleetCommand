@@ -1061,12 +1061,17 @@ export interface NewTest {
   file: string;
   /** Its describe blocks and its own name; "" for a file whose tests cannot be told apart here. */
   name: string;
-  /** `unknown`: the run ran out of time. `not-run`: the file cannot be run test by test. */
-  main: "failed" | "passed" | "unknown" | "not-run";
+  /**
+   * `unknown`: the run ran out of time. `not-run`: the file cannot be run test by test. `skipped`: it did not run on
+   * this system, so it was not run on the default branch either; it needs a pass from another machine.
+   */
+  main: "failed" | "passed" | "unknown" | "not-run" | "skipped";
   /** For one that passed there: how it ended once the changed code does nothing. Only `failed` lets it count. */
   nothing?: "failed" | "not-failed";
   /** For `not-run`: the branch adds the file, so it may not be done. */
   added?: true;
+  /** For `not-run` on a file that was there before: its list of tests grew. */
+  grew?: true;
 }
 
 type Ended = "passed" | "failed" | "skipped";
@@ -1080,7 +1085,7 @@ const xmlText = (s: string) =>
   );
 
 /** Each test of a JUnit report as bun writes it, by its full name. */
-function testCases(xml: string): Map<string, Ended> {
+export function testCases(xml: string): Map<string, Ended> {
   const out = new Map<string, Ended>();
   for (const m of xml.matchAll(
     /<testcase\b((?:[^>"]|"[^"]*")*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
@@ -1108,6 +1113,11 @@ function testCases(xml: string): Map<string, Ended> {
 }
 
 const BUN_TEST = /[._-](?:test|spec)\.[cm]?[jt]sx?$/;
+
+/** A test's declaration, as the languages of `TEST_FILE` write one. */
+const DECLARED =
+  /^\s*(?:async\s+)?def\s+test\w*|^func\s+(?:Test|Fuzz)\w*|#\[(?:\w+::)*test\]|(?<![\w.$])(?:test|it)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(/gm;
+const declared = (text: string) => blanked(text).match(DECLARED)?.length ?? 0;
 
 /**
  * Every test the branch adds, run on the default branch without its work, as {@link prove} runs a command there: the
@@ -1137,13 +1147,20 @@ export async function newTestsOnMain(
   const every = names("--diff-filter=ACDMT");
   if (!every.some((f) => !inTests(f) && !DOCUMENT.test(f))) return [];
   const changed = names("--diff-filter=d");
-  /** A file whose tests cannot be told apart; one the branch adds holds the work up. */
-  const notRun = (file: string): NewTest => ({
-    file,
-    name: "",
-    main: "not-run",
-    ...(fileAt(dir, fork, file) === undefined ? { added: true } : {}),
-  });
+  /** A file whose tests cannot be told apart; one the branch adds, or adds a test to, holds the work up. */
+  const notRun = (file: string): NewTest => {
+    const was = fileAt(dir, fork, file);
+    return {
+      file,
+      name: "",
+      main: "not-run",
+      ...(was === undefined
+        ? { added: true }
+        : declared(fileAt(dir, commit, file) ?? "") > declared(was)
+          ? { grew: true }
+          : {}),
+    };
+  };
   const out: NewTest[] = changed
     .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f))
     .map(notRun);
@@ -1203,8 +1220,11 @@ export async function newTestsOnMain(
       }
       const there = onMain.get(file);
       for (const [name, ended] of here) {
-        if (ended === "skipped" || old.get(file)?.has(name) || moved.has(name))
+        if (old.get(file)?.has(name) || moved.has(name)) continue;
+        if (ended === "skipped") {
+          out.push({ file, name, main: "skipped" });
           continue;
+        }
         const was = there?.get(name);
         out.push({
           file,
@@ -1247,12 +1267,17 @@ export async function newTestsOnMain(
 /** Why the new tests do not let the work be done, one line for each test that did not fail without it. */
 export function newTestFaults(tests: readonly NewTest[]): string[] {
   return tests.flatMap((t) => {
-    if (t.main === "not-run")
-      return t.added === true
+    if (t.main === "not-run") {
+      if (t.added === true)
+        return [
+          `new test file ${t.file} cannot be run test by test, so nothing shows that its tests can fail`,
+        ];
+      return t.grew === true
         ? [
-            `new test file ${t.file} cannot be run test by test, so nothing shows that its tests can fail`,
+            `tests were added to ${t.file}, which cannot be run test by test, so nothing shows that they can fail`,
           ]
         : [];
+    }
     if (t.main === "unknown")
       return [
         `new test "${t.name}" in ${t.file} was not seen to fail without the work: its run there ran out of time`,
@@ -1263,6 +1288,25 @@ export function newTestFaults(tests: readonly NewTest[]): string[] {
         ]
       : [];
   });
+}
+
+/**
+ * Why the skipped new tests do not let the work be done. `ran`: for each other machine that passed the branch's test
+ * files, the tests that ran and passed there, by file (src/new-tests-everywhere.ts).
+ */
+export function skippedFaults(
+  tests: readonly NewTest[],
+  ran: readonly Record<string, string[]>[],
+): string[] {
+  return tests
+    .filter(
+      (t) =>
+        t.main === "skipped" && !ran.some((r) => r[t.file]?.includes(t.name)),
+    )
+    .map(
+      (t) =>
+        `new test "${t.name}" in ${t.file} is skipped here and has no pass from another machine, so nothing shows that it ever runs`,
+    );
 }
 
 // ---------------------------------------------------------------------------

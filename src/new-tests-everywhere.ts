@@ -21,6 +21,7 @@ import { getFleetHome, listSpacedocks, repoName } from "./fleet-home.ts";
 import { shellArgv } from "./fleet-versions.ts";
 import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
+import { testCases } from "./proof.ts";
 import { writeAtomic } from "./rename-over.ts";
 import type { Ran, ServicesFleet } from "./services-fleet.ts";
 import { windowsWhichScript } from "./windows-path.ts";
@@ -44,6 +45,8 @@ export interface MachineResult {
   platform: string;
   state: "passed" | "failed";
   files: string[];
+  /** The tests that ran and passed there, by file: a file can pass with a test of it skipped. */
+  ran?: Record<string, string[]>;
   /** `tests`: the names of its failing tests, when it said them. */
   failed: { file: string; said: string; tests?: string[] }[];
 }
@@ -55,6 +58,8 @@ export interface EverywhereOptions {
   push?: boolean;
   /** Run again on a machine where they failed before. */
   again?: boolean;
+  /** The commit whose test files are run; default the one the checkout is on. */
+  commit?: string;
 }
 
 export interface Everywhere {
@@ -77,14 +82,14 @@ function git(cwd: string, args: string[]): string | undefined {
 }
 
 /** The test files the branch of `checkout` adds or changes against the default branch, as committed. */
-export function changedTestFiles(checkout: string): string[] {
+export function changedTestFiles(checkout: string, head = "HEAD"): string[] {
   let best: { base: string; ahead: number } | undefined;
   // This machine's default branch may be behind origin's: the nearer fork point is the branch's own.
   for (const m of mains(checkout)) {
-    const base = forkPoint(checkout, m, "HEAD");
+    const base = forkPoint(checkout, m, head);
     if (base === undefined) continue;
     const ahead = Number(
-      git(checkout, ["rev-list", "--count", `${base}..HEAD`]) ?? "NaN",
+      git(checkout, ["rev-list", "--count", `${base}..${head}`]) ?? "NaN",
     );
     if (best === undefined || ahead < best.ahead) best = { base, ahead };
   }
@@ -96,16 +101,16 @@ export function changedTestFiles(checkout: string): string[] {
     "--name-only",
     "--diff-filter=d",
     best.base,
-    "HEAD",
+    head,
   ]);
   return (out ?? "").split(/\r?\n/).filter((f) => TEST_FILE.test(f));
 }
 
 /** Whether the commit's own whole test is test-all, the long check this stands before. */
-function hasLongCheck(checkout: string): boolean {
+function hasLongCheck(checkout: string, head: string): boolean {
   try {
     const p = JSON.parse(
-      git(checkout, ["show", "HEAD:package.json"]) ?? "{}",
+      git(checkout, ["show", `${head}:package.json`]) ?? "{}",
     ) as { scripts?: { test?: unknown } };
     return String(p.scripts?.test ?? "").includes("test-all.ts");
   } catch {
@@ -133,6 +138,22 @@ export function resultsOf(root: string, commit: string): MachineResult[] {
         return [];
       }
     });
+}
+
+/** What ran and passed on each machine that passes the commit now; a file left from a machine not asked counts not. */
+export function ranOn(
+  checkout: string,
+  r: Everywhere | undefined,
+): Record<string, string[]>[] {
+  const common = git(checkout, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]);
+  if (r === undefined || common === undefined) return [];
+  return resultsOf(dirname(common), r.commit).flatMap((k) =>
+    r.passed.includes(k.machine) && k.ran !== undefined ? [k.ran] : [],
+  );
 }
 
 const resultName = (machine: string): string =>
@@ -166,6 +187,8 @@ interface Answer {
   ok: boolean;
   said: string;
   tests?: string[];
+  /** The JUnit report of a test step. */
+  xml?: string;
   platform: string;
 }
 const MARK = "@@new-tests@@";
@@ -217,7 +240,7 @@ function there(s: Step, mark: string): void {
   const tail = (text: string) => text.trim().split(/\r?\n/).slice(-3).join(" ");
   const has = () =>
     run(["git", "cat-file", "-e", `${s.commit}^{commit}`], s.root).ok;
-  const work = (): { ok: boolean; said: string; tests?: string[] } => {
+  const work = (): Omit<Answer, "platform"> => {
     if (s.step === "ask")
       return existsSync(s.file)
         ? { ok: true, said: readFileSync(s.file, "utf8") }
@@ -241,11 +264,23 @@ function there(s: Step, mark: string): void {
       return { ok: true, said: "" };
     }
     if (s.step === "test") {
+      // Beside the copy, not in it: a test may look for files that are not committed.
+      const report = `${s.dir}.xml`;
       const r = run(
-        [process.execPath, "test", "--timeout", "120000", `./${s.file}`],
+        [
+          process.execPath,
+          "test",
+          "--timeout",
+          "120000",
+          "--reporter=junit",
+          `--reporter-outfile=${report}`,
+          `./${s.file}`,
+        ],
         s.dir,
       );
-      if (r.ok) return { ok: true, said: "" };
+      const xml = existsSync(report) ? readFileSync(report, "utf8") : "";
+      rmSync(report, { force: true });
+      if (r.ok) return { ok: true, said: "", xml };
       if (r.late) return { ok: false, said: "it did not end in time" };
       const fails = r.text.split(/\r?\n/).filter((l) => l.startsWith("(fail)"));
       return {
@@ -284,7 +319,7 @@ function there(s: Step, mark: string): void {
     }
     return { ok: true, said: "" };
   };
-  let a: { ok: boolean; said: string; tests?: string[] };
+  let a: Omit<Answer, "platform">;
   try {
     a = work();
   } catch (e) {
@@ -362,6 +397,7 @@ function passIn(
       r.machine === machine &&
       r.state === "passed" &&
       r.failed.length === 0 &&
+      r.ran !== undefined &&
       o.files.every((f) => r.files.includes(f))
       ? r
       : undefined;
@@ -431,8 +467,12 @@ async function runOn(
     const copy = await step("copy");
     if (!copy.ok) throw new Error(copy.said);
     const failed: MachineResult["failed"] = [];
+    const ran: Record<string, string[]> = {};
     for (const file of o.files) {
       const a = await step("test", file);
+      ran[file] = [...testCases(a.xml ?? "")]
+        .filter(([, ended]) => ended === "passed")
+        .map(([name]) => name);
       if (!a.ok) failed.push({ file, said: a.said, tests: a.tests ?? [] });
     }
     const result: MachineResult = {
@@ -442,6 +482,7 @@ async function runOn(
       platform: copy.platform,
       state: failed.length === 0 ? "passed" : "failed",
       files: o.files,
+      ran,
       failed,
     };
     // A pass it could not keep is still one: the files are run there again the next time.
@@ -478,15 +519,16 @@ export async function newTestsEverywhere(
   checkout: string,
   o: EverywhereOptions = {},
 ): Promise<Everywhere | undefined> {
-  const commit = git(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  const head = o.commit ?? "HEAD";
+  const commit = git(checkout, ["rev-parse", "--verify", "--quiet", head]);
   const common = git(checkout, [
     "rev-parse",
     "--path-format=absolute",
     "--git-common-dir",
   ]);
   if (commit === undefined || common === undefined) return undefined;
-  const files = changedTestFiles(checkout);
-  if (files.length === 0 || !hasLongCheck(checkout)) return undefined;
+  const files = changedTestFiles(checkout, commit);
+  if (files.length === 0 || !hasLongCheck(checkout, commit)) return undefined;
   const root = dirname(common);
   const kept = resultsOf(root, commit);
   const bad = kept.filter((r) => r.state === "failed");
@@ -514,8 +556,12 @@ export async function newTestsEverywhere(
       const project =
         listSpacedocks().find((d) => sameFolder(d.path, root))?.name ??
         repoName(root);
+      // A named commit may not be the checkout's branch: then any of origin's branches may hold it.
       const branch =
-        git(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]) ?? "";
+        o.commit !== undefined
+          ? ""
+          : (git(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]) ??
+            "");
       const waiting = fleet.machines.filter(
         (m) => !all.passed.includes(m.name),
       );
