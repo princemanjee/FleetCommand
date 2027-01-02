@@ -82,6 +82,8 @@ describe("project new", () => {
     expect(readme).toContain("# demo");
     expect(readme).toContain("a demo");
     expect(git(dir, "status", "--porcelain")).toBe("");
+    // The plain listing names the project; the description is in --json.
+    expect((await fleetctl("spacedock", "ls")).out).toMatch(/^demo +/m);
     const list = JSON.parse((await fleetctl("spacedock", "ls", "--json")).out);
     expect(list.find((s: { name: string }) => s.name === "demo").desc).toBe(
       "a demo",
