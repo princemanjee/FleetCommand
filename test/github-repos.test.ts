@@ -227,7 +227,8 @@ process.exit(run("-C", a[3], "remote", "set-url", "origin", "https://github.com/
       o,
     );
     expect(first).toEqual({ folder: want, cloned: true });
-    expect(readFileSync(join(want, "README.md"), "utf8")).toBe("hello\n");
+    // Trimmed: git on Windows may check the file out with CRLF.
+    expect(readFileSync(join(want, "README.md"), "utf8").trim()).toBe("hello");
     const again = await cloneRepository("someone/widget", o);
     expect(again).toEqual({ folder: want, cloned: false });
   });
