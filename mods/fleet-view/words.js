@@ -99,6 +99,21 @@ export function wordsEnd(v, name) {
   W.cur = W.open[W.open.length - 1] ?? null;
 }
 
+/**
+ * For rows a lazy list draws after the part's own draw (task P39.SS2.SH2.T8): asked while the part draws, it gives
+ * `(key, make)`, which makes a row and keeps its words with that draw's, once for each key.
+ */
+export function wordsLater() {
+  const sink = on() ? W.cur : null, seen = new Set();
+  return (key, make) => {
+    if (!sink || seen.has(key)) return make();
+    seen.add(key);
+    const was = W.cur;
+    W.cur = sink;
+    try { return make(); } finally { W.cur = was; }
+  };
+}
+
 /** A text drawn another way than as an element's child (a markdown block). */
 export function wordText(text) { keep(text); }
 

@@ -148,6 +148,7 @@ describe("a board of 300 Ships", () => {
       sharedStore.set("mp.pageScroll", { dir, n: 1 });
     try {
       ask("page:bottom");
+      g.__fvWords = { ...words, on: false }; // whatever a file run before left
       expect(rows()).toContain("Planet 1"); // a person's window: nothing changes
       g.__fvWords = { ...words, on: true };
       const bottom = rows();

@@ -91,6 +91,28 @@ describe("the words a window draws (window check)", () => {
     ]);
   });
 
+  // P39.SS2.SH2.T8: a lazy list draws its rows after its part's draw has ended, so the check found no row's text.
+  it("keeps the words of rows a list draws after the part's draw, once a row", async () => {
+    sharedStore.set("mp.windowCheck", true);
+    const body = { roleName: "view" };
+    words.wordsBegin(body, div);
+    div().child("Board");
+    const row = words.wordsLater();
+    const draw = (key: string, text: string) =>
+      row(key, () => div().child(text));
+    words.wordsEnd(body, "view project/board");
+    draw("sh-1", "Checkout sprint 1");
+    draw("sh-2", "Release pipeline");
+    draw("sh-1", "Checkout sprint 1"); // the next frame
+    div().child("drawn by nobody's part");
+    await words.sayWords("t6");
+    expect(said().parts[0].words).toEqual([
+      "Board",
+      "Checkout sprint 1",
+      "Release pipeline",
+    ]);
+  });
+
   it("says which part began a draw and never finished it", async () => {
     sharedStore.set("mp.windowCheck", true);
     const chat = { roleName: "chat" };

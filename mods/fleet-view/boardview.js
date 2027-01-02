@@ -9,6 +9,7 @@ import { settings, shared } from "herdr";
 import { emptyLine } from "./ide.js";
 import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO, liveDown, storeHeardAt, hms } from "./lib.js";
 import { demoBoard } from "./demo.js";
+import { wordsLater } from "./words.js";
 import { levelNames } from "./planmodel.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
 import { fleetBar, fleetChoicesNow, selectedFleet, setSelectedFleet } from "./fleetsel.js";
@@ -119,10 +120,11 @@ function boardList(ws, t, planets, level, headH) {
   const from = checkFrom(all.length);
   const rows = from ? all.slice(from) : all;
   const id = from ? `mp-board-list-${from}` : "mp-board-list"; // a new id: the list keeps its place by it
+  const row = wordsLater(); // the check reads the rows' words too, which the list draws after this draw
   const band = ws.pageBand?.();
   const page = band ? band.bottom - band.top : (ws.height ?? 700);
   return v_flex().relative().w_full().h(Math.max(120, page - PAGE_ENDS - headH - T.sp.md))
-    .child(list(id, rows.length, (i) => rows[i].key, (i) => boardRow(t, rows[i], level, i === 0)).size_full())
+    .child(list(id, rows.length, (i) => rows[i].key, (i) => row(rows[i].key, () => boardRow(t, rows[i], level, i === 0))).size_full())
     .child(div().absolute().top(0).bottom(0).right(0).w(6).child(Scrollbar.vertical(id).mode("scrolling").size_full()));
 }
 
