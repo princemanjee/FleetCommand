@@ -29,7 +29,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 /** In a hidden Mac window's environment: which window it is, so that it is never taken for another. */
 export const WINDOW_MARK = "HERDR_PROOF_WINDOW";
@@ -416,7 +416,8 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
     try {
       exe = realpathSync(o.app);
     } catch {}
-    exe = join(copy, relative(bundle, exe));
+    // A Mac path on every system the tests run on, so put together as text.
+    exe = `${copy}${exe.slice(bundle.length)}`;
     const helper = o.helper ?? { file: macHelper(run), isIn: saidIn };
     const before = pidsOf(exe, run);
     // `open` does not say which program it started. "The one that was not there before" may be another window opened
