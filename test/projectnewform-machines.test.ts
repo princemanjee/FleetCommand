@@ -47,7 +47,12 @@ beforeAll(() => {
   lib.setLiveState({ phase: "live" });
   setExecHandler(async (_program: string, args: string[] = []) => ({
     code: 0,
-    stdout: args.includes("root") ? JSON.stringify({ root }) : "{}",
+    // `root` is this machine's; the other one always has a folder.
+    stdout: args.includes("root")
+      ? JSON.stringify({
+          root: args.includes("pc") ? "/elsewhere/projects" : root,
+        })
+      : "{}",
     stderr: "",
   }));
 });
@@ -73,6 +78,14 @@ const words = (f: Any) =>
   all(f.render()).filter((e) => typeof e === "string") as string[];
 const byId = (f: Any, id: string) =>
   all(f.render()).find((e) => arg(e, "id") === id);
+
+// The button as drawn: off, it says so with its cursor and takes no click.
+function greyed(f: Any): boolean {
+  const button = byId(f, "mp-f-ok");
+  const off = ops(button).some(([n]) => n === "cursor_not_allowed");
+  expect(Boolean(arg(button, "on_click"))).toBe(!off);
+  return off;
+}
 
 // The data as the window's dialog has it with the live store: the fleet-wide answer lists no machine but this one.
 function open() {
@@ -107,10 +120,18 @@ describe("the New project form", () => {
     const f = open();
     words(f);
     await Bun.sleep(20);
+    expect(greyed(f)).toBe(true);
     const drawn = words(f);
     expect(drawn).toContain("No projects folder");
     expect(drawn.join("\n")).toContain("no projects folder set");
     expect(drawn).not.toContain("This name cannot be used");
-    expect(f.spec.ready(f.values)).toBe(false);
+
+    // The other machine has a folder: chosen, the button comes back.
+    const chip = byId(f, "mp-ch-fleet-pc");
+    arg(chip, "on_click")({}, cx);
+    words(f);
+    await Bun.sleep(20);
+    expect(greyed(f)).toBe(false);
+    expect(words(f)).not.toContain("No projects folder");
   });
 });
