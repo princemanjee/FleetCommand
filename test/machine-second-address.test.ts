@@ -207,23 +207,25 @@ describe("the machines this core holds", () => {
     expect(r.failed[0]).toContain("key");
   });
 
-  test("both silent: left as it is", async () => {
-    const core = fakeCore(`u@${FIRST}`, "unreachable", () => []);
-    await applyRoster(
-      core.client,
-      ME,
-      options("silent", () => []),
-    );
+  test("both silent: left as it is, until the second answers", async () => {
+    let answers: string[] = [];
+    const core = fakeCore(`u@${FIRST}`, "unreachable", () => answers);
+    const o = options("silent", () => answers);
+    await applyRoster(core.client, ME, o);
     expect(core.calls).toEqual([]);
+    answers = [SECOND];
+    await applyRoster(core.client, ME, o);
+    expect(core.now()?.target).toBe(`u@${SECOND}`);
   });
 
-  test("with no Tailscale here nothing changes", async () => {
-    const core = fakeCore(`u@${FIRST}`, "unreachable", () => [SECOND]);
-    await applyRoster(core.client, ME, {
-      ...options("none", () => [SECOND]),
-      tailscale: () => undefined,
-    });
+  test("with no Tailscale here nothing changes, and with it the machine is reached", async () => {
+    const answers = () => [SECOND];
+    const core = fakeCore(`u@${FIRST}`, "unreachable", answers);
+    const o = options("none", answers);
+    await applyRoster(core.client, ME, { ...o, tailscale: () => undefined });
     expect(core.calls).toEqual([]);
+    await applyRoster(core.client, ME, o);
+    expect(core.now()?.target).toBe(`u@${SECOND}`);
   });
 });
 
