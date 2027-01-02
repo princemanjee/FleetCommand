@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { main } from "../src/cli.ts";
 import { defineWorkflow, startRun } from "../src/project-runs.ts";
 import * as mock from "./herdr-mod-mock.ts";
@@ -151,6 +151,35 @@ describe("the estimate", () => {
     expect(r.stderr).toBe("");
     expect(r.stdout).toContain("Quick (default): 1 file, 1 commit, about");
     expect(r.stdout).toContain("Deep: 1 file, 1 commit, about");
+  });
+});
+
+describe("the GitHub list on a throwaway fleet home", () => {
+  it("never asks the installed gh, so no private name is listed", async () => {
+    // A `gh` on PATH stands for the installed one, signed in to an account with a private repository.
+    const bin = join(base, "bin");
+    mkdirSync(bin, { recursive: true });
+    const answer =
+      '[{"nameWithOwner":"someone/secret","visibility":"PRIVATE","url":"u"}]';
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\necho '${answer}'\n`, {
+      mode: 0o755,
+    });
+    writeFileSync(join(bin, "gh.cmd"), `@echo ${answer}\r\n`);
+    const path = process.env.PATH;
+    const given = process.env.FLEETCTL_GH;
+    process.env.PATH = `${bin}${delimiter}${path}`;
+    delete process.env.FLEETCTL_GH;
+    try {
+      const r = await cli(["project", "candidates", "--github", "--json"]);
+      const github = JSON.parse(r.stdout).github;
+      expect(github.repositories).toEqual([]);
+      expect(github.problem).toBe(
+        "not asked: this fleet home is a temporary one",
+      );
+    } finally {
+      process.env.PATH = path;
+      if (given !== undefined) process.env.FLEETCTL_GH = given;
+    }
   });
 });
 

@@ -706,7 +706,7 @@ export function repoName(root: string, platform?: Platform): string {
 }
 
 /** In the system's temporary folder, or in a checkout's folder for tests (`.fleet/test-scratch`). */
-function isThrowaway(path: string, tempRoots?: string[]): boolean {
+export function isThrowaway(path: string, tempRoots?: string[]): boolean {
   return (
     isInTempFolder(path, tempRoots) ||
     /[\\/]\.fleet[\\/]test-scratch([\\/]|$)/.test(path)

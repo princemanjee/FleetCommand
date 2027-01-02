@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { isCloneRoot, remoteOf } from "./clones.ts";
 import { runProgram } from "./director.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { getFleetHome, isThrowaway } from "./fleet-home.ts";
 import { projectsRoot } from "./portable-path.ts";
 import { findGh, githubSlug } from "./repo-visibility.ts";
 import { selfCommand } from "./self-command.ts";
@@ -108,6 +108,11 @@ function keep(v: Kept): void {
 async function read(
   o: GitHubOptions,
 ): Promise<GitHubRepository[] | { error: string }> {
+  // A throwaway fleet home (a trial, a proof window) is photographed: the installed `gh` is signed in to the owner's
+  // account, whose private names must not be listed there (task P36.SS12.SH1.T2). A stand-in is asked as ever.
+  const standIn = o.gh !== undefined || Boolean(process.env.FLEETCTL_GH);
+  if (!standIn && isThrowaway(getFleetHome()))
+    return { error: "not asked: this fleet home is a temporary one" };
   const r = await askGh(
     [
       "repo",

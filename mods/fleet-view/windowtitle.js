@@ -5,7 +5,6 @@
 import * as herdr from "herdr";
 import * as fs from "./safefs.js";
 import { fleetHome, primeFleetHome } from "./lib.js";
-
 export async function readWindowTitle(dir = fleetHome()) {
   try {
     const file = `${dir}/insignia/title.txt`;
@@ -26,11 +25,11 @@ export async function readWindowTitle(dir = fleetHome()) {
 export function applyWindowTitle(setWindowTitle) {
   (async () => {
     try {
-      const early = (await readWindowTitle()) ?? (await readWindowTitle(fleetHome()));
+      const early = await readWindowTitle();
       if (early !== null && typeof setWindowTitle === "function") setWindowTitle(early);
     } catch {}
     try { await primeFleetHome(); } catch {}
-    const t = (await readWindowTitle()) ?? (await readWindowTitle(fleetHome()));
+    const t = await readWindowTitle();
     if (t !== null && typeof setWindowTitle === "function") setWindowTitle(t);
   })().catch(() => {});
 }

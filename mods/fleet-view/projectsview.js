@@ -693,13 +693,28 @@ function cardsNear(ws, t, rows, cx) {
   return els;
 }
 
+// This machine's registry is a file, no live value: a project registered here moves no revision, and the open page never
+// showed its card (task P36.SS12.SH1.T2). While the page is drawn the file is looked at every REFRESH_MS.
+function watchRegistry(cx) {
+  if (P.watching && Date.now() - P.watching < REFRESH_MS * 2) return; // a mod reload strands a timer
+  P.watching = Date.now();
+  try {
+    cx.timer.after(REFRESH_MS, (cx) => cx.spawn(async (cx) => {
+      try { if (JSON.stringify(await localRegistry()) !== JSON.stringify(D.localList)) P.at = 0; } catch {}
+      P.watching = 0;
+      cx.notify(); // drawn again: read anew when the list changed, and the next look is set
+    }));
+  } catch { P.watching = 0; }
+}
+
 export function projectsView(ws, t, cx) {
   TR.t0 ||= Date.now();
   // Read again when the answer is old; the summaries are worked out in that task, never here.
   // Task P26.SS4.SH1.T2: from the live values the page is read again when a value changed (a memory read, at most once a
   // second), so a change on another machine shows within a second or two; otherwise every REFRESH_MS as before.
   const live = liveUsable();
-  const due = live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
+  if (live && P.at) watchRegistry(cx);
+  const due =live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
   // Nor before the projects are built from the copy: the saved cards stand meanwhile (task P30.SS2.SH2.T4).
   const waiting = liveWaiting() || Boolean(livePageUnread());
