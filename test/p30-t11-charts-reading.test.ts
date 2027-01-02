@@ -245,19 +245,16 @@ test("whichever one step of its start is lost, the charts come, with no value ch
     }
 });
 
-// P39.SS2.SH2.T8, on the real fleet: the redraw asked again used the `cx` of an earlier call, which throws there, and
-// the Dashboard did not draw at all. `strict`: this window's `cx` serves its own call only.
-test("the first open uses no `cx` kept from an earlier call: nothing throws and the charts come", async () => {
-  fresh();
-  const w = newWindow(undefined, { strict: true });
-  await w.run(900);
-  expect(waits(w), w.why()).toEqual([]);
-  expect(w.said()).toContain("Tasks throughput");
-});
-
 // P39.SS2.SH2.T8, seen in a window on the Mac at the first open: the frame was asked, the page's redraw after it was
 // asked for too and never came, and the page said "Reading the charts…" until its next retry, 7 s later.
 test("the redraw after the page's frame is asked is lost: the page is whole at once, not at a retry", async () => {
+  fresh();
+  // `strict`: the window's `cx` serves its own call only, as in the app. The redraw asked again once used one of an
+  // earlier call, which throws there, and the Dashboard did not draw at all on the real fleet. First with no redraw lost.
+  const first = newWindow(undefined, { strict: true });
+  await first.run(900);
+  expect(waits(first), first.why()).toEqual([]);
+  expect(first.said()).toContain("Tasks throughput");
   fresh();
   const w = newWindow(undefined, { loseFrameRedraw: true, strict: true });
   await w.run(900);
