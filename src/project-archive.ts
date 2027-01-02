@@ -5,6 +5,7 @@
 // is written. The ledger, the chat file and the attached files are only read. Nothing here goes into git.
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { archiveSessions } from "./archive-sessions.ts";
 import { CHAT_KINDS } from "./chat-log.ts";
 import {
   chatFilesDir,
@@ -57,8 +58,10 @@ const NAMED_SECRET =
   /(?:password|passwd|pwd|token|secret|api[_-]?key)(?:[_-](?:access[_-])?key)?(?:\\?["'])?\s*[:=]\s*(?:\\?"(?:\\.|[^"\\\n]){8,}?\\?"|\\?'(?:\\.|[^'\\\n]){8,}?\\?'|[^\s"',;}\\]{8,})/gi;
 
 /** `text` with every secret-shaped run replaced. */
-const hidden = (text: string): string =>
+export const hideSecrets = (text: string): string =>
   redactSecrets(text).replace(NAMED_SECRET, "[secret removed]");
+
+const hidden = hideSecrets;
 
 const holds = (text: string): boolean => hidden(text) !== text;
 
@@ -185,7 +188,7 @@ export const archiveChats: StepDefinition["run"] = (run) => {
     write(join(archive, "attachments.md"), `${list.join("\n")}\n`);
 
   const copied = [...kept.values()].filter((k) => k.copied).length;
-  return [
+  const parts = [
     `archived ${count(records.length, "chat record")}`,
     ...(kept.size > 0
       ? [`attached files: ${copied} copied, ${kept.size - copied} not copied`]
@@ -193,5 +196,16 @@ export const archiveChats: StepDefinition["run"] = (run) => {
     ...(unreadable > 0
       ? [`${count(unreadable, "line")} of the ledger could not be read`]
       : []),
-  ].join("; ");
+  ];
+
+  return archiveSessions(run, archive, { hideSecrets }).then((sessions) => {
+    const sessParts: string[] = [];
+    if (sessions.archived > 0)
+      sessParts.push(
+        `agent conversations: ${count(sessions.archived, "conversation")} archived`,
+      );
+    for (const machine of sessions.off)
+      sessParts.push(`${machine}: not read: off`);
+    return [...parts, ...sessParts].join("; ");
+  });
 };
