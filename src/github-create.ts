@@ -7,6 +7,7 @@
 // `fleetctl project go-on <run> --without-github` passes the step over.
 import { spawnSync } from "node:child_process";
 import { runGitHidden } from "./git-run.ts";
+import { type Platform, programInvocation } from "./paths.ts";
 import type { ProjectRun, StepOutcome } from "./project-runs.ts";
 import { findGh, githubSlug } from "./repo-visibility.ts";
 import { runningTest } from "./test-guard.ts";
@@ -20,9 +21,16 @@ function gh(args: string[]): string {
   // A test that reaches this step without a stand-in would make a repository on the real account.
   if (!standIn && runningTest() !== null)
     throw new Error("a test asks GitHub only through a stand-in (FLEETCTL_GH)");
-  const r = spawnSync(standIn || findGh(), args, {
+  // A `.cmd` shim is started through cmd.exe.
+  const call = programInvocation(
+    standIn || findGh(),
+    args,
+    process.platform as Platform,
+  );
+  const r = spawnSync(call.command, call.args, {
     encoding: "utf8",
     windowsHide: true,
+    windowsVerbatimArguments: call.windowsVerbatimArguments,
     timeout: GH_MS,
   });
   if (r.error) throw new Error(`gh could not be run: ${r.error.message}`);

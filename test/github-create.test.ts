@@ -42,7 +42,7 @@ beforeEach(() => {
   );
   process.env.FLEET_HOME = home;
   process.env.GIT_CONFIG_COUNT = "1";
-  process.env.GIT_CONFIG_KEY_0 = `url.${join(root, "github")}/.insteadOf`;
+  process.env.GIT_CONFIG_KEY_0 = `url.${join(root, "github").replaceAll("\\", "/")}/.insteadOf`;
   process.env.GIT_CONFIG_VALUE_0 = "https://github.com/someone/";
 });
 
