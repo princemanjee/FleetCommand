@@ -14,6 +14,11 @@ import { changesNothing } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
+import {
+  type EverywhereOptions,
+  newTestsEverywhere,
+  ranOn,
+} from "./new-tests-everywhere.ts";
 import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { findItem, type Plan, PlanError, readPlan } from "./plan-store.ts";
@@ -41,6 +46,7 @@ import {
   recordedProof,
   runCommands,
   type Shows,
+  skippedFaults,
   staleProof,
   TIMED_OUT,
   tryItCommands,
@@ -224,17 +230,19 @@ const onMainLine = (c: ProofCommand, main: string) =>
   }`;
 
 const newTestLine = (t: NewTest, main: string) =>
-  t.main === "not-run"
-    ? `new tests of ${t.file} were not run one by one on ${main}: it cannot be done for this file`
-    : `on ${main} without this work, new test "${t.name}" of ${t.file} ${
-        t.main === "unknown" ? "ran out of time" : t.main
-      }${
-        t.nothing === undefined
-          ? ""
-          : t.nothing === "failed"
-            ? ", and failed once the changed code does nothing"
-            : ", and did not fail once the changed code does nothing"
-      }`;
+  t.main === "skipped"
+    ? `new test "${t.name}" of ${t.file} is skipped on this system: report done asks for its pass on another machine`
+    : t.main === "not-run"
+      ? `new tests of ${t.file} were not run one by one on ${main}: it cannot be done for this file`
+      : `on ${main} without this work, new test "${t.name}" of ${t.file} ${
+          t.main === "unknown" ? "ran out of time" : t.main
+        }${
+          t.nothing === undefined
+            ? ""
+            : t.nothing === "failed"
+              ? ", and failed once the changed code does nothing"
+              : ", and did not fail once the changed code does nothing"
+        }`;
 
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const named: string[] = [];
@@ -659,6 +667,8 @@ type AcceptOptions = ProofIo & {
   owner?: boolean;
   /** Another machine that holds the Task's done report. */
   reportedOn?: string;
+  /** How the fleet is reached for a skipped test's pass elsewhere; a test puts a stand-in here. */
+  fleet?: EverywhereOptions["open"];
   /** The work is proven to be on the default branch (`mergedProof`): a squash, or a branch that is not here, too. */
   merged?: boolean;
 };
@@ -702,11 +712,24 @@ async function rulesGate(
   // Run now, on the commit that is accepted: a test added since the done report is run too.
   if (o.run && head !== undefined && done?.shows !== "refactor")
     try {
-      faults.push(
-        ...newTestFaults(
-          await newTestsOnMain(task, berth ?? root, head, newestBase(root)),
-        ),
+      const tests = await newTestsOnMain(
+        task,
+        berth ?? root,
+        head,
+        newestBase(root),
       );
+      faults.push(...newTestFaults(tests));
+      if (tests.some((t) => t.main === "skipped")) {
+        // Each machine is asked for its own pass; what has none for this commit is run now.
+        const r = await newTestsEverywhere(berth ?? root, {
+          commit: head,
+          open: o.fleet,
+          push: false,
+          again: true,
+        });
+        const skipped = skippedFaults(tests, ranOn(berth ?? root, r));
+        if (skipped.length > 0) faults.push(...skipped, ...(r?.lines ?? []));
+      }
     } catch (e) {
       if (!(e instanceof ProofError)) throw e;
       faults.push(`the new tests could not be run: ${e.message}`);

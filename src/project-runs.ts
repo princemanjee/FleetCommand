@@ -74,7 +74,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const now = (): string => new Date().toISOString();
 
 /** Writes the record to the fleet home, and beside the project when its folder is there. */
-function save(run: ProjectRun): void {
+export function save(run: ProjectRun): void {
   const text = `${JSON.stringify(run, null, 2)}\n`;
   refuseRealWrite(recordFile(run.id), "the real fleet home");
   mkdirSync(runsDir(), { recursive: true });
@@ -161,12 +161,19 @@ function hold(id: string): void {
 const finished = (s: RunStep): boolean =>
   s.state === "done" || s.state === "passed over";
 
-async function runSteps(run: ProjectRun): Promise<ProjectRun> {
+function needsRetry(run: ProjectRun, stepName: string): boolean {
+  return (
+    Array.isArray(run.input.retrySteps) &&
+    run.input.retrySteps.includes(stepName)
+  );
+}
+
+async function runSteps(run: ProjectRun, retry = false): Promise<ProjectRun> {
   const definitions = workflows.get(run.workflow);
   if (!definitions)
     throw new RunError(`no steps are known for the workflow ${run.workflow}`);
   for (const step of run.steps) {
-    if (finished(step)) continue;
+    if (finished(step) && !(retry && needsRetry(run, step.name))) continue;
     Object.assign(step, {
       state: "running",
       startedAt: now(),
@@ -249,7 +256,7 @@ export async function goOn(
     const run = read(id);
     if (!run) throw new RunError(`no run ${id}`);
     change?.(run);
-    return await runSteps(run);
+    return await runSteps(run, true);
   } finally {
     rmSync(lockFile(id), { force: true });
   }

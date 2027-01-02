@@ -135,6 +135,7 @@ describe("window check --split: windows side by side", () => {
         platform: "darwin",
         spawnSync: run as unknown as typeof spawnSync,
         helper: { file: "/x/helper.dylib", isIn: () => true },
+        appCopy: (b) => b,
       });
     };
     expect(open(true).pid).toBe(42);

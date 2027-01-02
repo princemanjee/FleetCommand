@@ -108,6 +108,10 @@ const BODY: Record<string, [see: string, truth: string]> = {
     "The open pull requests with their number and title, or that there are none when there are none.",
     "fleetctl pr list --json",
   ],
+  "project-intake": [
+    "The project's grilling rounds, spec and Approve, or that there is no grilling yet.",
+    "fleetctl project intake <name> --json",
+  ],
   "project-machines": [
     "The machines the project is attached to, and how many there are.",
     "fleetctl fleet ls --json",
@@ -787,6 +791,48 @@ export const UNDRAWN: [
     "mp-chat-picnote-x",
     "The × of the line that says a picture's file is gone or lies on another machine",
     "The line goes away.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-open-proposal",
+    '"Open proposal on Plan page", or "Open Plan page", on the Proposal card',
+    "The project's Plan page.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-spec-open",
+    '"Open file" on the Spec card',
+    "The spec file opens in the system's own program.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-spec-approve",
+    '"Approve" on the Spec card, there while an approval is asked',
+    "It says Approving… while the answer is sent; the card then says approved, or why not.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-spec-decisions",
+    '"See it on Decisions", there after a yes the plan gate did not accept',
+    "The Decisions page for this project.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-ans-*",
+    '"Answer" on a grilling question that waits',
+    "It says Sending…; the question then shows its answer.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-r*-all",
+    '"Accept recommended" on a grilling round with several waiting questions',
+    "Every waiting question of the round gets its recommended answer.",
+  ],
+  [
+    "project-intake",
+    "mp-intake-retry",
+    '"Try again", there after the project\'s grilling and spec could not be read',
+    "Both are read again.",
   ],
 ];
 

@@ -58,7 +58,7 @@ test("--help lists the slice's commands first, one line each, and fits on one sc
   // Slice commands are listed before the frozen heading
   const sliceSection = lines.slice(0, frozenIndex).join("\n");
   expect(sliceSection).toContain("commission");
-  expect(sliceSection).toContain("task add");
+  expect(sliceSection).toContain("mission add");
   expect(sliceSection).toContain("dispatch");
   expect(sliceSection).toContain("teardown");
   expect(sliceSection).toContain("agent ls");
@@ -68,7 +68,7 @@ test("--help lists the slice's commands first, one line each, and fits on one sc
 
   // Plain words explanation for registering, adding a task, starting an agent, cleanup
   expect(sliceSection).toMatch(/commission.*Register a repository/);
-  expect(sliceSection).toMatch(/task add.*Add a task/);
+  expect(sliceSection).toMatch(/mission add.*Add a task/);
   expect(sliceSection).toMatch(/dispatch.*Start an agent/);
   expect(sliceSection).toMatch(/teardown.*Clean up/);
 });

@@ -137,7 +137,7 @@ describe.skipIf(!selected || !installed || hc === undefined)(
         {
           task: "E1.F1.S1.T1",
           repo,
-          kind: "build",
+          kind: "scout",
           shipClass: cls,
           model: cls.cheapModel,
           readyTimeoutMs: 120_000,

@@ -110,6 +110,20 @@ export async function pushBranches(
   return { pushed: branches };
 }
 
+/** The branches a de-register run holds back from any push fleetctl makes by itself, and why. */
+async function heldFromPush(
+  root: string,
+  branches: string[],
+  visibility?: (root: string) => Visibility,
+): Promise<Map<string, string>> {
+  // Loaded here: src/dereg-stop.ts itself pushes with this file.
+  const { notForPush } = await import("./dereg-stop.ts");
+  return notForPush(root, branches, visibility);
+}
+
+/** Per watched spacedock (its tracker): the held branches its log has named already. */
+const saidHeld = new WeakMap<DirtyTracker, Set<string>>();
+
 /** The branch a berth has checked out, or undefined when HEAD is detached or unreadable. */
 async function currentBranch(cwd: string): Promise<string | undefined> {
   const r = await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -127,6 +141,9 @@ export async function pushBerthOnReport(
 ): Promise<{ warning?: string; pushed?: string }> {
   const branch = `${BERTH_BRANCH_PREFIX}${task}`;
   if ((await currentBranch(berthTop)) !== branch) return {};
+  const held = (await heldFromPush(berthTop, [branch])).get(branch);
+  if (held !== undefined)
+    return { warning: `${branch} is not pushed: ${held}` };
   const r = await pushBranches(berthTop, [branch], timeoutMs);
   if ("error" in r)
     return { warning: `could not push ${branch} to origin: ${r.error}` };
@@ -316,8 +333,23 @@ export async function berthPushPass(
         by,
       });
   };
+  const said = saidHeld.get(tracker) ?? new Set<string>();
+  saidHeld.set(tracker, said);
+  /** `branches` without the held ones, each of which the log names once. */
+  const free = async (branches: string[]): Promise<string[]> => {
+    const held = await heldFromPush(root, branches, o.visibility);
+    for (const branch of branches) {
+      const why = held.get(branch);
+      if (why === undefined) said.delete(branch);
+      else if (!said.has(branch)) {
+        said.add(branch);
+        o.log?.(`${branch} is not pushed: ${why}`);
+      }
+    }
+    return branches.filter((b) => !held.has(b));
+  };
   try {
-    const moved = await movedBerthBranches(root);
+    const moved = await free(await movedBerthBranches(root));
     if (moved.length > 0) {
       const r = await pushBranches(root, moved, o.timeoutMs);
       if ("pushed" in r) {
@@ -371,7 +403,7 @@ export async function berthPushPass(
           files: c.files,
           sha: c.sha,
         });
-        const p = await pushBranches(root, [c.branch], o.timeoutMs);
+        const p = await pushBranches(root, await free([c.branch]), o.timeoutMs);
         if ("pushed" in p) {
           result.pushed.push(c.branch);
           await recordPushes([c.branch], "autocommit");

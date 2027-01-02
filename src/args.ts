@@ -6,6 +6,24 @@ export interface ParsedArgs {
   error?: string;
 }
 
+/**
+ * A command line in the spelling every command reads: the verb `mission` as `task`, the option
+ * `--mission` as `--task`. Words after `--` are text, or another program's, and stay as written.
+ */
+export function oldSpelling(args: readonly string[]): string[] {
+  const stop = args.indexOf("--");
+  const own = stop < 0 ? args : args.slice(0, stop);
+  // The verb is the first word, after the `--fleet <sector>` and `--fleet-cwd <dir>` that may lead.
+  let verb = 0;
+  while (own[verb]?.startsWith("--fleet"))
+    verb += own[verb]?.includes("=") ? 1 : 2;
+  return args.map((a, i) => {
+    if (i >= own.length) return a;
+    if (i === verb && a === "mission") return "task";
+    return a.replace(/^--mission(?==|$)/, "--task");
+  });
+}
+
 export function parseArgs(
   args: string[],
   valueFlags: readonly string[],

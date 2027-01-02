@@ -216,7 +216,9 @@ async function passWholeTest(
  */
 export async function runTaskAccept(
   args: string[],
-  o: PlanCommandOptions,
+  o: PlanCommandOptions & {
+    fleet?: Parameters<typeof acceptProof>[2]["fleet"];
+  },
 ): Promise<number> {
   try {
     const { value: override, rest: some } = takeFlag(args, "owner-override");

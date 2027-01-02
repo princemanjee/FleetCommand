@@ -26,6 +26,7 @@ import {
   REPO_TEMPLATES_DIR,
   toAgentTemplate,
 } from "./agent-templates.ts";
+import { oldSpelling } from "./args.ts";
 import { defaultBase } from "./berth.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { toolName, toolPattern } from "./harness-limits.ts";
@@ -136,7 +137,9 @@ export function levelBashProblems(
         if (!asCommand.allowed)
           out.push(
             `orchestrator-level template (rank ${rank}) allows ${words.join(" ")} (${entry}): ${
-              LEVEL_DENIED_COMMANDS.some((d) => under(words.join(" "), d))
+              LEVEL_DENIED_COMMANDS.some((d) =>
+                under(asRead(words).join(" "), d),
+              )
                 ? "only the First Mate or the owner runs it, so take it off tools.allow"
                 : (asCommand.reason ?? "it is not a command these ranks run")
             }`,
@@ -643,6 +646,12 @@ export function gitKnowsCommit(dir: string, name: string): boolean {
   ]).ok;
 }
 
+/** A command's words with fleetctl's own in the spelling it reads them in: `mission` is judged as `task`. */
+function asRead(words: readonly string[]): string[] {
+  const [program, ...rest] = words;
+  return program === "fleetctl" ? [program, ...oldSpelling(rest)] : [...words];
+}
+
 /** `a` begins with the words of `b`. */
 function startsWithWords(a: readonly string[], b: readonly string[]): boolean {
   return b.length <= a.length && b.every((w, i) => a[i] === w);
@@ -746,6 +755,7 @@ export function checkLevelCommand(
     const shown = raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
     words[0] = (words[0] as string).replace(/\.exe$/i, "");
     const program = words[0];
+    words.splice(0, words.length, ...asRead(words));
     if (!LEVEL_PROGRAMS.includes(program))
       return no(
         `"${shown}" is not one of the commands your template allows (${patterns.join(", ") || "none"}); your shell runs only ${LEVEL_PROGRAMS.join(", ")}, and files are read with the Read, Grep and Glob tools`,
@@ -840,7 +850,11 @@ export function checkLevelCommand(
         }
       }
     }
-    if (!patterns.some((p) => startsWithWords(words, p.trim().split(/\s+/))))
+    if (
+      !patterns.some((p) =>
+        startsWithWords(words, asRead(p.trim().split(/\s+/))),
+      )
+    )
       return no(
         `"${shown}" is not one of the commands your template allows (${patterns.join(", ") || "none"})`,
       );
