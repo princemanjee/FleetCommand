@@ -16,7 +16,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getFleetHome } from "../src/fleet-home.ts";
@@ -25,10 +25,11 @@ import type { Part } from "../src/window-check.ts";
 import {
   comparesFor,
   factsFor,
-  subjectOf,
   type LivePage,
   readAllowed,
   runLive,
+  subjectOf,
+  windowTree,
 } from "../src/window-check-live.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
 import { findProgram } from "./find-program.ts";
@@ -185,9 +186,12 @@ export async function runLiveCheck(argv: string[], io: Io): Promise<number> {
   const real = realEnv();
   const ask = asker(real);
   const subject = await subjectOf(ask);
-  const tree = mkdtempSync(join(tmpdir(), "fc-wcl-"));
+  const tree = windowTree(homedir(), process.pid);
+  rmSync(tree, { recursive: true, force: true });
   const appHome = join(tree, "app");
   const home = join(tree, "fleet");
+  // The guard's file holds this process's environment: it stays in the system's temporary folder.
+  const own = mkdtempSync(join(tmpdir(), "fc-wcl-"));
   mkdirSync(join(home, "live-store"), { recursive: true });
   mkdirSync(appHome, { recursive: true });
   for (const f of [
@@ -198,7 +202,7 @@ export async function runLiveCheck(argv: string[], io: Io): Promise<number> {
   ])
     if (existsSync(join(real.FLEET_HOME as string, f)))
       copyFileSync(join(real.FLEET_HOME as string, f), join(home, f));
-  const guardFile = join(tree, "guard.json");
+  const guardFile = join(own, "guard.json");
   const refused = join(out, "refused.log");
   writeFileSync(
     guardFile,
@@ -219,6 +223,7 @@ export async function runLiveCheck(argv: string[], io: Io): Promise<number> {
     } catch {}
     window = undefined;
     rmSync(tree, { recursive: true, force: true });
+    rmSync(own, { recursive: true, force: true });
   };
   for (const sig of ["SIGINT", "SIGTERM"] as const)
     process.once(sig, () => {
@@ -262,6 +267,8 @@ export async function runLiveCheck(argv: string[], io: Io): Promise<number> {
         "mp.chatHidden": false,
         "mp.windowCheck": true,
         "mp.project": `local:${shop}`,
+        // Its row of the side list stands open, so that the number beside "Agents" is read.
+        "mp.expanded": [`local:${shop}`],
         layout: "fleet-view-lcars",
       }),
     );

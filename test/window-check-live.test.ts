@@ -6,16 +6,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asker } from "../dev/window-check-live.ts";
+// @ts-expect-error plain JS module of the FleetView mod
+import { proofWindowRefusal } from "../mods/fleet-view/livestore.js";
+import type { Part } from "../src/window-check.ts";
 import {
-  comparesFor,
   type Compare,
+  comparesFor,
   factsFor,
   type LiveFacts,
   type LivePage,
   readAllowed,
   runLive,
+  windowTree,
 } from "../src/window-check-live.ts";
-import type { Part } from "../src/window-check.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
 
 const view = (...words: string[]): Part[] => [
@@ -274,6 +277,7 @@ describe("what fleetctl is asked", () => {
         { id: "P1.T1.D1", level: "task", status: "backlog" },
       ];
     if (said === "plan list --root /x/two") return [];
+    if (said === "spacedock ls --fleet pc") return [];
     return undefined;
   };
 
@@ -286,6 +290,128 @@ describe("what fleetctl is asked", () => {
 
   test("a decision's row is no Task", async () => {
     expect((await factsFor(["backlog"], ask, {})).backlog).toBe(1);
+  });
+
+  // Task P32.SS1.SH2.T51: the Dashboard counts every machine's projects, so the facts do too.
+  test("open Tasks are every machine's, each once, done where a copy is done", async () => {
+    const task = (id: string, status: string) => ({
+      id,
+      title: id,
+      level: "task",
+      status,
+    });
+    const said = new Map<string, unknown>([
+      ["sector ls", { machines: [{ name: "pc", state: "connected" }] }],
+      ["spacedock ls", [{ name: "one", path: "/x/one" }]],
+      [
+        "spacedock ls --fleet pc",
+        [
+          { name: "one", path: "W:/one" },
+          { name: "far", path: "W:/far" },
+        ],
+      ],
+      ["plan list --root /x/one", [task("T1", "todo"), task("T2", "todo")]],
+      [
+        "plan list --root W:/one --fleet pc",
+        [task("T1", "blocked"), task("T2", "done")],
+      ],
+      ["plan list --root W:/far --fleet pc", [task("T1", "blocked")]],
+    ]);
+    const ask = async (a: string[]) => said.get(a.join(" "));
+    expect(await factsFor(["open", "blocked", "copies"], ask, {})).toEqual({
+      open: 2,
+      blocked: 1,
+      copies: 3,
+    });
+  });
+
+  test("another machine's plan too big to send is left out only where the project was read", async () => {
+    const cut = (name: string) => async (a: string[]) => {
+      const said = a.join(" ");
+      if (said === "sector ls")
+        return { machines: [{ name: "pc", state: "connected" }] };
+      if (said === "spacedock ls") return [{ name: "one", path: "/x/one" }];
+      if (said === "spacedock ls --fleet pc") return [{ name, path: "W:/p" }];
+      if (said === "plan list --root /x/one")
+        return [{ id: "T1", level: "task", status: "todo" }];
+      throw new Error("the answer was cut off at the size limit");
+    };
+    expect(await factsFor(["open"], cut("one"), {})).toEqual({ open: 1 });
+    expect(await factsFor(["open"], cut("far"), {})).toEqual({
+      open: { noAnswer: "far: the answer was cut off at the size limit" },
+    });
+  });
+
+  test("the shop's Done leaves duplicates out, and its agents hold the fleet's own", async () => {
+    const ask = async (a: string[]) => {
+      const said = a.join(" ");
+      if (said === "agent ls")
+        return [{ name: "first-mate", state: "idle", status: "done" }];
+      return [
+        { id: "T1", level: "task", status: "done" },
+        {
+          id: "T2",
+          level: "task",
+          status: "done",
+          accepted: { words: "Closed as a word-for-word duplicate of T1" },
+        },
+      ];
+    };
+    const shop = { name: "FleetCommand", path: "/x/fc" };
+    expect(await factsFor(["shopDone", "shopWaiting"], ask, { shop })).toEqual({
+      shopDone: 1,
+      shopWaiting: 1,
+    });
+  });
+
+  // A window kept in a temporary folder never signs in to the live store: its pages are not the owner's.
+  test("the check's window may sign in to the live store, and its socket's path is short enough", () => {
+    const real = { host: "100.64.0.1" };
+    const tree = windowTree("/Users/someone", 123456);
+    expect(proofWindowRefusal(join(tree, "app"), real)).toBeNull();
+    expect(Buffer.byteLength(join(tree, "app", "herdr-app.sock"))).toBeLessThan(
+      104,
+    );
+  });
+
+  // The side list's numbers, and a status bar that also says how many machines are degraded.
+  test("the side list is compared, and machines online are read before '2 degraded'", async () => {
+    const status = comparesFor("dashboard").filter(
+      (c) => c.what === "machines online in the status bar",
+    );
+    const r = await run(
+      [page(status)],
+      [
+        [
+          {
+            part: "status",
+            words: ["9/11 online · 2 degraded"],
+            drawing: false,
+          },
+        ],
+      ],
+      [{ online: 9 }],
+    );
+    expect(r.code).toBe(0);
+    const side = comparesFor("project-agents").filter((c) =>
+      /side list|crew list/.test(c.what),
+    );
+    const wrong = await run(
+      [page(side)],
+      [
+        [
+          { part: "sidebar", words: ["Agents", "4"], drawing: false },
+          { part: "lcars-side", words: ["CREW 05 WORKING"], drawing: false },
+        ],
+      ],
+      [{ shopWorking: 3, working: 5 }],
+    );
+    expect(wrong.text).toContain(
+      "differs: working agents in the side list: the page shows 4, fleetctl says 3",
+    );
+    expect(wrong.text).toContain(
+      "same: working agents in the crew list: the page shows 05, fleetctl says 5",
+    );
   });
 
   test("a command that does not answer leaves its value out", async () => {
@@ -320,6 +446,7 @@ describe("a project that has no plan, and one that fails", () => {
           { name: "bare", path: "/x/bare" },
           { name: "other", path: "/x/other" },
         ];
+      if (said === "sector ls") return { machines: [] };
       return said.endsWith("/x/bare") ? noPlan() : other();
     };
   const planned = async () => [{ id: "P1.T1", level: "task", status: "todo" }];

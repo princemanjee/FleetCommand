@@ -1,9 +1,21 @@
 // `fleetctl window check --live` (task P32.SS1.SH2.T52): what each page shows on the real fleet, held against what
 // fleetctl says in the same seconds. This file is the judging, which a test can run with a stand-in window; the hidden
 // window and the calls are in dev/window-check-live.ts. It only reads: `readAllowed` is all the window may run.
+import { join } from "node:path";
 import { agentWord } from "./agent-words.ts";
+import { FIRST_MATE_DOCK } from "./livestore-agents.ts";
 import type { Status } from "./plan-store.ts";
 import type { Part } from "./window-check.ts";
+
+/**
+ * The folder of a run's window (its Herdr home and the fleet home it writes to): a short one in the user's home, not in
+ * the system's temporary folder. A window whose home is temporary is a proof window and never signs in to the live store
+ * (task P10.SS1.SH1.T231): it drew the home project's Tasks alone, and the check judged a page the owner never sees
+ * (task P32.SS1.SH2.T51). The store lets a window's user read only. Short, because the window's socket stands in it and
+ * a socket's path holds 103 bytes.
+ */
+export const windowTree = (home: string, pid: number) =>
+  join(home, `.fc-wcl-${pid}`);
 
 /** Why fleetctl gave no value. */
 interface NoAnswer {
@@ -219,12 +231,19 @@ interface AgentRow {
 interface Dock {
   name: string;
   path: string;
+  /** The machine it stands on; none: this one. */
+  fleet?: string;
 }
 interface PlanRow {
   id?: string;
   level?: string;
   status?: string;
+  title?: string;
+  accepted?: { words?: string };
 }
+
+/** How many spacedocks are asked at the same time. */
+const AT_ONCE = 4;
 
 /** What the window is opened on: a spacedock, this machine's name, and an agent that works there. */
 export interface Subject {
@@ -303,12 +322,29 @@ export async function factsFor(
     agentWord(a.agent_missing ? "lost" : a.state, a.task_status);
   const saying = (word: string) => (a: AgentRow) =>
     a.state !== "asleep" && doing(a) === word;
+  /** Every machine's copy of every spacedock, or undefined when one of them gives no answer. */
+  const copies = async (): Promise<Dock[] | undefined> => {
+    const [here, away] = await Promise.all([docks(), sectors()]);
+    if (!here || !away) return;
+    const theirs = await Promise.all(
+      away
+        .filter((m) => m.state === "connected")
+        .map(async (m) =>
+          list<Dock>(await q("spacedock", "ls", "--fleet", m.name))?.map(
+            (d) => ({ ...d, fleet: m.name }),
+          ),
+        ),
+    );
+    if (theirs.some((l) => l === undefined)) return;
+    return [...here, ...(theirs as Dock[][]).flat()];
+  };
   /** One spacedock's list. One that has no plan yet has no rows of it; any other failure is thrown, by name. */
   const ofOne = async <T>(argv: string[], d: Dock): Promise<T[]> => {
     try {
-      const l = list<T>(await q(...argv, "--root", d.path));
+      const on = d.fleet ? ["--fleet", d.fleet] : [];
+      const l = list<T>(await q(...argv, "--root", d.path, ...on));
       if (!l) throw new Error("its answer is no list");
-      return l;
+      return l.map((r) => ({ ...r, of: d.name }));
     } catch (e) {
       const why = (e as Error).message;
       if (argv[0] === "plan" && why.includes("no plan in this repository yet"))
@@ -317,19 +353,55 @@ export async function factsFor(
     }
   };
   /** One list of every spacedock's, or none at all when one of them does not answer. */
-  const ofEvery = async <T>(argv: string[]): Promise<T[] | undefined> => {
-    const all = await docks();
+  const ofEvery = async <T>(
+    argv: string[],
+    from: () => Promise<Dock[] | undefined> = docks,
+  ): Promise<T[] | undefined> => {
+    const all = await from();
     if (!all) return;
-    const each = await Promise.allSettled(all.map((d) => ofOne<T>(argv, d)));
-    const failed = each.flatMap((r) =>
-      r.status === "rejected" ? [(r.reason as Error).message] : [],
+    // A few at a time: another machine runs only so many commands at once.
+    const each: PromiseSettledResult<T[]>[] = [];
+    for (let i = 0; i < all.length; i += AT_ONCE)
+      each.push(
+        ...(await Promise.allSettled(
+          all.slice(i, i + AT_ONCE).map((d) => ofOne<T>(argv, d)),
+        )),
+      );
+    const read = new Set(
+      all.filter((_, i) => each[i]?.status === "fulfilled").map((d) => d.name),
     );
+    // A plan too big to be sent back from another machine is left out where another copy of the project was read: a
+    // Task only that copy has then shows as a difference.
+    const failed = each.flatMap((r, i) => {
+      if (r.status !== "rejected") return [];
+      const why = (r.reason as Error).message;
+      const d = all[i] as Dock;
+      return d.fleet && read.has(d.name) && why.includes("size limit")
+        ? []
+        : [why];
+    });
     if (failed.length > 0) throw new Error(failed.join("; "));
     return each.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   };
   const shopPlan = async () =>
     subject.shop ? ofOne<PlanRow>(["plan", "list"], subject.shop) : undefined;
-  const planAll = () => ofEvery<PlanRow>(["plan", "list"]);
+  /**
+   * Every Task once, as the Dashboard counts them over every machine: one of a project's name, id and title, and done
+   * wherever a copy is done. Else this machine's copy says its state.
+   */
+  const planAll = async () => {
+    const rows = await ofEvery<PlanRow & { of: string }>(
+      ["plan", "list"],
+      copies,
+    );
+    if (!rows) return;
+    const one = new Map<string, PlanRow>();
+    for (const r of rows) {
+      const k = `${r.of}\0${r.id}\0${r.title}`;
+      if (!one.has(k) || r.status === "done") one.set(k, r);
+    }
+    return [...one.values()];
+  };
   const sectors = async (key = "machines") =>
     list<{ name: string; state?: string }>(await q("sector", "ls"), key);
   const services = async () => {
@@ -366,7 +438,9 @@ export async function factsFor(
     count(l, (r) => r.level === name);
   const working = (a: AgentRow) => a.status === "working";
   const live = (a: AgentRow) => a.state !== "asleep";
-  const inShop = (a: AgentRow) => a.spacedock === subject.shop?.name;
+  // One with no spacedock (the First Mate, the Orchestrator) is kept with the First Mate's (livestore-agents.ts).
+  const inShop = (a: AgentRow) =>
+    (a.spacedock ?? FIRST_MATE_DOCK) === subject.shop?.name;
 
   const source: Record<string, () => Promise<number | string[] | undefined>> = {
     working: async () => count(await agents(), working),
@@ -401,13 +475,24 @@ export async function factsFor(
     shopDoing: async () => tasks(await shopPlan(), "doing"),
     shopReview: async () => tasks(await shopPlan(), "review"),
     shopBlocked: async () => tasks(await shopPlan(), "blocked"),
-    shopDone: async () => tasks(await shopPlan(), "done"),
+    // One closed as a second ticket for the same work is not work done (counts.js).
+    shopDone: async () =>
+      tasks(
+        (await shopPlan())?.filter(
+          (r) =>
+            !/^Closed as a word-for-word duplicate\b/i.test(
+              r.accepted?.words ?? "",
+            ),
+        ),
+        "done",
+      ),
     planets: async () => level(await shopPlan(), "epic"),
     stations: async () => level(await shopPlan(), "feature"),
     ships: async () => level(await shopPlan(), "sprint"),
     tasks: async () => count(await shopPlan(), isTask),
     targets: async () => level(await shopPlan(), "item"),
     docks: async () => count(await docks()),
+    copies: async () => count(await copies()),
     dockNames: async () => namesOf(await docks()),
     planTitles: async () => (await docks())?.map((d) => `${d.name} plan`),
     shopName: async () => (subject.shop ? [subject.shop.name] : undefined),
@@ -521,7 +606,8 @@ const BOARD_LINE = (
 ).map(([label, fact]) =>
   num(`${label} in the board's line`, fact, new RegExp(`${label} (\\d+)`)),
 );
-const SIDE = [tile("SPACEDOCKS", "docks")].map((c) => ({
+// The side list holds every machine's copies.
+const SIDE = [tile("SPACEDOCKS", "copies")].map((c) => ({
   ...c,
   in: "sidebar",
 }));
@@ -554,10 +640,21 @@ const ALL: [string, string, string, string] = [
 ];
 const STATUS = [
   ...line("in the status bar", ALL, "status"),
-  num("machines online in the status bar", "online", /^(\d+)\/\d+ online$/, {
-    in: "status",
-  }),
+  // A degraded machine is said after it: "9/10 online · 1 degraded".
+  num(
+    "machines online in the status bar",
+    "online",
+    /^(\d+)\/\d+ online(?: · \d+ degraded)?$/,
+    { in: "status" },
+  ),
 ];
+/** The side list of the LCARS look counts the working agents in its head. */
+const CREW_LIST = num(
+  "working agents in the crew list",
+  "working",
+  /^CREW (\d+) WORKING$/,
+  { in: "lcars-side" },
+);
 const OVERVIEW = [
   num("working agents of the spacedock", "shopWorking", /^(\d+) working$/),
   tile("Open tasks", "shopOpen"),
@@ -585,6 +682,7 @@ const PAGES: Record<string, Compare[]> = {
       under: "Machines online",
     }),
     num("machines", "machines", /^\d+\/(\d+)$/, { under: "Machines online" }),
+    CREW_LIST,
     ...STATUS,
   ],
   tasks: [names("names of the working agents", "workingNames", { long: true })],
@@ -614,6 +712,12 @@ const PAGES: Record<string, Compare[]> = {
       "shopAsleep",
     ]),
     { what: "models of the agents", fact: "shopModels", models: true },
+    // The side list's number beside "Agents", of the project the window is opened on (it opens it there).
+    num("working agents in the side list", "shopWorking", /^(\d+)$/, {
+      under: "Agents",
+      in: "sidebar",
+    }),
+    CREW_LIST,
     ...STATUS,
   ],
   "project-epics": PLAN_LINE,
