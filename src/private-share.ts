@@ -12,6 +12,7 @@
 //     dropped from both. With the plan home `fleetctl sync` uses `syncWithHome` and its base instead (fleet-sync.ts);
 //   * the decisions: each `.fleet-decisions/<id>.json` goes to the side that lacks it or holds it at an earlier
 //     state (open < deferred < answered); at one state the machine that held it keeps its content (T84's rule).
+//   * the proposal of a project scan: src/project-proposal-store.ts says which versions go where.
 import {
   existsSync,
   mkdirSync,
@@ -453,7 +454,10 @@ async function shareDecisions(
     stopped === undefined
       ? `plan ${plan}, `
       : `plan NOT shared: ${stopped}; neither copy was changed${stoppedWhy === undefined ? "" : `; ${unreadableAdvice(stoppedWhy)}`}, `;
-  const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : planWord}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
+  // Loaded here: the proposal's check imports plan-store.ts, which imports this file.
+  const { shareProposal } = await import("./project-proposal-store.ts");
+  const proposal = await shareProposal(root, other);
+  const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : planWord}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent${proposal === undefined ? "" : `; ${proposal}`}`;
   return { plan, here: toHere, there: toThere, line };
 }
 
