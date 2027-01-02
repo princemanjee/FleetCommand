@@ -30,6 +30,10 @@ const LONG = `${"a title that goes on ".repeat(14)}to its end`;
 (RUNNING[0] as Any).title = LONG;
 /** Agents whose Task finished weeks ago and whose terminal is gone: the past ships. */
 const ENDED = tasks.filter((x) => x.status === "done").slice(0, 87);
+/** One whose Task finished within the hour: its ship still stands on the map. */
+const DOCKED = tasks.filter((x) => x.status === "done").at(-1) as Any;
+DOCKED.completed = new Date(Date.now() - 600_000).toISOString();
+const ON_MAP = [...RUNNING, DOCKED];
 
 const agent = (x: Any, live: boolean) => ({
   task: x.id,
@@ -43,7 +47,7 @@ const agent = (x: Any, live: boolean) => ({
 });
 const changes = [
   ...planChanges(W, null, plan),
-  ...[...RUNNING, ...ENDED].map((x) => ({
+  ...[...ON_MAP, ...ENDED].map((x) => ({
     op: "put" as const,
     bucket: "agents" as const,
     key: `pc.Alpha.${x.id}`,
@@ -204,7 +208,7 @@ describe("the Map", () => {
     // The running agents, each with its ticket: whole, where the summary's title is cut.
     const { all } = ships();
     expect(all.map((f: Any) => f.a.name).sort()).toEqual(
-      RUNNING.map((x) => `cmd-${x.id}`).sort(),
+      ON_MAP.map((x) => `cmd-${x.id}`).sort(),
     );
     expect(all.find((f: Any) => f.a.task === RUNNING[0].id).cur.title).toBe(
       LONG,
