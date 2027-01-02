@@ -204,12 +204,98 @@ describe("project intake", () => {
     expect(data.spec.written).toBe(true);
     expect(data.spec.file).toBe(`${folder}/spec.md`);
     expect(data.spec.approved).toBe(false);
+    expect(data.spec.state).toBe("written");
     expect(data.proposal.waiting).toBe(false);
 
     const textRes = await fleetctl("project", "intake", "demo");
     expect(textRes.code).toBe(0);
     expect(textRes.out).toContain(
       `spec: written (${folder}/spec.md, not approved)`,
+    );
+  });
+
+  test("excludes a waiting spec approval question from rounds and shows spec as waiting", async () => {
+    const { task, folder } = await createGrillTask();
+    const specFile = `${folder}/spec.md`;
+    mkdirSync(join(repo, folder), { recursive: true });
+    writeFileSync(join(repo, specFile), "# Demo spec\n");
+    git("add", specFile);
+    git("commit", "-q", "-m", "add spec");
+    const commit = git("rev-parse", "--short", "HEAD");
+
+    const holdId = await askRound(
+      task,
+      `Approve the spec ${specFile} at commit ${commit}?`,
+      "Approve the spec",
+      "Change it first",
+    );
+
+    const jsonRes = await fleetctl("project", "intake", "demo", "--json");
+    expect(jsonRes.code).toBe(0);
+    const data = JSON.parse(jsonRes.out);
+    expect(data.rounds).toEqual([]);
+    expect(data.spec).toEqual({
+      written: true,
+      file: specFile,
+      approved: false,
+      state: "waiting",
+      decision: holdId,
+      commit,
+    });
+
+    const textRes = await fleetctl("project", "intake", "demo");
+    expect(textRes.code).toBe(0);
+    expect(textRes.out).toContain("rounds: none");
+    expect(textRes.out).toContain(
+      `spec: waiting (${specFile}, decision ${holdId})`,
+    );
+  });
+
+  test("excludes a refused spec approval question from rounds and shows spec as refused", async () => {
+    const { task, folder } = await createGrillTask();
+    const specFile = `${folder}/spec.md`;
+    mkdirSync(join(repo, folder), { recursive: true });
+    writeFileSync(join(repo, specFile), "# Demo spec\n");
+    git("add", specFile);
+    git("commit", "-q", "-m", "add spec");
+    const commit = git("rev-parse", "--short", "HEAD");
+
+    const holdId = await askRound(
+      task,
+      `Approve the spec ${specFile} at commit ${commit}?`,
+      "Approve the spec",
+      "Change it first",
+    );
+    const ans = await fleetctl(
+      "answer",
+      holdId,
+      "--option",
+      "2",
+      "--words",
+      "Change it first",
+      "--by",
+      "fleet-admiral",
+    );
+    expect(ans.code).toBe(0);
+
+    const jsonRes = await fleetctl("project", "intake", "demo", "--json");
+    expect(jsonRes.code).toBe(0);
+    const data = JSON.parse(jsonRes.out);
+    expect(data.rounds).toEqual([]);
+    expect(data.spec).toEqual({
+      written: true,
+      file: specFile,
+      approved: false,
+      state: "refused",
+      decision: holdId,
+      commit,
+    });
+
+    const textRes = await fleetctl("project", "intake", "demo");
+    expect(textRes.code).toBe(0);
+    expect(textRes.out).toContain("rounds: none");
+    expect(textRes.out).toContain(
+      `spec: refused (${specFile}, decision ${holdId})`,
     );
   });
 
@@ -271,6 +357,7 @@ describe("project intake", () => {
     const data = JSON.parse(jsonRes.out);
     expect(data.spec.written).toBe(true);
     expect(data.spec.approved).toBe(true);
+    expect(data.spec.state).toBe("approved");
     expect(data.spec.file).toBe(specFile);
     expect(data.spec.commit).toBe(commit);
     expect(data.spec.decision).toBe(holdId);
@@ -448,7 +535,11 @@ describe("project intake", () => {
     const data = JSON.parse(res.out);
     expect(data.project).toBe("demo");
     expect(data.rounds).toEqual([]);
-    expect(data.spec).toEqual({ written: false, approved: false });
+    expect(data.spec).toEqual({
+      written: false,
+      approved: false,
+      state: "not-written",
+    });
     expect(data.proposal).toEqual({ waiting: false, areas: 0 });
   });
 

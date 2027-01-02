@@ -49,10 +49,18 @@ export interface IntakeRound {
   questions: IntakeQuestion[];
 }
 
+export type IntakeSpecState =
+  | "not-written"
+  | "written"
+  | "waiting"
+  | "approved"
+  | "refused";
+
 export interface IntakeSpec {
   written: boolean;
   file?: string;
   approved: boolean;
+  state: IntakeSpecState;
   decision?: string;
   commit?: string;
 }
@@ -245,12 +253,26 @@ function toQuestion(e: HoldEntry): IntakeQuestion {
   };
 }
 
-function roundsForTasks(
+const SPEC_WORD = /(^|[^a-z])spec(ification)?s?([^a-z]|$)/i;
+const APPROVE_WORD = /\bapprove\b/i;
+const SPEC_FILE =
+  /(?<![\w./~-])(?:\.?[A-Za-z0-9_~])[\w./~-]*\.(?:md|markdown|txt|html|adoc|pdf)\b/;
+const SPEC_COMMIT = /\b[0-9a-f]{7,40}\b/;
+
+/** Whether a hold asks the owner to approve the spec (never a grilling round). */
+function isSpecApprovalHold(hold: Hold): boolean {
+  if (hold.kind === "permission") return false;
+  if (!SPEC_WORD.test(hold.prompt)) return false;
+  if (APPROVE_WORD.test(hold.prompt)) return true;
+  const text = `${hold.prompt}\n${hold.reasons}`;
+  return SPEC_FILE.test(text) && SPEC_COMMIT.test(text);
+}
+
+function collectGrillHolds(
   root: string,
   plan: Plan | undefined,
   grillIds: Set<string>,
-  specDecisionId?: string,
-): IntakeRound[] {
+): HoldEntry[] {
   if (grillIds.size === 0) return [];
   const entries: HoldEntry[] = [
     ...(plan?.items ?? []).flatMap((i) =>
@@ -264,15 +286,16 @@ function roundsForTasks(
       time: holdTime(r),
     })),
   ];
-  const relevant = entries
-    .filter(
-      (e) =>
-        grillIds.has(e.hold.origin) &&
-        e.hold.kind !== "permission" &&
-        e.id !== specDecisionId,
-    )
+  return entries
+    .filter((e) => grillIds.has(e.hold.origin) && e.hold.kind !== "permission")
     .sort(compareByTime);
+}
 
+function roundsForEntries(
+  entries: HoldEntry[],
+  excludedIds: Set<string>,
+): IntakeRound[] {
+  const relevant = entries.filter((e) => !excludedIds.has(e.id));
   return groupIntoRounds(relevant).map((batch, i) => {
     const questions = batch.map(toQuestion);
     const state: IntakeRoundState = questions.every(
@@ -293,6 +316,7 @@ function specState(
   root: string,
   plan: Plan | undefined,
   folder: string | undefined,
+  specApprovals: HoldEntry[],
 ): IntakeSpec {
   const approved = approvedSpec(root, plan);
   if (approved !== undefined) {
@@ -300,18 +324,39 @@ function specState(
       written: true,
       file: approved.file,
       approved: true,
+      state: "approved",
       decision: approved.decision,
       commit: approved.commit,
+    };
+  }
+  const latest = specApprovals.at(-1);
+  if (latest !== undefined) {
+    const text = `${latest.hold.prompt}\n${latest.hold.reasons}`;
+    const file =
+      text.match(SPEC_FILE)?.[0] ??
+      (folder === undefined ? undefined : `${folder}/spec.md`);
+    const commit = text.match(SPEC_COMMIT)?.[0];
+    const written =
+      file !== undefined &&
+      existsSync(join(root, file)) &&
+      readFileSync(join(root, file), "utf8").trim() !== "";
+    return {
+      written,
+      ...(file === undefined ? {} : { file }),
+      approved: false,
+      state: latest.hold.state === "answered" ? "refused" : "waiting",
+      decision: latest.id,
+      ...(commit === undefined ? {} : { commit }),
     };
   }
   if (folder !== undefined) {
     const rel = `${folder}/spec.md`;
     const full = join(root, folder, "spec.md");
     if (existsSync(full) && readFileSync(full, "utf8").trim() !== "") {
-      return { written: true, file: rel, approved: false };
+      return { written: true, file: rel, approved: false, state: "written" };
     }
   }
-  return { written: false, approved: false };
+  return { written: false, approved: false, state: "not-written" };
 }
 
 function proposalState(root: string): IntakeProposal {
@@ -337,12 +382,16 @@ export function readProjectIntake(
   const task = primaryGrillTask(grillTasks);
   const folder = detailText(task, ASK_KEYS.folder);
   const grillIds = new Set(grillTasks.map((t) => t.id));
-  const spec = specState(root, plan, folder);
+  const allHolds = collectGrillHolds(root, plan, grillIds);
+  const specApprovals = allHolds.filter((e) => isSpecApprovalHold(e.hold));
+  const spec = specState(root, plan, folder, specApprovals);
+  const excludedIds = new Set(specApprovals.map((e) => e.id));
+  if (spec.decision !== undefined) excludedIds.add(spec.decision);
   return {
     project,
     ...(task === undefined ? {} : { task: task.id }),
     ...(folder === undefined ? {} : { folder }),
-    rounds: roundsForTasks(root, plan, grillIds, spec.decision),
+    rounds: roundsForEntries(allHolds, excludedIds),
     spec,
     proposal: proposalState(root),
   };
@@ -372,11 +421,19 @@ function formatIntake(info: ProjectIntake): string[] {
       }
     }
   }
-  if (info.spec.approved) {
+  if (info.spec.state === "approved") {
     lines.push(
       `spec: approved (${info.spec.file} at ${info.spec.commit}, decision ${info.spec.decision})`,
     );
-  } else if (info.spec.written) {
+  } else if (info.spec.state === "waiting") {
+    lines.push(
+      `spec: waiting (${info.spec.file ?? "spec"}, decision ${info.spec.decision})`,
+    );
+  } else if (info.spec.state === "refused") {
+    lines.push(
+      `spec: refused (${info.spec.file ?? "spec"}, decision ${info.spec.decision})`,
+    );
+  } else if (info.spec.state === "written") {
     lines.push(`spec: written (${info.spec.file}, not approved)`);
   } else {
     lines.push("spec: not written");
