@@ -2,6 +2,7 @@
 // loses a reply, drops the connection, is started again, deletes an item or holds an empty plan.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { WHOLE_PAGE } from "./whole-page.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -126,7 +127,8 @@ const today = (p: Any) => {
 
 beforeEach(() => {
   mock.setExecHandler(async () => new Promise(() => {}));
-  mock.sharedStore.set("mp.view", { kind: "project", slug: SLUG, tab: "plan" });
+  // A page that reads a whole project: the Plan page reads its Planets and Stations alone (task P39.SS2.SH2.T1).
+  mock.sharedStore.set("mp.view", { ...WHOLE_PAGE, slug: SLUG });
   mock.sharedStore.set("mp.project", SLUG);
   now = 1000;
   values = new LiveValues();
@@ -134,7 +136,7 @@ beforeEach(() => {
   pages = cache.createPages({
     values,
     cursors,
-    view: () => ({ kind: "project", tab: "plan" }),
+    view: () => ({ ...WHOLE_PAGE }),
     project: () => ({ name: "Alpha", machine: "mac" }),
     meta: () => ({ here: "pc", home: "mac" }),
     readFile: async () => null,

@@ -25,8 +25,16 @@ const settle = async () => {
   for (let i = 0; i < 4; i++) await turn();
 };
 
-/** `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes. */
-function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
+/**
+ * `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes.
+ * `loseFrameRedraw`: the redraw of the page asked for right after its frame was made does nothing.
+ */
+function newWindow(
+  lose: (n: number, kind: string) => boolean = () => false,
+  { loseFrameRedraw = false } = {},
+) {
+  let frameAsked = false;
+  let redrawLost = false;
   const held = new Map<unknown, Any>();
   let timers: { at: number; no: number; f: () => void }[] = [];
   let steps = 0;
@@ -41,6 +49,10 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
     const o: Any = { dirty: true, tree: null, render };
     o.cx = {
       notify: (e?: unknown) => {
+        if (!e && loseFrameRedraw && frameAsked && !redrawLost) {
+          redrawLost = true;
+          return;
+        }
         if (alive) (e ? held.get(e) : o).dirty = true;
       },
       sleep: (ms: number) =>
@@ -54,6 +66,8 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
         every: () => ({ cancel: () => {} }),
       },
       new: (Class: Any, props: unknown) => {
+        // The first copy made is the frame's: frames are asked first.
+        if (Class === pace.Copy) frameAsked = true;
         const view = new Class();
         const c = add((cx) => view.render(cx));
         view.init?.(props, c.cx);
@@ -199,6 +213,16 @@ test("whichever one step of its start is lost, the charts come, with no value ch
       expect([k, waits(w)]).toEqual([k, []]);
       expect(w.said()).toContain("Tasks throughput");
     }
+});
+
+// P39.SS2.SH2.T8, seen in a window on the Mac at the first open: the frame was asked, the page's redraw after it was
+// asked for too and never came, and the page said "Reading the charts…" until its next retry, 7 s later.
+test("the redraw after the page's frame is asked is lost: the page is whole at once, not at a retry", async () => {
+  fresh();
+  const w = newWindow(undefined, { loseFrameRedraw: true });
+  await w.run(900);
+  expect(waits(w), w.why()).toEqual([]);
+  expect(w.said()).toContain("Tasks throughput");
 });
 
 test("the page is made anew at any step of its read (a layout switch): the charts come in the new one", async () => {
