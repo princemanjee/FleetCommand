@@ -237,14 +237,18 @@ export async function startRun(o: NewRun): Promise<ProjectRun> {
   }
 }
 
-/** Runs a recorded run from its first step not done. */
-export async function goOn(id: string): Promise<ProjectRun> {
+/** Runs a recorded run from its first step not done, after `change` to its record, if given. */
+export async function goOn(
+  id: string,
+  change?: (run: ProjectRun) => void,
+): Promise<ProjectRun> {
   if (!RUN_ID.test(id) || !read(id)) throw new RunError(`no run ${id}`);
   hold(id);
   try {
     // Read again now that nothing else can write it.
     const run = read(id);
     if (!run) throw new RunError(`no run ${id}`);
+    change?.(run);
     return await runSteps(run);
   } finally {
     rmSync(lockFile(id), { force: true });
