@@ -68,7 +68,7 @@ async function run(...args: string[]) {
 }
 
 const LINE =
-  /^(Quick \(default\)|Deep): ([\d,]+) files, ([\d,]+) commits, about ([\d,]+) tokens \(an estimate\)$/;
+  /^(Quick \(default\)|Deep): ([\d,]+) files?, ([\d,]+) commits?, about ([\d,]+) tokens \(an estimate\)$/;
 
 function parsed(line: string) {
   const m = LINE.exec(line);

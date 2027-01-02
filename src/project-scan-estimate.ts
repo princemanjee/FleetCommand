@@ -52,7 +52,9 @@ const grouped = (n: number): string => n.toLocaleString("en-US");
 
 export function estimateLine(depth: Depth, e: Estimate): string {
   const name = depth === "quick" ? "Quick (default)" : "Deep";
-  return `${name}: ${grouped(e.files)} files, ${grouped(e.commits)} commits, about ${grouped(e.tokens)} tokens (an estimate)`;
+  const counted = (n: number, one: string) =>
+    `${grouped(n)} ${one}${n === 1 ? "" : "s"}`;
+  return `${name}: ${counted(e.files, "file")}, ${counted(e.commits, "commit")}, about ${grouped(e.tokens)} tokens (an estimate)`;
 }
 
 export type UsedTokens = Tokens & { total: number };

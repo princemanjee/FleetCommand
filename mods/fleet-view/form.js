@@ -569,6 +569,9 @@ export class Form {
     if (first) { first.focus(); cx.timer.after(250, () => first.focus()); }
   }
 
+  // The view's last call, whatever closed the dialog (views.js): a declared form stops its own work.
+  gone() { declared(this.p?.kind)?.gone?.(this); }
+
   close() { this.takeBack?.(); try { this.cmdTimer?.cancel(); } catch {} closeOverlay(this.p.overlay); }
 
   // A rows field: one line of boxes per row (f.columns), a cross on each row and Add under them. values[f.key] is the

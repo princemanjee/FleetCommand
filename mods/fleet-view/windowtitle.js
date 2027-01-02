@@ -4,7 +4,7 @@
 // is gone, because the title does not outlive the app).
 import * as herdr from "herdr";
 import * as fs from "./safefs.js";
-import { defaultFleetHome, fleetHome, primeFleetHome } from "./lib.js";
+import { fleetHome, primeFleetHome } from "./lib.js";
 
 export async function readWindowTitle(dir = fleetHome()) {
   try {
@@ -26,11 +26,11 @@ export async function readWindowTitle(dir = fleetHome()) {
 export function applyWindowTitle(setWindowTitle) {
   (async () => {
     try {
-      const early = (await readWindowTitle()) ?? (await readWindowTitle(defaultFleetHome()));
+      const early = (await readWindowTitle()) ?? (await readWindowTitle(fleetHome()));
       if (early !== null && typeof setWindowTitle === "function") setWindowTitle(early);
     } catch {}
     try { await primeFleetHome(); } catch {}
-    const t = (await readWindowTitle()) ?? (await readWindowTitle(defaultFleetHome()));
+    const t = (await readWindowTitle()) ?? (await readWindowTitle(fleetHome()));
     if (t !== null && typeof setWindowTitle === "function") setWindowTitle(t);
   })().catch(() => {});
 }

@@ -167,13 +167,18 @@ function load(form, cx, redraw) {
   cx.spawn(async () => readLists(form, redraw));
   // The estimate follows the choice. A typed folder is read once it has stood still for one tick.
   let seen = "";
-  repeat(cx, 600, (cx) => {
+  stateOf(form).timer = repeat(cx, 600, (cx) => {
     const s = stateOf(form);
     const key = estimateKey(chosen(form.values, viewOf(form), s.cloneTo));
     const still = key === seen;
     seen = key;
     if (still && key && !s.estimates.has(key)) cx.spawn(async () => readEstimate(form, redraw));
   });
+}
+
+/** The dialog has gone, whatever closed it: its timer stops. */
+function gone(form) {
+  try { stateOf(form).timer?.cancel(); } catch {}
 }
 
 // ---- save ------------------------------------------------------------------
@@ -294,6 +299,7 @@ export const declaration = {
   width: 640,
   tall: true,
   load,
+  gone,
   spec: () => ({
     title: "Register a project",
     submit: "Register",

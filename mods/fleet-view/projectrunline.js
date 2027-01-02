@@ -93,9 +93,11 @@ const wait = () => (active() ? ACTIVE_MS : IDLE_MS);
 
 // One timer at a time draws the page again, so that the next read is due and "since" moves on.
 function wake(cx, ms) {
-  if (S.timer && S.timer > Date.now()) return;
-  S.timer = Date.now() + ms;
-  try { cx.timer.after(ms, (cx2) => { S.timer = 0; try { cx2.notify(); } catch {} }); } catch { S.timer = 0; }
+  // A timer that is due no later is enough; a later one (the idle look's) does not hold back a running one's.
+  const due = Date.now() + ms;
+  if (S.timer > Date.now() && S.timer <= due) return;
+  S.timer = due;
+  try { cx.timer.after(ms, (cx2) => { if (S.timer === due) S.timer = 0; try { cx2.notify(); } catch {} }); } catch { S.timer = 0; }
 }
 
 /** Starts a read when one is due; called from a draw. */

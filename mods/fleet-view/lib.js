@@ -307,7 +307,15 @@ export function defaultFleetHome(platform) {
   if (p === "darwin") return `${h}/Library/Application Support/FleetCommand`;
   return `${h}/.local/share/fleetcommand`;
 }
-export const fleetHome = () => FH.dir ?? defaultFleetHome();
+// A throwaway window (its Herdr home is a temporary folder: a proof or a test) runs on a throwaway fleet home that only
+// fleetctl can name. The guess from the user's home folder is the owner's real one, whose chat such a window drew while
+// it loaded (task P36.SS12.SH1.T2): until the answer it reads a folder that holds nothing.
+function guessedFleetHome() {
+  const guess = defaultFleetHome();
+  const own = slash(appHome());
+  return temporaryFolder(own) && !temporaryFolder(guess) ? `${own}/fleet-home-not-named-yet` : guess;
+}
+export const fleetHome = () => FH.dir ?? guessedFleetHome();
 export function primeFleetHome() {
   FH.p ??= (async () => {
     // Task P26.SS4.SH1.T1: one cheap program on this machine says where the fleet home is; the fleet-wide read (a
@@ -991,8 +999,9 @@ async function readLocalText(path) {
  */
 export async function findFleetHome() {
   if (FH.dir) return FH.dir;
+  const legacy = defaultFleetHome();
+  if (guessedFleetHome() !== legacy) return guessedFleetHome(); // nothing is searched, nothing kept
   FH.early ??= (async () => {
-    const legacy = defaultFleetHome();
     const roots = [];
     if (hostOs() === "windows") roots.push("W:/Code/Github");
     roots.push(`${slash(home())}/Documents/GitHub`);
