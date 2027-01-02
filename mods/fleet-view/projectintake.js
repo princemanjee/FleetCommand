@@ -159,6 +159,7 @@ function ensureState(key) {
       at: 0,
       rev: -1,
       busy: false,
+      pressed: false,  // Refresh was pressed and its read is not in yet: the button says so
       read: null,
       picks: {},       // holdId -> number[]
       inputs: {},      // holdId -> InputState
@@ -193,7 +194,7 @@ function refreshNow(ctx, s, cx) {
   cx.spawn(async (cx) => {
     try {
       const read = await readIntakeState(ctx, (argv) => fleetctlNow(ctx.fleet, argv), readTextFile);
-      if (gen !== (s.gen ?? 0)) { s.busy = false; return; }
+      if (gen !== (s.gen ?? 0)) { s.busy = false; s.pressed = false; cx.notify(); return; }
       s.read = read;
       if (read.intake) prepInputs(s, read.intake);
     } catch (e) {
@@ -201,6 +202,7 @@ function refreshNow(ctx, s, cx) {
     }
     s.at = Date.now();
     s.busy = false;
+    s.pressed = false;
     cx.notify();
   });
 }
@@ -374,7 +376,7 @@ function progressBar(t, p, ctx, s, intake, cx) {
     .child(stepChip(t, "mp-intake-step-prop", "Proposal", propText, propTone, propWaiting))
     .child(div().flex_1())
     .child(button(t, "mp-intake-decisions", "Decisions", () => openDecisions(p), { small: true, iconName: "check-circle" }))
-    .child(button(t, "mp-intake-refresh", s.busy ? "Reading…" : "Refresh", (_e, cx2) => { s.at = 0; refreshNow(ctx, s, cx2); cx2.notify(); }, { small: true }));
+    .child(button(t, "mp-intake-refresh", s.pressed ? "Reading…" : "Refresh", (_e, cx2) => { s.pressed = true; s.at = 0; refreshNow(ctx, s, cx2); cx2.notify(); }, { small: true }));
 }
 
 function approvedBanner(t, p, intake) {
