@@ -344,4 +344,35 @@ describe("P39.SS2.SH2.T10: Decisions page reads open + newest 5 answered", () =>
     expect(G.moreLoading).toBe(false);
     expect(G.moreError).toBeNull();
   }, 30_000);
+
+  test("Reading… ends on its own clock on a quiet fleet and notifies the view", async () => {
+    const s = filled();
+    const w = await openDecisions(s);
+    await w.poll();
+
+    // Put a missing answer in the summary and do not poll or call checkMoreLoading manually.
+    const sumKey = `pc.${PROJECTS[0]}.summary`;
+    const sum = w.values.get("spacedocks", sumKey);
+    w.values.set("spacedocks", sumKey, {
+      ...sum,
+      recent: ["P1.SS1.SH1.T999.Dquiet", ...(sum.recent ?? [])],
+    });
+    mock.sharedStore.delete("mp.decMore");
+    G.moreWaitMs = 40;
+    drawnDecisions();
+    expect(dec.loadMoreAnswers()).toBe(true);
+    expect(drawnDecisions()).toContain("Reading…");
+
+    // Wait for the timer alone — no liveSync, no manual checkMoreLoading.
+    await sleep(120);
+    expect(G.moreLoading).toBe(false);
+    expect(mock.sharedStore.get("mp.decMore")).toContain(
+      "Could not read all older answers; some may be missing.",
+    );
+    const after = drawnDecisions();
+    expect(after).not.toContain("Reading…");
+    expect(after).toContain(
+      "Could not read all older answers; some may be missing.",
+    );
+  }, 30_000);
 });

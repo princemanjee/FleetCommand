@@ -945,27 +945,27 @@ function moreLoaded(values = liveValues()) {
 /** Task P39.SS2.SH2.T10: end "Reading…" when older answers arrived, a read failed, or the wait timed out. */
 export function checkMoreLoading(values = liveValues(), now = Date.now()) {
   if (!G.moreLoading) return;
+  let msg = null;
   if (moreLoaded(values)) {
     G.moreLoading = false;
     G.moreError = null;
     G.moreTarget = undefined;
-    changed();
-    return;
-  }
-  if (G.error || liveDown()) {
+  } else if (G.error || liveDown()) {
     G.moreLoading = false;
-    G.moreError = "Could not read older answers. Try again.";
+    msg = "Could not read older answers. Try again.";
+    G.moreError = msg;
     G.moreTarget = undefined;
-    changed();
-    return;
-  }
-  const wait = G.moreWaitMs ?? MORE_WAIT_MS;
-  if (G.moreAt && now - G.moreAt >= wait) {
+  } else {
+    const wait = G.moreWaitMs ?? MORE_WAIT_MS;
+    if (!G.moreAt || now - G.moreAt < wait) return;
     G.moreLoading = false;
-    G.moreError = "Could not read all older answers; some may be missing.";
+    msg = "Could not read all older answers; some may be missing.";
+    G.moreError = msg;
     G.moreTarget = undefined;
-    changed();
   }
+  changed();
+  // Wake the Decisions view on a quiet fleet (just like mp.decNotice).
+  try { setShared("mp.decMore", `${now}|${msg ?? ""}`); } catch {}
 }
 /**
  * Task P39.SS2.SH2.T10: ask for the next `step` answered decisions per project copy when the user scrolls
@@ -975,12 +975,18 @@ export function loadMoreAnswers(step = RECENT_STEP) {
   if (!liveUsable()) return false;
   const values = liveValues();
   if (!moreRecentCount(values)) return false;
+  const token = (G.moreSeq = (G.moreSeq ?? 0) + 1);
   G.moreTarget = setRecentLimit(recentLimit() + step);
   G.moreLoading = true;
   G.moreError = null;
   G.moreAt = Date.now();
   changed();
   livePollNow();
+  // Own clock so "Reading…" ends and redraws even on a quiet fleet with no incoming events.
+  later(G.moreWaitMs ?? MORE_WAIT_MS, () => {
+    if (G.moreSeq !== token || !G.moreLoading) return;
+    checkMoreLoading(liveValues(), Date.now());
+  });
   return true;
 }
 export { resetRecentLimit };
@@ -1516,6 +1522,7 @@ export function decisionPage(lists, page = 0, size = DEC_PAGE) {
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   shared("mp.decNotice"); // read, so a change of it draws the page again
+  shared("mp.decMore"); // read, so Reading… ending on its own clock draws the page again
   syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   if ((!G.at && !G.busy) || G.sel !== sel) afterDraw(cx, async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
@@ -1546,6 +1553,7 @@ export function decisionsView(ws, t, cx, openForm) {
     G.filter = p ? projectBase(p) : null;
     G.whose = "mine"; // the page opens on what waits for the owner (task P28.SS5.SH1.T1)
     resetRecentLimit();
+    G.moreSeq = (G.moreSeq ?? 0) + 1;
     G.moreLoading = false;
     G.moreTarget = undefined;
     G.moreError = null;
