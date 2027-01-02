@@ -216,7 +216,7 @@ describe("fleetctl project candidates --github", () => {
   test('a machine not read, or too old to list clones, makes it "not known", never "no clone"', async () => {
     const self = fleet({
       // Refuses `--github`, as a fleetctl from before it does.
-      old: `if (a.includes("--github")) process.exit(1); ${answering({ repositories: [], machines: [{ machine: "x", state: "read" }] })}`,
+      old: `if (a.includes("--github")) { console.error("fleetctl project candidates --github: not built yet"); process.exit(1); } ${answering({ repositories: [], machines: [{ machine: "x", state: "read" }] })}`,
       dark: 'console.error("not reachable"); process.exit(1);',
       rog: answering(gammaThere),
     });
@@ -228,6 +228,28 @@ describe("fleetctl project candidates --github", () => {
     const json = (await candidates(["--github", "--json"], o)).out[0] as string;
     expect(named(json, "alpha").notKnownOn).toEqual(["dark", "old"]);
     expect(named(json, "gamma").notKnownOn).toBeUndefined();
+  });
+
+  test("a machine that fails for another reason is not asked a second time", async () => {
+    const asked = join(base, "asked");
+    const self = fleet({
+      bad: `require("node:fs").appendFileSync(${JSON.stringify(asked)}, "."); console.error("disk is full"); process.exit(1);`,
+    });
+    const r = await candidates(["--github"], { gh: answers(FOUR), self });
+    expect(r.text).toContain("bad  not read: disk is full");
+    expect(readFileSync(asked, "utf8")).toBe(".");
+  });
+
+  test("a kept list with no usable time of reading is ignored", async () => {
+    for (const readAt of [undefined, "yesterday", 1e20]) {
+      writeFileSync(
+        join(base, "home", "github-repos.json"),
+        JSON.stringify({ readAt, repositories: [] }),
+      );
+      const r = await candidates(["--github", "--kept"], { gh: answers(FOUR) });
+      expect(r.code).toBe(0);
+      expect(lineOf(r.out, "alpha")).toContain("private");
+    }
   });
 
   test('when `fleet ls` fails, no repository is said to have "no clone"', async () => {

@@ -129,7 +129,6 @@ test("project new without --name says a name is needed and exits 1", async () =>
 
 test("every other project command is wired in and not built yet", async () => {
   for (const args of [
-    ["project", "register", "x", "--keep-plan"],
     ["project", "intake", "x", "--json"],
   ]) {
     const r = await run(args);

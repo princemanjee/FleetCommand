@@ -141,7 +141,10 @@ async function ask(
     timeoutMs,
   );
   // A fleetctl from before `--github` refuses it: its list is still wanted, without its clones.
-  if (github && r.code === 1)
+  // Any other failure is said as it is, and the machine is not asked again.
+  const refused =
+    /--github: not built yet|Usage: fleetctl project candidates/.test(r.out);
+  if (github && r.code === 1 && refused)
     r = await runProgram([...command, "--json"], timeoutMs);
   const got = r.code === 0 ? parsed<Candidates>(r.out) : undefined;
   const own = got?.machines?.[0];

@@ -1611,7 +1611,9 @@ export function directorSettings(
   const review: { name: string; root: string }[] = [];
   const ended: { root: string; override: ExpiredOverride }[] = [];
   for (const s of listSpacedocks({ fleetHome })) {
-    if (!s.exists || s.status === "paused") continue;
+    // Nothing is started or reviewed in a paused project, nor in one still being made, registered or removed.
+    if (!s.exists || (s.status !== undefined && s.status !== "active"))
+      continue;
     let charter: Charter;
     try {
       // An override past its time goes out of the charter file before the charter is read (T2).
