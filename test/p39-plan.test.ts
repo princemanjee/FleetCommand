@@ -21,6 +21,7 @@ const view: Any = await import(mod("planview.js"));
 const art: Any = await import(mod("artifacts.js"));
 const model: Any = await import(mod("planmodel.js"));
 const edit: Any = await import(mod("planedit.js"));
+const pagereads: Any = await import(mod("pagereads.js"));
 
 const MB = 1024 * 1024;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -355,6 +356,17 @@ describe("the Plan tab", () => {
     expect(held).toContain(`pc.Alpha.${OTHER.id}`);
     expect(held).not.toContain(`pc.Alpha.${OPEN.id}`);
   }, 30000);
+});
+
+test("a small plan is one of the page's own reads, whole, and a large one is not", () => {
+  const whole = (small: boolean) =>
+    pagereads.readsPlan(
+      pagereads.readsOf(
+        { kind: "project", tab: "plan" },
+        { project: "Alpha", machine: "pc", small },
+      ),
+    );
+  expect([whole(true), whole(false)]).toEqual([true, false]);
 });
 
 describe("a title that is not here", () => {
