@@ -349,7 +349,10 @@ describe("a station's name on the Map", () => {
     const beside =
       of(label, "left") >= of(planet, "left") + of(planet, "w") ||
       of(label, "left") + 230 <= of(planet, "left");
-    expect(beside).toBe(true);
+    // Or above it: a station directly over its planet has its name above the station (task P36.SS9.SH1.T2). This long
+    // name, with a blocked count, may wrap onto four lines of 18.
+    const above = of(label, "top") + 4 * 18 <= of(planet, "top");
+    expect(beside || above).toBe(true);
   });
 });
 
