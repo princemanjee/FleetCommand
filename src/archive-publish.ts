@@ -34,7 +34,7 @@ import {
 import { fromPortable } from "./portable-path.ts";
 import { type OtherSide, shareArchive } from "./private-share.ts";
 import { readProjectMarks } from "./project-marks.ts";
-import type { ProjectRun } from "./project-runs.ts";
+import { goOn, type ProjectRun, save } from "./project-runs.ts";
 import {
   ARCHIVE_DIR,
   allowArchivePush,
@@ -50,6 +50,9 @@ export const ARCHIVE_QUESTION = "archive-publish:";
 const KEEP = "Keep it out of git";
 const PUSH = "Commit and push it";
 const TASK_TITLE = "Archive of chats";
+/** The step of the de-register run that publishes; a go-on runs it again while a push is owed. */
+const STEP = "Archiving the chats";
+const HERE_ONLY = "this approval is kept on this machine only";
 
 export interface OtherMachine {
   name: string;
@@ -243,6 +246,11 @@ function originMission(root: string): Promise<string> {
   });
 }
 
+const findHold = (root: string, id: string): PlanItem["hold"] => {
+  const plan = readPlan(root);
+  return plan === undefined ? undefined : findItem(plan, id).hold;
+};
+
 /** Holds the question once per run; returns the decision's id. */
 async function ask(
   root: string,
@@ -280,6 +288,65 @@ async function ask(
   return held.id;
 }
 
+/** Only the owner's own "push" counts; no other level's does. */
+const ownerSaidPush = (hold: PlanItem["hold"]): boolean =>
+  hold?.answer?.option === PUSH && hold.answer.by === "fleet-admiral";
+
+/** On the run: the later steps hold no push back, and a go-on tries an owed one again. */
+function noteOnRun(run: ProjectRun, owed: string | undefined): void {
+  run.input.publicPush = true;
+  if (owed === undefined) return;
+  const steps = Array.isArray(run.input.retrySteps)
+    ? run.input.retrySteps.map(String)
+    : [];
+  run.input.retrySteps = [...new Set([...steps, STEP])];
+}
+
+/** Commit and push what the owner allowed; a failure is told as owed, never thrown. */
+async function pushAllowed(
+  root: string,
+  date: string,
+): Promise<{ line: string; owed?: string }> {
+  allowArchivePush(root, date);
+  let line: string;
+  try {
+    line = await commitAndPush(root, date);
+    if (line.startsWith("committed")) return { line: `${line}; ${HERE_ONLY}` };
+  } catch (e) {
+    line = why(e);
+  }
+  return {
+    line: `the owner answered push; the push is still owed: ${line}; ${HERE_ONLY}`,
+    owed: line,
+  };
+}
+
+/**
+ * Write the owner's answer on the recorded run, without running a step of it. A run that is going
+ * holds its own copy of the record and would write over this: false then, as when it is not here.
+ */
+async function noteOnRecord(
+  id: string,
+  line: string,
+  owed: string | undefined,
+): Promise<boolean> {
+  const noted = new Error("noted");
+  try {
+    await goOn(id, (run) => {
+      noteOnRun(run, owed);
+      const step = run.steps.find((s) => s.name === STEP);
+      if (owed !== undefined && step !== undefined)
+        step.result = `${step.result ?? ""}; ${line}`;
+      save(run);
+      // Thrown so that the run is let go before any step: answering never goes on with it.
+      throw noted;
+    });
+  } catch (e) {
+    return e === noted;
+  }
+  return false;
+}
+
 /** Into git, or not, for the archive the run has just written. Returns the words for the step's line. */
 export async function publishArchive(
   run: ProjectRun,
@@ -306,6 +373,11 @@ export async function publishArchive(
     },
   );
   const id = await ask(root, run, date, v);
+  if (ownerSaidPush(findHold(root, id))) {
+    const pushed = await pushAllowed(root, date);
+    noteOnRun(run, pushed.owed);
+    return pushed.line;
+  }
   const parts = [`kept out of git; asked on the Decisions page (${id})`];
   if (copied.length > 0) parts.push(`copied to ${copied.join(", ")}`);
   if (missed && missed.length > 0)
@@ -321,20 +393,23 @@ export async function settleArchiveAnswer(
   root: string,
   id: string,
 ): Promise<string | undefined> {
-  const plan = readPlan(root);
-  if (plan === undefined) return undefined;
-  const hold = findItem(plan, id).hold;
+  const hold = findHold(root, id);
   if (!hold?.source?.startsWith(ARCHIVE_QUESTION) || hold.answer === undefined)
     return undefined;
-  const date = hold.source
+  const [date = "", runId = ""] = hold.source
     .slice(ARCHIVE_QUESTION.length)
-    .split(":")[0] as string;
-  const push =
-    hold.answer.option === PUSH && hold.answer.by === "fleet-admiral";
+    .split(":");
+  const push = ownerSaidPush(hold);
   let line = "The archive of chats stays out of git.";
   if (push) {
-    allowArchivePush(root, date);
-    line = `The archive of chats of ${date}: ${await commitAndPush(root, date)}.`;
+    const pushed = await pushAllowed(root, date);
+    line = `The archive of chats of ${date}: ${pushed.line}.`;
+    const noted = await noteOnRecord(runId, pushed.line, pushed.owed);
+    if (pushed.owed !== undefined)
+      line += noted
+        ? ` It is tried again when the run goes on: fleetctl project go-on ${runId}`
+        : ` The run could not note it; push by hand: git push origin ${defaultBase(root).replace(/^origin\//, "")}`;
+    else if (!noted) line += " The run could not note the answer.";
   }
   // Only the owner accepts a Mission as done: this one goes back to the backlog, where nothing starts it.
   await updatePlan(root, {}, (current) => ({

@@ -22,11 +22,12 @@ import {
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publishArchive } from "../src/archive-publish.ts";
+import { publishArchive, settleArchiveAnswer } from "../src/archive-publish.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { writeSpacedockRegistry } from "../src/fleet-home.ts";
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
+import { answerHold } from "../src/hold.ts";
 import { folderSide } from "../src/private-share.ts";
 import { runProjectDeregister } from "../src/project-deregister.ts";
 import { markDeregistered } from "../src/project-marks.ts";
@@ -92,7 +93,9 @@ beforeEach(() => {
   writeFileSync(join(session, "s.jsonl"), "{}\n");
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await new Promise((done) => (core ? core.close(done) : done(undefined)));
+  core = undefined;
   for (const k of KEYS) {
     if (had[k] === undefined) delete process.env[k];
     else process.env[k] = had[k];
@@ -164,6 +167,32 @@ async function standInCore() {
   process.env.HC_SOCKET = socket;
   return server;
 }
+
+const ARCHIVE_DIR = ".fleet-archive";
+let core: net.Server | undefined;
+
+/** A whole `project deregister` of the throwaway project, run to its end. */
+async function deregister() {
+  rmSync(join(project, ARCHIVE_DIR), { recursive: true });
+  core = await standInCore();
+  const said: string[] = [];
+  const say = (l: string) => said.push(l);
+  await runProjectDeregister(
+    ["demo", "--confirm", "demo"],
+    { out: say, err: say },
+    { carry: async () => "t7" },
+  );
+  const id = said.join("\n").match(/deregister-\d+-[0-9a-f]+/)?.[0] as string;
+  return { id, on: (await fleetctl("project", "go-on", id)).out };
+}
+
+const runInput = (id: string) =>
+  JSON.parse(
+    readFileSync(join(base, "home", "project-runs", `${id}.json`), "utf8"),
+  ).input as Record<string, unknown>;
+
+const answerPush = async () =>
+  fleetctl("answer", await heldId(), "--option", "2", "--by", "fleet-admiral");
 
 const inMain = (where: string) =>
   git(where, "ls-tree", "-r", "--name-only", "main", "--", ".fleet-archive");
@@ -252,30 +281,66 @@ for (const [answer, words] of [
     });
 
     test("the whole de-registration ends, with nothing to commit and the question held", async () => {
-      rmSync(join(project, ".fleet-archive"), { recursive: true });
-      const core = await standInCore();
-      try {
-        const said: string[] = [];
-        const io = {
-          out: (l: string) => said.push(l),
-          err: (l: string) => said.push(l),
-        };
-        await runProjectDeregister(["demo", "--confirm", "demo"], io, {
-          carry: async () => "t7",
-        });
-        const id = said.join("\n").match(/deregister-\d+-[0-9a-f]+/)?.[0];
+      const { on } = await deregister();
 
-        const on = await fleetctl("project", "go-on", id as string);
+      expect(on).toMatch(/Archiving the chats +done .*kept out of git/);
+      expect(on).toMatch(/Off the lists +done/);
+      expect(git(project, "status", "--porcelain")).toBe("");
+      const list = (await fleetctl("hold", "list")).out;
+      expect(list).toContain("De-registering demo. Its repository");
+      expect(list).toContain("Commit and push it");
+    });
 
-        expect(on.out).toMatch(/Archiving the chats +done .*kept out of git/);
-        expect(on.out).toMatch(/Off the lists +done/);
-        expect(git(project, "status", "--porcelain")).toBe("");
-        const list = (await fleetctl("hold", "list")).out;
-        expect(list).toContain("De-registering demo. Its repository");
-        expect(list).toContain("Commit and push it");
-      } finally {
-        await new Promise((done) => core.close(done));
-      }
+    test("the owner's push is noted on the run, for its later pushes", async () => {
+      const { id } = await deregister();
+      expect(runInput(id).publicPush).toBeUndefined();
+
+      const a = await answerPush();
+
+      expect(a.out).toContain("committed on main and pushed");
+      expect(a.out).toContain("this approval is kept on this machine only");
+      expect(runInput(id).publicPush).toBe(true);
+    });
+
+    test("the First Mate's push is neither made nor noted on the run", async () => {
+      const { id } = await deregister();
+      const held = await heldId();
+      await answerHold(project, {
+        id: held,
+        option: "2",
+        words: "Commit and push it",
+        by: "first-mate",
+      });
+
+      await settleArchiveAnswer(project, held);
+
+      expect(runInput(id).publicPush).toBeUndefined();
+      expect(inMain(origin)).toBe("");
+    });
+
+    test("a push that fails is said to be owed and is made when the run goes on", async () => {
+      const { id } = await deregister();
+      const hook = join(origin, "hooks", "pre-receive");
+      writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+      const a = await answerPush();
+
+      expect(a.out).toContain("still owed");
+      expect((await fleetctl("project", "runs")).out).toMatch(
+        /Archiving the chats .*still owed/,
+      );
+      const refused = await fleetctl("project", "go-on", id);
+      expect(refused.out).toMatch(/Archiving the chats +done .*still owed/);
+      expect(inMain(origin)).toBe("");
+
+      rmSync(hook);
+      const on = await fleetctl("project", "go-on", id);
+
+      expect(on.out).toMatch(
+        /Archiving the chats +done .*committed on main and pushed/,
+      );
+      expect(on.out).not.toContain("still owed");
+      expect(inMain(origin)).toContain(`${ARCHIVE_DIR}/`);
     });
 
     test("a hand-made commit of the folder is not pushed, in words", () => {
