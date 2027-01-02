@@ -102,6 +102,32 @@ describe("a board of 300 Ships", () => {
     expect(said).not.toContain("Ship 10 3 10");
   });
 
+  it("gives the list what is left of the page below the head, so the page has nothing to scroll", () => {
+    const ws = {
+      rcx: { notify() {} },
+      height: 900,
+      // The page's part on screen, as the LCARS look leaves it in a small window.
+      pageBand: () => ({ top: 0, bottom: 600 }),
+    };
+    const at = () =>
+      draw(board.boardTab(ws, t, { slug: "big", fleet: "local" })).els;
+    const head = at().find((e) => op(e, "on_size_change"));
+    let drawnAgain = 0;
+    op(head, "on_size_change")[1][0](
+      { height: 180 },
+      { notify: () => drawnAgain++ },
+    );
+    expect(drawnAgain).toBe(1);
+    const box = at().find((e) =>
+      e.__ops.some(
+        ([n, a]: [string, Any[]]) =>
+          n === "child" && a[0]?.__ops && op(a[0], "list"),
+      ),
+    );
+    // 600, less the page's 16 above and 24 below, the head's 180 and the 8 between head and list.
+    expect(op(box, "h")[1][0]).toBe(600 - 16 - 24 - 180 - 8);
+  });
+
   it("has every row, in the plan's order, for the one who scrolls", () => {
     const list = drawBoard().els.find((e) => op(e, "list"));
     const [count, key, render] = op(list, "list")[1];

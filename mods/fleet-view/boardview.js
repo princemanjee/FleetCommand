@@ -5,6 +5,7 @@
 import { T } from "./tokens.js";
 import { div, list } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
+import { settings } from "herdr";
 import { emptyLine } from "./ide.js";
 import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO, liveDown, storeHeardAt, hms } from "./lib.js";
 import { demoBoard } from "./demo.js";
@@ -107,13 +108,17 @@ function boardRow(t, r, level, top) {
       .child(v_flex().w_full().pt(r.gap).pl(r.indent).child(row)));
 }
 
-// What stands above the list on the page: the title, the fleets, the four figures and the window's own bars.
-const ABOVE_LIST = 190;
+// The page's own space above and below what it shows (workspace.js pageArea).
+const PAGE_ENDS = 16 + 24;
 
-function boardList(ws, t, planets, level) {
+// A lazy list draws nothing without a height of its own. It gets what the page's part on screen leaves below the head
+// (`headH`, measured), so the list ends above the window's bottom bar and the page around it has nothing to scroll. The
+// window's height less a fixed number was too much in the LCARS look, whose own bars are higher.
+function boardList(ws, t, planets, level, headH) {
   const rows = boardRows(planets);
-  // A lazy list draws nothing without a height of its own.
-  return v_flex().relative().w_full().h(Math.max(240, (ws.height ?? 700) - ABOVE_LIST))
+  const band = ws.pageBand?.();
+  const page = band ? band.bottom - band.top : (ws.height ?? 700);
+  return v_flex().relative().w_full().h(Math.max(120, page - PAGE_ENDS - headH - T.sp.md))
     .child(list("mp-board-list", rows.length, (i) => rows[i].key, (i) => boardRow(t, rows[i], level, i === 0)).size_full())
     .child(div().absolute().top(0).bottom(0).right(0).w(6).child(Scrollbar.vertical("mp-board-list").mode("scrolling").size_full()));
 }
@@ -155,7 +160,11 @@ export function boardTab(ws, t, p) {
     [`${level.item}s locked`, String(c.lockedTargets), "mp-board-n-locked"],
     [`${level.ship}s ready`, `${c.readyShips}/${c.ships}`, "mp-board-n-sh"],
   ];
-  return v_flex().gap(T.sp.md)
+  const measured = (size, cx) => {
+    const h = Math.round(size.height / (settings().zoom || 1));
+    if (h !== s.headH) { s.headH = h; cx.notify(); }
+  };
+  const head = v_flex().gap(T.sp.md).on_size_change(measured)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${known(`${c.readyPlanets}/${c.planets}`)} ${level.planet}s ready`)))
@@ -166,9 +175,10 @@ export function boardTab(ws, t, p) {
     .child(h_flex().id("mp-board-sums").flex_wrap().gap(T.sp.md).children([summary.slice(0, 2), summary.slice(2)].map((pair) => h_flex().flex_1().min_w(312).gap(T.sp.md)
       .children(pair.map(([label, n, id]) => card(t, id).flex_1().min_w(150).p(T.pad.card)
         .child(div().text_size(T.text.xl).font_semibold().child(known(n)))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))));
+  return v_flex().gap(T.sp.md).child(head)
     .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", read ? `No ${level.planet} in the plan yet.` : `Whether there is any ${level.planet} in the plan is not known${s.err ? "" : " until it is read"}.`)))
-    .when(b.planets.length > 0, (e) => e.child(boardList(ws, t, b.planets, level)));
+    .when(b.planets.length > 0, (e) => e.child(boardList(ws, t, b.planets, level, s.headH ?? 200)));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
