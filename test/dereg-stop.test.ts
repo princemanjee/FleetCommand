@@ -17,10 +17,13 @@ import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
+import { landAndPush } from "../src/dereg-land.ts";
 import { writeSpacedockRegistry } from "../src/fleet-home.ts";
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
 import { inboxHistory } from "../src/inbox.ts";
+import { acceptItem, setItem } from "../src/plan-store.ts";
 import { runProjectDeregister } from "../src/project-deregister.ts";
+import { listRuns, type ProjectRun } from "../src/project-runs.ts";
 import { getVersion } from "../src/version.ts";
 
 const KEYS = [
@@ -274,6 +277,98 @@ describe("project deregister: stopping the agents", () => {
     expect(step.result).toContain("not pushed");
     expect(git(project, "show", `${BRANCH}:half.txt`)).toBe("half done");
     expect(git(origin, "branch", "--list", BRANCH)).toBe("");
+  });
+
+  const HELD = "unfinished work nobody looked at; the repository is public";
+  /** The record of the run with its input, as it stands on disk. */
+  const record = async () => {
+    const [run] = await runs();
+    return listRuns().runs.find((r) => r.id === run.id) as ProjectRun;
+  };
+  const onOrigin = (branch: string) => git(origin, "branch", "--list", branch);
+
+  test("in a public repository no step of the run pushes it, and other branches are pushed as before", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    git(project, "branch", "notes", "main");
+
+    await stopStep();
+    const run = await record();
+    // Made from the unfinished work, it would carry it out under another name.
+    git(project, "branch", "copy", BRANCH);
+    const said = await landAndPush(run);
+
+    expect(run.input.heldBack).toEqual([BRANCH]);
+    expect(onOrigin(BRANCH)).toBe("");
+    expect(onOrigin("copy")).toBe("");
+    expect(onOrigin("notes")).not.toBe("");
+    expect(run.input.unpushed).toEqual([
+      { branch: "copy", reason: HELD },
+      { branch: BRANCH, reason: HELD },
+    ]);
+    expect(said).toContain(`not pushed: ${BRANCH} (${HELD})`);
+  });
+
+  test("nor does it while GitHub does not say whether the repository is public", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    await stopStep();
+    const run = await record();
+    process.env.FLEETCTL_REPO_VISIBILITY = "unknown";
+
+    await landAndPush(run);
+
+    expect(onOrigin(BRANCH)).toBe("");
+    expect(run.input.unpushed).toEqual([
+      {
+        branch: BRANCH,
+        reason:
+          "unfinished work nobody looked at; the repository is not known to be private",
+      },
+    ]);
+  });
+
+  test("a repository made private since gets it", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    await stopStep();
+    const run = await record();
+    process.env.FLEETCTL_REPO_VISIBILITY = "private";
+
+    await landAndPush(run);
+
+    expect(git(origin, "show", `${BRANCH}:half.txt`)).toBe("half done");
+    expect(run.input.unpushed).toEqual([]);
+  });
+
+  test("an accepted Mission with such work is not landed in a public repository", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    await stopStep();
+    const run = await record();
+    await setItem(project, ID, { status: "review" });
+    await acceptItem(project, ID, "good work");
+
+    await landAndPush(run);
+
+    expect(git(origin, "log", "--format=%s", "main")).toBe("first");
+    expect(git(project, "log", "--format=%s", "main")).toBe("first");
+    expect(onOrigin(BRANCH)).toBe("");
+    expect(run.input.unmerged).toEqual([
+      {
+        mission: ID,
+        branch: BRANCH,
+        commit: git(project, "rev-parse", BRANCH),
+        reason: HELD,
+      },
+    ]);
+  });
+
+  test("a step that ended after the commit still holds the branch back when it runs again", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    // What a run that ended there leaves: the commit, and nothing in the record.
+    git(berth, "add", "half.txt");
+    git(berth, "commit", "-q", "-m", `WIP: ${ID} autocommit`);
+
+    await stopStep();
+
+    expect((await record()).input.heldBack).toEqual([BRANCH]);
   });
 
   test("a push that fails stops the run with the reason, and go-on finishes the step", async () => {

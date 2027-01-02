@@ -17,11 +17,12 @@ import { autocommitBerth, branchSha, pushBranches } from "./berth-push.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { runInFleet } from "./fleets.ts";
+import { runGitHidden } from "./git-run.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { ackInbox, awayOf, inboxHistory, sendInbox } from "./inbox.ts";
 import type { Platform } from "./paths.ts";
-import type { StepDefinition } from "./project-runs.ts";
+import type { ProjectRun, StepDefinition } from "./project-runs.ts";
 import { repoVisibility } from "./repo-visibility.ts";
 
 /**
@@ -105,8 +106,21 @@ async function wait(
   }
 }
 
-/** Commits what the berth holds uncommitted and pushes its branch; says what was done. */
-async function keep(root: string, berth: Berth): Promise<string | undefined> {
+/**
+ * The branches that hold work step 2 committed for a stopped agent in a public repository, and did not push:
+ * `run.input.heldBack`. No later step makes them public (src/dereg-land.ts).
+ */
+export function heldBack(run: ProjectRun): string[] {
+  const held = run.input.heldBack;
+  return Array.isArray(held) ? held.map(String) : [];
+}
+
+/** Commits what the berth holds uncommitted and pushes its branch, or tells `hold` of it; says what was done. */
+async function keep(
+  root: string,
+  berth: Berth,
+  hold: (branch: string) => void,
+): Promise<string | undefined> {
   const branch = `fleet/cmd/${berth.task}`;
   const isPublic = repoVisibility(berth.path) === "public";
   let committed = false;
@@ -117,11 +131,17 @@ async function keep(root: string, berth: Berth): Promise<string | undefined> {
     committed = true;
   }
   if ((await branchSha(root, branch)) === "") return undefined;
+  // A commit of this step's that an earlier try made, and ended before the run's record said so.
+  const tip = runGitHidden(root, ["log", "-1", "--format=%s", branch]);
+  const unseen = committed || tip.out === `WIP: ${berth.task} autocommit`;
   const said = (how: string) =>
     `${committed ? "committed for it on " : ""}${branch}${how}`;
   // What no one has looked at is never made public.
-  if (isPublic)
-    return committed ? said(" (not pushed: public repository)") : undefined;
+  if (isPublic) {
+    if (!unseen) return undefined;
+    hold(branch);
+    return said(" (not pushed: public repository)");
+  }
   const p = await pushBranches(root, [branch]);
   if ("error" in p) throw new Error(`push of ${branch}: ${p.error}`);
   return said("pushed" in p ? " (pushed)" : ` (not pushed: ${p.skipped})`);
@@ -146,6 +166,7 @@ async function stopOurs(
   name: string,
   root: string,
   runId: string,
+  hold: (branch: string) => void = () => {},
 ): Promise<string> {
   const found = await ourAgents(client, name, root);
   if (found.length === 0) return NONE;
@@ -182,7 +203,7 @@ async function stopOurs(
     const berth = berths.find((b) => b.task === task && b.state !== "missing");
     if (!berth || stillRunning.has(task)) continue;
     try {
-      const line = await keep(root, berth);
+      const line = await keep(root, berth, hold);
       if (line) done.push(line);
     } catch (e) {
       unkept.add(task);
@@ -259,7 +280,9 @@ export const stopAgents: StepDefinition["run"] = async (run) => {
     );
     // At once, so that the waits do not add up.
     const results = await Promise.allSettled([
-      stopOurs(client, run.project, root, run.id),
+      stopOurs(client, run.project, root, run.id, (branch) => {
+        run.input.heldBack = [...new Set([...heldBack(run), branch])];
+      }),
       ...[...away].map((m) => stopThere(m, run.project, run.id)),
     ]);
     const problems = results.flatMap((r) =>

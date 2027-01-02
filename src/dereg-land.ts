@@ -1,13 +1,15 @@
 // Step 4, committing, pushing and merging, of `fleetctl project deregister` (spec part 4.6). Wired in
 // by src/project-deregister.ts. Every branch is pushed, and every accepted Mission that is not on the
 // default branch goes through the landing queue once. One that cannot merge stays pushed and unmerged,
-// noted in the run's input with the landing's own reason, and the run goes on. Nothing is forced, no
-// branch is deleted and no agent is started. What a later try can mend, such as an origin out of reach,
+// noted in the run's input with the landing's own reason, and the run goes on. What step 2 committed for a
+// stopped agent and held back stays unpushed and unmerged unless the repository is private. Nothing is
+// forced, no branch is deleted and no agent is started. What a later try can mend, such as an origin out of reach,
 // stops the run.
 import { BERTH_BRANCH_PREFIX, defaultBase } from "./berth.ts";
 import { hasOrigin, pushBranches } from "./berth-push.ts";
 import { loadCharter } from "./charter.ts";
 import { openBranches } from "./clashes.ts";
+import { heldBack } from "./dereg-stop.ts";
 import { runGitFree } from "./git-run.ts";
 import {
   cancelLanding,
@@ -22,7 +24,7 @@ import { readMergeTree } from "./merge-tree.ts";
 import { mergedProof } from "./merged-proof.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
 import type { ProjectRun } from "./project-runs.ts";
-import { publicPushProblem } from "./repo-visibility.ts";
+import { publicPushProblem, repoVisibility } from "./repo-visibility.ts";
 
 /** A finished Mission that could not be merged: `run.input.unmerged`. */
 export interface Unmerged {
@@ -35,7 +37,7 @@ export interface Unmerged {
 }
 
 /**
- * A branch left unpushed: it needs force, holds a private file, or is the default branch where the
+ * A branch left unpushed: it needs force, holds a private file or work nobody looked at, or is the default branch where the
  * charter's `land.push` is off. Kept in `run.input.unpushed`.
  */
 export interface Unpushed {
@@ -74,10 +76,43 @@ function heads(text: string): Map<string, string> {
   return found;
 }
 
+/** Branches whose work no one has looked at, and why they are not made public. */
+interface Held {
+  branches: string[];
+  reason: string;
+}
+
+/** What step 2 held back, while the repository is not known to be private. */
+function stillHeld(run: ProjectRun, root: string): Held {
+  const none = { branches: [], reason: "" };
+  const branches = heldBack(run);
+  if (branches.length === 0) return none;
+  const visibility = repoVisibility(root);
+  if (visibility === "private") return none;
+  return {
+    branches,
+    reason: `unfinished work nobody looked at; the repository is ${visibility === "public" ? "public" : "not known to be private"}`,
+  };
+}
+
+/** Whether pushing `branch` would carry held work: it is such a branch, or was made from one. */
+async function carriesHeld(
+  root: string,
+  branch: string,
+  tip: string,
+  held: Held,
+): Promise<boolean> {
+  if (held.branches.includes(branch)) return true;
+  for (const b of held.branches)
+    if (await isIn(root, `refs/heads/${b}`, tip)) return true;
+  return false;
+}
+
 /** Push the branches `wanted` picks that origin lacks. Throws when origin cannot be read or refuses. */
 async function pushAll(
   root: string,
   wanted: (branch: string) => boolean,
+  held: Held,
 ): Promise<{ pushed: number; unpushed: Unpushed[] }> {
   const ask = async (args: string[]): Promise<string> => {
     const r = await git(root, args, NET_MS);
@@ -119,7 +154,9 @@ async function pushAll(
         continue;
       }
     }
-    const refused = publicPushProblem(root, [`refs/heads/${branch}`]);
+    const refused = (await carriesHeld(root, branch, tip, held))
+      ? held.reason
+      : publicPushProblem(root, [`refs/heads/${branch}`]);
     if (refused === undefined) push.push(branch);
     else unpushed.push({ branch, reason: refused });
   }
@@ -267,8 +304,9 @@ export async function landAndPush(
   // First, so that whatever a landing does its branch is on origin.
   let pushed = 0;
   const unpushed: Unpushed[] = [];
+  const held = stillHeld(run, root);
   const push = async (wanted: (branch: string) => boolean) => {
-    const r = await pushAll(root, wanted);
+    const r = await pushAll(root, wanted, held);
     pushed += r.pushed;
     unpushed.push(...r.unpushed);
   };
@@ -281,6 +319,16 @@ export async function landAndPush(
       unmerged.push(u);
   const noted = new Set(unmerged.map((u) => u.mission));
   let missions = (await toLand(root)).filter((id) => !noted.has(id));
+  // A landing pushes main, and the held work with it.
+  if (origin)
+    for (const branch of held.branches) {
+      const mission = branch.slice(BERTH_BRANCH_PREFIX.length);
+      if (!missions.includes(mission)) continue;
+      await cancelLanding(root, mission, queueOptions(deps));
+      missions = missions.filter((id) => id !== mission);
+      const commit = await tipOf(root, branch);
+      unmerged.push({ mission, branch, commit, reason: held.reason });
+    }
 
   const away = landElsewhereAt(root, deps);
   if (away !== undefined) {

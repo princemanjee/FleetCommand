@@ -191,8 +191,11 @@ describe("the GitHub step", () => {
     expect((await step("register")).state).toBe("done");
     expect(origin()).toBe("");
     expect(calls()).toHaveLength(1);
-    // The last step is another ticket's, so the run stops there and no earlier.
-    expect((await step("ask")).result).toContain("not built yet");
+    // The last step keeps the first ask for the agent that plans the new project.
+    expect(await step("ask")).toMatchObject({
+      state: "done",
+      result: "recorded first ask as P1.SS1.SH1.T1 (new-project)",
+    });
   });
 
   test("--without-github names a repository already made, so it is not forgotten", async () => {
