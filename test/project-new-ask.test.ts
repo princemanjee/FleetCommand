@@ -14,12 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ASK_EVENT } from "../src/ask.ts";
+import { ASK_EVENT, withIntake } from "../src/ask.ts";
 import { main } from "../src/cli.ts";
 import { runDispatchCommand } from "../src/dispatch-cli.ts";
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
-import { type PlanItem, requirePlan } from "../src/plan-store.ts";
+import { emptyPlan } from "../src/plan-command.ts";
+import { type PlanItem, requirePlan, updatePlan } from "../src/plan-store.ts";
 import { keepFirstAsk, NEW_PROJECT_AGENT } from "../src/project-new-ask.ts";
 import { listRuns, type ProjectRun } from "../src/project-runs.ts";
 
@@ -209,5 +210,85 @@ describe("project new: first ask and grill Intake", () => {
       readLedger(ledgerPath(dir)).records.filter((e) => e.kind === ASK_EVENT),
     ).toHaveLength(1);
     expect(askWakes()).toHaveLength(1);
+  });
+
+  test("records run.askedBy as the ledger actor without falling back to owner", async () => {
+    const r = await newDemo(["Sign in"]);
+    expect(r.code).toBe(0);
+
+    const dir = join(projects, "demo");
+    const [run] = listRuns().runs as [ProjectRun];
+    // Simulate a run whose askedBy is empty (never falls back to "owner") and one with "not known".
+    const freshAsk = "Export: CSV";
+    await keepFirstAsk({
+      ...run,
+      askedBy: "",
+      input: { ...run.input, features: [freshAsk] },
+    });
+    const events = readLedger(ledgerPath(dir)).records.filter(
+      (e) => e.kind === ASK_EVENT,
+    );
+    const recorded = events.find((e) => e.data?.ask === freshAsk);
+    expect(recorded?.actor).toBe("");
+    // The default run from newDemo had askedBy === "not known" (no FLEET_AGENT set).
+    const first = events.find((e) => e.data?.ask === "Sign in");
+    expect(first?.actor).toBe(run.askedBy);
+    expect(first?.actor).not.toBe("owner");
+  });
+
+  test("when the grill exists in the plan without a ledger ask record, go-on hands it over once only", async () => {
+    // Create a commissioned project with the grill already written to the plan,
+    // simulating a run that stopped after updatePlan and before handOver.
+    const r = await newDemo(["Sign in"]);
+    expect(r.code).toBe(0);
+    const dir = join(projects, "demo");
+    const [run] = listRuns().runs as [ProjectRun];
+
+    // Write a second grill directly into the plan without calling handOver.
+    const recoveryFeatures = ["Billing: invoices", "Billing: receipts"];
+    const recoveryAsk = recoveryFeatures.join("\n");
+    const made = await updatePlan(dir, {}, (stored) =>
+      withIntake(
+        stored ?? emptyPlan("demo"),
+        {
+          ask: recoveryAsk,
+          place: { newPlanet: true },
+          title: "demo",
+          agent: NEW_PROJECT_AGENT,
+        },
+        new Date().toISOString(),
+      ),
+    );
+    const eventsBefore = readLedger(ledgerPath(dir)).records.filter(
+      (e) => e.kind === ASK_EVENT && e.data?.task === made.task,
+    );
+    expect(eventsBefore).toHaveLength(0);
+    const wakesBefore = askWakes().length;
+    const tasksBefore = tasksOf(dir).length;
+
+    const recoveryRun: ProjectRun = {
+      ...run,
+      input: { ...run.input, features: recoveryFeatures },
+    };
+
+    // First retry hands it over without adding another grill Mission.
+    await keepFirstAsk(recoveryRun);
+    expect(tasksOf(dir)).toHaveLength(tasksBefore);
+    expect(
+      readLedger(ledgerPath(dir)).records.filter(
+        (e) => e.kind === ASK_EVENT && e.data?.task === made.task,
+      ),
+    ).toHaveLength(1);
+    expect(askWakes()).toHaveLength(wakesBefore + 1);
+
+    // Second retry sees the ledger record and does not hand over again.
+    await keepFirstAsk(recoveryRun);
+    expect(tasksOf(dir)).toHaveLength(tasksBefore);
+    expect(
+      readLedger(ledgerPath(dir)).records.filter(
+        (e) => e.kind === ASK_EVENT && e.data?.task === made.task,
+      ),
+    ).toHaveLength(1);
+    expect(askWakes()).toHaveLength(wakesBefore + 1);
   });
 });
