@@ -189,10 +189,11 @@ export const archiveChats: StepDefinition["run"] = (run) => {
     const prev = Array.isArray(run.input.retrySteps)
       ? run.input.retrySteps.map(String)
       : [];
-    const next =
-      sessions.off.length > 0
-        ? [...new Set([...prev, "Archiving the chats"])]
-        : prev.filter((s) => s !== "Archiving the chats");
+    const needsMore =
+      sessions.off.length > 0 || sessions.coreError !== undefined;
+    const next = needsMore
+      ? [...new Set([...prev, "Archiving the chats"])]
+      : prev.filter((s) => s !== "Archiving the chats");
     if (next.length > 0) run.input.retrySteps = next;
     else delete run.input.retrySteps;
 

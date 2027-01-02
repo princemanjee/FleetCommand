@@ -38,7 +38,6 @@ import {
   encodeProjectPath,
   type PastChatOptions,
 } from "./past-chats.ts";
-import { readPlan } from "./plan-store.ts";
 import type { ProjectRun } from "./project-runs.ts";
 import { redactSecrets } from "./secrets-check.ts";
 import { execOnSector, hereMachine, listSectors } from "./sector.ts";
@@ -56,12 +55,16 @@ export interface MachineArchiveSummary {
   name: string;
   status: "read" | "off";
   count: number;
+  /** Turns in the shared fleet-home First Mate folder left out because they were not about this project. */
+  omitted?: number;
 }
 
 export interface ArchiveSessionsResult {
   archived: number;
   off: string[];
   machines: MachineArchiveSummary[];
+  /** Set when herdr-core could not be reached, so other machines could not be asked. */
+  coreError?: string;
 }
 
 export interface ArchiveSessionsOptions {
@@ -177,7 +180,8 @@ function escapeRegExp(s: string): string {
 
 /**
  * Builds a predicate for whether a turn in the shared fleet-home First Mate conversation
- * is about this project (naming the project, its folder, its path, or one of its plan ids).
+ * is about this project (naming the project, its folder, or its path — never plan ids,
+ * which are shared across every project).
  */
 function projectMatcher(
   project: string,
@@ -190,11 +194,6 @@ function projectMatcher(
   };
   add(project);
   add(basename(root));
-  try {
-    for (const item of readPlan(root)?.items ?? []) add(item.id);
-  } catch {
-    // No readable plan yet; project name and folder name still match.
-  }
   const patterns = [...needles].map(
     (n) =>
       new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(n)}(?![A-Za-z0-9_-])`, "i"),
@@ -210,27 +209,20 @@ function projectMatcher(
 }
 
 /**
- * Filters turns from the shared fleet-home First Mate transcript so only words about this
- * project are archived (never turns about other projects).
+ * Filters turns from the shared fleet-home First Mate transcript so only words shown to be
+ * about this project are archived, and counts how many turns were left out.
  */
 function filterProjectTurns(
   turns: ArchivedTurn[],
   mentionsProject: (text: string) => boolean,
-): ArchivedTurn[] {
+): { kept: ArchivedTurn[]; omitted: number } {
   const kept: ArchivedTurn[] = [];
-  let inProjectExchange = false;
+  let omitted = 0;
   for (const turn of turns) {
-    if (mentionsProject(turn.text)) {
-      kept.push(turn);
-      inProjectExchange = turn.role === "user";
-    } else if (turn.role === "assistant" && inProjectExchange) {
-      kept.push(turn);
-      inProjectExchange = false;
-    } else {
-      inProjectExchange = false;
-    }
+    if (mentionsProject(turn.text)) kept.push(turn);
+    else omitted++;
   }
-  return kept;
+  return { kept, omitted };
 }
 
 /** Extracts user and assistant text turns from a Claude Code JSONL transcript, secrets replaced. */
@@ -427,17 +419,16 @@ async function readPeerSessions(
 async function readAllPeers(
   project: string,
   localRoot: string,
-): Promise<MachineSessions[]> {
+): Promise<{ peers: MachineSessions[]; coreError?: string }> {
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   let client: HcClient;
   try {
     session = await connectHc({ timeoutMs: 5000 });
     client = createHcClient(session);
     await client.hello();
-  } catch {
-    // No running core in this environment: only this machine's conversations are archived.
+  } catch (e) {
     session?.close();
-    return [];
+    return { peers: [], coreError: why(e) || "herdr-core is not running" };
   }
   try {
     const { machines } = await listSectors(client);
@@ -464,7 +455,7 @@ async function readAllPeers(
         throw new Error(`${m.name}: could not read conversations (${why(e)})`);
       }
     }
-    return results;
+    return { peers: results };
   } finally {
     session.close();
   }
@@ -487,12 +478,18 @@ function readExistingMachines(
     if (!m) continue;
     const name = m[1]?.trim() ?? "";
     const rest = m[2]?.trim() ?? "";
-    if (!name) continue;
+    if (!name || name === "other machines") continue;
     if (rest.startsWith("not read: off")) {
       map.set(name, { name, status: "off", count: 0 });
     } else {
       const n = Number(/^(\d+)\s+conversation/.exec(rest)?.[1] ?? 0);
-      map.set(name, { name, status: "read", count: n });
+      const omitted = Number(/\((\d+)\s+fleet-home turn/.exec(rest)?.[1] ?? 0);
+      map.set(name, {
+        name,
+        status: "read",
+        count: n,
+        ...(omitted > 0 ? { omitted } : {}),
+      });
     }
   }
   return map;
@@ -519,7 +516,7 @@ export async function archiveSessions(
     status: "read",
     sessions: readLocalSessions(root, fleetHome, options.localChats),
   };
-  const peers = await readAllPeers(run.project, root);
+  const { peers, coreError } = await readAllPeers(run.project, root);
   const all: MachineSessions[] = [local, ...peers];
 
   const sessionsRoot = join(archiveDir, "sessions");
@@ -540,13 +537,16 @@ export async function archiveSessions(
       continue;
     }
     let written = 0;
+    let omitted = 0;
     const machineDir = safeSegment(machine.name, "machine");
     for (const sess of machine.sessions) {
       const extracted = extractTurns(sess.body);
-      const turns =
-        sess.scope === "fleet-home"
-          ? filterProjectTurns(extracted.turns, mentionsProject)
-          : extracted.turns;
+      let turns = extracted.turns;
+      if (sess.scope === "fleet-home") {
+        const filtered = filterProjectTurns(extracted.turns, mentionsProject);
+        turns = filtered.kept;
+        omitted += filtered.omitted;
+      }
       if (turns.length === 0) continue;
       const mission = missionFolder(sess.where, extracted.cwd);
       const file = join(
@@ -563,19 +563,35 @@ export async function archiveSessions(
       name: machine.name,
       status: "read",
       count: written,
+      ...(omitted > 0 ? { omitted } : {}),
     });
   }
 
   const summaries = [...merged.values()];
   const totalArchived = summaries.reduce((s, m) => s + m.count, 0);
+  const totalOmitted = summaries.reduce((s, m) => s + (m.omitted ?? 0), 0);
   const off = summaries.filter((m) => m.status === "off").map((m) => m.name);
 
-  if (totalArchived > 0 || off.length > 0 || existsSync(machinesFile)) {
-    const lines = summaries.map((m) =>
-      m.status === "off"
-        ? `- ${m.name}: not read: off`
-        : `- ${m.name}: ${count(m.count, "conversation")} archived`,
-    );
+  if (
+    totalArchived > 0 ||
+    totalOmitted > 0 ||
+    off.length > 0 ||
+    coreError !== undefined ||
+    existsSync(machinesFile)
+  ) {
+    const lines = summaries.map((m) => {
+      if (m.status === "off") return `- ${m.name}: not read: off`;
+      const note =
+        m.omitted && m.omitted > 0
+          ? ` (${count(m.omitted, "fleet-home turn")} left out: not about this project)`
+          : "";
+      return `- ${m.name}: ${count(m.count, "conversation")} archived${note}`;
+    });
+    if (coreError !== undefined) {
+      lines.push(
+        `- other machines: not read (core could not be reached: ${coreError})`,
+      );
+    }
     write(machinesFile, `${lines.join("\n")}\n`);
   }
 
@@ -583,5 +599,6 @@ export async function archiveSessions(
     archived: Math.max(totalArchived, newlyArchived),
     off,
     machines: summaries,
+    ...(coreError === undefined ? {} : { coreError }),
   };
 }

@@ -583,6 +583,90 @@ describe("archiving agent conversations from every machine", () => {
       .join("\n");
     expect(allText).not.toContain("PRIVATE_OTHER_PROJECT_PLANS");
     expect(allText).not.toContain("SECOND_MACHINE_OTHER_PROJECT_WORDS");
+    expect(
+      readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
+    ).toContain("left out");
+  });
+
+  test("plan ids in the shared First Mate chat do not match another project's turns", async () => {
+    // Write a plan for `demo` containing P1.SS1.SH1.T1 — every project uses the same id scheme.
+    mkdirSync(join(oneRepo, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      join(oneRepo, ".fleet", "ledger", "plan.json"),
+      JSON.stringify({
+        schema_version: 2,
+        items: [
+          {
+            id: "P1.SS1.SH1.T1",
+            level: "task",
+            title: "Demo task",
+            status: "done",
+          },
+        ],
+      }),
+    );
+
+    const oneSharedFm = join(oneHome, "first-mate");
+    writeTranscript(oneClaude, oneSharedFm, "fm-plan-id", [
+      {
+        type: "user",
+        message: { content: "How is other-app P1.SS1.SH1.T1 going?" },
+      },
+      {
+        type: "assistant",
+        message: {
+          content: "P1.SS1.SH1.T1 finished with OTHER_APP_PLAN_SECRET.",
+        },
+      },
+      {
+        type: "user",
+        message: { content: "Check demo status." },
+      },
+    ]);
+
+    await archiveChats(makeRun());
+
+    const fmOut = join(
+      archive,
+      "sessions",
+      "one",
+      "first-mate",
+      "fm-plan-id.jsonl",
+    );
+    expect(existsSync(fmOut)).toBe(true);
+    const fmRaw = readFileSync(fmOut, "utf8");
+    expect(fmRaw).toContain("Check demo status.");
+    expect(fmRaw).not.toContain("OTHER_APP_PLAN_SECRET");
+    expect(fmRaw).not.toContain("other-app");
+    expect(
+      readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
+    ).toContain("2 fleet-home turns left out");
+  });
+
+  test("when herdr-core cannot be reached, machines.md says other machines were not read", async () => {
+    const oneBerth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T1");
+    writeTranscript(oneClaude, oneBerth, "sess-no-core", [
+      { type: "user", message: { content: "Local words without core." } },
+    ]);
+
+    const prevSocket = process.env.HC_SOCKET;
+    delete process.env.HC_SOCKET;
+    try {
+      await archiveChats(makeRun());
+    } finally {
+      if (prevSocket !== undefined) process.env.HC_SOCKET = prevSocket;
+    }
+
+    expect(
+      existsSync(
+        join(archive, "sessions", "one", "P1.SS1.SH1.T1", "sess-no-core.jsonl"),
+      ),
+    ).toBe(true);
+    const machinesMd = readFileSync(
+      join(archive, "sessions", "machines.md"),
+      "utf8",
+    );
+    expect(machinesMd).toContain("other machines: not read");
   });
 
   test("First Mate, Commander and Fighter conversations are archived; another project's are not", async () => {
