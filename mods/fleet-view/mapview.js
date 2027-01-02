@@ -25,7 +25,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, barPicture, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
-  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
+  AGENT_WORDS, countOfShip, crewNow, waitingNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
   FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown, liveNews,
   liveReadNow, liveReadIn, livePollNow, projectCopy, storeItem } from "./lib.js";
 import { itemKey } from "./reads-shared.js";
@@ -1106,6 +1106,9 @@ export function mapView(ws, t, cx) {
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
   const by = {};
   for (const f of all) { const k = countOfShip(f); if (k) by[k] = (by[k] ?? 0) + 1; }
+  // Who waits is the status bar's number, asked of the same function.
+  const waiting = waitingNow(S.projects);
+  if (waiting) by.waiting = waiting; else delete by.waiting;
   const zc = {};
   // Of every ship, also those past the most the map draws, so the zones add up to "All" (task P30.SS2.SH2.T3).
   zc.off = {};

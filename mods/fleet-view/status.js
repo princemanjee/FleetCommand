@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { liveNews, projectsNews, rowsNews, seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { liveNews, projectsNews, rowsNews, seen, keepLists, keptLists, crewNow, waitingNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
 import { countsOf, countsText } from "./crew.js";
 import { drawNews } from "./drawpace.js";
 import { countKnown } from "./localcopy.js";
@@ -475,7 +475,7 @@ export class Status {
     const working = p ? crewOfProject(p, listNow).working.length : 0;
     // How many wait is asked at this draw: the map's own number, kept for a minute, was seen a step behind (task P30.SS1.SH1.T63).
     // The crew's number, as the cell with all the words says it (task P32.SS1.SH2.T51).
-    const waiting = countsOf(crewNow(listNow).running).waiting;
+    const waiting = waitingNow(listNow);
     const stats = vmStats(); // the shared answers, as the Dashboard and every machine page read them (task P30.SS1.SH1.T63)
     // Not heard from is known at each draw, not at the next read of the list (task P30.SS1.SH1.T32).
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)

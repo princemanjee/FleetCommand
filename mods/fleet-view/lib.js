@@ -21,7 +21,7 @@ import { CHAT_LINES, PAGES as STORE_PAGES, headOf, keepsSummaries, lacksRows, re
 import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
-import { AGENT_WORDS } from "./crew.js";
+import { AGENT_WORDS, countsOf } from "./crew.js";
 export { AGENT_WORDS, agentWord, doesText, groupText, seenText, wordText } from "./crew.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -5278,9 +5278,9 @@ function terminalRecord(address) {
   if (!m) BY_ADDRESS.set(list, (m = new Map(list.map((x) => [String(x?.address), x]))));
   return m.get(String(address)) ?? null;
 }
-export function agentTags(a, live) {
+export function agentTags(a, live, ix) {
   const rec = terminalRecord(live?.address ?? a?.address ?? a?.term?.address) ?? a?.term;
-  const own = terminalModel(live?.address ?? a?.address ?? a?.term?.address);
+  const own = terminalModel(live?.address ?? a?.address ?? a?.term?.address, ix);
   if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: own ?? rec.model ?? a?.model, route: rec.route ?? a?.route });
   if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: own ?? a.model, route: a.route });
   return harnessTags({ app: live?.app, model: own });
@@ -6118,6 +6118,8 @@ function planCopies(projects) {
 }
 // Agents working right now, one definition for every place: the crew (crew.js), as `fleetctl agent ls` lists them.
 export const workingAgents = (projects) => crewNow(projects).working.length;
+// Agents waiting for orders right now: the status bar and the Map ask this, so they say one number.
+export const waitingNow = (projects) => countsOf(crewNow(projects).running).waiting;
 
 // Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator; otherwise none.
 // Never simply the first agent: the roster is fleet-wide, so the first roster agent became "Team lead" of every

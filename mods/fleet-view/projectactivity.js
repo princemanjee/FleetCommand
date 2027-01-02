@@ -131,7 +131,7 @@ function runsNow(items, p, agent, read) {
   const tagsOf = (name, a, l) => {
     const rec = a ?? (l ? { name, herdr: true, app: l.app } : null);
     if (!rec) return agentTags(a, l);
-    if (!known.has(name)) known.set(name, shownTags(p.slug, rec, l, true));
+    if (!known.has(name)) known.set(name, shownTags(p.slug, rec, l, ix)); // `ix`: the lists this draw has read
     return known.get(name);
   };
   const runs = buildRuns(items, p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? tagsOf(r.a, a, l) : null }; });
