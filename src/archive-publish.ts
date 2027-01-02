@@ -7,7 +7,11 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { hasOrigin, pushBranches } from "./berth-push.ts";
-import type { SpacedockRecord } from "./fleet-home.ts";
+import {
+  listSpacedocks,
+  registryKey,
+  type SpacedockRecord,
+} from "./fleet-home.ts";
 import { onThisMachine, sectorSide } from "./fleet-sync.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitFree, runGitHidden } from "./git-run.ts";
@@ -15,6 +19,7 @@ import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { holdTask } from "./hold.ts";
 import { appendEvent } from "./ledger.ts";
+import type { Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import {
   findItem,
@@ -26,7 +31,9 @@ import {
   standingShip,
   updatePlan,
 } from "./plan-store.ts";
+import { fromPortable } from "./portable-path.ts";
 import { type OtherSide, shareArchive } from "./private-share.ts";
+import { readProjectMarks } from "./project-marks.ts";
 import type { ProjectRun } from "./project-runs.ts";
 import {
   ARCHIVE_DIR,
@@ -38,7 +45,8 @@ import {
 } from "./repo-visibility.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 
-const SOURCE = "archive-publish:";
+/** The start of the `source` of this module's decisions. */
+export const ARCHIVE_QUESTION = "archive-publish:";
 const KEEP = "Keep it out of git";
 const PUSH = "Commit and push it";
 const TASK_TITLE = "Archive of chats";
@@ -242,7 +250,7 @@ async function ask(
   date: string,
   v: Visibility,
 ): Promise<string> {
-  const source = `${SOURCE}${date}:${run.id}`;
+  const source = `${ARCHIVE_QUESTION}${date}:${run.id}`;
   const asked = (p: Plan | undefined) =>
     p?.items.find((i) => i.hold?.source === source);
   const had = asked(readPlan(root));
@@ -316,9 +324,11 @@ export async function settleArchiveAnswer(
   const plan = readPlan(root);
   if (plan === undefined) return undefined;
   const hold = findItem(plan, id).hold;
-  if (!hold?.source?.startsWith(SOURCE) || hold.answer === undefined)
+  if (!hold?.source?.startsWith(ARCHIVE_QUESTION) || hold.answer === undefined)
     return undefined;
-  const date = hold.source.slice(SOURCE.length).split(":")[0] as string;
+  const date = hold.source
+    .slice(ARCHIVE_QUESTION.length)
+    .split(":")[0] as string;
   const push =
     hold.answer.option === PUSH && hold.answer.by === "fleet-admiral";
   let line = "The archive of chats stays out of git.";
@@ -344,4 +354,20 @@ export async function settleArchiveAnswer(
       data: { from: "first-mate", text: line },
     });
   return line;
+}
+
+/**
+ * The folders of de-registered projects: they are on no list, and their archive question must still be
+ * found (`bearings` lists only that question for them).
+ */
+export function deregisteredFolders(
+  fleetHome: string,
+): { name: string; path: string }[] {
+  const platform = process.platform as Platform;
+  const key = (path: string) => registryKey(path, { platform });
+  const listed = new Set(listSpacedocks({ fleetHome }).map((s) => key(s.path)));
+  return readProjectMarks(fleetHome)
+    .filter((m) => m.removed && m.deregistered === true)
+    .map((m) => ({ name: m.name, path: fromPortable(m.path, { fleetHome }) }))
+    .filter((d) => existsSync(d.path) && !listed.has(key(d.path)));
 }

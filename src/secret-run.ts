@@ -12,7 +12,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { resolve } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import {
   fsIsFile,
   joinPath,
@@ -20,6 +22,7 @@ import {
   programInvocation,
   resolveProgram,
 } from "./paths.ts";
+import { publicPushProblem } from "./repo-visibility.ts";
 import {
   readSecret,
   type SecretBackend,
@@ -321,6 +324,52 @@ export function askpassEnv(
 /** Git arguments that cannot be answered by a stored credential instead of the secret. */
 export const GIT_PREFIX_ARGS = ["-c", "credential.helper="];
 
+/** Options of `git push` whose value is the next argument. */
+const PUSH_VALUE_OPTIONS = new Set([
+  "-o",
+  "--push-option",
+  "--receive-pack",
+  "--exec",
+  "--repo",
+]);
+
+/** Why `git <args>` run in `cwd` is a push that is refused (`publicPushProblem`), else undefined. */
+function pushRefusal(args: string[], cwd: string): string | undefined {
+  let dir = cwd;
+  let i = 0;
+  // git's own options, before the command.
+  for (; args[i]?.startsWith("-"); i++) {
+    if (args[i] === "-C") dir = resolve(dir, args[++i] ?? "");
+    else if (args[i] === "-c") i++;
+  }
+  if (args[i] !== "push") return undefined;
+  const words: string[] = [];
+  const flags = new Set<string>();
+  for (i++; i < args.length; i++) {
+    const a = args[i] as string;
+    if (PUSH_VALUE_OPTIONS.has(a)) i++;
+    else if (a.startsWith("-")) flags.add(a);
+    else words.push(a);
+  }
+  // Nothing is sent by a deletion.
+  if (flags.has("--delete") || flags.has("-d")) return undefined;
+  const [remote = "origin", ...specs] = words;
+  const heads = (...under: string[]) =>
+    runGitHidden(dir, ["for-each-ref", "--format=%(refname)", ...under])
+      .out.split("\n")
+      .filter(Boolean);
+  let refs = specs
+    .map((x) => x.replace(/^\+/, "").split(":")[0] as string)
+    .filter(Boolean)
+    .flatMap((x) => (x.includes("*") ? heads("refs/heads/") : [x]));
+  if (flags.has("--mirror")) refs = heads();
+  else if (flags.has("--all") || flags.has("--branches"))
+    refs = heads("refs/heads/");
+  else if (specs.length === 0) refs = ["HEAD"];
+  if (flags.has("--tags")) refs = [...refs, ...heads("refs/tags/")];
+  return publicPushProblem(dir, refs, remote);
+}
+
 /** `fleetctl git --secret <name> -- <git arguments...>` */
 export async function runGitWithSecret(
   args: string[],
@@ -331,6 +380,9 @@ export async function runGitWithSecret(
     const p = parse(args, ["--secret", "--cwd", "--user"]);
     if (p.rest.length === 0 || p.secrets.length !== 1)
       throw new SecretError(GIT_USAGE);
+    // Never the owner's private files to a repository that is not private, whoever typed the push.
+    const refused = pushRefusal(p.rest, p.cwd ?? process.cwd());
+    if (refused !== undefined) throw new SecretError(refused);
     const [secret] = await resolveSecrets(p, GIT_USAGE, o);
     const s = secret as { value: string };
     const platform = o.platform ?? (process.platform as Platform);
