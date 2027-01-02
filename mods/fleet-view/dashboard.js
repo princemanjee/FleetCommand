@@ -565,10 +565,11 @@ export function row(t, r, i) {
     .child(h_flex().min_w(0).flex_wrap().gap(T.sp.xs).items_center()
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, rowTags(r), { compact: true })))
-      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
+      .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`))
+      // When, on the name's line: halfway between the two lines it read as part of the question's.
+      .child(div().flex_1()).child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) })))
     .child(div().w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text)))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
-    .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
   if (!(r.item && S.replyId === r.item.id)) return el;
   return v_flex().child(el).child(h_flex().pl(38).pr(T.sp.md).pb(T.sp.sm).gap(T.sp.sm).items_center()
