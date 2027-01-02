@@ -1345,6 +1345,16 @@ Every page also shows the header, side column, status bar and chat column around
 | Detail: branch, head, sign-off, approval | `PullRequest.branch`, `PullRequest.head`, `PullRequest.signoff`, `PullRequest.approved`, `PullRequest.url` | |
 | Loading or failure | `SyncState.error` | |
 
+### Page: Grilling & Spec (`project:intake`)
+
+| Value shown | Entity.field | Note |
+| --- | --- | --- |
+| Progress chips: grilling, spec, proposal | `Project.name`, `Hold.state`, `Task.id` | from `fleetctl project intake --json` |
+| Grilling rounds: questions, options, reasons, answers | `Hold.id`, `Hold.prompt`, `Hold.options`, `Hold.reasons`, `Hold.state`, `Hold.answer` | same held decisions as the Decisions page |
+| Spec file, state, gate reason, text and Approve | `Project.path`, `Project.fleet`, `Hold.id`, `Hold.options`, `Hold.state` | spec text read from the project folder |
+| Approved banner and link to proposal on Plan page | `Project.slug`, `Hold.state` | proposal area count from `fleetctl project intake --json` |
+| Loading or failure | `SyncState.error` | |
+
 ### Page: Project settings (`project:settings`)
 
 | Value shown | Entity.field | Note |
