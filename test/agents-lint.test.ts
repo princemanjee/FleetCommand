@@ -105,7 +105,9 @@ test("the command table matches the usage line of fleetctl", () => {
     }
   }
   for (const w of commands) expect(Object.keys(FLEETCTL_COMMANDS)).toContain(w);
-  for (const w of Object.keys(FLEETCTL_COMMANDS)) expect(commands).toContain(w);
+  // `task` still works beside `mission` and help does not announce it (task P38.SS2.SH1.T1).
+  for (const w of Object.keys(FLEETCTL_COMMANDS))
+    if (w !== "task") expect(commands).toContain(w);
 });
 
 test("fleetctl lint agents passes on the supervisor contract and fails on a bad file", () => {
