@@ -175,7 +175,12 @@ describe("a new test that passes without the work", () => {
     expect(run.err).toBe("");
     expect(recorded(s.berth)).toEqual([
       { file: "double.test.ts", name: `double > ${GOOD}`, main: "failed" },
-      { file: "double.test.ts", name: `double > ${HOLLOW}`, main: "passed" },
+      {
+        file: "double.test.ts",
+        name: `double > ${HOLLOW}`,
+        main: "passed",
+        nothing: "not-failed",
+      },
     ]);
     expect(run.out).toContain(HOLLOW);
     const said = await refusal(done(s.berth));
@@ -203,6 +208,46 @@ describe("a new test that passes without the work", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain(HOLLOW);
     expect((await accept(s, "--owner-override", "go")).code).toBe(0);
+  });
+
+  test("one that passes there but fails once the changed code does nothing is allowed, and recorded", async () => {
+    const s = await sample(true, { "double.ts": DOUBLE });
+    writeFileSync(
+      join(s.berth, "double.ts"),
+      `${DOUBLE}export const triple = (n: number) => n * 3;\n`,
+    );
+    writeFileSync(
+      join(s.berth, "double.test.ts"),
+      `import { expect, test } from "bun:test";\nimport * as m from "./double.ts";\ntest("three times two", () => expect(m.triple(2)).toBe(6));\ntest("double still doubles", () => expect(m.double(2)).toBe(4));\n`,
+    );
+    git(s.berth, "add", "double.ts", "double.test.ts");
+    git(s.berth, "commit", "-qm", "triple");
+    await proof(RUN, s.berth);
+    expect(recorded(s.berth)).toEqual([
+      { file: "double.test.ts", name: "three times two", main: "failed" },
+      {
+        file: "double.test.ts",
+        name: "double still doubles",
+        main: "passed",
+        nothing: "failed",
+      },
+    ]);
+    await done(s.berth);
+    const r = await accept(s);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+  });
+
+  test("a new test file that cannot be run test by test is refused and named", async () => {
+    const s = await built([GOOD]);
+    writeFileSync(
+      join(s.berth, "test_double.py"),
+      "def test_x():\n    assert True\n",
+    );
+    git(s.berth, "add", "test_double.py");
+    git(s.berth, "commit", "-qm", "a python test");
+    await proof(RUN, s.berth);
+    expect(await refusal(done(s.berth))).toContain("test_double.py");
   });
 
   test("a Task dispatched without the rules is not refused", async () => {

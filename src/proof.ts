@@ -1063,6 +1063,10 @@ export interface NewTest {
   name: string;
   /** `unknown`: the run ran out of time. `not-run`: the file cannot be run test by test. */
   main: "failed" | "passed" | "unknown" | "not-run";
+  /** For one that passed there: how it ended once the changed code does nothing. Only `failed` lets it count. */
+  nothing?: "failed" | "not-failed";
+  /** For `not-run`: the branch adds the file, so it may not be done. */
+  added?: true;
 }
 
 type Ended = "passed" | "failed" | "skipped";
@@ -1133,9 +1137,16 @@ export async function newTestsOnMain(
   const every = names("--diff-filter=ACDMT");
   if (!every.some((f) => !inTests(f) && !DOCUMENT.test(f))) return [];
   const changed = names("--diff-filter=d");
+  /** A file whose tests cannot be told apart; one the branch adds holds the work up. */
+  const notRun = (file: string): NewTest => ({
+    file,
+    name: "",
+    main: "not-run",
+    ...(fileAt(dir, fork, file) === undefined ? { added: true } : {}),
+  });
   const out: NewTest[] = changed
     .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f))
-    .map((file) => ({ file, name: "", main: "not-run" }));
+    .map(notRun);
   const files = changed.filter((f) => BUN_TEST.test(f));
   if (files.length === 0) return out;
 
@@ -1187,7 +1198,7 @@ export async function newTestsOnMain(
     for (const file of files) {
       const here = now.get(file);
       if (here === undefined || here.size === 0) {
-        out.push({ file, name: "", main: "not-run" });
+        out.push(notRun(file));
         continue;
       }
       const there = onMain.get(file);
@@ -1208,6 +1219,25 @@ export async function newTestsOnMain(
         });
       }
     }
+    // As `prove` does for a refactor: one that passes without the work must fail once the changed code does nothing.
+    const passed = out.filter((t) => t.main === "passed");
+    if (passed.length > 0) {
+      const hollow = emptied(dir, fork, commit, changed, true);
+      const onNothing =
+        hollow.size === 0
+          ? undefined
+          : await run([...new Set(passed.map((t) => t.file))], {
+              commit: fork,
+              overlay: { from: commit, files: changed.filter(inTests) },
+              written: hollow,
+            });
+      // Seen to fail, by name: a file that does not load there says nothing of the test.
+      for (const t of passed)
+        t.nothing =
+          onNothing?.get(t.file)?.get(t.name) === "failed"
+            ? "failed"
+            : "not-failed";
+    }
     return out;
   } finally {
     rmSync(reports, { recursive: true, force: true });
@@ -1216,13 +1246,23 @@ export async function newTestsOnMain(
 
 /** Why the new tests do not let the work be done, one line for each test that did not fail without it. */
 export function newTestFaults(tests: readonly NewTest[]): string[] {
-  return tests
-    .filter((t) => t.main === "passed" || t.main === "unknown")
-    .map((t) =>
-      t.main === "passed"
-        ? `new test "${t.name}" in ${t.file} passes on the default branch without the work too, so it shows nothing of it`
-        : `new test "${t.name}" in ${t.file} was not seen to fail without the work: its run there ran out of time`,
-    );
+  return tests.flatMap((t) => {
+    if (t.main === "not-run")
+      return t.added === true
+        ? [
+            `new test file ${t.file} cannot be run test by test, so nothing shows that its tests can fail`,
+          ]
+        : [];
+    if (t.main === "unknown")
+      return [
+        `new test "${t.name}" in ${t.file} was not seen to fail without the work: its run there ran out of time`,
+      ];
+    return t.main === "passed" && t.nothing !== "failed"
+      ? [
+          `new test "${t.name}" in ${t.file} passes on the default branch without the work, and does not fail once the changed code does nothing, so it shows nothing of the work`,
+        ]
+      : [];
+  });
 }
 
 // ---------------------------------------------------------------------------

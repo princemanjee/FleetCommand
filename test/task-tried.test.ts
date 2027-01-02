@@ -12,10 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getBerth } from "../src/berth.ts";
+import { SHIP_CLASSES, type ShipClass } from "../src/adapters.ts";
 import { commission } from "../src/commission.ts";
-import { appendEvent } from "../src/ledger.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
+import { recordStartOverride } from "../src/plan-gate.ts";
 import { addItem, setLandsWith } from "../src/plan-store.ts";
 import { runProofCommand } from "../src/proof-cli.ts";
 import { report } from "../src/report.ts";
@@ -62,6 +65,38 @@ async function proof(args: string[], cwd: string, who: Who = builder) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
+/** A stand-in for herdr-core, as test/dispatch.test.ts has it: the one terminal dispatch starts, idle at once. */
+function fakeCore() {
+  let live: Terminal | undefined;
+  const call = async (method: string, params: Partial<Terminal>) => {
+    if (method === "terminal.list")
+      return {
+        terminals: live === undefined ? [] : [live],
+        hidden_finished: 0,
+        machines: [],
+      };
+    if (method === "terminal.run")
+      live = {
+        address: "t9",
+        argv: [],
+        cols: 200,
+        rows: 120,
+        created_ms: 0,
+        screen: "exact",
+        state: "live",
+        name: params.name,
+        cwd: params.cwd as string,
+        labels: params.labels as Record<string, string>,
+        status: { state: "idle" } as Terminal["status"],
+      };
+    if (method === "terminal.run" || method === "terminal.get") return live;
+    if (method === "terminal.read") return { text: "" };
+    if (method === "terminal.send") return { started: true, turn: 0 };
+    return {};
+  };
+  return { call: call as never };
+}
+
 /** A build Task dispatched with the rules and reported done; T2 beside it for the rider. */
 async function reported() {
   const repo = join(base, `repo${n++}`);
@@ -84,12 +119,25 @@ async function reported() {
       title: id,
       desc: DESC,
     });
-  const berth = getBerth(repo, "T1").berth.path;
-  await appendEvent(
-    repo,
-    { kind: "ship.dispatch", data: { task: "T1", proof_rules: 1 } },
-    { mirrorDir: null },
+  // The test project has no approved plan: T1 starts on the words an owner would give.
+  await recordStartOverride(repo, "T1", "go", "", { mirrorDir: null });
+  // The real dispatch writes the record the rules go by.
+  const sent = await dispatchTask(
+    fakeCore(),
+    {
+      task: "T1",
+      repo,
+      kind: "build",
+      shipClass: SHIP_CLASSES[0] as ShipClass,
+    },
+    {
+      ledger: { mirrorDir: null },
+      ruleCard: () => null,
+      sleep: async () => {},
+      now: () => 0,
+    },
   );
+  const berth = sent.berth.path;
   writeFileSync(join(berth, "check.txt"), "all ok\n");
   git(berth, "add", "check.txt");
   git(berth, "commit", "-qm", "check");
@@ -152,6 +200,14 @@ async function accept(s: Sample, flags: string[] = [], task = "T1") {
 }
 
 describe("an accept under the rules", () => {
+  test("the real dispatch writes that the Task is held to them", async () => {
+    const s = await reported();
+    const sent = readLedger(ledgerPath(s.repo)).records.filter(
+      (r) => r.kind === "ship.dispatch",
+    );
+    expect(sent.map((r) => r.data?.proof_rules)).toEqual([1]);
+  });
+
   test("is refused with no try, refused with the builder's own, and passes with another agent's", async () => {
     const s = await reported();
     const none = await accept(s);

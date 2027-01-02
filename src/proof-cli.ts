@@ -228,6 +228,12 @@ const newTestLine = (t: NewTest, main: string) =>
     ? `new tests of ${t.file} were not run one by one on ${main}: it cannot be done for this file`
     : `on ${main} without this work, new test "${t.name}" of ${t.file} ${
         t.main === "unknown" ? "ran out of time" : t.main
+      }${
+        t.nothing === undefined
+          ? ""
+          : t.nothing === "failed"
+            ? ", and failed once the changed code does nothing"
+            : ", and did not fail once the changed code does nothing"
       }`;
 
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
