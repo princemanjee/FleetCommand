@@ -504,6 +504,20 @@ const kitModule = () => ({
   image: () => element(),
   canvas: () => element(),
   img: () => element(),
+  // The app's lazy list (the Board) draws its rows from a callback; the check draws them all.
+  list: (
+    _id: unknown,
+    count: number,
+    _key: unknown,
+    render: (i: number) => unknown,
+  ) => {
+    const e = element();
+    e.__ops.push([
+      "children",
+      [Array.from({ length: count }, (_, i) => render(i))],
+    ]);
+    return e;
+  },
 });
 const inputState = () => ({
   value: () => "",

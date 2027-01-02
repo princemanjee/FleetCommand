@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveSave } from "../src/screen-helpers.ts";
 import { clientOf, FakeStore, forgetLive } from "./fake-live-store.ts";
+// The first window stands on a made-up page that reads the whole plan: "project" alone is the Overview, which no longer
+// does (task P39.SS2.SH2.T3).
+import { viewOf, WHOLE_PAGE } from "./whole-page.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -28,6 +31,9 @@ const planview: Any = await import(mod("planview.js"));
 const edits: Any = await import(mod("planeditview.js"));
 const chat: Any = await import(mod("chat.js"));
 const pace: Any = await import(mod("drawpace.js"));
+// The Map reads no whole plan (task P39.SS2.SH2.T8): the other page that shows a project's tasks, with a cache of its own,
+// is the Tasks page with the finished ones asked for.
+const tasksPage: Any = await import(mod("reads-tasks-page.js"));
 const GPUI: string = "gpui-kit"; // a name only the app and the stand-in have, not the type check
 const kit: Any = await import(GPUI);
 
@@ -35,6 +41,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const homes: string[] = [];
 afterEach(() => {
+  tasksPage.wantTasks("Alpha", false);
   for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true });
 });
 
@@ -75,7 +82,7 @@ function windowOn(s = filled()) {
   const values = new store.LiveValues();
   const cursors = new Map();
   const at = {
-    view: { kind: "project" } as { kind: string },
+    view: { ...WHOLE_PAGE } as { kind: string },
     project: "Alpha" as string | null,
     chat: "Alpha" as string | null,
     panel: null as string | null,
@@ -123,7 +130,7 @@ function windowOn(s = filled()) {
     client,
     poll,
     async go(kind: string, project: string | null = "Alpha") {
-      at.view = { kind };
+      at.view = viewOf(kind === "project" ? "whole" : kind);
       at.project = project;
       await pages.open();
       await poll();
@@ -174,7 +181,7 @@ describe("a plan whose page was left", () => {
     await w.go("dashboard");
     await w.pages.letGo();
     w.s.sent = [];
-    w.at.view = { kind: "project" };
+    w.at.view = { ...WHOLE_PAGE };
     await w.pages.open();
     expect(w.pages.ready()).toBe(true);
     expect(w.pages.planRead()).toBe(true);
@@ -214,9 +221,10 @@ describe("a plan whose page was left", () => {
     await w.go("project");
     expect(await w.pages.letGo()).toBe(false);
     expect(w.held()).toEqual(WHOLE);
-    await w.go("map"); // its Tasks and agents, not its answered questions
+    tasksPage.wantTasks("Alpha", true);
+    await w.go("tasks-page"); // its Tasks, not its answered questions
     await w.pages.letGo();
-    expect(w.held()).toEqual({ ...WHOLE, decisions: 1 });
+    expect(w.held()).toMatchObject({ tasks: TASKS, decisions: 1 });
     await w.go("project"); // and these come back though the rest never left
     expect(w.held()).toEqual(WHOLE);
     w.at.panel = "Alpha";
@@ -246,7 +254,7 @@ describe("a plan whose page was left", () => {
     w.at.later = 60_000;
     expect(await w.pages.letGo()).toBe(true);
     expect(w.held()).toEqual(GONE);
-    w.at.view = { kind: "project" };
+    w.at.view = { ...WHOLE_PAGE };
     await w.pages.open();
     expect(w.values.get("agents", "pc.Alpha.cmd-1").state).toBe("x");
   });
@@ -271,7 +279,8 @@ describe("a plan whose page was left", () => {
     expect(part).toBeLessThan(TASKS);
     await w.go("dashboard");
     expect(await w.pages.letGo()).toBe(true);
-    await w.go("map");
+    tasksPage.wantTasks("Alpha", true);
+    await w.go("tasks-page");
     expect(w.pages.planRead()).toBe(true);
     expect(w.held().tasks).toBe(TASKS);
   });
@@ -320,7 +329,7 @@ describe("a plan whose page was left", () => {
     const from = w.disk.writes;
     const going = w.pages.letGo();
     while (w.disk.writes === from) await sleep(1);
-    w.at.view = { kind: "project" };
+    w.at.view = { ...WHOLE_PAGE };
     await w.pages.open();
     write();
     await going;

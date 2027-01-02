@@ -282,7 +282,8 @@ describe("the Tasks page", () => {
     expect(asked).toBe(0); // the press opens the menu; its draw asks
     draw();
     draw();
-    expect(asked).toBe(1);
+    // Two asks, once each: the tickets, and the plan's own level names, which the menu says (task P39.SS2.SH2.T1).
+    expect(asked).toBe(2);
     s.sent = [];
     await poll();
     const beside = plan.items
@@ -290,14 +291,14 @@ describe("the Tasks page", () => {
       .map((x) => `$KV.tasks.pc.Alpha.${x.id}`);
     expect(beside.length).toBeGreaterThan(5);
     expect(s.sent.filter((x) => x.startsWith("$KV.tasks.")).sort()).toEqual(
-      beside.sort(),
+      [...beside, "$KV.tasks.pc.Alpha.plan"].sort(),
     );
     expect(values.get("tasks", `pc.Alpha.${ticket.id}`).desc).toBe(ticket.desc);
 
     s.sent = [];
     draw();
     await poll();
-    expect(asked).toBe(1);
+    expect(asked).toBe(2);
     expect(s.sent.filter((x) => x.startsWith("$KV.tasks."))).toEqual([]);
   }, 60000);
 
