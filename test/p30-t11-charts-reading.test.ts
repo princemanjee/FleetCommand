@@ -31,7 +31,7 @@ const settle = async () => {
  */
 function newWindow(
   lose: (n: number, kind: string) => boolean = () => false,
-  { loseFrameRedraw = false } = {},
+  { loseFrameRedraw = false, strict = false } = {},
 ) {
   let frameAsked = false;
   let redrawLost = false;
@@ -47,34 +47,63 @@ function newWindow(
   };
   const add = (render: (cx: Any) => unknown) => {
     const o: Any = { dirty: true, tree: null, render };
-    o.cx = {
-      notify: (e?: unknown) => {
-        if (!e && loseFrameRedraw && frameAsked && !redrawLost) {
-          redrawLost = true;
-          return;
-        }
-        if (alive) (e ? held.get(e) : o).dirty = true;
-      },
-      sleep: (ms: number) =>
-        new Promise<void>((r) => later(ms, "sleep", () => r())),
-      spawn: (fn: Any) => {
-        if (alive && !lose(++steps, "spawn"))
-          void Promise.resolve(fn(o.cx)).catch(() => {});
-      },
-      timer: {
-        after: (ms: number, fn: Any) => later(ms, "timer", () => fn(o.cx)),
-        every: () => ({ cancel: () => {} }),
-      },
-      new: (Class: Any, props: unknown) => {
-        // The first copy made is the frame's: frames are asked first.
-        if (Class === pace.Copy) frameAsked = true;
-        const view = new Class();
-        const c = add((cx) => view.render(cx));
-        view.init?.(props, c.cx);
-        const entity = { entity: true };
-        held.set(entity, c);
-        return entity;
-      },
+    /** As in the app: a `cx` serves its own call (a spawned body: until it ends), and then throws. */
+    o.call = (fn: (cx: Any) => unknown, lasting = false) => {
+      let over = false;
+      const own = () => {
+        if (strict && over && !lasting)
+          throw new Error(
+            "cx is no longer valid: it was captured during an earlier call and used later",
+          );
+      };
+      const cx: Any = {
+        notify: (e?: unknown) => {
+          own();
+          if (!e && loseFrameRedraw && frameAsked && !redrawLost) {
+            redrawLost = true;
+            return;
+          }
+          if (alive) (e ? held.get(e) : o).dirty = true;
+        },
+        sleep: (ms: number) => {
+          own();
+          return new Promise<void>((r) => later(ms, "sleep", () => r()));
+        },
+        spawn: (f: Any) => {
+          own();
+          if (alive && !lose(++steps, "spawn"))
+            void o.call(f)?.catch?.(() => {});
+        },
+        timer: {
+          after: (ms: number, f: Any) => {
+            own();
+            later(ms, "timer", () => o.call(f));
+          },
+          every: () => {
+            own();
+            return { cancel: () => {} };
+          },
+        },
+        new: (Class: Any, props: unknown) => {
+          own();
+          // The first copy made is the frame's: frames are asked first.
+          if (Class === pace.Copy) frameAsked = true;
+          const view = new Class();
+          const c = add((cx) => view.render(cx));
+          c.call((cx: Any) => view.init?.(props, cx));
+          const entity = { entity: true };
+          held.set(entity, c);
+          return entity;
+        },
+      };
+      const out: Any = fn(cx);
+      if (typeof out?.then !== "function") {
+        over = true;
+        return out;
+      }
+      return out.finally(() => {
+        over = true;
+      });
     };
     return o;
   };
@@ -87,7 +116,7 @@ function newWindow(
       const o = held.get(x);
       if (!text && o.dirty) {
         o.dirty = false;
-        o.tree = o.render(o.cx);
+        o.tree = o.call(o.render);
       }
       walk(o.tree, text);
     } else {
@@ -102,7 +131,7 @@ function newWindow(
       page.dirty = false;
       draws++;
       drawnAt.push((now - START) / 1000);
-      page.tree = page.render(page.cx);
+      page.tree = page.call(page.render);
     }
     walk(page.tree, null);
   };
@@ -114,7 +143,8 @@ function newWindow(
     why: () =>
       `dashWait ${JSON.stringify((ws as Any).dashWait)}; drawn at (s): ${drawnAt.join(", ")}`,
     ws,
-    cx: page.cx,
+    /** For a test's own calls into the page, outside a draw. */
+    cx: page.call((cx: Any) => cx, true),
     /** Something changed in the window: its page is drawn. */
     wake: () => {
       page.dirty = true;
@@ -215,11 +245,21 @@ test("whichever one step of its start is lost, the charts come, with no value ch
     }
 });
 
+// P39.SS2.SH2.T8, on the real fleet: the redraw asked again used the `cx` of an earlier call, which throws there, and
+// the Dashboard did not draw at all. `strict`: this window's `cx` serves its own call only.
+test("the first open uses no `cx` kept from an earlier call: nothing throws and the charts come", async () => {
+  fresh();
+  const w = newWindow(undefined, { strict: true });
+  await w.run(900);
+  expect(waits(w), w.why()).toEqual([]);
+  expect(w.said()).toContain("Tasks throughput");
+});
+
 // P39.SS2.SH2.T8, seen in a window on the Mac at the first open: the frame was asked, the page's redraw after it was
 // asked for too and never came, and the page said "Reading the charts…" until its next retry, 7 s later.
 test("the redraw after the page's frame is asked is lost: the page is whole at once, not at a retry", async () => {
   fresh();
-  const w = newWindow(undefined, { loseFrameRedraw: true });
+  const w = newWindow(undefined, { loseFrameRedraw: true, strict: true });
   await w.run(900);
   expect(waits(w), w.why()).toEqual([]);
   expect(w.said()).toContain("Tasks throughput");

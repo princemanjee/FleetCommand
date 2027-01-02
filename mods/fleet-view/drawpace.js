@@ -208,15 +208,15 @@ function partDrawn(c, cx) {
 /**
  * A frame is drawn only once the page itself is drawn with it, and the one redraw asked for when it was made got lost at a
  * window's first open: the Dashboard said "Reading the charts…" until its next retry, 7 s later (task P39.SS2.SH2.T8). So
- * the page's own `cx` asks again while there is no picture of it.
+ * it is asked again while there is no picture of it, each time with the `cx` that turn was handed: one kept from an
+ * earlier call throws.
  */
-function redrawUntilFramed(host, tries = 0) {
-  const own = host.page?.cx;
-  if (!own || tries >= FRAME_ASKS) return;
-  own.timer.after(FRAME_ASK_MS, () => {
+function redrawUntilFramed(host, cx, tries = 0) {
+  if (tries >= FRAME_ASKS) return;
+  cx.timer.after(FRAME_ASK_MS, (cx) => {
     if (![...host.places.values()].some((p) => p.frame && p.front < 0)) return;
-    own.notify();
-    redrawUntilFramed(host, tries + 1);
+    cx.notify();
+    redrawUntilFramed(host, cx, tries + 1);
   });
 }
 const FRAME_ASK_MS = 100, FRAME_ASKS = 10;
@@ -237,7 +237,7 @@ export function partsLook(host, cx, first) {
     if (host.turn !== turn) return;
     if (!left.length) {
       host.looking = 0;
-      if (drawParts(host, cx)) { cx.notify(); redrawUntilFramed(host); }
+      if (drawParts(host, cx)) { cx.notify(); redrawUntilFramed(host, cx); }
       if (host.again) partsLook(host, cx, first);
       return;
     }
