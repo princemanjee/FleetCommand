@@ -329,7 +329,8 @@ describe("lost", () => {
       });
       return r.data.text;
     };
-    const theirs = Array.from({ length: 150 }, () => put("rog"));
+    // Below CHAT_LINES (100): the rog copy is whole, not cut.
+    const theirs = Array.from({ length: 90 }, () => put("rog"));
     for (let i = 0; i < 390; i++) put("mac");
     await lib.loadEvents(far);
     expect(said(lib.eventsRead(far) ?? [])).toEqual(theirs);
