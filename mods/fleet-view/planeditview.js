@@ -864,10 +864,16 @@ function rowBlock(o, t, rows, i, draw, rowH, sign, look) {
  * Only the rows near the part on screen are made: 140 of them took more than half of what a draw has. An empty room as high as
  * the others stands in their place, so the page is as long and every row where it was; the keyboard knows them all.
  */
+/** This many rows or fewer are drawn in the page itself. */
+export const SHORT_ROWS = 12;
 export function planRows(o, t, rows, draw, rowH, top = ROWS_TOP, sign = null) {
   const part = drawnPart(o.host), els = [];
   let gap = 0;
-  const inBlocks = Boolean(sign && o.blocks), look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), nowWide(o),Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
+  // A short list is drawn with the page. A block is drawn a frame after the page that places it and shown a frame later
+  // still, and a window nobody sees draws a frame seldom: the Plan page stood without its rows (task P39.SS2.SH2.T8).
+  const inBlocks = Boolean(sign && o.blocks) && rows.length > SHORT_ROWS;
+  if (!inBlocks && o.blocks && sign) blocksOff(o.blocks, "rows", new Set());
+  const look = inBlocks ? [t, o.ns, o.sort, tight(o), cramped(o), nowWide(o),Boolean(o.sel), o.ctx?.key, LEVELS.map(o.names)] : null;
   if (inBlocks) o.blockNames = new Set();
   const room = () => { if (gap) els.push(div().id(`mp-pe-${o.ns}-room-${els.length}`).flex_none().h(gap * rowH)); gap = 0; };
   const near = (i) => !part || (top + (i + 1) * rowH >= part.top && top + i * rowH <= part.bottom) || U.menu === rowMenu(o, rows[i]) || Boolean(ctxOn(o, rows[i], "row"));
