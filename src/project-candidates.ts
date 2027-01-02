@@ -64,6 +64,8 @@ interface Candidates {
   repositories: Repository[];
   machines: Machine[];
   clones?: Clone[];
+  /** Why the other machines were not read at all: `fleet ls` failed, so none has a name here. */
+  others?: { state: "not read"; reason: string };
 }
 
 function here(github: boolean): Candidates {
@@ -272,11 +274,12 @@ export async function runProjectCandidates(
   // `--here`: what another machine is asked, so that it asks no further.
   if (!args.includes("--here")) {
     const rest = await others(o, github);
-    if ("error" in rest)
+    if ("error" in rest) {
+      all.others = { state: "not read", reason: rest.error };
       io.err(
         `fleetctl project candidates: other machines not read: ${rest.error}`,
       );
-    else {
+    } else {
       all.repositories.push(...rest.repositories);
       all.machines.push(...rest.machines);
       all.clones?.push(...(rest.clones ?? []));
@@ -285,12 +288,10 @@ export async function runProjectCandidates(
   const account =
     list === undefined ? undefined : withClones(await list, all.clones ?? []);
   if (args.includes("--json")) {
-    const { repositories, machines } = all;
+    const { clones, ...local } = all;
     io.out(
       JSON.stringify(
-        account === undefined
-          ? all
-          : { repositories, machines, github: account },
+        account === undefined ? all : { ...local, github: account },
       ),
     );
     return 0;

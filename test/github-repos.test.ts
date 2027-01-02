@@ -182,6 +182,23 @@ describe("fleetctl project candidates --github", () => {
     expect(lineOf(r.out, "gamma")).toEndWith("cloned on rog: /srv/code/gamma");
   });
 
+  test("when `fleet ls` fails, --json holds the reason and the exit is still 0", async () => {
+    const broken = join(base, "broken-fleet.ts");
+    writeFileSync(
+      broken,
+      'console.error("core_not_running"); process.exit(1);\n',
+    );
+    const self = [process.execPath, broken];
+    for (const args of [["--json"], ["--github", "--json"]]) {
+      const r = await candidates(args, { gh: answers(FOUR), self });
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.text).others).toEqual({
+        state: "not read",
+        reason: "core_not_running",
+      });
+    }
+  });
+
   test("without --github the --json answer is as it was", async () => {
     repo("alpha", "https://github.com/someone/alpha");
     const r = await candidates(["--json"], {});
