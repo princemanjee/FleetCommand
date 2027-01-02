@@ -3,18 +3,23 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { appendEvent } from "../src/ledger.ts";
+import { newestBase } from "../src/berth.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { readPlan } from "../src/plan-store.ts";
 import {
+  copyState,
+  newTestsOnMain,
   PROOF_RUN_EVENT,
   type ProofCommand,
   proofFile,
   writeProof,
 } from "../src/proof.ts";
 import { resolveSpacedock } from "../src/report.ts";
+import { underRules } from "../src/task-tried.ts";
 
 /**
- * Write the proof a build Task's done report needs (task P29.SS2.SH1.T1), as `fleetctl proof run` leaves it, without
- * running anything: for tests that are not about the proof. Returns what `--proof` takes.
+ * Write the proof a build Task's done report needs (task P29.SS2.SH1.T1), as `fleetctl proof run` leaves it, its command not
+ * run: for tests that are not about the proof. Returns what `--proof` takes.
  */
 export async function proveBerth(berth: string): Promise<string> {
   const task = basename(berth).replace(/^cmd-/, "");
@@ -25,9 +30,26 @@ export async function proveBerth(berth: string): Promise<string> {
     main: 1,
     counts: true,
   };
-  const { proof, sha256 } = writeProof(berth, task, [ran], []);
+  const { root } = resolveSpacedock(berth);
+  // A Task sent by a real dispatch is held to what its new tests do without the work, and `proof run` finds it out.
+  const newTests = underRules(
+    readLedger(ledgerPath(root)).records,
+    readPlan(root),
+    task,
+  )
+    ? await newTestsOnMain(task, berth, copyState(berth).head, newestBase(root))
+    : undefined;
+  const { proof, sha256 } = writeProof(
+    berth,
+    task,
+    [ran],
+    [],
+    new Date(),
+    [],
+    newTests,
+  );
   await appendEvent(
-    resolveSpacedock(berth).root,
+    root,
     {
       kind: PROOF_RUN_EVENT,
       data: { task, sha256, commit: proof.commit, commands: 1, passes: true },
