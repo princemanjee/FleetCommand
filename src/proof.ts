@@ -1116,12 +1116,45 @@ const BUN_TEST = /[._-](?:test|spec)\.[cm]?[jt]sx?$/;
 
 /** A test's declaration, as the languages of `TEST_FILE` write one. */
 const DECLARED =
-  /^\s*(?:async\s+)?def\s+test\w*|^func\s+(?:Test|Fuzz)\w*|#\[(?:\w+::)*test\]|(?<![\w.$])(?:test|it)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(/gm;
-const declared = (text: string) => blanked(text).match(DECLARED)?.length ?? 0;
+  /^\s*(?:async\s+)?def\s+(test\w*)|^func\s+((?:Test|Fuzz)\w*)|#\[(?:\w+::)*test\]|(?<![\w.$])(?:test|it)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(/gm;
+
+/** The test declarations in `text` by name, with how many times each appears. */
+function declaredTests(text: string): Map<string, number> {
+  const code = blanked(text);
+  const out = new Map<string, number>();
+  let anon = 0;
+  for (const m of code.matchAll(DECLARED)) {
+    let name: string;
+    if (m[1] !== undefined) name = m[1];
+    else if (m[2] !== undefined) name = m[2];
+    else if (m[0].startsWith("#[")) {
+      const fn = /^(?:\s*#\[[^\]]*\])*\s*(?:async\s+)?fn\s+(\w+)/.exec(
+        code.slice(m.index + m[0].length),
+      );
+      name = fn?.[1] ?? `#[test]#${++anon}`;
+    } else {
+      const lit =
+        /^\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\[\s\S]|[^`\\])*)`)/.exec(
+          text.slice(m.index + m[0].length),
+        );
+      name = lit?.[1] ?? lit?.[2] ?? lit?.[3] ?? `call#${++anon}`;
+    }
+    out.set(name, (out.get(name) ?? 0) + 1);
+  }
+  return out;
+}
+
+function hasNewDeclared(was: string, now: string): boolean {
+  const before = declaredTests(was);
+  for (const [name, count] of declaredTests(now))
+    if (count > (before.get(name) ?? 0)) return true;
+  return false;
+}
 
 /**
  * Every test the branch adds, run on the default branch without its work, as {@link prove} runs a command there: the
- * branch's tests beside its new names doing nothing. None for a branch that changes only tests or only documents.
+ * branch's tests beside its new names doing nothing. On a branch that changes only tests, only skipped new tests are
+ * reported; on one that changes only documents, none.
  */
 export async function newTestsOnMain(
   task: string,
@@ -1145,9 +1178,9 @@ export async function newTestsOnMain(
       .split("\0")
       .filter(Boolean);
   const every = names("--diff-filter=ACDMT");
-  if (!every.some((f) => !inTests(f) && !DOCUMENT.test(f))) return [];
+  const code = every.some((f) => !inTests(f) && !DOCUMENT.test(f));
   const changed = names("--diff-filter=d");
-  /** A file whose tests cannot be told apart; one the branch adds, or adds a test to, holds the work up. */
+  /** A file whose tests cannot be told apart; one the branch adds, or adds or swaps a test in, holds the work up. */
   const notRun = (file: string): NewTest => {
     const was = fileAt(dir, fork, file);
     return {
@@ -1156,14 +1189,14 @@ export async function newTestsOnMain(
       main: "not-run",
       ...(was === undefined
         ? { added: true }
-        : declared(fileAt(dir, commit, file) ?? "") > declared(was)
+        : hasNewDeclared(was, fileAt(dir, commit, file) ?? "")
           ? { grew: true }
           : {}),
     };
   };
-  const out: NewTest[] = changed
-    .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f))
-    .map(notRun);
+  const out: NewTest[] = code
+    ? changed.filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f)).map(notRun)
+    : [];
   const files = changed.filter((f) => BUN_TEST.test(f));
   if (files.length === 0) return out;
 
@@ -1207,15 +1240,17 @@ export async function newTestsOnMain(
     const old = await run([...before, ...gone], { commit: fork });
     // A test moved out of a file that is gone is not a new one.
     const moved = new Set(gone.flatMap((f) => [...(old.get(f)?.keys() ?? [])]));
-    const onMain = await run(files, {
-      commit: fork,
-      overlay: { from: commit, files: changed.filter(inTests) },
-      written: emptied(dir, fork, commit, changed, false),
-    });
+    const onMain = code
+      ? await run(files, {
+          commit: fork,
+          overlay: { from: commit, files: changed.filter(inTests) },
+          written: emptied(dir, fork, commit, changed, false),
+        })
+      : new Map<string, Map<string, Ended> | undefined>();
     for (const file of files) {
       const here = now.get(file);
       if (here === undefined || here.size === 0) {
-        out.push(notRun(file));
+        if (code) out.push(notRun(file));
         continue;
       }
       const there = onMain.get(file);
@@ -1225,6 +1260,7 @@ export async function newTestsOnMain(
           out.push({ file, name, main: "skipped" });
           continue;
         }
+        if (!code) continue;
         const was = there?.get(name);
         out.push({
           file,
@@ -1274,7 +1310,7 @@ export function newTestFaults(tests: readonly NewTest[]): string[] {
         ];
       return t.grew === true
         ? [
-            `tests were added to ${t.file}, which cannot be run test by test, so nothing shows that they can fail`,
+            `tests were added or changed in ${t.file}, which cannot be run test by test, so nothing shows that they can fail`,
           ]
         : [];
     }
