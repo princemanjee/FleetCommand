@@ -560,11 +560,13 @@ export function row(t, r, i) {
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
-    .child(h_flex().flex_none().w(S.whoW).min_w(0).flex_wrap().gap(T.sp.xs).items_center()
+    // Who asks, and under it the question over the row's whole width: beside a column of names it had half (task P32.SS1.SH2.T51).
+    .child(v_flex().flex_1().min_w(0).gap(1)
+    .child(h_flex().min_w(0).flex_wrap().gap(T.sp.xs).items_center()
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))).child(tagChips(t, rowTags(r), { compact: true })))
       .child(div().flex_none().max_w(S.whoW).whitespace_normal().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
-    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text))
+    .child(div().w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(r.text)))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
     .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
@@ -1296,9 +1298,11 @@ function waitPage(t, cw, cx, host = null) {
     tabs: () => txt(T.text.sm, t.muted).font_medium().child("Needs you"),
     list0: () => (rows.length ? v_flex().w_full().children(rows.map((r, i) => h_flex().id(`mp-dk-last-${i}`).min_h(T.h.row).py(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot ?? t.dim))
-      .child(txt(T.text.sm, t.foreground).flex_none().max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
-      .child(txt(T.text.sm, t.dim).flex_none().max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`))
-      .child(txt(T.text.sm, t.muted).flex_1().min_w(0).whitespace_normal().child(String(r.text ?? "")))))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().min_w(0).flex_wrap().gap(T.sp.xs)
+          .child(txt(T.text.sm, t.foreground).max_w(220).whitespace_normal().font_medium().child(String(r.name ?? "")))
+          .child(txt(T.text.sm, t.dim).max_w(160).whitespace_normal().child(`· ${r.who ?? ""}`)))
+        .child(txt(T.text.sm, t.muted).w_full().min_w(0).whitespace_normal().child(String(r.text ?? ""))))))
       : txt(T.text.sm, t.dim).child("Reading what waits and what is at work…")),
   };
   const titles = { activity: ["Activity", P.chartH + 106], tokens: ["Tokens per day", P.small + 102], done: ["Tasks throughput", P.small + 102], board: ["Board", 366], side: ["Machines", 208] };

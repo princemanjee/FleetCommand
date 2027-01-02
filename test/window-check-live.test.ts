@@ -194,6 +194,58 @@ describe("the live window check", () => {
     expect(r.code).toBe(0);
   });
 
+  // Task P32.SS1.SH2.T51: one wrong number of the line, and one wrong or missing model, are each red.
+  test("a wrong number in the line of agents, and a model the page does not show, are red", async () => {
+    const compares = comparesFor("project-agents");
+    const shown = (waiting: number, model: string[]) => [
+      view(
+        `3 working · ${waiting} waiting for orders · 10 finished · 8 asleep`,
+        "cmd-a",
+        "Mac",
+        "Claude Code",
+        ...model,
+      ),
+    ];
+    const says = [
+      {
+        shopWorking: 3,
+        shopWaiting: 2,
+        shopFinished: 10,
+        shopAsleep: 8,
+        shopModels: ["cmd-a\tclaude-opus-5-5"],
+      },
+    ];
+    const heading = page(
+      compares.filter((c) => c.in === undefined),
+      "project-agents",
+    );
+    const right = await run([heading], shown(2, ["Opus 5.5"]), says);
+    expect(right.code).toBe(0);
+    const wrong = await run([heading], shown(1, []), says);
+    expect(wrong.text).toContain(
+      "differs: waiting agents in the heading: the page shows 1, fleetctl says 2",
+    );
+    expect(wrong.text).toContain("differs: models of the agents");
+  });
+
+  test("asleep is every machine's, without those whose Task is done", async () => {
+    const row = (name: string, task_status: string) => ({
+      name,
+      state: "asleep",
+      task_status,
+    });
+    const ask = async (a: string[]) => {
+      const said = a.join(" ");
+      if (said === "sector ls")
+        return { machines: [{ name: "pc", state: "connected" }] };
+      if (said === "agent ls") return [row("a", "doing")];
+      if (said === "agent ls --fleet pc")
+        return [row("b", "doing"), row("c", "done")];
+      return undefined;
+    };
+    expect(await factsFor(["asleep"], ask, {})).toEqual({ asleep: 2 });
+  });
+
   test("no page at all is not a pass", async () => {
     expect((await run([], [view()], [{}])).code).toBe(1);
   });
