@@ -527,9 +527,13 @@ export async function newTestsEverywhere(
         waiting.some((m) => !m.here && m.away === undefined)
       ) {
         const { pushBranches } = await import("./berth-push.ts");
-        const p = await pushBranches(checkout, [branch]);
-        if ("error" in p) unpushed = p.error;
-        else if ("skipped" in p) unpushed = p.skipped;
+        const { notForPush } = await import("./dereg-stop.ts");
+        unpushed = notForPush(checkout, [branch]).get(branch);
+        if (unpushed === undefined) {
+          const p = await pushBranches(checkout, [branch]);
+          if ("error" in p) unpushed = p.error;
+          else if ("skipped" in p) unpushed = p.skipped;
+        }
       }
       await Promise.all(
         waiting.map(async (m) => {
