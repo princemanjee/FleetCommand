@@ -329,7 +329,8 @@ describe("lost", () => {
       });
       return r.data.text;
     };
-    const theirs = Array.from({ length: 150 }, () => put("rog"));
+    // 90 is below CHAT_LINES, the most lines of one machine a read has.
+    const theirs = Array.from({ length: 90 }, () => put("rog"));
     for (let i = 0; i < 390; i++) put("mac");
     await lib.loadEvents(far);
     expect(said(lib.eventsRead(far) ?? [])).toEqual(theirs);
