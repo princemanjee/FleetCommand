@@ -758,7 +758,7 @@ export const READINGS: Reading[] = [
 
 /**
  * In the side list of projects the figure after a project is how many of its agents wait on the owner; in the list of
- * agents it is how many agents it has (mods/fleet-view/sidebar.js).
+ * agents it is how many of them are working (mods/fleet-view/sidebar.js; task P32.SS1.SH2.T51).
  */
 const UNDER_SPACEDOCKS: Record<string, string> = {
   "sidebar:sample-shop": "blockedShop",
@@ -803,9 +803,9 @@ export const UNDER: Record<string, string> = {
   // The side lists: projects of each fleet, agents of each project, the load of each machine.
   "sidebar:This fleet": "projectsHere",
   "sidebar:sample-pc": "projectsAway",
-  "sidebar:sample-shop": "agentsShop",
-  "sidebar:sample-docs": "agentsDocs",
-  "sidebar:sample-site": "agentsSite",
+  "sidebar:sample-shop": "workingShop",
+  "sidebar:sample-docs": "workingDocs",
+  "sidebar:sample-site": "workingSite",
   "sidebar:Mac": "range:0..100",
   "sidebar:PC": "range:0..100",
   "sidebar:Asleep": "stoodDown",

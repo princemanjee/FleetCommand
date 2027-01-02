@@ -2513,6 +2513,15 @@ local_allowed = false
         agents.filter((a) => last(a.cwd ?? "") === SITE),
       ),
       workingShop: state("working", inShop),
+      // The side list of agents says how many of a project's agents work (task P32.SS1.SH2.T51).
+      workingDocs: state(
+        "working",
+        agents.filter((a) => last(a.cwd ?? "") === DOCS),
+      ),
+      workingSite: state(
+        "working",
+        agents.filter((a) => last(a.cwd ?? "") === SITE),
+      ),
       online: 2,
       // The two more questions said to the owner above (ruling 1) need them too.
       needYou: holds.length + state("blocked") + 2,

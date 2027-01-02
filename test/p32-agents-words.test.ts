@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { allText } from "../src/screen-check-host.ts";
+import { UNDER } from "../src/window-check.ts";
 import {
   resetSharedStore,
   setRecordElements,
@@ -183,6 +184,14 @@ describe("P32.SS1.SH2.T51: one count, one set of words", () => {
       projects.rows.find((r: Any) => r.key.endsWith("/agents/finished")).right
         .count,
     ).toBe(10);
+  });
+
+  it("the window check expects the working ones beside a project in the list of agents", () => {
+    // The list of Agents: Templates and Agents: Limits is the one tested above, whose number is the working ones.
+    for (const name of ["Shop", "Docs", "Site"])
+      expect(UNDER[`sidebar:sample-${name.toLowerCase()}`]).toBe(
+        `working${name}`,
+      );
   });
 
   it("each chip shows the model the terminal records, and no question mark", async () => {
