@@ -103,7 +103,9 @@ describe("P30.SS1.SH1.T62: the crew is worked out once in a draw", () => {
     const work = workOf(() => {
       rows = s.build(theme, view(), "projects").rows;
     });
-    expect(rows.filter((r) => r.level === 4 && r.right?.tags)).toHaveLength(40);
+    // 36 of the 40: the 4 finished ones are folded under "Finished" (task P32.SS1.SH2.T51).
+    expect(rows.filter((r) => r.level === 4 && r.right?.tags)).toHaveLength(36);
+    expect(rows.filter((r) => r.label === "Finished")).toHaveLength(4);
     expect(work).toEqual({ crews: 1, indexes: 1 });
   });
 

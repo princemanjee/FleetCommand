@@ -1138,7 +1138,10 @@ class LiveFeed implements Feed {
   /** Task P30.SS2.SH2.T2: nothing sent a bug to the store, so the Bugs page of every joined machine was empty. */
   private async bugs(c: FeedStore): Promise<void> {
     const docks = this.docks();
-    if (docks.length === 0) return; // not read: no bug is known to be gone
+    // A list that is missing or broken says nothing. An empty one is a machine with no projects: it says that its bugs
+    // were sent (none), and takes nothing out.
+    const empty = docks.length === 0;
+    if (empty && !this.o.spacedocks && !registryReads(this.o.fleetHome)) return;
     const { values, unread } = bugValues(this.machine, docks, (path) =>
       this.bugsOf(path),
     );
@@ -1149,7 +1152,7 @@ class LiveFeed implements Feed {
       if (JSON.stringify(held.get(key)) !== JSON.stringify(value))
         changes.push({ bucket: "bugs", key, op: "put", value });
     for (const key of held.keys())
-      if (!values.has(key) && !bugUnread(key, unread))
+      if (!empty && !values.has(key) && !bugUnread(key, unread))
         changes.push({ bucket: "bugs", key, op: "delete" });
     if (changes.length === 0) return;
     await this.send(c, changes);

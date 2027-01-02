@@ -83,9 +83,11 @@ function log(slug: string) {
     sessions: { s1: { a: "first-mate", model: "claude-opus-5-6" } },
   };
 }
-function open(projects: Any[], status = "working") {
+function open(projects: Any[], status = "working", labels: Any = {}) {
   setRecordElements(true);
-  setTerminalsList([{ ...term, status }]);
+  setTerminalsList([
+    { ...term, status, labels: { ...term.labels, ...labels } },
+  ]);
   G.__fvLastAll.list = projects;
   const p = projects[0];
   const w = Object.create(work.Workspace.prototype);
@@ -114,7 +116,8 @@ describe("the First Mate's page", () => {
   it("shows the model the side list shows, today's tokens and the last activity", () => {
     log(HARBOR);
     const p = harbor();
-    const text = open([p]);
+    // The model is the one its terminal was started with, as `agent ls` prints it (task P32.SS1.SH2.T51).
+    const text = open([p], "working", { "fleet.model": "claude-opus-5-6" });
     const side = views.shownTags(HARBOR, p.agents[0], { address: "t1" }, true);
     expect(side.model).toBe("Opus 5.6");
     expect(text).toContain(`Model | ${side.model}`);

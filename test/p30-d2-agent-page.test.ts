@@ -297,9 +297,8 @@ describe("`fleetctl agent ls`'s TURN", () => {
 
 describe("an agent whose model nothing records", () => {
   const a = { name: "cmd-x", class: "claude-code" };
-  it("says so in full, and with one mark in a narrow row, so its name keeps its room", () => {
-    expect(views.shownTags(SLUG, a, null).model).toBe("model unknown");
-    expect(views.shownTags(SLUG, a, null, true).model).toBe("?");
+  it("has no word for it in any row (task P32.SS1.SH2.T51: models as `agent ls` prints them)", () => {
+    expect(views.shownTags(SLUG, a, null).model).toBe("");
   });
 });
 
