@@ -119,7 +119,7 @@ describe("PC re-walk: Tasks, Plan, Epics, Activity, Ship's Log, Settings, Tokens
       const summary = planModel.summaryLine(model);
       expect(summary).toContain("2 Planets");
       expect(summary).toContain("2 Space Stations");
-      expect(summary).toContain("2 Tasks");
+      expect(summary).toContain("2 Missions");
     });
   });
 

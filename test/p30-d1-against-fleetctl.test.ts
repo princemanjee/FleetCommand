@@ -151,7 +151,7 @@ describe("the pages' counts and fleetctl's", () => {
       items,
     );
     expect(entry.body.text).toContain(
-      `${of("done")} of ${tasks.length} Tasks done`,
+      `${of("done")} of ${tasks.length} Missions done`,
     );
     expect(
       artifacts.mapSum(

@@ -114,6 +114,39 @@ describe("readClaudeResult", () => {
       "claude failed (exit 2): boom",
     );
   });
+
+  // `usage` leaves out what subagents used; `modelUsage` counts it (seen with claude 2.1.358).
+  test("the whole run's tokens are the sum over every model of modelUsage", () => {
+    const r = readClaudeResult(
+      JSON.stringify({
+        ...result,
+        modelUsage: {
+          "claude-haiku-5-5": {
+            inputTokens: 8,
+            outputTokens: 632,
+            cacheReadInputTokens: 12901,
+            cacheCreationInputTokens: 6741,
+          },
+          "claude-fable-5-2": { inputTokens: 2, outputTokens: 10 },
+        },
+      }),
+    );
+    expect(r.totalTokens).toEqual({
+      input: 10,
+      cached: 12901,
+      cacheWrite: 6741,
+      output: 642,
+    });
+    expect(r.usage).toEqual(read.usage);
+  });
+
+  test("with no modelUsage, or one with no counts, the whole run's tokens are not known", () => {
+    const { modelUsage: _, ...without } = result;
+    for (const r of [without, result])
+      expect(readClaudeResult(JSON.stringify(r))).not.toHaveProperty(
+        "totalTokens",
+      );
+  });
 });
 
 // A stand-in `claude` first on PATH, so the three callers run as they are. A shell script, so not on Windows.
