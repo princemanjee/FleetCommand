@@ -244,8 +244,10 @@ function spacedockChoices(projects) {
 /**
  * Declares a form in a file of its own: { spec(p, data): { title, submit, icon?, fields }, save?(form, input): an error or
  * null, width?, tall? }. A declared kind takes the place of a built-in one of the same name. `tall`: the dialog has a
- * fixed height and its fields scroll (a form with a rows field wants it). Such a file may import this one, which imports
- * it: nothing of this file but its functions may be used while that file loads.
+ * fixed height and its fields scroll (a form with a rows field wants it). load(form, cx, redraw): called once when the
+ * dialog opens; redraw() after a read that changes what spec says. A spec's ready(values) that answers false greys the
+ * button and stops Enter. Such a file may import this one, which imports it: nothing of this file but its functions
+ * may be used while that file loads.
  */
 export function declareForm(kind, decl) { (globalThis.__fvForms ??= new Map()).set(kind, decl); }
 function declared(kind) { return globalThis.__fvForms?.get(kind); }
@@ -263,6 +265,7 @@ export const NOTE_MAX_H = 220;
 
 // Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi|rows, choices?, optional?, show?(values) }
 // A rows field: { columns: [{ key, ph?, optional? }], add (the button's words), value?: [row] }; see Form.rowsEditor.
+// A custom field: { draw(form, t) }, what a declared form draws itself; mark it optional.
 // No help text under fields: a label on top and a short placeholder inside.
 
 // Agent picker of the task / epic form: [value, label, short label for the closed dropdown].
@@ -510,6 +513,7 @@ export class Form {
       if (this.p.kind === "task-add" && !this.values.for) this.values.for = this.spec.fields.find((f) => f.key === "for")?.value ?? "";
       if (this.p.kind === "task-assign" && !this.values.for) this.values.for = this.spec.fields[0]?.value ?? "";
     };
+    declared(this.p.kind)?.load?.(this, cx, () => { refresh(); cx.notify(); });
     const setAccess = () => {
       const accessNames = this.p.kind === "loose-agent" ? this.data.machines.map((m) => m.name) : (this.data.project?.machines ?? []);
       this.access = Object.fromEntries(accessNames.map((n) => [n, { on: this.p.kind !== "loose-agent", sudo: false }]));
@@ -540,7 +544,7 @@ export class Form {
     let first = null;
     for (const f of this.spec.fields) {
       const type = f.type ?? "text";
-      if (["choice", "multi", "seg", "team", "access", "switch", "import", "note"].includes(type)) { this.values[f.key] = f.value; continue; }
+      if (["choice", "multi", "seg", "team", "access", "switch", "import", "note", "custom"].includes(type)) { this.values[f.key] = f.value; continue; }
       if (type === "rows") {
         (this.rows ??= {})[f.key] = (f.value?.length ? f.value : [{}]).map((x) => this.newRow(f, x));
         this.readRows(f);
@@ -744,6 +748,7 @@ export class Form {
     // Opened by the tutorial: show how it works, never save anything.
     if (this.p.tour) { toast("Tutorial", "Nothing was saved — this was just a demo.", "info"); this.close(); return; }
     if (this.p.kind === "vm-import") return this.runImport(cx);
+    if (this.spec?.ready?.(this.values) === false) return;
     const miss = this.missing();
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
@@ -1309,6 +1314,7 @@ export class Form {
       }
       if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
       if (type === "rows") return v_flex().child(label(f)).child(this.rowsEditor(t, f));
+      if (type === "custom") return f.draw(this, t);
       // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
       // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
       if (type === "note") {
@@ -1382,7 +1388,7 @@ export class Form {
         .child(h_flex().flex_1().min_w(0).gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(kbd(t, "Enter")).child(div().pr(T.sp.md).child("submit")).child(kbd(t, "Esc")).child(div().child("cancel")))
         .child(button(t, "mp-f-cancel", "Cancel", () => this.close()))
-        .child(button(t, "mp-f-ok", this.p.kind === "vm-import" ? this.importLabel() : this.busy ? "Working…" : compact && this.values.kind === "epic" && this.p.epic == null ? "Create Epic" : sp.submit, (_e, cx) => this.submit(cx), { primary: true })));
+        .child(button(t, "mp-f-ok", this.p.kind === "vm-import" ? this.importLabel() : this.busy ? "Working…" : compact && this.values.kind === "epic" && this.p.epic == null ? "Create Epic" : sp.submit, (_e, cx) => this.submit(cx), { primary: true, disabled: sp.ready?.(this.values) === false })));
   }
 }
 
