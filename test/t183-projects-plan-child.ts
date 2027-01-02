@@ -6,8 +6,8 @@
 //   MODE=fresh   nothing saved: the page from the plan files
 //   MODE=saved   a saved page in the shared store and plan files that never answer: drawn at once, "as of"
 //   MODE=offline the saved copies include the ROG's (offline) and a test container's: one card, the ROG's row offline
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { allText, hostShared, idOf, walk } from "../src/screen-check-host.ts";
@@ -235,8 +235,9 @@ if (MODE === "offline")
     ],
     rows: [],
   });
-const appHome = mkdtempSync(join(tmpdir(), "t183-app-"));
-process.on("exit", () => rmSync(appHome, { recursive: true, force: true }));
+// This is the owner's own window, whose app home is never in a temporary folder: one that were would read no guessed
+// fleet home (task P36.SS12.SH1.T2). A made-up folder nothing can create, so the mod's writes under it come to nothing.
+const appHome = ["", "Users", "nobody", "t183-app"].join("/");
 const { m } = await loadFleetView({
   modDir,
   appHome,
