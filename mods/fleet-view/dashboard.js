@@ -348,7 +348,7 @@ const who = (p) => (p.loose ? "loose" : spacedockLabel(p));
 // A row's harness and model: the same as the agent's chip (shownTags), also for one the project does not list.
 const rowTags = (r) => shownTags(r.p.slug, (r.p.agents ?? []).find((x) => x.name === r.name) ?? { name: r.name, herdr: true, app: r.live?.app }, r.live, true);
 const jump = (p, name, live) => () => showAgentTerminal(p, name, live);
-const openTask = (slug, id) => () => { selectProject(slug, "tasks"); openTaskPanel(slug, id); showCenter("mp-view"); };
+export const openTask = (slug, id) => () => { selectProject(slug, "tasks"); openTaskPanel(slug, id); showCenter("mp-view"); };
 function openAgent(p, name) {
   return () => {
     if (p.loose) selectProject(p.slug, "overview");
@@ -943,11 +943,13 @@ export function groupCount(g, rows) {
   const wait = rows.filter((r) => !inNumber(r)).length;
   return `${rows.length - wait}${wait ? ` +${wait}` : ""}`;
 }
-function blockedBy(list) {
+/** `taskSets` rows by their project's name, the most first: [name, rows]. */
+export function byProject(list) {
   const m = new Map();
-  for (const { p } of list) { const k = String(p.name ?? "").replace(/ \([^)]*\)$/, ""); m.set(k, (m.get(k) ?? 0) + 1); }
-  return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
+  for (const b of list) { const k = String(b.p.name ?? "").replace(/ \([^)]*\)$/, ""); if (!m.has(k)) m.set(k, []); m.get(k).push(b); }
+  return [...m].sort((a, b) => b[1].length - a[1].length);
 }
+const blockedBy = (list) => byProject(list).map(([k, rows]) => `${k} ${rows.length}`).join(" · ");
 /** The "Machines online" card, from a list loadMachines gave: the status bar's own count, at this draw (task P30.SS1.SH1.T37). */
 export function machinesTile(kept, t) {
   const stats = vmStats(), { list, online, degraded } = machineCount(kept, stats);
@@ -967,12 +969,27 @@ export function stillCurrent(rows, freed, aged = agedText) {
   return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
 }
 /**
+ * Task P32.SS1.SH2.T49: the blocked Tasks the tile counts and the list it opens shows. One function for both, so the number
+ * and the rows cannot differ.
+ */
+export const blockedNow = (projects, freed = S.freed) => stillCurrent(taskSets(projects).blocked, freed);
+/** The projects that list is made from: the live values as they are now, else the Dashboard's last read (made when it is old). */
+export function blockedSource(cx) {
+  if (demo() || !liveUsable()) {
+    if (!busy(S) && (!S.at || Date.now() - S.at > 6000)) refresh(cx);
+    return { projects: S.projects, ready: Boolean(S.at) };
+  }
+  return { projects: liveProjectsNow(), ready: liveProjectsReady() };
+}
+/**
  * Whether the live store was read and no machine has put a report of this kind there: nothing is being read then, so no tile
  * says it is (task P30.SS2.SH1.T11). The report is drawn when it comes: its coming draws the page.
  */
 const noReport = (kind) => liveJoined() && !liveDown() && sharedRead() && !liveValues().keys("spend").some((k) => k.endsWith(`._.${kind}`));
 /** The failure log's tile: with the store away nothing is being read, so it does not say it is (it said so for good). */
 export const wasteSaid = (w) => (w.tone === "wait" && noReport("waste") ? { value: "–", sub: "no failure log reported yet", tone: "dim" } : w.tone === "wait" && liveJoined() && liveDown() ? { value: "–", sub: "not known: the live store is not answering, and no earlier report is kept here", tone: "dim", unread: true } : w);
+/** What a press on the Blocked tile opens: the Tasks page with the blocked ones only. */
+const BLOCKED_LIST = { kind: "tasks-page", only: "blocked" };
 /** The tiles in order: what each says and what a press on it does. */
 /**
  * The line under "Agents working". Asleep are the ones the LCARS side list names (the crew's): one whose Task is done is over, and
@@ -992,11 +1009,11 @@ function tileList(t, G, X, cx) {
   const d7 = sum(X.done, N - 7), p7 = sum(X.done, N - 14, N - 7);
   const delta = d7 - p7;
   const TSd = taskSets(S.projects);
-  const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
+  const { review: mbReview } = S.blockedReview ?? { review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
-  const blockedNow = stillCurrent(TSd.blocked, S.freed);
+  const blockedRows = blockedNow(S.projects);
   const old = oldText() || planOld(S.projects), aged = (sub) => (old ? `${old} · ${sub}` : sub);
-  const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
+  const blocked = blockedRows.length, review = TSd.review.length || mbReview;
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
   const least = plansPartNow() ? "+" : "";
   const needsMail = G.needs.filter((r) => !r.waiting);
@@ -1012,8 +1029,8 @@ function tileList(t, G, X, cx) {
     { label: "Agents working", value: RA.working, sub: RA.at && !old ? `${asOfText(RA.at)} · ${agentsSub(S.projects, RA)}` : aged(agentsSub(S.projects, RA)), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
     { label: "Needs you", wait: needsN === null, value: needsN ?? "–", color: needsN ? WARN : null, sub: needsN || reported ? aged(needsSub(needsMail)) : old || (needsN === null ? "not read yet" : "all clear"), values: pad(HIST.needs, needsN ?? 0), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     // Not "waiting on you": what does is in "Needs you" (counts.js waitsOnOwner); most blocked Tasks wait for something else.
-    { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
-      onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
+    { label: "Blocked", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedRows)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
+      onClick: toPage(BLOCKED_LIST) },
     { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
@@ -1245,7 +1262,7 @@ export function lastTile(x, last = x.wait ? dashLast() : null) {
 }
 const toPage = (view) => () => { setShared("mp.view", view); showCenter("mp-view"); };
 /** The tiles before the projects are read: their names, and what a press opens where that needs none of the figures. */
-const TILE_NAMES = [["Agents working"], ["Needs you"], ["Blocked", toPage({ kind: "map" })], ["Tasks done · 7d"], ["Open tasks", toPage({ kind: "tasks-page" })], ["Machines online", toPage({ kind: "machines" })],
+const TILE_NAMES = [["Agents working"], ["Needs you"], ["Blocked", (cx) => toPage(BLOCKED_LIST)(cx)], ["Tasks done · 7d"], ["Open tasks", toPage({ kind: "tasks-page" })], ["Machines online", toPage({ kind: "machines" })],
   ["Dollars wasted", () => openWasteList()], ["Not landed"], ["Tokens today", toPage({ kind: "spend" })]];
 function waitTiles(t, cx) {
   const last = dashLast(), w = wasteSaid(wasteTile(undefined, cx));

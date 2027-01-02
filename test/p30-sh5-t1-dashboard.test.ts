@@ -3,11 +3,30 @@
 import { describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import "./herdr-mod-mock.ts";
+import { forgetLive } from "./fake-live-store.ts";
+import * as mock from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Mod = any;
+const load = (f: string): Promise<Mod> =>
+  import(new URL(`../mods/fleet-view/${f}`, import.meta.url).href);
+const lib = await load("lib.js");
+const tasks = await load("tasksview.js");
+
+// The recorded calls of an element the page built.
+const op = (el: Mod, name: string) =>
+  el.__ops.find(([n]: [string]) => n === name)?.[1][0];
+const kids = (el: Mod): Mod[] =>
+  (el?.__ops ?? []).flatMap(([n, a]: [string, Mod[]]) =>
+    n === "child" || n === "children" ? a.flat() : [],
+  );
+const find = (el: Mod, id: RegExp): Mod[] =>
+  el?.__ops && id.test(String(op(el, "id") ?? ""))
+    ? [el]
+    : kids(el).flatMap((c) => find(c, id));
+const texts = (el: Mod): string[] =>
+  typeof el === "string" ? [el] : kids(el).flatMap(texts);
 const dash: Mod = await import(
   pathToFileURL(
     joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "dashboard.js"),
@@ -84,5 +103,110 @@ describe("Finished, not looked at", () => {
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) unseen(P);
     expect((performance.now() - t0) / 20).toBeLessThan(20);
+  });
+});
+
+// Task P32.SS1.SH2.T49: a press on the Blocked tile lists the Tasks it counts, by project, each with its reason.
+describe("a press on the Blocked tile", () => {
+  it("lists as many rows as the tile says, by project, each with its reason", async () => {
+    const restore = mock.keepModState();
+    try {
+      mock.resetSharedStore();
+      forgetLive(lib, mock.sharedStore);
+      dash.forgetDash();
+      mock.sharedStore.set("mp.view", { kind: "dashboard" });
+      lib.setLiveWho({ here: "mac", home: "mac" });
+      lib.setLiveState({ phase: "live", error: null });
+      const live = lib.liveValues();
+      const plans: [string, [string, string, string?][]][] = [
+        [
+          "Alpha",
+          [
+            ["T1", "blocked", "after T2"],
+            ["T2", "todo"],
+          ],
+        ],
+        [
+          "Beta",
+          [
+            ["T3", "blocked", "owner dns: add the record"],
+            ["T4", "blocked"],
+          ],
+        ],
+        ["Gamma", [["T5", "blocked", "The key has not arrived"]]],
+      ];
+      for (const [name, items] of plans) {
+        live.set("spacedocks", `mac.${name}.listing`, {
+          name,
+          path: `/w/${name}`,
+        });
+        for (const [id, status, why] of items)
+          live.set("tasks", `mac.${name}.${id}`, {
+            id,
+            level: "task",
+            title: `Job ${id}`,
+            status,
+            ...(why ? { blocked_reason: why } : {}),
+          });
+      }
+      mock.setRecordElements(true);
+      const cx: Mod = {
+        notify() {},
+        sleep: () => Bun.sleep(1),
+        spawn: (f: Mod) =>
+          void Promise.resolve(f(cx)).catch(() => {
+            /* a read that fails leaves its tile unread */
+          }),
+        timer: {
+          after: (ms: number, f: Mod) => {
+            if (ms <= 100) setTimeout(() => f(cx), ms);
+          },
+          every: () => ({ cancel() {} }),
+        },
+      };
+      const t = new Proxy({}, { get: () => "#000000" });
+      const ws = { contentW: () => 1400 };
+      let tile: Mod;
+      for (let i = 0; i < 200 && !texts(tile).includes("4"); i++) {
+        tile = find(dash.dashboardView(ws, t, cx), /^mp-dk-t2$/)[0];
+        await Bun.sleep(10);
+      }
+      expect(texts(tile).slice(0, 2)).toEqual(["Blocked", "4"]);
+      op(tile, "on_click")(null, cx);
+      expect(mock.sharedStore.get("mp.view")).toEqual({
+        kind: "tasks-page",
+        only: "blocked",
+      });
+      const page = tasks.tasksView(ws, t, cx);
+      expect(find(page, /^mp-tasks-blocked-.*:T\d$/)).toHaveLength(4);
+      expect(texts(page).join(" | ")).toContain(
+        [
+          "Beta · 2",
+          "T3",
+          "Job T3",
+          "Waits for the owner to do something (dns): add the record",
+          "T4",
+          "Job T4",
+          "No reason was given",
+          "Alpha · 1",
+          "T1",
+          "Job T1",
+          "Waits for T2 to be finished",
+          "Gamma · 1",
+          "T5",
+          "Job T5",
+          "The key has not arrived",
+        ].join(" | "),
+      );
+      op(find(page, /^mp-tasks-showall$/)[0], "on_click")(null, cx);
+      expect(mock.sharedStore.get("mp.view")).toEqual({ kind: "tasks-page" });
+    } finally {
+      mock.setRecordElements(false);
+      dash.forgetDash();
+      forgetLive(lib, mock.sharedStore);
+      lib.resetReads();
+      mock.resetSharedStore();
+      restore();
+    }
   });
 });
