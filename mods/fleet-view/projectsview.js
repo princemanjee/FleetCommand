@@ -21,12 +21,12 @@ import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText
 import { skeleton } from "./ide.js";
 import { projectBar, emptyProjectsText } from "./projectbar.js";
 import { projectControls } from "./projectcontrols.js";
-import { projectRunLine } from "./projectrunline.js";
+import { projectRunLine, runOnlyCards } from "./projectrunline.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectSummary, cardNow, notKnownNow,planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, progressOfCounts, cardNow, notKnownNow,planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, projectsWord, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -296,7 +296,8 @@ async function liveFill() {
     let got = null, unread = false;
     for (const c of [...sources, ...cs.filter((x) => !sources.includes(x))]) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
-      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      // A summary has no row of a Task finished long ago: its counts alone say there is a plan (task P39.SS2.SH2.T6).
+      if (p && Array.isArray(p.planItems) && (p.planItems.length || (planHolds(p) === "open" && progressOfCounts(p.counts).total))) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
       if (!p || planHolds(p) === null) unread = true;
     }
     const from = sources[0]?.fleet ?? cs[0]?.fleet ?? null, at = new Date().toISOString();
@@ -740,11 +741,13 @@ export function projectsView(ws, t, cx) {
   const notes = P.errors.map((e, i) => wrapText(t, e, { color: WARN }).id(`mp-pj-err-${i}`));
   if (demo()) notes.push(wrapText(t, "Demo mode: sample projects.", { color: t.dim }));
   const top = projectBar(ws, t, cx);
+  const coming = runOnlyCards(ws, t, cards.rows, cx); // a project being made has a card before it is listed
   return v_flex().id("mp-pj").gap(T.sp.xl)
     .when(Boolean(top), (e) => e.child(top))
     .child(countsStrip(t, cards.counts))
     .children(notes)
-    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows, cx))
+    .children(coming)
+    .child(cards.rows.length || coming.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows, cx))
       : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : emptyProjectsText("No projects registered on any Sector this machine knows. Commission one to see it here."))));
 }
 
