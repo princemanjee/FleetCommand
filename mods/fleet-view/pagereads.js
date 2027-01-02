@@ -176,7 +176,7 @@ export const PAGES = Object.keys(OWN);
 /** The page's own reads for `view` (shared "mp.view"); BASE is read beside them. */
 export function readsOf(view, c = {}) {
   const f = OWN[view?.kind];
-  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }, view) : []), ...(drawsRows(view) || rowsWanted ? [ROWS] : []), ...(c.wasteList ? [WASTE_LIST] : [])];
+  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [], small: c.small ?? false }, view) : []), ...(drawsRows(view) || rowsWanted ? [ROWS] : []), ...(c.wasteList ? [WASTE_LIST] : [])];
 }
 
 /** Whether these reads take the whole plan of a project: only then is there a plan to wait for, and to count. */
