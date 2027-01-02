@@ -13,6 +13,7 @@ const TASK_VERBS = [
   "start",
   "done",
   "block",
+  "ready",
   "accept",
   "reject",
   "proof",

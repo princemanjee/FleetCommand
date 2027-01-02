@@ -29,6 +29,7 @@ import { writeAtomic } from "./rename-over.ts";
 import { pullFile } from "./sector-transfer.ts";
 import { openFleet, type ServicesFleet } from "./services-fleet.ts";
 import {
+  givenWholeRun,
   keepWholeRun,
   type WholeGate,
   type WholeRun,
@@ -66,6 +67,8 @@ const BRANCH_FETCH_MS = 60_000;
 const AT_ONCE = 6;
 
 export interface FetchOptions {
+  /** Ask, and judge what is given, but keep, pull, fetch and write nothing (`task ready`). */
+  look?: boolean;
   platform?: Platform;
   home?: string;
   env?: Record<string, string | undefined>;
@@ -180,6 +183,7 @@ async function bring(
   record: CheckRecord,
   o: FetchOptions,
   over: () => boolean,
+  looked: Looked,
 ): Promise<void> {
   const { machine, commit } = record;
   // Made here after all: what the gate said of this machine's own runs stands.
@@ -200,7 +204,8 @@ async function bring(
     throw new Error(
       `it has no such result that it recorded itself${given.no?.length ? ` (${given.no[0]})` : ""}`,
     );
-  await keepRuns(fleet, machine, root, task, commit, given, o, over);
+  if (o.look === true) looked.push(...lookedAt(given, commit));
+  else await keepRuns(fleet, machine, root, task, commit, given, o, over);
 }
 
 /** One call to another machine's fleetctl; what it printed. */
@@ -241,6 +246,37 @@ async function resultsOn(
   }
 }
 
+type Looked = NonNullable<Parameters<typeof windowGate>[2]>["also"] & {};
+
+/** A run another machine gave, as a result of `commit` that its own hash is of; throws for anything else. */
+function givenResult(run: Given["runs"][number], commit: string) {
+  const result = parseResult(run.text);
+  if (
+    result === undefined ||
+    sha256Of(run.text) !== run.sha256 ||
+    result.commit !== commit ||
+    result.state !== "finished" ||
+    !RUN_NAME.test(run.name)
+  )
+    throw new Error("what it gave is not the result its own hash is of");
+  if (
+    result.rows.some(
+      (r) => r.picture !== undefined && !PICTURE_NAME.test(r.picture.file),
+    )
+  )
+    throw new Error("what it gave names a picture outside its own folder");
+  return result;
+}
+
+/** What another machine gave, to be judged without being kept. */
+const lookedAt = (given: Given, commit: string): Looked =>
+  given.runs.map((r) => ({
+    file: `${given.dir}/${r.name}`,
+    name: r.name,
+    text: r.text,
+    result: givenResult(r, commit),
+  }));
+
 /** Compare what another machine gave and keep it here, each run with its pictures. Throws for what does not compare. */
 async function keepRuns(
   fleet: ServicesFleet,
@@ -260,18 +296,8 @@ async function keepRuns(
   const dir = resultsDir(root, commit);
   for (const run of given.runs) {
     if (have.has(run.sha256)) continue;
-    const result = parseResult(run.text);
-    if (
-      result === undefined ||
-      sha256Of(run.text) !== run.sha256 ||
-      result.commit !== commit ||
-      result.state !== "finished" ||
-      !RUN_NAME.test(run.name)
-    )
-      throw new Error("what it gave is not the result its own hash is of");
+    const result = givenResult(run, commit);
     const pictures = result.rows.flatMap((r) => (r.picture ? [r.picture] : []));
-    if (pictures.some((p) => !PICTURE_NAME.test(p.file)))
-      throw new Error("what it gave names a picture outside its own folder");
     const left = [...pictures];
     const worker = async () => {
       for (let p = left.shift(); p !== undefined; p = left.shift()) {
@@ -382,9 +408,12 @@ async function brought(
   task: string,
   record: CheckRecord,
   o: FetchOptions,
+  looked: Looked,
 ): Promise<string | undefined> {
   try {
-    await onFleet(o, (f, over) => bring(f, root, task, record, o, over));
+    await onFleet(o, (f, over) =>
+      bring(f, root, task, record, o, over, looked),
+    );
     return undefined;
   } catch (e) {
     return whyOf(e);
@@ -474,7 +503,13 @@ export async function windowGateAnywhere(
   task: string,
   o: FetchOptions = {},
 ): Promise<GateResult> {
-  const popts = { platform: o.platform, home: o.home };
+  const popts = {
+    platform: o.platform,
+    home: o.home,
+    ...(o.look === true ? { here: true, look: true } : {}),
+  };
+  const looked: Looked = [];
+  const judgeNow = () => windowGate(root, task, { ...popts, also: looked });
   const g = windowGate(root, task, popts);
   if (g.state !== "refused") return g;
   const recordNow = () => {
@@ -486,7 +521,7 @@ export async function windowGateAnywhere(
       return undefined;
     }
   };
-  await freshPlan(root, o);
+  if (o.look !== true) await freshPlan(root, o);
   const record = recordNow();
   // That result is here already, and the gate has judged it.
   if (
@@ -497,7 +532,7 @@ export async function windowGateAnywhere(
   )
     return g;
   let now = g;
-  if (record !== undefined && record.commit !== now.head) {
+  if (o.look !== true && record !== undefined && record.commit !== now.head) {
     // The branch may have moved on origin since it was read here.
     fetchBase(root, `${TASK_BRANCH_PREFIX}${task}`, BRANCH_FETCH_MS);
     const again = windowGate(root, task, popts);
@@ -505,8 +540,8 @@ export async function windowGateAnywhere(
     now = again;
   }
   if (record?.commit === now.head) {
-    const why = await brought(root, task, record, popts);
-    if (why === undefined) return windowGate(root, task, popts);
+    const why = await brought(root, task, record, popts, looked);
+    if (why === undefined) return judgeNow();
     return {
       ...now,
       message: `${now.message}. The result on ${record.machine} could not be brought here: ${why}. Start ${record.machine} and try again, or run the check here`,
@@ -521,11 +556,15 @@ export async function windowGateAnywhere(
     async (fleet, machine, given, over) => {
       if (given.runs.length === 0)
         return `it has none${given.no?.[0] ? ` (${given.no[0]})` : ""}`;
+      if (o.look === true) {
+        looked.push(...lookedAt(given, head));
+        return `it has ${given.runs.length}`;
+      }
       await keepRuns(fleet, machine, root, task, head, given, popts, over);
       return `it has ${given.runs.length}, brought here`;
     },
   );
-  const after = windowGate(root, task, popts);
+  const after = judgeNow();
   return after.state === "refused"
     ? { ...after, message: `${after.message}. ${said}` }
     : after;
@@ -543,7 +582,7 @@ export async function wholeTestGateAnywhere(
   const popts = { platform: o.platform, home: o.home };
   let g = wholeTestGate(root, task, popts);
   if (g.refused === undefined) return g;
-  await freshPlan(root, o);
+  if (o.look !== true) await freshPlan(root, o);
   g = wholeTestGate(root, task, popts);
   if (g.ask === undefined) return g;
   const { task: subject, head } = g.ask;
@@ -555,6 +594,7 @@ export async function wholeTestGateAnywhere(
   } catch {
     record = undefined;
   }
+  const looked: ReturnType<typeof givenWholeRun>[] = [];
   const said = await searched(
     root,
     head,
@@ -564,12 +604,16 @@ export async function wholeTestGateAnywhere(
       if (given.whole === undefined)
         return "its fleetctl does not give whole test results";
       if (given.whole.length === 0) return "it has none";
+      if (o.look === true) {
+        looked.push(...given.whole.map((run) => givenWholeRun(head, run)));
+        return `it has ${given.whole.length}`;
+      }
       for (const run of given.whole)
         await keepWholeRun(root, head, run, machine, popts);
       return `it has ${given.whole.length}, brought here`;
     },
   );
-  const after = wholeTestGate(root, task, popts);
+  const after = wholeTestGate(root, task, { ...popts, also: looked });
   return after.refused === undefined
     ? after
     : { ...after, refused: `${after.refused}. ${said}` };

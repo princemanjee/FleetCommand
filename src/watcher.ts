@@ -261,6 +261,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { withMissing } from "./task-ready.ts";
 import { REPEAT_EVERY_MS, repeatTick } from "./template-repeats.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
@@ -1700,7 +1701,13 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       `${JSON.stringify({ spacedock: name, record })}\n`,
     );
     // An actionable record is queued before its position is saved, like the record itself.
-    const wake = wakeFromRecord(name, record);
+    const wake = withMissing(
+      wakeFromRecord(name, record),
+      record,
+      () =>
+        listSpacedocks({ fleetHome: o.fleetHome }).find((s) => s.name === name)
+          ?.path,
+    );
     // A question that a level holds wakes that level, through the question pass, and no one else.
     if (wake !== undefined)
       if (o.questionMs !== null && heldByLevels(o.fleetHome, name, record))

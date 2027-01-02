@@ -75,6 +75,7 @@ import {
   type AcceptProof,
   acceptProof,
   doneKind,
+  untriedSteps,
   withoutProof,
 } from "./proof-cli.ts";
 import { proofRecordOf } from "./proof-record.ts";
@@ -608,6 +609,18 @@ const openTasks = (plan: Plan): PlanItem[] =>
     (i) => i.level === "task" && i.status !== "done" && i.hold === undefined,
   );
 
+/** Why a rider with no report of its own may not close: a try-it step of it has no pass by another agent. */
+function untriedWhy(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+): string | undefined {
+  const untried = untriedSteps(root, task, o);
+  if (untried === undefined || untried.steps.length === 0) return undefined;
+  const { steps } = untried;
+  return `no other agent has passed try-it ${steps.length === 1 ? "step" : "steps"} ${steps.join(", ")} of it (fleetctl proof tried ${task})`;
+}
+
 /** One pass over every open Task; the Tasks it closed. */
 async function carriedPass(
   root: string,
@@ -671,7 +684,7 @@ async function carriedPass(
     if (t.accepted === undefined) {
       let why: string | undefined;
       if (kind === "tie" && !reportedDone(l, t))
-        why = retroRefusal(l.plan, id)?.[0];
+        why = retroRefusal(l.plan, id)?.[0] ?? untriedWhy(l.root, id, o);
       else {
         const told = emptyResult();
         const reportedOn = withoutProof(root, [id], o).has(id)

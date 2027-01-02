@@ -172,6 +172,19 @@ function wholeResultOf(text: string): WholeResult | undefined {
   }
 }
 
+/** A result of `commit` another machine gave, whose text is what its hash is of; throws for any other. */
+export function givenWholeRun(commit: string, run: WholeRun): WholeResult {
+  const result = wholeResultOf(run.text);
+  if (
+    result === undefined ||
+    result.commit !== commit ||
+    sha256Of(run.text) !== run.sha256 ||
+    !/^[\w-]+\.json$/.test(run.name)
+  )
+    throw new Error("what it gave is not the result its own hash is of");
+  return result;
+}
+
 /**
  * Keep a result another machine gave, with a ledger record of its own. Only one of this exact commit whose text is what
  * its hash is of is kept; throws for any other.
@@ -183,14 +196,7 @@ export async function keepWholeRun(
   from: string,
   o: Options = {},
 ): Promise<void> {
-  const result = wholeResultOf(run.text);
-  if (
-    result === undefined ||
-    result.commit !== commit ||
-    sha256Of(run.text) !== run.sha256 ||
-    !/^[\w-]+\.json$/.test(run.name)
-  )
-    throw new Error("what it gave is not the result its own hash is of");
+  const result = givenWholeRun(commit, run);
   if (wholeRuns(root, commit, o).some((r) => r.sha256 === run.sha256)) return;
   const dir = resultsDir(root, commit);
   mkdirSync(dir, { recursive: true });
@@ -433,7 +439,8 @@ const list = (all: string[]): string =>
 export function wholeTestGate(
   root: string,
   task: string,
-  o: Options = {},
+  /** `also`: results another machine gave that are not kept here (`task ready`). */
+  o: Options & { also?: WholeResult[] } = {},
 ): WholeGate {
   if (!records(root)) return { lines: [] };
   const at = buildHead(root, task, o);
@@ -452,6 +459,7 @@ export function wholeTestGate(
   const last = newest([
     ...localResults(root, head, o),
     ...(carried?.commit === head ? [carried] : []),
+    ...(o.also ?? []).filter((r) => r.commit === head),
   ]);
   const how = `Run it on that commit, in the Task's isolated copy with everything committed: ${WHOLE_TEST_COMMAND}`;
   if (last === undefined)
