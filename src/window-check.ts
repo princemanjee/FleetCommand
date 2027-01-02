@@ -1634,7 +1634,12 @@ export function provePage(
             ...sayCovered(both.covered),
           ])
             add("picture", c, p.part, s.text, s.text, s.detail);
-          const { unseen } = both;
+          // The header's line leaves a part after its first out whole where it does not fit (toolbar.js subLine,
+          // which begins each of those with "· "): such a part is not drawn, so it is not looked for.
+          const unseen =
+            p.part === "header"
+              ? both.unseen.filter((w) => !w.startsWith("· "))
+              : both.unseen;
           for (const s of sayUnseen(unseen))
             open("picture", c, p.part, s.text, s.detail);
           if (unseen.length > 0 && unseen.length <= FEW_UNSEEN)
