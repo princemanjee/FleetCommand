@@ -153,7 +153,9 @@ export function drawParts(host, cx, now = Date.now()) {
     ms += cost;
     host.queue.delete(p);
     if (askPart(p, cx, now)) made = true;
+    if (p.frame) console.warn("DBG", Date.now() % 1000000, "frame asked, made", made);
   }
+  console.warn("DBG", Date.now() % 1000000, "drawParts ends, made", made, Date.now() - now);
   return made;
 }
 function drawnInPlace(p, now = Date.now()) {
@@ -223,7 +225,7 @@ export function partsLook(host, cx, first) {
     if (host.turn !== turn) return;
     if (!left.length) {
       host.looking = 0;
-      if (drawParts(host, cx)) cx.notify();
+      if (drawParts(host, cx)) { console.warn("DBG", Date.now() % 1000000, "look notifies"); cx.notify(); console.warn("DBG", Date.now() % 1000000, "look notified"); }
       if (host.again) partsLook(host, cx, first);
       return;
     }
