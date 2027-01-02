@@ -16,6 +16,7 @@ import {
   getFleetHome,
   isTemporaryProject,
   readSpacedockRegistry,
+  assertRegistryReadable,
   registerSpacedock,
   registryKey,
   repoName,
@@ -209,6 +210,7 @@ export function commission(
     env: opts.env,
     fleetHome: opts.fleetHome,
   });
+  assertRegistryReadable(fleetHome);
   const rootKey = registryKey(root, p);
   const registered = readSpacedockRegistry(fleetHome).some(
     (e) => registryKey(String(e.path), p) === rootKey,

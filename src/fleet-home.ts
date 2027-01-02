@@ -712,20 +712,21 @@ function replaceRegistry(file: string, entries: SpacedockEntry[]): void {
   }
 }
 
+export class UnreadableRegistryError extends Error {
+  constructor(homeDir: string) {
+    super(
+      `the list of projects ${registryFile(homeDir)} cannot be read, so nothing was changed; repair it or move it away, then try again`,
+    );
+  }
+}
+
 /**
- * For a person's registration or removal of a project: a list that cannot be read is kept under
- * another name, a new one is started, and the command says so. Does nothing to any other list.
+ * Whatever registers or removes a project asks this before its first change: with a list that
+ * cannot be read it is refused, and no new list is started (it would lack the other projects).
  */
-export function setAsideUnreadableRegistry(homeDir: string): void {
-  if (!loadRegistry(homeDir).unreadable) return;
-  refuseRealWrite(homeDir, "the real project registry");
-  const file = registryFile(homeDir);
-  const kept = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  whenFree(() => renameSync(file, kept));
-  replaceRegistry(file, []);
-  console.error(
-    `The list of projects could not be read, so it was kept as ${kept} and a new list was started.`,
-  );
+export function assertRegistryReadable(homeDir: string): void {
+  if (loadRegistry(homeDir).unreadable)
+    throw new UnreadableRegistryError(homeDir);
 }
 
 /**
@@ -742,10 +743,7 @@ export function writeSpacedockRegistry(
   mkdirSync(homeDir, { recursive: true });
   const file = registryFile(homeDir);
   const stored = loadRegistry(homeDir);
-  if (stored.unreadable)
-    throw new Error(
-      `the list of projects ${file} cannot be read, so nothing was written over it`,
-    );
+  if (stored.unreadable) throw new UnreadableRegistryError(homeDir);
   replaceRegistry(file, entries);
   if (o.marks !== false) noteRegistryChange(homeDir, stored.entries, entries);
 }
@@ -916,8 +914,8 @@ export function registerSpacedock(
       homeDir: getFleetHome(opts),
     };
   }
+  assertRegistryReadable(getFleetHome(opts));
   const { homeDir } = ensureFleetHome(opts);
-  setAsideUnreadableRegistry(homeDir);
 
   const entries = readSpacedockRegistry(homeDir);
   const key = registryKey(normalizedPath, p);

@@ -20,11 +20,11 @@ import {
 } from "./berth.ts";
 import { EXCLUDE_ENTRY, removeExcludeEntry, SILO_DIR } from "./commission.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   isInTempFolder,
   readSpacedockRegistry,
   registryKey,
-  setAsideUnreadableRegistry,
   spacedockMirrorDir,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
@@ -181,7 +181,7 @@ export function removeMissingSpacedock(
     home: o.home,
     fleetHome: o.fleetHome,
   });
-  setAsideUnreadableRegistry(homeDir);
+  assertRegistryReadable(homeDir);
   const entries = readSpacedockRegistry(homeDir);
   const isMissing = (path: string): boolean => {
     try {
@@ -251,6 +251,10 @@ export function decommission(
   const platform = o.platform ?? (process.platform as Platform);
   const force = o.force === true;
   const p = { platform, home: o.home };
+  // Before a berth or the silo goes.
+  assertRegistryReadable(
+    getFleetHome({ platform, home: o.home, fleetHome: o.fleetHome }),
+  );
   // A registered spacedock whose folder is gone is removed from the registry alone.
   if (!existsSync(normalizePath(target, p))) {
     const gone = removeMissingSpacedock(target, o);
@@ -319,7 +323,6 @@ export function decommission(
     home: o.home,
     fleetHome: o.fleetHome,
   });
-  setAsideUnreadableRegistry(homeDir);
   const entries = readSpacedockRegistry(homeDir);
   const canonical = new Set([
     normalizePath(root, p),

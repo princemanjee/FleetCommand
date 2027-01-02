@@ -56,6 +56,7 @@ import {
   machineProbe,
 } from "./doctor-essentials.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
@@ -672,6 +673,10 @@ export function runDoctor(
       fixed.push("pruned the orphan worktree records");
     } else if (f.kind === "charter" && f.fixable) {
       const ops = joinPath(p, silo, "ops.toml");
+      // The commission below registers: ask before the charter is put back.
+      assertRegistryReadable(
+        getFleetHome({ home: o.home, fleetHome: o.fleetHome }),
+      );
       mkdirSync(joinPath(p, ops, ".."), { recursive: true });
       copyFileSync(joinPath(p, c.mirrorDir, "ops.toml"), ops);
       // Bring the rest of the silo back too when git clean took the whole folder.

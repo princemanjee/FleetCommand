@@ -1,7 +1,7 @@
 // A damaged or half-written project list never makes the other projects disappear
 // (task P32.SS1.SH2.T62).
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,11 +10,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { removeMissingSpacedock } from "../src/decommission.ts";
+import { getBerth } from "../src/berth.ts";
+import { main } from "../src/cli.ts";
 import {
   listSpacedocks,
   readSpacedockRegistry,
@@ -40,28 +42,59 @@ function fleet(list?: string): { repo: string; home: string; file: string } {
   return { repo, home, file };
 }
 
-const kept = (home: string): string[] =>
-  readdirSync(home).filter((f) => f.startsWith("spacedocks.json."));
-
-/** What the command said on standard error while `act` ran. */
-function saidBy(act: () => void): string[] {
-  const spy = spyOn(console, "error").mockImplementation(() => {});
-  try {
-    act();
-    return spy.mock.calls.map((c) => c.join(" "));
-  } finally {
-    spy.mockRestore();
-  }
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
 }
 
-/** The bad file is kept as it was, and one sentence names it. */
-function expectKept(home: string, said: string[]): void {
-  const [name, ...more] = kept(home);
-  expect(more).toEqual([]);
-  expect(readFileSync(join(home, name as string), "utf8")).toBe(HALF);
-  expect(said).toEqual([
-    `The list of projects could not be read, so it was kept as ${join(home, name as string)} and a new list was started.`,
-  ]);
+/** A repository with one commit. */
+function project(): string {
+  const dir = join(base, `p${n++}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "user.name", "t");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(dir, "add", "a.txt");
+  git(dir, "commit", "-q", "-m", "init");
+  return dir;
+}
+
+/** Every file and folder under `dir`, with what each file holds. */
+function snapshot(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .sort()
+    .map((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory()
+        ? name
+        : `${name}: ${readFileSync(path).toString("base64")}`;
+    });
+}
+
+/** The one sentence a refused command says. */
+const refusal = (file: string): string =>
+  `the list of projects ${file} cannot be read, so nothing was changed; repair it or move it away, then try again`;
+
+/** Runs `fleetctl` with this fleet home; its exit code and what it said on standard error. */
+async function fleetctl(
+  home: string,
+  ...args: string[]
+): Promise<{ code: number; said: string }> {
+  const before = process.env.FLEET_HOME;
+  process.env.FLEET_HOME = home;
+  const said: string[] = [];
+  try {
+    const code = await main(
+      args,
+      () => {},
+      (line) => said.push(line),
+    );
+    return { code, said: said.join("\n") };
+  } finally {
+    if (before === undefined) delete process.env.FLEET_HOME;
+    else process.env.FLEET_HOME = before;
+  }
 }
 
 describe("a project list that cannot be read", () => {
@@ -91,35 +124,74 @@ describe("a project list that cannot be read", () => {
 
   test("no caller writes a list over it", () => {
     const f = fleet(HALF);
-    expect(() => writeSpacedockRegistry(f.home, [])).toThrow(/cannot be read/);
+    expect(() => writeSpacedockRegistry(f.home, [])).toThrow(refusal(f.file));
     expect(() => writeSpacedockRegistry(f.home, [], { marks: false })).toThrow(
-      /cannot be read/,
+      refusal(f.file),
     );
     expect(readFileSync(f.file, "utf8")).toBe(HALF);
   });
 
-  test("registering a project keeps the bad file under another name and says so", () => {
+  test("registering a project is refused, naming the file, and starts no new list", () => {
     const f = fleet(HALF);
-    const project = join(base, `p${n++}`);
-    mkdirSync(project);
-    const said = saidBy(() => {
-      const r = registerSpacedock({
+    const path = project();
+    const before = snapshot(f.home);
+    expect(() =>
+      registerSpacedock({
         fleetHome: f.home,
-        spacedock: { name: "beta", path: project },
-      });
-      expect(r.registered).toBe(true);
-    });
-    expectKept(f.home, said);
-    expect(readSpacedockRegistry(f.home).map((e) => e.name)).toEqual(["beta"]);
+        spacedock: { name: "beta", path },
+      }),
+    ).toThrow(refusal(f.file));
+    expect(snapshot(f.home)).toEqual(before);
   });
 
-  test("removing a project keeps the bad file under another name and says so", () => {
+  test("commission, project register and project new change nothing", async () => {
     const f = fleet(HALF);
-    const said = saidBy(() => {
-      expect(removeMissingSpacedock("alpha", { fleetHome: f.home })).toBeNull();
-    });
-    expectKept(f.home, said);
-    expect(readSpacedockRegistry(f.home)).toEqual([]);
+    const path = project();
+    const before = [snapshot(f.home), snapshot(path)];
+    for (const args of [
+      ["commission", path],
+      ["project", "register", path],
+      [
+        ...["project", "new", "--name", "gamma", "--desc", "d"],
+        ...["--feature", "f", "--no-github"],
+      ],
+    ]) {
+      const r = await fleetctl(f.home, ...args);
+      expect(r.code).toBe(1);
+      expect(r.said).toContain(refusal(f.file));
+    }
+    expect([snapshot(f.home), snapshot(path)]).toEqual(before);
+  });
+
+  test("decommission and spacedock rm change nothing: berth, charter and list stay", async () => {
+    const f = fleet();
+    const path = project();
+    expect((await fleetctl(f.home, "commission", path)).code).toBe(0);
+    const berth = getBerth(path, "t1").berth;
+    writeFileSync(f.file, HALF);
+    const before = [snapshot(f.home), snapshot(path)];
+    for (const args of [
+      ["decommission", path, "--force", "--remove-plan"],
+      ["spacedock", "rm", "alpha"],
+    ]) {
+      const r = await fleetctl(f.home, ...args);
+      expect(r.code).toBe(1);
+      expect(r.said).toContain(refusal(f.file));
+    }
+    expect(existsSync(berth.path)).toBe(true);
+    expect([snapshot(f.home), snapshot(path)]).toEqual(before);
+  });
+
+  test("project deregister changes nothing and records no run", async () => {
+    const f = fleet(HALF);
+    const before = snapshot(f.home);
+    const r = await fleetctl(
+      f.home,
+      ...["project", "deregister", "alpha", "--confirm", "alpha"],
+    );
+    expect(r.code).toBe(1);
+    expect(r.said).toContain(refusal(f.file));
+    expect(snapshot(f.home)).toEqual(before);
   });
 });
 
