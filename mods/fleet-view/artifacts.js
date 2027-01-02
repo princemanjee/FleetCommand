@@ -485,11 +485,11 @@ export function cardText(r) {
 // the plan is read level by level (plantree.js), so a row of an open level may not be here yet: it is drawn when it is. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
 // The Tasks an "n of m done" holds are those the Plan page counts (planmodel.js isCounted); the others are still listed and drawn.
-function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
+function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null, partial = null } = {}) {
   const sort = planSort();
   const words = levelNames(labels);
   // Laid out once per plan, change and sort, not on every draw: a plan holds thousands of items.
-  return { host, ns, ctx, why, sort, view: treeOf(ctx?.key ?? null, items, sort), sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
+  return { host, ns, ctx, why, sort, partial, view: treeOf(ctx?.key ?? null, items, sort), sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
     pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
 }
 // The open item's panel: beside the page where the page has room for it (workspace.js takeSide), else handed back to stand in it.
@@ -507,9 +507,10 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   seeSplit(o, edit.cx);
   o.blocks = rowBlocks(host, ns, edit.cx); // the rows in views of their own, where the window can (task P30.SS2.SH1.T11)
   items = o.view.items;
-  if (ctx && !edit.lazy && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
+  if (ctx && !edit.lazy && !edit.partial && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
   const many = (l) => plural(name(l), 2);
+  const levelHere = (l) => edit.partial?.totals?.[l] ?? totals[l];
   const counted = (n, l) => countedLabel(n, name(l), many(l));
   // Each machine's name once a draw, not once a row: a row's look through every item was most of a big plan's draw.
   let machines = null;
@@ -523,7 +524,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const open = (A.open[ns] ??= {});
   // Under Artifacts (`edit.closed`) nothing is open until it is opened; the Epics page still begins with its epics open.
   const first = edit.closed ? () => false : (x) => x.level === "epic";
-  const isOpen = (x) => open[x.id] ?? first(x);
+  const isOpen = (x) => open[x.id] ?? (open["*"] ? true : first(x));
   const here = edit.lazy ? (x) => x.title !== undefined : () => true;
   const { roll, totals } = tallied(o.view);
   const roots = kids.get("") ?? [];
@@ -531,21 +532,25 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const walk = function walk(x, guides, last, depth) {
     every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
+    if (x.more) { every.push({ x: { id: `${x.id}/reading`, parent: x.id, reading: true }, lead: `${guides}${depth ? "   " : ""}└─ `, depth: depth + 1 }); return; }
     const c = (kids.get(x.id) ?? []).filter(here);
     c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
   };
   roots.filter(here).forEach((x) => walk(x, "", true, 0));
+  edit.partial?.see({ pick: o.sel, open: every.filter((r) => r.x.more && isOpen(r.x)).map((r) => r.x.id), all: Boolean(open["*"]) });
   const most = A.most?.[ns] ?? ROWS, rows = every.slice(0, most);
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
-  const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; openMoved(); cx.notify(); };
-  const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; openMoved(); cx.notify(); };
+  const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; if (v && edit.partial) { for (const k of Object.keys(open)) delete open[k]; open["*"] = true; } else delete open["*"]; openMoved(); cx.notify(); };
+  const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; delete open["*"]; edit.partial?.readAll(); openMoved(); cx.notify(); };
   const countW = countWide(roots.map((x) => { const r = roll.get(x.id); return r ? `${r.d}/${r.n}` : ""; }), 52);
   const row = ({ item: x, lead, toggle }) => {
+    if (x.reading) return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowTall).px(T.sp.md).gap(T.sp.sm).items_center().text_size(T.text.xs)
+      .child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)).child(div().text_color(t.muted).child("Reading…"));
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
-    const has = c.length > 0;
+    const has = c.length > 0 || Boolean(x.more);
     const mark = rowMark(o, t, x);
     // Only the calls that say something, and the small size of the words once, on the row (task P30.SS2.SH1.T11): 33 rows of 120
     // calls were most of what a draw has.
@@ -582,18 +587,18 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .child(div().id(`mp-pt-${ns}-note`).flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(edit.note ?? "")).when(Boolean(edit.extra), (x) => x.child(edit.extra))))
     .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().max_w_full().whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(part ?? [...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
+      .child(div().max_w_full().whitespace_normal().text_size(T.text.sm).text_color(t.muted).child(part ?? [...Object.keys(LEVEL).filter((l) => levelHere(l)).map((l) => counted(edit.partial?.totals?.[l] ?? totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())
       .child(sortSwitch(t, ns))
-      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${many(l)}`, toLevel(l), { small: true, ghost: true })))
+      .children(Object.keys(LEVEL).filter((l) => levelHere(l) && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${many(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
         .child(planRows(o, t, rows.map(({ x, depth, lead }) => ({ id: x.id, parent: x.parent, depth, item: x, lead, open: isOpen(x),
-          toggle: kids.get(x.id)?.length ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !(now[x.id] ?? first(x)); openMoved(); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
+          toggle: kids.get(x.id)?.length || x.more ? (cx) => { const now = (A.open[ns] ??= {}); now[x.id] = !isOpen(x); openMoved(); cx.notify(); } : null })), row, T.h.rowTall, ROWS_TOP + (edit.above ?? 0),
           // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
-          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length), name(x.level), roll.get(x.id), part, countW]))
+          ({ item: x, lead, open }) => [lead, open, Boolean(kids.get(x.id)?.length || x.more), name(x.level), roll.get(x.id), part, countW]))
         .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }

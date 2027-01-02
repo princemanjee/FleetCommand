@@ -605,7 +605,7 @@ export function openMenuOn(o, item, where, more, cx) {
   closeCtx();
   U.menu = null;
   U.ctx = newMenu({ id: item.id, where, ns: o.ns, plan: o.ctx?.key, ...more, ...(more.byKey ? { at: 0 } : {}) });
-  if (o.ctx && withDetails(o, item).desc === undefined) wantFull(o.ctx, cx); // Edit needs them
+  if (o.ctx && !o.partial && withDetails(o, item).desc === undefined) wantFull(o.ctx, cx); // Edit needs them; a part of a plan reads the open one (planview.js)
   toView(); // Esc and the arrows are the menu's from here
   cx.notify();
 }

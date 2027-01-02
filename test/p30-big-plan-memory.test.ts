@@ -665,9 +665,10 @@ describe("the window's pages", () => {
   });
 
   test("coming back builds the plan's rows for its saved copy and its texts, not once more for a read with no news", async () => {
+    // The Tasks tab: it reads the whole plan, which the Plan tab no longer does (task P39.SS2.SH2.T1).
     const w = open();
     w.store.put("spacedocks", "pc.Alpha.summary", summary());
-    const view = { kind: "project", slug: SLUG, tab: "plan" };
+    const view = { kind: "project", slug: SLUG, tab: "tasks" };
     await w.go(view);
     await w.go({ kind: "dashboard" });
     expect(await w.leave()).toBe(true);
@@ -685,9 +686,10 @@ describe("the window's pages", () => {
   });
 
   test("a plan left with a newer summary, or with a part of its rows, is built from the summary at once", async () => {
+    // The Tasks tab: it reads the whole plan, which the Plan tab no longer does (task P39.SS2.SH2.T1).
     const w = open();
     w.store.put("spacedocks", "pc.Alpha.summary", summary());
-    const view = { kind: "project", slug: SLUG, tab: "plan" };
+    const view = { kind: "project", slug: SLUG, tab: "tasks" };
     await w.go(view);
     const status = () =>
       alpha().planItems.find((x: Any) => x.id === "P1.T5").status;
@@ -811,9 +813,10 @@ describe("the window's pages", () => {
   });
 
   test("the plan left a moment ago keeps its values and its one build, and the one left before it goes", async () => {
+    // The Tasks tab: it reads the whole plan, which the Plan tab no longer does (task P39.SS2.SH2.T1).
     const w = open();
     const host: Any = {};
-    await w.go({ kind: "project", slug: SLUG, tab: "plan" });
+    await w.go({ kind: "project", slug: SLUG, tab: "tasks" });
     planview.planTab(host, {}, alpha(), cx);
     const st = host.planStates[SLUG];
     Object.assign(st, await planview.loadPlan(alpha(), st));
@@ -825,7 +828,7 @@ describe("the window's pages", () => {
     expect(w.values.keys("tasks").length).toBe(TASKS + 1);
     expect([st.model, st.view]).toEqual([model, view]);
     // Opened again, its rows stand without a read or a build.
-    await w.go({ kind: "project", slug: SLUG, tab: "plan" }, "mp-view", false);
+    await w.go({ kind: "project", slug: SLUG, tab: "tasks" }, "mp-view", false);
     expect(w.pages.planRead()).toBe(true);
     expect(st.model).toBe(model);
     // Its time is over, or another plan was left since: it goes as any other.

@@ -1713,9 +1713,9 @@ export function ticketWait(slug, id, x = null) {
  * or all that stands below one (`branch`), now, ahead of anything else. They stay, and follow their changes, while the page is
  * open. `liveReadIn` says whether they are here; until then the page says "Reading…".
  */
-export function liveReadNow(slug, what) {
+export function liveReadNow(slug, what, tag = null) {
   const c = storeItem(slug, "");
-  if (c && LIVE.pages?.readNow?.(c, what)) livePollNow();
+  if (c && LIVE.pages?.readNow?.(c, what, tag)) livePollNow();
 }
 export const liveReadIn = (slug, what) => { const c = storeItem(slug, ""); return !c || !LIVE.pages?.readIn || LIVE.pages.readIn(c, what); };
 // Whether the chat of the project `name` comes from the local copy, and whether its lines are in it yet.

@@ -44,6 +44,7 @@ export function rollUpStatuses(items) {
     return false;
   };
   const rolled = function rolled(item, path) {
+    if (item.rolled) return item.rolled; // its Tasks are not all here (planview.js partialItems)
     path.add(String(item.id));
     const statuses = [];
     for (const k of kids.get(String(item.id)) ?? []) {
@@ -108,6 +109,7 @@ export function tallied(view) {
     // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
     if (x.level === "task") { if (isCounted(x)) { r.n = 1; r.d = x.status === "done" ? 1 : 0; } }
     else for (const y of kids.get(x.id) ?? []) { const c = count(y); r.n += c.n; r.d += c.d; }
+    if (x.counted) { r.n = x.counted.total; r.d = x.counted.done; }
     roll.set(x.id, r);
     return r;
   };
@@ -147,6 +149,7 @@ export function buildPlanModel(items, labels) {
       c.done += kc.done;
       for (const s of STATUSES) c.byStatus[s] += kc.byStatus[s];
     }
+    if (item.counted) Object.assign(c, item.counted);
     c.percent = c.total ? Math.round((100 * c.done) / c.total) : 0;
     counts.set(item.id, c);
     return c;
@@ -168,8 +171,9 @@ export function treeRows(model, open, reading = false) {
   const walk = function walk(item, depth) {
     const kids = childrenOf(model, item.id);
     const isOpen = open?.has?.(item.id) ?? false;
-    rows.push({ item, depth, counts: countsOf(model, item.id), hasKids: kids.length > 0, open: isOpen });
-    if (isOpen) for (const k of kids) walk(k, depth + 1);
+    rows.push({ item, depth, counts: countsOf(model, item.id), hasKids: kids.length > 0 || Boolean(item.more), open: isOpen });
+    if (isOpen && item.more) rows.push({ item: { id: `${item.id}/reading`, parent: item.id, reading: true }, depth: depth + 1, counts: null, hasKids: false, open: false });
+    else if (isOpen) for (const k of kids) walk(k, depth + 1);
   };
   for (const r of childrenOf(model, null)) if (!reading || r.parent == null) walk(r, 0);
   return rows;
@@ -185,7 +189,7 @@ export const progressText = (c) => `${c.done}/${c.total} done`;
 // The board's own line (review, message 2 of task P30.SS2.SH4.T5): it is wider than the page and showed three columns
 // with no sign of the rest, so it names every column with its count and says that it scrolls.
 export function boardSign(cols, names = {}) {
-  const list = (cols ?? []).map((c) => `${names[c.status] ?? c.status} ${c.tasks.length}`);
+  const list = (cols ?? []).map((c) => `${names[c.status] ?? c.status} ${c.n ?? c.tasks.length}`);
   return list.length > 3 ? `${list.length} columns, scroll sideways for all: ${list.join(" · ")}` : "";
 }
 

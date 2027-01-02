@@ -12,6 +12,10 @@ export const ofProject = (c, ...buckets) =>
 
 /** All of the project in view: what every tab of a project reads until it says what it shows. */
 export const wholeProject = (c) => ofProject(c, "tasks", "agents", "decisions", "bugs");
+/** The Planets and Space Stations alone (keys of one or two parts); a project with no machine known is read whole. */
+export const topReads = (c) => (c.project && c.machine
+  ? ["*", "*.*"].map((f) => ({ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.${f}` }))
+  : wholeProject(c));
 /** Whether a read takes every key one project has in its bucket. */
 export const isWhole = (r) => !r.keys && /^[^.>]+\.[^.>]+\.>$/.test(String(r.filter ?? ""));
 
@@ -19,16 +23,19 @@ export const isWhole = (r) => !r.keys && /^[^.>]+\.[^.>]+\.>$/.test(String(r.fil
 export const itemKey = (c, id) => `${token(c.machine)}.${token(c.project)}.${String(id ?? "").replace(/[^A-Za-z0-9_.=/-]/g, "_")}`;
 
 /**
- * Some of a project's plan alone: the items `ids` by their keys, and all that stands below the item `branch`. What the shared
- * call reads (lib.js liveReadNow), and the side panel.
+ * Some of a project's plan alone: the items `ids` by their keys, all that stands below the item `branch`, the children of the
+ * item `kids` (with `targets`, their children too), or `all` of it. What the shared call reads (lib.js liveReadNow), and the
+ * side panel.
  */
-export function pickReads(c, { ids = [], branch = null } = {}) {
+export function pickReads(c, { ids = [], branch = null, kids = null, targets = false, all = false } = {}) {
   if (!c?.project || !c.machine) return [];
   const keys = [...new Set(ids.filter((x) => x != null && x !== "").map((id) => itemKey(c, id)))].sort();
   return [
     // A list is named by its keys: another list is another read, so what is here is not sent again for one item more.
     ...(keys.length ? [{ bucket: "tasks", name: keys.join(" "), keys }] : []),
     ...(branch ? [{ bucket: "tasks", filter: `${itemKey(c, branch)}.>` }] : []),
+    ...(kids ? (targets ? ["*", "*.*"] : ["*"]).map((f) => ({ bucket: "tasks", filter: `${itemKey(c, kids)}.${f}` })) : []),
+    ...(all ? [{ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.>` }] : []),
   ];
 }
 

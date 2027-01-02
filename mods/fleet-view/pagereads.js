@@ -140,7 +140,7 @@ export const readsPlan = (reads) => reads.some((r) => r.bucket === "tasks" && is
 export function readsProject(view, c) {
   // By the page and its tab alone, once: the Dashboard and the Map ask it for every project, several times a draw (task P30.SS1.SH1.T101).
   const kind = view?.kind, tab = kind === "project" ? view.tab : undefined, k = `${kind}|${tab ?? ""}|${c?.project ? 1 : 0}`;
-  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind, tab }, { project: c?.project ? "x" : null }).some((r) => r.bucket === b && isWhole(r))));
+  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind, tab }, c?.project ? { project: "x", machine: "m" } : {}).some((r) => r.bucket === b && isWhole(r))));
   return READS_PROJECT.get(k);
 }
 const READS_PROJECT = new Map();

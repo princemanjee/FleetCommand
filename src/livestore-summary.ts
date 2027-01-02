@@ -48,6 +48,10 @@ export interface SummaryValue {
   perDay: Record<string, { made: number; done: number }>;
   /** The ids of the NEWEST_DONE Tasks finished last, newest first. */
   newest: string[];
+  /** The Tasks of every finished Ship, by its id: it has no row to say them on. */
+  finished: Record<string, Progress>;
+  /** Of each Planet's Tasks, how many it had when work on the first began (task P32.SS1.SH2.T6). */
+  started: Record<string, number>;
 }
 
 interface Progress {
@@ -80,7 +84,14 @@ const TASK_FIELDS = [
   "after",
   "accepted",
   "unhandled",
+  "authorized",
+  "kind",
 ];
+
+/** A decision kept in the plan, by the pages' own rule (counts.js isDecision): a ticket whose question was answered is a
+ * Task again. */
+const isHeld = (id: string, v: Obj): boolean =>
+  Boolean(v.held) && !(v.held !== "open" && /\.T\d+$/.test(id));
 
 /** A second ticket for the same work, closed as one (counts.js isClosedDuplicate). */
 const isDuplicate = (v: Obj): boolean =>
@@ -101,6 +112,8 @@ function taskRow(v: Obj): Obj {
   // The Task's `ref` under another name: a page shows a row's `ref` as its number by itself, and no page is to show
   // other than before (task P39.SS2.SH1.T1). A later ticket reads `num` where it means to.
   if (v.ref !== undefined && v.ref !== null) out.num = v.ref;
+  // A card's button says how many comments there are; none is not said.
+  if (v.comments) out.comments = v.comments;
   // When it last moved (the Mailbox dates a blocked task by it).
   const h = Array.isArray(v.history) ? v.history.at(-1) : undefined;
   if (isObj(h) && typeof h.ts === "string") out.history = [{ ts: h.ts }];
@@ -203,7 +216,7 @@ export class Summaries {
           row: taskRow(v),
           // A decision kept in the plan (`held`) is no Task, and a ticket closed as a duplicate no Task done: the
           // Projects page's own rule (projectsmodel.js progressOf).
-          count: `${v.held ? "decision" : isDuplicate(v) ? "duplicate" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
+          count: `${isHeld(id, v) ? "decision" : isDuplicate(v) ? "duplicate" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
         });
       return;
     }
@@ -259,7 +272,8 @@ export class Summaries {
   /** What is counted by Task alone: no decision kept in the plan and no ticket closed as a duplicate. */
   private taskNumbers(
     d: Dock,
-  ): Pick<SummaryValue, "progress" | "perDay" | "newest"> {
+  ): Pick<SummaryValue, "progress" | "perDay" | "newest" | "started"> {
+    const under = new Map<string, Obj[]>();
     const progress: Record<string, Progress> = {};
     for (const [id, { row }] of d.tasks)
       if (row.level === "epic" || row.level === "feature")
@@ -277,7 +291,11 @@ export class Summaries {
     };
     const finished: { id: string; at: number }[] = [];
     for (const [id, { row }] of d.tasks) {
-      if ((row.level ?? "task") !== "task" || row.held || isDuplicate(row))
+      if (
+        (row.level ?? "task") !== "task" ||
+        isHeld(id, row) ||
+        isDuplicate(row)
+      )
         continue;
       const done = row.status === "done";
       count(row.created, "made");
@@ -296,6 +314,8 @@ export class Summaries {
         seen.add(up);
         const n = progress[up];
         if (n === undefined) continue;
+        if (d.tasks.get(up)?.row.level === "epic")
+          under.set(up, [...(under.get(up) ?? []), row]);
         n.total++;
         if (done) n.done++;
       }
@@ -304,7 +324,19 @@ export class Summaries {
       Object.fromEntries(
         Object.entries(o).sort((x, y) => (x[0] < y[0] ? -1 : 1)),
       );
+    const started: Record<string, number> = {};
+    for (const [id, rows] of under) {
+      const begun = Math.min(
+        ...rows
+          .map((r) => Date.parse(String(r.started ?? "")))
+          .filter(Number.isFinite),
+      );
+      started[id] = rows.filter(
+        (r) => !(Date.parse(String(r.created ?? "")) > begun),
+      ).length;
+    }
     return {
+      started: inOrder(started),
       progress: inOrder(progress),
       perDay: inOrder(perDay),
       newest: finished
@@ -327,7 +359,7 @@ export class Summaries {
     for (const { row } of d.tasks.values()) {
       if (
         (row.level ?? "task") !== "task" ||
-        row.held ||
+        isHeld(String(row.id), row) ||
         isDuplicate(row) ||
         row.parent === undefined
       )
@@ -345,7 +377,7 @@ export class Summaries {
         row.status === "done" &&
         level === "task" &&
         !row.completed &&
-        !row.held
+        !isHeld(String(row.id), row)
       )
         undated++;
       if (
@@ -361,7 +393,7 @@ export class Summaries {
       else if (
         row.status === "done" &&
         level === "task" &&
-        !row.held &&
+        !isHeld(String(row.id), row) &&
         !isDuplicate(row)
       ) {
         if (after(row.completed, dated) || after(row.created, dated))
@@ -399,6 +431,14 @@ export class Summaries {
         .sort((a, b) => b[1].localeCompare(a[1]))
         .slice(0, RECENT_ANSWERS)
         .map(([id]) => id),
+      finished: Object.fromEntries(
+        [...ships]
+          .filter(([id]) => {
+            const row = d.tasks.get(id)?.row;
+            return row?.level === "sprint" && row.status === "done";
+          })
+          .sort(byKey),
+      ),
       ...this.taskNumbers(d),
     };
   }

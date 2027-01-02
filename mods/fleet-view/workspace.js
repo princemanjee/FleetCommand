@@ -56,7 +56,7 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./planview.js";
+import { planTab, planLastView, openInPlan, planHeld, planMissing, planInParts, partsOfPlan } from "./planview.js";
 import { landTick } from "./landpress.js";
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
@@ -674,7 +674,7 @@ export class Workspace {
     // store away Tasks shows the open ones its summary names, and "…" for how many are finished.
     if (v.tab === "tasks" || v.tab === "epics") {
       const has = planHolds(p);
-      if (has === null || (has === "open" && (v.tab === "epics" || !planStopped()))) return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
+      if (!(v.tab === "epics" && planInParts(p)) && (has === null || (has === "open" && (v.tab === "epics" || !planStopped())))) return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
     }
     // Task P30.SS2.SH4.T12: a Herdr space has no plan of its own; a view kept from before still opens here.
     if ((v.tab === "plan" || v.tab === "board") && !demo() && !isEngineProject(p)) {
@@ -704,18 +704,20 @@ export class Workspace {
   epicsPage(t, p, cx) {
     if (p.tree?.length) return this.epicsTree(t, p, cx);
     if (demo() || !isEngineProject(p) || !planCtx(p)) return this.epicsTab(t, p);
+    const parts = planInParts(p);
+    if (parts && !livePageReady()) return emptyLine(t, "mp-plan-part", planPartText(0), null);
     const s = planHeld(this, p, cx);
     if (!s.model) return planMissing(this, t, p, s);
     // The model is built after the draw: until it holds the whole read its counts are a part's (task P30.SS1.SH1.T60).
-    if (planHolds(p, s.rows) !== "all") return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
-    return s.model.levelCount.epic ? this.epicsTree(t, p, cx, s.model.items, s.labels) : this.epicsTab(t, p);
+    if (!parts && planHolds(p, s.rows) !== "all") return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
+    return s.model.levelCount.epic ? this.epicsTree(t, p, cx, s.model.items, s.labels, partsOfPlan(p, s, cx)) : this.epicsTab(t, p);
   }
-  epicsTree(t, p, cx, items = p.tree, labels = p.labels) {
+  epicsTree(t, p, cx, items = p.tree, labels = p.labels, parts = null) {
     const ctx = planCtx(p);
     readDrafts(cx);
     // The page keeps its name; a plan that calls its epics something else says so once.
     const epic = levelNames(labels).epic;
-    return planTree(t, items, `p:${p.slug}`, labels, { host: this, ctx, cx,
+    return planTree(t, items, `p:${p.slug}`, labels, { host: this, ctx, cx, ...(parts ? { partial: parts, note: parts.note || undefined } : {}),
       extra: isEngineProject(p) ? button(t, "mp-epics-add", `New ${epic}`, () => openForm("task-add", { project: p.slug, asEpic: true }), { small: true, primary: true, iconName: "plus" }) : null, note: epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
       refresh: (cx) => { planSaved(ctx, cx); this.reload?.(cx); } });
   }

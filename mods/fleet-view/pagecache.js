@@ -559,8 +559,11 @@ export function createPages({ values, cursors, view, project, chat = project, pa
      * The shared call (lib.js liveReadNow): the page on screen asks for `what` ({ ids, branch }) of the copy `c` of a project.
      * Whether that is news: the store is asked at once then.
      */
-    readNow(c, what) {
-      const name = current(), had = new Set(askedOf(name).map(idOf)), more = pickReads(c, what).filter((r) => !had.has(idOf(r)));
+    readNow(c, what, tag = null) {
+      const name = current(), want = pickReads(c, what);
+      // Under a `tag` only the last asked for is kept: the one before it is let go with the next letGo.
+      if (tag) { const ids = new Set(want.map(idOf)); asked.set(name, askedOf(name).filter((r) => r.tag !== tag || ids.has(idOf(r)))); }
+      const had = new Set(askedOf(name).map(idOf)), more = want.filter((r) => !had.has(idOf(r))).map((r) => (tag ? { ...r, tag } : r));
       if (more.length) asked.set(name, [...askedOf(name), ...more]);
       return more.length > 0;
     },
