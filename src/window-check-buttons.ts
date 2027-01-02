@@ -3161,7 +3161,105 @@ const PROJECTS: ButtonRule[] = [
     "The page Decisions.",
     "decisions",
   ),
+  dialog("projects", "mp-pj-new", '"New project"', "Its form opens."),
+  dialog(
+    "projects",
+    "mp-pj-register",
+    '"Register a project"',
+    "Its form opens.",
+  ),
   opensPage("projects", "mp-pj-*", "A project", "Its own page.", "project"),
+  // ---- what stands in the two forms; nothing is created or registered by these presses
+  on("projects")(
+    "form",
+    "field:my-project",
+    "The new project's name",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-new")], text: "sample-new" },
+  ),
+  on("projects")(
+    "form",
+    "field:What the project is for",
+    "The new project's description",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-new")], text: "A made-up project" },
+  ),
+  on("projects")(
+    "form",
+    "field:Feature*",
+    "A feature's title",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-new")], text: "A basket" },
+  ),
+  on("projects")(
+    "form",
+    "field:Note (optional)*",
+    "A feature's note",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-new")], text: "For two cups" },
+  ),
+  on("projects")(
+    "form",
+    "mp-f-rows-features-*-x",
+    "The cross on a feature's row",
+    "The row goes.",
+    { opens: "form", changes: "form" },
+    {
+      first: [at("view", "mp-pj-new"), at("form", "mp-f-rows-features-add")],
+    },
+  ),
+  on("projects")(
+    "form",
+    "mp-f-rows-features-add",
+    '"Add feature"',
+    "Another empty row stands in the list.",
+    { opens: "form", changes: "form" },
+    { first: [at("view", "mp-pj-new")] },
+  ),
+  on("projects")(
+    "form",
+    "mp-f-sw-github",
+    "The switch for a private GitHub repository",
+    "It is on, or off.",
+    { opens: "form", changes: "form" },
+    { first: [at("view", "mp-pj-new")] },
+  ),
+  on("projects")(
+    "form",
+    "mp-reg-again",
+    '"Read again" over the GitHub list',
+    "The list is read again; the form stays open.",
+    { opens: "form" },
+    // The button is off while the lists are read as the form opens.
+    { first: [at("view", "mp-pj-register", { wait: 15 })] },
+  ),
+  on("projects")(
+    "form",
+    "field:/path/to/repo or https://github.com/owner/name",
+    "The folder path or GitHub address",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [at("view", "mp-pj-register")], text: "/tmp/sample-repo" },
+  ),
+  on("projects")(
+    "form",
+    "mp-reg-to-*",
+    "A machine under the typed folder",
+    "It is the chosen one.",
+    { opens: "form" },
+    {
+      first: [
+        at("view", "mp-pj-register"),
+        at("form", "field:/path/to/repo or https://github.com/owner/name", {
+          text: "/tmp/sample-repo",
+        }),
+      ],
+    },
+  ),
 ];
 
 const OVERVIEW: ButtonRule[] = [
