@@ -158,16 +158,14 @@ const named = (w: Any, n: number): string[] =>
     .map((r: Any) => String(r.task ?? ""))
     .filter(Boolean);
 
-test("the made-up plan is large enough to prove something", () => {
-  const bytes = changes.reduce(
-    (n, c) => n + (c.op === "put" ? JSON.stringify(c.value).length : 0),
-    0,
-  );
-  expect(bytes).toBeGreaterThan(5 * MB);
-});
-
 describe("Activity", () => {
   test("at most 0.1 MB of tasks: the tickets of the runs on screen, then the next 40", async () => {
+    // The made-up plan is as large as the real one, or the numbers below would prove nothing.
+    const planBytes = changes.reduce(
+      (n, c) => n + (c.op === "put" ? JSON.stringify(c.value).length : 0),
+      0,
+    );
+    expect(planBytes).toBeGreaterThan(5 * MB);
     const w = await windowOn("activity");
     const view = () => draw(() => page.activityView(w.ws, theme, w.project()));
     view();
