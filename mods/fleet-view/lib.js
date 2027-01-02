@@ -1689,7 +1689,7 @@ export function panelProject() {
   return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
 }
 // One item of a project in the store: { project, machine (the copy `slug` names), id }; null for a space that has no plan there.
-function storeItem(slug, id) {
+export function storeItem(slug, id) {
   const at = !demo() && slug && id != null && !isHerdrSlug(slug) && !String(slug).startsWith(LOOSE_PREFIX) ? parseSpacedockSlug(slug) : null;
   const machine = at && (isLocalFleet(at.fleet) ? LIVE.here : liveToken(String(at.fleet)));
   return at?.name && machine ? { project: at.name, machine, id: String(id) } : null;

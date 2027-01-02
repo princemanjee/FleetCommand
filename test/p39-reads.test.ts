@@ -366,7 +366,8 @@ describe("each page and tab names its own reads", () => {
       dashboard: ["spacedocks *.*.activity", dock],
       "tasks-page": of("tasks", "agents"),
       decisions: ["decisions pc.Alpha.Q1", dock, "assimilations >"],
-      map: [...of("tasks", "agents"), "assimilations >"],
+      // What its ships need by key is named once they are drawn (p39-map.test.ts).
+      map: ["assimilations >"],
       "projects-page": [...of("tasks", "agents"), dock],
       shipslog: ["log tail"],
       bugs: ["bugs >", ...of("tasks")],
