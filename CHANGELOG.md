@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- A machine that does not answer on its address is tried on its Tailscale address, with a host key already known, before it is called offline; `fleetctl sector ls` and the Machines page say "reached by Tailscale" (P32.SS1.SH2.T72).
 - `fleetctl project runs` and `go-on`: a project run is recorded step by step and goes on from the step that stopped (P34.SS3.SH1.T1).
 - Removing a project now reaches every machine at sync; folders stay (P34.SS4.SH1.T1).
 - `fleetctl project candidates` lists the git repositories in each machine's projects folder and whether each is registered (P36.SS1.SH1.T1).

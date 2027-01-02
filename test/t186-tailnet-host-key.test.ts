@@ -477,6 +477,8 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       tailscale: () => ROG_TS,
       tailscalePeers: () => PEERS,
       checkHostKey: async () => "unknown",
+      // The key that answers there is the one held for the home address (task P32.SS1.SH2.T72).
+      sameHostKey: async () => "same",
       dial: async (h) => h === MAC_IP,
       learnHostKey: async (t) => {
         learned.push(t);

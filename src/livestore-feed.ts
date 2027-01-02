@@ -53,6 +53,7 @@ import {
   storeNow,
   tcpUrl,
 } from "./livestore-health.ts";
+import { reachStore } from "./second-address.ts";
 import {
   type AgentPass,
   agentPassChanges,
@@ -619,6 +620,7 @@ class LiveFeed implements Feed {
       this.cache.clear();
       return this.conn;
     }
+    if (this.o.connect === undefined) await reachStore(this.o.fleetHome);
     const joined = storeNow(this.o.fleetHome) ?? (this.joined as JoinRecord);
     const pass = await (this.o.password?.() ??
       readSecret(SECRET_FEED, this.o.secrets ?? {}));

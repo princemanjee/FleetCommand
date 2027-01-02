@@ -147,6 +147,8 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name or add
   const base = {
     incoming,
     addresses: () => [],
+    // This machine's real Tailscale is never read.
+    tailscalePeers: () => [],
     tailscale: () => ({
       name: "prince-desktop.tail3f217.ts.net",
       ip: "100.122.80.20",
@@ -167,7 +169,7 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name or add
     expect(dialled).toEqual([`${TS}:22`]);
     expect(f.calls).toEqual(["rm rog", `add prince@${TS}`]);
     expect(r.done).toEqual([
-      `rog did not answer at prince@10.0.0.177: reached through Tailscale (prince@${TS})`,
+      `rog did not answer at prince@10.0.0.177: reached by Tailscale (prince@${TS})`,
     ]);
     expect(r.failed).toEqual([]);
     expect(f.machines[0]?.state).toBe("connected");
@@ -190,7 +192,7 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name or add
     });
     expect(f.calls).toEqual(["rm rog", `add prince@${IP}`]);
     expect(r.done).toEqual([
-      `rog did not answer at prince@10.0.0.177: reached through Tailscale (prince@${IP})`,
+      `rog did not answer at prince@10.0.0.177: reached by Tailscale (prince@${IP})`,
     ]);
   });
 

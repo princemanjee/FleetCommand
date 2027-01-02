@@ -340,8 +340,12 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   const joinText = (home, file) => asked(file, () => readTextFile(`${home}/live-store/${file}`));
   // charge.json is there only for a store with a backup (task P27.SS1.SH2.T2).
   const joinOf = async (home) => {
-    const [join, charge] = await Promise.all([joinText(home, "join.json"), joinText(home, "charge.json")]);
-    return joinNow(join, charge);
+    // reached.json: the Tailscale address fleetctl uses while the store's own is silent (task P32.SS1.SH2.T72).
+    const [join, charge, reached] = await Promise.all([joinText(home, "join.json"), joinText(home, "charge.json"), joinText(home, "reached.json")]);
+    const j = joinNow(join, charge);
+    let r = null;
+    try { r = JSON.parse(reached); } catch {}
+    return j && r?.first === j.host && typeof r.host === "string" ? { ...j, host: r.host } : j;
   };
   const meta = () => ({ here: liveHere(), home: liveHomeName() });
   const redraw = createRedraw({

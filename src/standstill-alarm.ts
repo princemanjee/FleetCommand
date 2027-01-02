@@ -46,7 +46,7 @@ import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
   FLEET_BUCKET,
   feedUser,
-  readJoin,
+  storeNow,
   SECRET_FEED,
   tcpUrl,
 } from "./livestore-health.ts";
@@ -195,7 +195,7 @@ export async function readBeats(
   password: () => Promise<string> = () =>
     readSecret(SECRET_FEED, { fleetHome }),
 ): Promise<Beats | null | undefined> {
-  const joined = readJoin(fleetHome);
+  const joined = storeNow(fleetHome);
   if (joined === null) return undefined;
   let c: NatsConn | undefined;
   try {

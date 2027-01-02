@@ -260,7 +260,7 @@ export function memberLine(r: MemberRow): string {
   const name = plainText(r.name).padEnd(24);
   if (r.how === "this_machine") return `${name} this machine`;
   if (r.how === "direct")
-    return `${name} ${(r.state ?? "").padEnd(12)} ${r.target ?? ""}${r.why === undefined ? "" : `  ${r.why}`}`;
+    return `${name} ${(r.state ?? "").padEnd(12)} ${r.target ?? ""}${r.by_tailscale ? "  reached by Tailscale" : ""}${r.why === undefined ? "" : `  ${r.why}`}`;
   if (r.how === "through")
     return `${name} ${"through".padEnd(12)} ${r.through}${r.target === undefined ? "" : ` (${r.target} from there)`}`;
   return `${name} ${"not added".padEnd(12)} ${r.why ?? ""}`;

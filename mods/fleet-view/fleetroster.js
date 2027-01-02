@@ -19,6 +19,7 @@ export const PRESENCE_FRESH_MS = 90000;
 /** A return older than this is in the Ship's Log and raises no notice (a window opened the day after). */
 export const NEWS_MS = 10 * 60 * 1000;
 export const NOT_JOINED = "not joined to the live store";
+export const BY_TAILSCALE = "reached by Tailscale";
 
 const loopback = (target) => {
   let t = String(target ?? "").trim().replace(/^ssh:\/\//i, "");
@@ -39,6 +40,9 @@ export function readFleet(membersText, presenceText, failuresText = null) {
   if (!list.length) return null;
   const nameOf = new Map(list.map((m) => [m.id, m.name]));
   const failures = parse(failuresText);
+  // This machine's own entry in each member's reach says whether it goes there by Tailscale (task P32.SS1.SH2.T72).
+  const selfName = parse(presenceText).self?.name;
+  const selfIds = list.filter((m) => selfName && nameKey(m.name) === nameKey(selfName)).map((m) => m.id);
   const by = new Map();
   const gone = new Set();
   for (const m of list) {
@@ -51,6 +55,7 @@ export function readFleet(membersText, presenceText, failuresText = null) {
     const had = by.get(key);
     const row = had ?? { name: m.name, key, ids: [], joined: null, saidAt: -1, hosted, via: null };
     row.ids.push(m.id);
+    if (selfIds.some((id) => m.reach?.[id]?.instead_of)) row.byTailscale = true;
     const say = obj(failures[m.id]).say;
     if (typeof say === "string" && say) row.trouble = say;
     row.hosted = row.hosted && hosted;
@@ -104,7 +109,7 @@ export function completeRows(rows, fleet, ctx) {
     const mine = here.has(mb.key);
     const at = out.indexOf(mine ? hereRow : have.get(mb.key));
     const outside = mine ? Boolean(ctx.store) && ctx.joined === false : notInStore(mb, ctx);
-    const note = { ...(outside ? { unjoined: true } : {}), ...(!mine && mb.trouble && linkOf(mb, fleet, ctx).connected !== true ? { trouble: mb.trouble } : {}) };
+    const note = { ...(outside ? { unjoined: true } : {}), ...(!mine && mb.byTailscale ? { byTailscale: true } : {}), ...(!mine && mb.trouble && linkOf(mb, fleet, ctx).connected !== true ? { trouble: mb.trouble } : {}) };
     if (at >= 0) {
       const m = out[at];
       // The store's own row says whether it was heard from (`online`); a row of this machine's own reads does not say it.

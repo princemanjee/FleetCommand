@@ -15,6 +15,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { canDial, tailscaleHost, targetHost } from "./fleet-roster.ts";
 import {
   AdapterError,
   closeAgent,
@@ -375,6 +376,8 @@ export interface TunnelDeps extends LaunchDeps {
   /** Labels to add to the tunnel's terminal, from its local port. */
   extraLabels?: (port: number) => Record<string, string>;
   /** Whether this machine's ssh settings name a host for `name` (a `Host` entry). Default: sshHasAlias. */
+  /** Whether what the ssh settings' name stands for takes a connection (default: a TCP connect). */
+  aliasAnswers?: (name: string) => Promise<boolean>;
   sshAlias?: (name: string) => boolean;
 }
 
@@ -394,6 +397,34 @@ export function sshHasAlias(name: string): boolean {
   const line = r.stdout.split(/\r?\n/).find((l) => l.startsWith("hostname "));
   const host = line?.slice("hostname ".length).trim().toLowerCase();
   return host !== undefined && host !== "" && host !== name.toLowerCase();
+}
+
+/**
+ * Whether the ssh settings' own name is still the one to use: always, unless herdr-core reaches the Sector by a
+ * Tailscale address and what the name stands for does not answer (task P32.SS1.SH2.T72).
+ */
+export async function aliasStands(
+  name: string,
+  known: string,
+  answers: (name: string) => Promise<boolean> = aliasDials,
+): Promise<boolean> {
+  return !tailscaleHost(targetHost(known)) || (await answers(name));
+}
+
+async function aliasDials(name: string): Promise<boolean> {
+  const r = spawnSync("ssh", ["-G", name], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 10_000,
+  });
+  const said = (key: string) =>
+    r.stdout
+      ?.split(/\r?\n/)
+      .find((l) => l.startsWith(`${key} `))
+      ?.slice(key.length + 1)
+      .trim();
+  const host = said("hostname");
+  return host !== undefined && canDial(host, Number(said("port") ?? 22), 3000);
 }
 
 export function defaultFreePort(): Promise<number> {
@@ -467,7 +498,11 @@ export async function openTunnel(
   // The core's destination for the Mac Studio is its .local name, which often fails to
   // resolve from Windows (ssh exit code 255), while the owner's ssh settings name the Sector
   // with its address (plan task P8.SS1.SH1.T50). The name ssh works by in a shell wins.
-  const target = (deps.sshAlias ?? sshHasAlias)(sector) ? sector : known;
+  const target =
+    (deps.sshAlias ?? sshHasAlias)(sector) &&
+    (await aliasStands(sector, known, deps.aliasAnswers))
+      ? sector
+      : known;
   const port = await (deps.freePort ?? defaultFreePort)();
   const run = await client.call("terminal.run", {
     argv: [

@@ -3,7 +3,7 @@
 // agents' last report in the live store (`agents`, `<machine>.<project>.<task>`), and this reads it there. A machine that
 // has not joined the store, or a store that does not answer, says nothing: the Task then stays with the First Mate.
 import { getFleetHome } from "./fleet-home.ts";
-import { feedUser, readJoin, SECRET_FEED, tcpUrl } from "./livestore-health.ts";
+import { feedUser, SECRET_FEED, storeNow, tcpUrl } from "./livestore-health.ts";
 import { idToken, nameToken, parseLiveKey } from "./livestore-keys.ts";
 import {
   connectNats,
@@ -38,7 +38,7 @@ export async function reportedElsewhere(
   const id = `${fleetHome}|${dock}|${task}`;
   if (now() - (asked.get(id) ?? Number.NEGATIVE_INFINITY) < ASK_AGAIN_MS)
     return undefined;
-  const joined = readJoin(fleetHome);
+  const joined = storeNow(fleetHome);
   if (joined === null) return undefined;
   let c: NatsConn | undefined;
   try {

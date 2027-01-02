@@ -3,7 +3,7 @@ import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
 import { drawNews } from "./drawpace.js";
-import { NOT_JOINED } from "./fleetroster.js";
+import { BY_TAILSCALE, NOT_JOINED } from "./fleetroster.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { liveNews, rowsNews,
@@ -277,7 +277,7 @@ export function vmView(ws, t, v, cx) {
 
   // overview
   const connText = m.here ? "This machine: the terminal core runs here"
-    : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
+    : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.byTailscale ? ` · ${BY_TAILSCALE}` : ""}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
   const showDesc = Boolean(m.desc) && m.desc !== connText;
   const cols = net.state === "none" ? 3 : 4;
   const cell = (id, iconName, color, label, value, sub, v, history) => metric(ws, t, id, iconName, color, label, value, sub, v, history, cols);
@@ -492,7 +492,7 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.working ? `${r.working} working` : "", r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.working ? `${r.working} working` : "", r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.byTailscale ? BY_TAILSCALE : "", r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
       .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(104).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120, reading))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120, reading)))

@@ -33,8 +33,10 @@ export function hostKeyArgs(target: string): string[] {
  * server refuses the login and the key has been compared by then. A connection the account's ssh settings share is not
  * used either: over one, ssh logs in without looking at the key.
  */
-export function hostKeyCheckArgs(target: string): string[] {
+export function hostKeyCheckArgs(target: string, alias?: string): string[] {
   return sshArgs(target, "yes", [
+    // The key held under `alias` is the one compared (task P32.SS1.SH2.T72).
+    ...(alias === undefined ? [] : [`HostKeyAlias=${alias}`]),
     "PreferredAuthentications=none",
     "PubkeyAuthentication=no",
     "PasswordAuthentication=no",
@@ -92,10 +94,11 @@ export type HostKeyState = "held" | "unknown" | "changed" | "unreached";
 export async function hostKeyState(
   target: string,
   run: SshRun = realSsh,
+  alias?: string,
 ): Promise<HostKeyState> {
   let argv: string[];
   try {
-    argv = hostKeyCheckArgs(target);
+    argv = hostKeyCheckArgs(target, alias);
   } catch {
     return "unreached";
   }
@@ -107,6 +110,19 @@ export async function hostKeyState(
   if (hostKeyRefused(r.stderr)) return "changed";
   if (NOT_REACHED.test(r.stderr)) return "unreached";
   return "held";
+}
+
+/**
+ * Whether the key that answers at `target` is the one already held for `first`, the machine's other address (task
+ * P32.SS1.SH2.T72); nothing is recorded. "unknown" when no key is held for `first`.
+ */
+export async function sameHostKey(
+  target: string,
+  first: string,
+  run: SshRun = realSsh,
+): Promise<"same" | "differs" | "unknown" | "unreached"> {
+  const state = await hostKeyState(target, run, first);
+  return state === "held" ? "same" : state === "changed" ? "differs" : state;
 }
 
 /** What recording a key came to: recorded (or held already), not reached, or a key is held and it differs. */

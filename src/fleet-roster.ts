@@ -66,8 +66,10 @@ import {
   type HostKeyState,
   hostKeyRefused,
   hostKeyState,
+  sameHostKey,
 } from "./host-key.ts";
 import { readJoin } from "./livestore-health.ts";
+import { tailnetPeer } from "./second-address.ts";
 import { sshTargetProblem } from "./ssh-target.ts";
 import {
   forgetKeyCommand,
@@ -91,6 +93,8 @@ export interface Reach {
   via?: boolean;
   /** When this machine last recorded it. */
   at_ms: number;
+  /** The target that did not answer: `target` is the Tailscale one used in its place, and this one is tried again. */
+  instead_of?: string;
 }
 
 export interface RosterMember {
@@ -191,6 +195,9 @@ export function parseRoster(raw: unknown): Roster {
             target: r.target,
             ...(r.via === true ? { via: true } : {}),
             at_ms: typeof r.at_ms === "number" ? r.at_ms : 0,
+            ...(typeof r.instead_of === "string" && r.instead_of !== ""
+              ? { instead_of: r.instead_of }
+              : {}),
           };
     const a = m.addresses;
     const list =
@@ -507,7 +514,9 @@ export type RosterAction =
   | { kind: "rename"; id: string; from: string; to: string }
   | { kind: "rm"; id: string; name: string }
   /** An unreachable member moved to the first of `to` that answers (`from` is put back if refused). */
-  | { kind: "move"; id: string; name: string; from: string; to: string[] };
+  | { kind: "move"; id: string; name: string; from: string; to: string[] }
+  /** A member reached by Tailscale goes back to `to`, its first target, once that answers. */
+  | { kind: "back"; id: string; name: string; from: string; to: string };
 
 /** The targets other machines recorded that this one can use too, best first. */
 export function usableTargets(m: RosterMember, selfId: string): string[] {
@@ -613,13 +622,23 @@ export function tailscaleTargets(
   m: RosterMember,
   local: MachineView,
 ): string[] {
-  if (local.via === true || local.state !== "unreachable") return [];
+  if (local.via === true || !notAnswering(local)) return [];
   const hosts = tailscaleHosts(m);
   const now = targetHost(local.target);
   if (hosts.some((h) => h.toLowerCase() === now)) return [];
   return hosts
     .map((h) => withHost(local.target, h))
     .filter((t): t is string => t !== undefined);
+}
+
+/** herdr-core gave up on it, or has been dialling it for a minute. */
+function notAnswering(m: MachineView): boolean {
+  return (
+    m.state === "unreachable" ||
+    (m.state === "connecting" &&
+      typeof m.since_ms === "number" &&
+      Date.now() - m.since_ms > 60_000)
+  );
 }
 
 /** The port an ssh target dials: its `:port`, else 22. */
@@ -701,6 +720,42 @@ function tailscaleStatus(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** This account's own plain machines, as this machine's Tailscale lists them now. */
+export function localPeers(): TailscalePeer[] {
+  return parseTailscalePeers(tailscaleStatus() ?? "");
+}
+
+/**
+ * The list with, for a member that recorded no Tailscale address, the one of the peer with its name: for planning
+ * only, since only a member writes its own record.
+ */
+function withPeers(
+  roster: Roster,
+  machines: MachineView[],
+  selfId: string,
+  peers: () => TailscalePeer[],
+): Roster {
+  return {
+    ...roster,
+    members: roster.members.map((m) => {
+      if (m.id === selfId || m.removed || m.tailscale !== undefined) return m;
+      const local = machines.find((x) => x.id === m.id);
+      if (local !== undefined && !notAnswering(local)) return m;
+      const p = tailnetPeer([m.name, local?.host ?? ""], peers());
+      if (p === undefined || p.name === "") return m;
+      const ip = p.ips.find((x) => !x.includes(":"));
+      return {
+        ...m,
+        tailscale: {
+          name: p.name,
+          ...(ip === undefined ? {} : { ip }),
+          at_ms: 0,
+        },
+      };
+    }),
+  };
 }
 
 /** This machine's Tailscale name and address, or undefined when Tailscale is not installed or not running. */
@@ -897,6 +952,15 @@ export function planActions(
           from: local.target,
           to,
         });
+      const first = m.reach[self.id]?.instead_of;
+      if (to.length === 0 && first !== undefined)
+        actions.push({
+          kind: "back",
+          id: m.id,
+          name: local.name,
+          from: local.target,
+          to: first,
+        });
       continue;
     }
     if (names.has(m.name)) continue;
@@ -920,6 +984,8 @@ export interface MemberRow {
   target?: string;
   /** The machine it is reached through. */
   through?: string;
+  /** This core reaches it at its Tailscale address, because its own did not answer. */
+  by_tailscale?: true;
   /** Why a waiting member is not added here, or a direct one that is not connected was not reached another way. */
   why?: string;
 }
@@ -947,6 +1013,9 @@ export function memberRows(
         how: "direct",
         state: local.state,
         target: local.target,
+        ...(m.reach[self.id]?.instead_of === undefined
+          ? {}
+          : { by_tailscale: true as const }),
         ...(local.state === "connected" || said?.say === undefined
           ? {}
           : { why: said.say }),
@@ -1159,6 +1228,11 @@ export interface ApplyOptions {
    * refused for its host key): a key is recorded only at a name or address listed here for that member.
    */
   tailscalePeers?: () => TailscalePeer[];
+  /**
+   * Whether the key that answers at a Tailscale target is the one already held for the member's first address
+   * (default: ssh with strict checking under that address's entry).
+   */
+  sameHostKey?: typeof sameHostKey;
   /** What `tailscale status --json` prints here (default: asked of it, at the same moment and once a sync). */
   tailscaleStatus?: () => string | undefined;
 }
@@ -1185,6 +1259,38 @@ interface HostKeys {
   refusedAt?: string;
   /** The plain words for the member's page and fleetctl. */
   say: string[];
+  /** Whether the key that answers at a target is one already known for the member at an address of its own. */
+  vouched?: (target: string) => Promise<"same" | "differs" | "unknown">;
+  /** A Tailscale host found only by the member's name: nothing is recorded there unless the key is vouched for. */
+  byName?: (target: string) => boolean;
+}
+
+/** The key that answers at `target`, compared with those held for `homes`; one that matches settles it. */
+async function vouch(
+  target: string,
+  homes: string[],
+  same: typeof sameHostKey,
+): Promise<"same" | "differs" | "unknown"> {
+  let differs = false;
+  for (const home of homes) {
+    const port = targetPort(home);
+    const host = targetHost(home);
+    const key = await same(target, port === 22 ? host : `[${host}]:${port}`);
+    if (key === "same") return "same";
+    differs ||= key === "differs";
+  }
+  return differs ? "differs" : "unknown";
+}
+
+/** The member's targets that are not Tailscale ones: the addresses its key is already known at. */
+function homeTargets(m: RosterMember | undefined): string[] {
+  if (m === undefined) return [];
+  const targets = Object.values(m.reach)
+    .filter((r) => !onlyFromReporter(r))
+    .flatMap((r) => [r.target, r.instead_of ?? r.target]);
+  return [...new Set([...targets, ...(m.addresses?.list ?? [])])].filter(
+    (t) => !tailscaleHost(targetHost(t)),
+  );
 }
 
 /**
@@ -1286,6 +1392,16 @@ async function addAt(
       !hostKeyRefused(message(e))
     )
       throw e;
+    if (!keys.trusted(target) && keys.byName?.(target)) {
+      if (
+        (await keys.vouched?.(target)) === "same" &&
+        (await keys.learn(target)) === true
+      ) {
+        await add();
+        return;
+      }
+      throw e;
+    }
     if (!keys.trusted(target)) {
       keys.refusedAt ??= target;
       const rule = keys.untrusted(target);
@@ -1314,6 +1430,8 @@ async function addAt(
       }
       // The key that answers is held already (another sync recorded it a moment ago): there is nothing to record, so
       // ssh is not run to log in there.
+      if (!held && (await keys.vouched?.(target)) === "differs")
+        stop(targetHost(target));
       const answer = held || (await keys.learn(target));
       if (answer === true) {
         await add();
@@ -1418,18 +1536,41 @@ export async function applyRoster(
     listed ??= o.tailscalePeers?.() ?? ownPeers(tailnetPeers());
     return listed;
   };
-  const keysOf = (id: string) =>
-    hostKeysFor(
-      member(roster, id),
-      tailnet !== undefined,
-      peers,
-      tailnetPeers,
-      learn,
-      o.checkHostKey ?? ((t: string) => hostKeyState(t)),
-    );
+  const planning =
+    tailnet === undefined
+      ? roster
+      : withPeers(roster, machines, self.id, peers);
+  // Stand-in ssh for the key check or the recording means this machine's own is not asked here either.
+  const same: typeof sameHostKey =
+    o.sameHostKey ??
+    (o.checkHostKey === undefined && o.learnHostKey === undefined
+      ? sameHostKey
+      : async () => "unknown");
+  const keysOf = (id: string): HostKeys => {
+    const recorded = member(roster, id);
+    const named = member(planning, id);
+    return {
+      ...hostKeysFor(
+        recorded,
+        tailnet !== undefined,
+        peers,
+        tailnetPeers,
+        learn,
+        o.checkHostKey ?? ((t: string) => hostKeyState(t)),
+      ),
+      vouched: (t) => vouch(t, homeTargets(recorded), same),
+      byName: (t) =>
+        recorded?.tailscale === undefined &&
+        named !== undefined &&
+        tailscaleHosts(named).includes(targetHost(t)),
+    };
+  };
   const done: string[] = [];
   const failed: string[] = [];
-  const actions = planActions(roster, self, machines, own);
+  const actions = planActions(planning, self, machines, own);
+  const dial = o.dial ?? ((h: string, p: number) => canDial(h, p, 3000));
+  /** The first target each member's Tailscale one stands in for, noted once the core holds it. */
+  const standing = new Map<string, string>();
   const noted = readAddFailures(o.fleetHome);
   const failures: AddFailures = { ...noted };
   for (const a of actions) {
@@ -1444,11 +1585,20 @@ export async function applyRoster(
           keys,
         );
         delete failures[a.id];
+        const mine = member(roster, a.id);
+        const first =
+          mine === undefined ? undefined : usableTargets(mine, self.id)[0];
+        if (
+          used !== null &&
+          first !== undefined &&
+          keys.hosts().includes(targetHost(used)) &&
+          !keys.hosts().includes(targetHost(first))
+        )
+          standing.set(a.id, first);
         if (used !== null)
           done.push(`added ${plainText(a.name)} (${used})${changedNote(keys)}`);
       } else if (a.kind === "move") {
         delete failures[a.id];
-        const dial = o.dial ?? ((h, p) => canDial(h, p, 3000));
         // Only to a Tailscale name or address that answers: a machine that is off stays as it is.
         let to: string | undefined;
         for (const t of a.to)
@@ -1457,12 +1607,32 @@ export async function applyRoster(
             break;
           }
         if (to === undefined) continue;
+        // Looked at before the member is taken out of the core: only a key already known for it is gone to.
+        // Elsewhere nothing is recorded: herdr-core's own ssh goes only where it already holds the key.
+        let key: "same" | "differs" | "unknown" = "same";
+        let held = true;
+        if (keys.trusted(to) || keys.byName?.(to)) {
+          key = await vouch(to, [a.from], same);
+          held = (await keys.check(to)) === "held";
+          if (key === "unknown" && held) key = "same";
+        }
+        if (key === "same" && !held && (await keys.learn(to)) !== true)
+          key = "unknown";
+        if (key !== "same") {
+          keys.say.push(
+            key === "differs"
+              ? `The ssh key that answers at ${shownHost(targetHost(to))} is not the one recorded here for ${shownName(a.name)}, so it was not gone to.`
+              : `No ssh key already known for ${shownName(a.name)} could be compared with the one at ${shownHost(targetHost(to))}, so it was not gone to.`,
+          );
+          throw new Error(`${to}: its host key was not accepted`);
+        }
         const ms = o.addTimeoutMs ?? ADD_TIMEOUT_MS;
         await client.call("machine.rm", { machine: a.name });
         try {
           await addAt(client, a.name, to, ms, keys);
+          standing.set(a.id, a.from);
           done.push(
-            `${plainText(a.name)} did not answer at ${a.from}: reached through Tailscale (${to})`,
+            `${plainText(a.name)} did not answer at ${a.from}: reached by Tailscale (${to})`,
           );
         } catch (e) {
           await withTimeLimit(
@@ -1478,6 +1648,23 @@ export async function applyRoster(
           sayNotKnown(a.name, keys);
           throw new Error(`${to}: ${message(e)} (kept ${a.from})`);
         }
+      } else if (a.kind === "back") {
+        if (!(await dial(targetHost(a.to), targetPort(a.to)))) continue;
+        if ((await keys.check(a.to)) !== "held") continue;
+        const add = (target: string) =>
+          withTimeLimit(
+            client.call("machine.add", { name: a.name, target }),
+            o.addTimeoutMs ?? ADD_TIMEOUT_MS,
+            `herdr-core adding ${shownName(a.name)} at ${target}`,
+          );
+        await client.call("machine.rm", { machine: a.name });
+        try {
+          await add(a.to);
+        } catch (e) {
+          await add(a.from).catch(() => {});
+          throw e;
+        }
+        done.push(`${plainText(a.name)} answers at ${a.to} again`);
       } else if (a.kind === "rename") {
         await client.call("machine.rename", {
           machine: a.from,
@@ -1496,7 +1683,9 @@ export async function applyRoster(
             ? `rename ${a.from} to ${a.to}`
             : a.kind === "move"
               ? `reach ${shownName(a.name)} through Tailscale`
-              : `remove ${a.name}`;
+              : a.kind === "back"
+                ? `move ${shownName(a.name)} back to its first address`
+                : `remove ${a.name}`;
       const say = keys.say.join(" ");
       // What an address said holds the address, which is another machine's word.
       const why = plainText(message(e));
@@ -1523,6 +1712,10 @@ export async function applyRoster(
   if (actions.length > 0) {
     machines = await list();
     roster = observeCore(roster, self, machines, now());
+    for (const [id, first] of standing) {
+      const r = member(roster, id)?.reach[self.id];
+      if (r !== undefined && r.target !== first) r.instead_of = first;
+    }
   }
   roster = writeRoster(roster, o.fleetHome);
   try {

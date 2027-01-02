@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +18,7 @@ import {
   type NatsConn,
 } from "./livestore-nats.ts";
 import { readGrants, storeDir } from "./livestore-users.ts";
+import { reachStore, type StoreReachDeps } from "./second-address.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
@@ -53,6 +55,8 @@ export interface HealthOptions {
   secrets?: SecretOptions;
   connect?: Connect;
   now?: () => number;
+  /** How the store's address is tried (default: a real dial and this machine's Tailscale). */
+  reach?: StoreReachDeps;
   /** Names in the store to look for (task P30.SS1.SH1.T37): the ones it holds nothing of come back as `absent`. */
   members?: readonly string[];
 }
@@ -126,13 +130,58 @@ export function readCharge(fleetHome: string): Charge | null {
   }
 }
 
+/** The Tailscale address in use while the store's own (`first`) is silent (task P32.SS1.SH2.T72). */
+export interface Reached {
+  first: string;
+  host: string;
+  at_ms: number;
+}
+export const REACHED_FILE = "reached.json";
+
+export function readReached(fleetHome: string): Reached | null {
+  try {
+    const r = JSON.parse(
+      readFileSync(join(storeDir(fleetHome), REACHED_FILE), "utf8"),
+    ) as Reached;
+    return typeof r.first === "string" &&
+      typeof r.host === "string" &&
+      typeof r.at_ms === "number"
+      ? r
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeReached(fleetHome: string, r: Reached | null): void {
+  mkdirSync(storeDir(fleetHome), { recursive: true });
+  const path = join(storeDir(fleetHome), REACHED_FILE);
+  refuseRealWrite(path, "the real fleet home");
+  if (r === null) {
+    rmSync(path, { force: true });
+    return;
+  }
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(r)}\n`);
+  renameSync(tmp, path);
+}
+
+/** Where `host`, an address of the store, is reached now. */
+export function reachedHost(fleetHome: string, host: string): string {
+  const r = readReached(fleetHome);
+  return r?.first === host ? r.host : host;
+}
+
 /** The join record with the address of the store in charge now: what every sign-in to the store uses. */
 export function storeNow(fleetHome: string): JoinRecord | null {
   const j = readJoin(fleetHome);
   const c = j === null ? null : readCharge(fleetHome);
-  return j === null || c === null
-    ? j
-    : { ...j, host: c.host, tcpPort: c.tcpPort, wsPort: c.wsPort };
+  if (j === null) return null;
+  const now =
+    c === null
+      ? j
+      : { ...j, host: c.host, tcpPort: c.tcpPort, wsPort: c.wsPort };
+  return { ...now, host: reachedHost(fleetHome, now.host) };
 }
 
 export function tcpUrl(j: JoinRecord): string {
@@ -188,6 +237,9 @@ export interface SelfHealth {
 
 /** This machine's own place: joined (a join record), reachable (the feed user signs in over TCP), its lag. */
 export async function selfHealth(o: HealthOptions): Promise<SelfHealth> {
+  // A stand-in connection is not dialled for.
+  if (o.reach !== undefined || o.connect === undefined)
+    await reachStore(o.fleetHome, o.reach);
   const j = storeNow(o.fleetHome);
   if (j === null) return { joined: false, reachable: false, lagSeconds: null };
   const connect = o.connect ?? connectNats;
