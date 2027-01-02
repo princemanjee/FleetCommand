@@ -6,16 +6,18 @@
 export const LEVELS = ["epic", "feature", "sprint", "task", "item"];
 export const STATUSES = ["backlog", "todo", "doing", "review", "blocked", "done"];
 export const PRIORITIES = ["urgent", "high", "normal", "low"];
-export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" };
+// The same two tables as src/level-words.ts, which the window cannot import; test/level-words.test.ts holds them together.
+export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Mission", item: "Target" };
+export const OLD_LABELS = { task: "Task" }; // a renamed default a plan may still store: read as today's word
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 /** A plan item that is a Task: a decision kept in the plan has a Task's level and is none (task P30.SS1.SH1.T27). */
 export const isTaskItem = (x) => x?.level === "task" && !isDecision(x);
 
-// The level names come from the plan's own labels; a level with no label keeps its default name.
+// The level names come from the plan's own labels; a level with no label, or an old default, takes today's name.
 export function levelNames(labels) {
   const out = { ...DEFAULT_LABELS };
-  for (const l of LEVELS) if (typeof labels?.[l] === "string" && labels[l] !== "") out[l] = labels[l];
+  for (const l of LEVELS) if (typeof labels?.[l] === "string" && labels[l] !== "" && labels[l] !== OLD_LABELS[l]) out[l] = labels[l];
   return out;
 }
 // "Space Station" -> "Space Stations" (a name that ends in s, x or h gets "es").
