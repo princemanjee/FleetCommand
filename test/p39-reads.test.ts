@@ -345,7 +345,7 @@ describe("each page and tab names its own reads", () => {
     // Overview and Activity take no task, decision or bug of the project whole (task P39.SS2.SH2.T3).
     for (const tab of [undefined, "overview", "activity"]) {
       const view = { kind: "project", slug: SLUG, tab };
-      expect(text(view)).toEqual(of("agents"));
+      expect(text(view)).toEqual([...of("agents"), "tasks pc.Alpha.plan"]);
       expect(reads.readsProject(view, c)).toBe(false);
     }
     for (const tab of [

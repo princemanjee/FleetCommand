@@ -194,7 +194,10 @@ describe("Activity", () => {
 describe("Overview", () => {
   test("reads no whole project: only the tickets its Activity card names", async () => {
     const w = await windowOn("overview");
-    expect(w.s.taskBytes).toBe(0);
+    // Nothing of the plan but its own name, which the header says.
+    expect(w.s.taskBytes).toBeLessThan(1000);
+    expect(w.project().desc).toBe(plan.title);
+    w.s.taskBytes = 0;
     const card = () =>
       draw(() => page.activitySection(w.ws, theme, w.project()));
     // Its id at once; the title when it is in.
