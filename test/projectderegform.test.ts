@@ -252,7 +252,7 @@ describe("the De-register dialog", () => {
     expect(field(f, "kept").text).toContain("leaves this window completely");
   });
 
-  it("turns Confirm on for the exact name only, and Enter does nothing until then", async () => {
+  it("turns Confirm on for the exact name only, and Enter does nothing until then; a form with no load and no ready is as it was", async () => {
     const f = await open();
     await settle();
     for (const typed of ["", "dem", "Demo", "demo ", "demo2"]) {
@@ -266,6 +266,25 @@ describe("the De-register dialog", () => {
     expect(f.error).toBe("");
     f.inputs.name.set_value("demo");
     expect(grey(f)).toBe(false);
+
+    // A declared form with neither hook.
+    form.declareForm("dereg-plain", {
+      spec: () => ({
+        title: "Plain",
+        submit: "Save",
+        fields: [{ key: "a", label: "A" }],
+      }),
+    });
+    const plain = new form.Form();
+    plain.p = { kind: "dereg-plain" };
+    plain.values = {};
+    plain.inputs = {};
+    plain.data = { projects: [], machines: [], secrets: [] };
+    plain.build(cx);
+    expect(grey(plain)).toBe(false);
+    plain.submit(cx);
+    expect(plain.error).toBe("Required: A");
+    (globalThis as Any).__fvForms.delete("dereg-plain");
   });
 
   it("Confirm starts the run, which goes to Stopping agents", async () => {
@@ -286,25 +305,5 @@ describe("the De-register dialog", () => {
     expect(started.steps[0]).toMatchObject({ name: "Start", state: "done" });
     expect(started.steps[1].name).toBe("Stopping agents");
     expect(readSpacedockRegistry(home)[0]?.status).toBe("de-registering");
-  });
-
-  it("leaves a form with no load and no ready as it was", () => {
-    form.declareForm("dereg-plain", {
-      spec: () => ({
-        title: "Plain",
-        submit: "Save",
-        fields: [{ key: "a", label: "A" }],
-      }),
-    });
-    const f = new form.Form();
-    f.p = { kind: "dereg-plain" };
-    f.values = {};
-    f.inputs = {};
-    f.data = { projects: [], machines: [], secrets: [] };
-    f.build(cx);
-    expect(grey(f)).toBe(false);
-    f.submit(cx);
-    expect(f.error).toBe("Required: A");
-    (globalThis as Any).__fvForms.delete("dereg-plain");
   });
 });
