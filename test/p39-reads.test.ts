@@ -343,10 +343,18 @@ describe("each page and tab names its own reads", () => {
   test("they are the ones of before", () => {
     const whole = of("tasks", "agents", "decisions", "bugs");
     const rows = "spacedocks *.*.rows";
+    // Overview and Activity take no task, decision or bug of the project whole (task P39.SS2.SH2.T3). The Overview draws
+    // other projects' Tasks, so it reads their rows too (task P39.SS2.SH1.T3).
+    for (const tab of [undefined, "overview", "activity"]) {
+      const view = { kind: "project", slug: SLUG, tab };
+      expect(text(view)).toEqual([
+        ...of("agents"),
+        "tasks pc.Alpha.plan",
+        ...(tab === "activity" ? [] : [rows]),
+      ]);
+      expect(reads.readsProject(view, c)).toBe(false);
+    }
     for (const tab of [
-      undefined,
-      "overview",
-      "activity",
       "plan",
       "epics",
       "tasks",
@@ -358,9 +366,7 @@ describe("each page and tab names its own reads", () => {
     ]) {
       const view = { kind: "project", slug: SLUG, tab };
       // The tabs that draw other projects' Tasks read their rows too (task P39.SS2.SH1.T3).
-      const drawsRows = [undefined, "overview", "agents", "agent"].includes(
-        tab,
-      );
+      const drawsRows = ["agents", "agent"].includes(String(tab));
       expect(text(view)).toEqual(drawsRows ? [...whole, rows] : whole);
       expect(reads.cacheName(view, c)).toBe("project--Alpha--pc");
       expect(reads.readsProject(view, c)).toBe(true);
