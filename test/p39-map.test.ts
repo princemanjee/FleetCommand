@@ -154,7 +154,13 @@ async function window() {
   let jobs: Promise<unknown>[] = [];
   const cx: Any = {
     notify() {},
-    timer: { after() {}, every: () => ({ cancel() {} }) },
+    timer: {
+      after: (ms: number, f: Any) => {
+        if (ms > 1) return; // the later ones are watchdogs
+        jobs.push(Promise.resolve().then(() => f(cx)));
+      },
+      every: () => ({ cancel() {} }),
+    },
     spawn: (f: Any) => {
       jobs.push(Promise.resolve(f({ ...cx, sleep })));
     },

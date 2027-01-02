@@ -163,7 +163,7 @@ function inViewOf(projects) {
  * project in view, with its ticket, is read only where `past` asks (the "Past ships" list, or a map without a ship).
  * Answers whether the past ships are here.
  */
-function askReads(projects, ships, past) {
+function askReads(projects, ships, past, cx) {
   const tasks = [], agents = [];
   // A summary keeps the Tasks finished in the last 7 days; a ship stands docked as long as the "past ships" setting says.
   const days = pastShipsDays(), since = Date.now() - (days < 0 ? 7 : Math.min(days, 7)) * 86400000;
@@ -178,15 +178,17 @@ function askReads(projects, ships, past) {
     if (!c) continue;
     for (const x of arr(p.tasks)) if (x.status === "review" || (x.status === "done" && Date.parse(x.completed ?? "") >= since)) agents.push(itemKey(c, x.id));
   }
-  if (wantKeys(tasks, agents)) livePollNow();
+  // The draw calls this, and the store may not be asked from inside a draw: asking redraws.
+  const asks = [], done = (here) => { if (asks.length) cx.timer.after(1, () => { for (const ask of asks) ask(); }); return here; };
+  if (wantKeys(tasks, agents)) asks.push(livePollNow);
   const p = inViewOf(projects);
-  if (!p) return true;
+  if (!p) return done(true);
   // Kept for longer than the summaries reach: the older docked ships are among all the agents only.
-  if (past || days < 0 || days > 7) liveReadNow(p.slug, { agents: true });
-  if (!liveReadIn(p.slug, { agents: true })) return false;
+  if (past || days < 0 || days > 7) asks.push(() => liveReadNow(p.slug, { agents: true }));
+  if (!liveReadIn(p.slug, { agents: true })) return done(false);
   const ids = [...arr(p.agents), ...arr(p.pastAgents)].filter((a) => !a.liveStatus && a.task).map(taskOf);
-  liveReadNow(p.slug, { ids });
-  return liveReadIn(p.slug, { ids });
+  asks.push(() => liveReadNow(p.slug, { ids }));
+  return done(liveReadIn(p.slug, { ids }));
 }
 // Task P32.SS1.SH2.T41: all the map shows of its read; its agents' states are in liveNews, what is pressed draws itself.
 const pageNews = () => liveNews(Boolean(S.at), S.err ? String(S.err?.message ?? S.err) : null, S.ended ?? null, S.sourcesRev ?? 0, S.assimRev ?? 0, assimState().list, S.result?.at ?? 0, liveWaiting(), S.pastIn ?? true);
@@ -1096,7 +1098,7 @@ export function mapView(ws, t, cx) {
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
   const { past, all } = mapShipFacts(S.projects);
   const shown = all.slice(0, MAX);
-  S.pastIn = askReads(S.taskProjects ?? S.projects, all, Boolean(S.pastOpen) || (S.at > 0 && all.length === 0));
+  S.pastIn = askReads(S.taskProjects ?? S.projects, all, Boolean(S.pastOpen) || (S.at > 0 && all.length === 0), cx);
   if (S.pendingSel) { const f = shown.find((x) => x.a.name === S.pendingSel || x.key === S.pendingSel); if (f) { S.sel = f.key; S.kb = f.key; S.pendingSel = null; } }
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
