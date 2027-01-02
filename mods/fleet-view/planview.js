@@ -7,6 +7,7 @@ import { T } from "./tokens.js";
 import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner, projectAsked, livePaged, livePageReady, liveReadNow, liveReadIn, liveHere, isLocalFleet, planHolds } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
 import { token } from "./livestore-read.js";
+import { headOf } from "./pagereads.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
@@ -127,7 +128,7 @@ export const SMALL_PLAN = 200;
 /** The summary of the copy of `p` the page shows, or null. */
 function summaryFor(p) {
   const m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet));
-  return liveValues().get("spacedocks", `${m}.${token(p.name)}.summary`) ?? null;
+  return headOf(liveValues(), `${m}.${token(p.name)}`) ?? null;
 }
 /** How many items the plan has by its summary, and how many of them are loaded here, counted once per change of the values. */
 const LOADED = new Map();

@@ -17,7 +17,7 @@ import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, HEARD_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
-import { CHAT_LINES, PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
+import { CHAT_LINES, PAGES as STORE_PAGES, headOf, keepsSummaries, lacksRows, readsProject, summedCopies, wantRows } from "./pagereads.js";
 import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
@@ -1819,6 +1819,18 @@ export function pageWaitWhy() {
 /** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
 export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
 export function livePollNow() { try { LIVE.poll?.(); } catch {} }
+/**
+ * For what looks through every project's Tasks whatever page is open (the search box): their rows are asked for and waited
+ * for, a few seconds at most (task P39.SS2.SH1.T3). Nothing to do where every copy's rows are here, or it loads no pages.
+ */
+export async function liveNeedRows() {
+  const missing = () => [...summedCopies(LIVE.values)].some((at) => lacksRows(LIVE.values, at));
+  if (!liveUsable() || !LIVE.pages || !missing()) return;
+  wantRows(true);
+  livePollNow();
+  for (let i = 0; i < 30 && missing(); i++) await pause(100);
+  wantRows(false);
+}
 // Task P10.SS1.SH1.T230: a Planet the owner opens has its tasks read next, even while the rest of the plan is read: the page
 // is told, and the poll that runs takes it ahead (livestore.js `urgent`), or a poll starts now.
 export function livePrioritizePlanet(project, id) {
@@ -1889,7 +1901,8 @@ export function planHolds(p, rows = p?.planItems) {
   const at = LIVE.pages.planAt(copy);
   if (at != null && builtAt(rows) >= at) return "all";
   // The summary is drawn over what is loaded, except on a page that takes the project's own values.
-  if (viewKey() !== copy && LIVE.values.has("spacedocks", `${copy}.summary`) && keepsSummaries(LIVE.values, m)) return "open";
+  // Not while its rows are still to come (task P39.SS2.SH1.T3): the head has only the few every page draws.
+  if (viewKey() !== copy && headOf(LIVE.values, copy) && !lacksRows(LIVE.values, copy) && keepsSummaries(LIVE.values, m)) return "open";
   return at != null || rows?.length || LIVE.values.get("spacedocks", `${copy}.listing`)?.planAt ? null : "all";
 }
 /** The number `n` counted from project `p`'s rows, or "…" while they hold a part of its plan. `need`: "open" or "all". */

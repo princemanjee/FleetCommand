@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, ticketReads, WASTE_LIST } from "./pagereads.js";
+import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -39,10 +39,13 @@ const textsOf = (v) => Object.fromEntries(TEXTS.filter((f) => v?.[f] != null).ma
  */
 export function decisionsNamed(values) {
   const open = [], recent = [], listed = new Set(), summed = new Set();
-  for (const [k, v] of values.entries("spacedocks")) {
+  for (const k of values.keys("spacedocks")) {
     const p = splitKey(k);
     if (p?.id === "listing") listed.add(p.machine);
-    if (p?.id !== "summary" || !v) continue;
+  }
+  for (const at of summedCopies(values)) {
+    const p = splitKey(`${at}.summary`), v = headOf(values, at);
+    if (!p || !v) continue;
     summed.add(p.machine);
     for (const id of v.open ?? []) open.push(`${p.machine}.${p.spacedock}.${id}`);
     for (const id of v.recent ?? []) recent.push(`${p.machine}.${p.spacedock}.${id}`);
@@ -126,8 +129,9 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   const planAt = (filter) => planRead.get(filter) ?? null;
   const planOldAt = (copy) => {
     for (const f of [`${copy}.>`, `*.${String(copy).split(".")[1]}.>`]) if (refilling(`tasks|${f}`) && planRead.has(f)) return planSeen.get(f) ?? 0;
-    const sums = values.refill?.get("spacedocks|*.*.summary");
-    return sums && (!sums.kept || sums.kept.has(`${copy}.summary`)) ? baseSeen : null;
+    const m = String(copy).split(".")[0];
+    const sums = values.refill?.get("spacedocks|*.*.head") ?? values.refill?.get(`spacedocks|${m}.*.summary`);
+    return sums && (!sums.kept || sums.kept.has(`${copy}.head`) || sums.kept.has(`${copy}.summary`)) ? baseSeen : null;
   };
   const planFilter = (p) => planReadsOf(p).at(-1)?.filter ?? null;
   const planInView = () => { const f = planFilter(inView()); return f ? planAt(f) : null; };
@@ -169,6 +173,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;
 
+  // What every page reads: BASE, and the whole summaries of the machines that put no head (task P39.SS2.SH1.T3).
+  const shared = () => [...BASE, ...olderSummaryReads(values)];
   let putting = false; // a cache going in is not a change of it
   const fresh = new Set(); // "<bucket> <key>" of the values read this run
   const savedAt = new Map(); // name -> when its cache was saved, until the page is read (0: by an older build)
@@ -200,7 +206,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       for (const x of talked().map((project) => ({ project }))) if (inReads(chatReads(x), bucket, key)) dirty.add(chatCache(x));
       if (!inReads(readsOf(view(), inView()), bucket, key)) return;
     }
-    if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
+    if (inReads(shared(), bucket, key)) dirty.add(BASE_NAME);
     else if (bucket === "decisions") { dirty.add(BASE_NAME); dirty.add(reading ?? current()); }
     else dirty.add(reading ?? current());
   });
@@ -293,7 +299,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   async function saveBase() {
     const named = decisionsNamed(values), older = olderReads(named);
     const over = (b, k, v) => isOver(b, v) && inReads(older, b, k);
-    await save(BASE_NAME, [...BASE, ...openReads(named)], { keep: (b, k, v) => !over(b, k, v), cursorsOf: [...BASE, openReads(named)[0]], atOf: older });
+    await save(BASE_NAME, [...shared(), ...openReads(named)], { keep: (b, k, v) => !over(b, k, v), cursorsOf: [...shared(), openReads(named)[0]], atOf: older });
     if (older.length && !dirty.has(BASE_NAME)) await save(OLDER_NAME, older, { keep: over });
   }
 
@@ -340,7 +346,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // (not its project, task P39.SS2.SH1.T2). `kept`: a page left a moment ago, as if it were open.
   function readsNow(kept = null) {
     const named = decisionsNamed(values);
-    return [...BASE, ...openReads(named), ...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads), ...extras(),
+    return [...shared(), ...openReads(named),...readsOf(view(), { ...inView(), recent: named.recent }), ...chats().flatMap(chatReads), ...extras(),
       ...[reading, kept].filter(Boolean).flatMap((name) => [...(readsKept.get(name) ?? []), ...askedOf(name)])];
   }
   // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
@@ -405,7 +411,10 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       const filter = planFilter(inView());
       if (!filter || !readsPlan(readsOf(view(), inView()))) return null;
       let n = null;
-      for (const [k, v] of values.entries("spacedocks")) if (v?.counts && keyMatches(filter.replace(/>$/, "summary"), k)) n = Math.max(n ?? 0, Object.values(v.counts).reduce((a, b) => a + Number(b || 0), 0));
+      for (const at of summedCopies(values)) {
+        const counts = headOf(values, at)?.counts;
+        if (counts && keyMatches(filter.replace(/>$/, "summary"), `${at}.summary`)) n = Math.max(n ?? 0, Object.values(counts).reduce((a, b) => a + Number(b || 0), 0));
+      }
       return n ?? Infinity;
     },
     letGo,
@@ -447,7 +456,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       const ownNow = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) });
       const planned = readsPlan(ownNow) && p.project;
       // The listings and summaries first: a summary's counts are how many items the plan holds ("about" while it reads).
-      const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.summary"));
+      const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.head"));
       const rest = BASE.filter((r) => !listing.includes(r));
       const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks" || !isWhole(r)) : ownNow;
       const planetsIn = () => { planNews++; return []; };
@@ -479,7 +488,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
           }
           return got.length ? [...got, () => { planNews++; }] : null;
         },
-        reads: [...listing, ...planRs, ...(planned ? [planIn] : []), ...rest, () => openReads(decisionsNamed(values)),
+        // The older machines' summaries right after the listings, which name them.
+        reads: [...listing, () => olderSummaryReads(values), ...planRs, ...(planned ? [planIn] : []), ...rest, () => openReads(decisionsNamed(values)),
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
           // After the listings: they say which other machines hold the project (task P30.SS1.SH1.T96).
