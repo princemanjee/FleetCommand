@@ -195,6 +195,21 @@ describe("the GitHub step", () => {
     expect((await step("ask")).result).toContain("not built yet");
   });
 
+  test("--without-github names a repository already made, so it is not forgotten", async () => {
+    // GitHub makes it, but the push fails.
+    standInGh(`console.log("https://github.com/someone/" + a[2]);`);
+    await newDemo();
+
+    await fleetctl("project", "go-on", (await theRun()).id, "--without-github");
+
+    expect(await step("github")).toMatchObject({
+      state: "passed over",
+      result:
+        "--without-github was given; the private repository someone/demo was made, kept on GitHub, not connected",
+    });
+    expect(origin()).toBe("");
+  });
+
   test("--without-github is refused once the repository is made", async () => {
     makes();
     await newDemo();

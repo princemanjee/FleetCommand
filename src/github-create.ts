@@ -63,10 +63,14 @@ export function createGithubRepository(run: ProjectRun): StepOutcome {
   };
 
   if (run.input.withoutGithub === true) {
+    const why = "--without-github was given";
+    const made = run.input.githubRepository;
+    if (typeof made !== "string") return { passedOver: why };
     // `origin` is still there only when a run ended in the middle of the push.
-    if (run.input.githubRepository !== undefined)
-      git(["remote", "remove", "origin"]);
-    return { passedOver: "--without-github was given" };
+    git(["remote", "remove", "origin"]);
+    return {
+      passedOver: `${why}; the private repository ${githubSlug(made) ?? made} was made, kept on GitHub, not connected`,
+    };
   }
 
   const url = repository(run);
