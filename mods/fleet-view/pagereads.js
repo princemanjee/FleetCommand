@@ -88,7 +88,7 @@ export function planetReadsOf(c, id) {
 }
 
 /** A project's tabs. One that is not named here (Pull requests, Machines, Settings) reads the whole project. */
-const TABS = { overview, activity, board, plan, epics, tasks: tasksTab, agents, agent: agents };
+const TABS = { overview, activity, board, plan, epics, tasks: tasksTab, agents, agent: agents, bugs };
 const tabReads = (view) => TABS[view?.tab ?? "overview"] ?? wholeProject;
 const none = () => [];
 /**
