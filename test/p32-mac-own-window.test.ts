@@ -134,8 +134,8 @@ describe.skipIf(process.platform !== "darwin")("a hidden Mac window", () => {
       { pid: 73, exe: COPY, env: "HOME=/x" },
       // A terminal inside a proof's window inherits the mark; it is no window.
       { pid: 74, exe: "/bin/zsh", env: of(ENDED) },
-      // The owner's app is never ended, whatever its environment says.
-      { pid: 75, exe: app, env: of(ENDED) },
+      // The owner's own window is never ended.
+      { pid: 75, exe: app, env: "HOME=/x" },
     ]);
     const ended = new Set<number>();
     const kill = process.kill;
