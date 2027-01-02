@@ -3475,6 +3475,17 @@ const PROJECT_AGENTS: ButtonRule[] = [
   ),
   choice(
     "project-agents",
+    "mp-agt-finished",
+    '"Finished"',
+    "The agents that finished are listed.",
+    {},
+    {
+      skip: "the group is there only with a finished agent, and the check's made-up fleet has none; test/p32-agents-words.test.ts draws it",
+      notDrawn: true,
+    },
+  ),
+  choice(
+    "project-agents",
     "mp-agt-asleep",
     '"Asleep"',
     "The agents that sleep are listed.",
