@@ -25,7 +25,7 @@ import {
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, authorizedIn, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, readLabels, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { ROWS, ROWS_TOP, SHORT_ROWS, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, readLabels, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -494,8 +494,9 @@ function columnNear(o, t, host, s, name, list, card, far, sign) {
     by.set(x.id, h);
     if (Math.abs(h - had) > 1) pageCx(o, cx)?.notify?.();
   });
-  // In blocks of a few cards, each a view of its own, where the window can (task P30.SS2.SH1.T11).
-  if (o.blocks) {
+  // In blocks of a few cards, each a view of its own, where the window can (task P30.SS2.SH1.T11). A board of few cards
+  // is drawn with the page, as a short list is (planeditview.js SHORT_ROWS).
+  if (o.blocks && !o.fewCards) {
     for (let i = 0; i < list.length; i += CARD_BLOCK) {
       const some = list.slice(i, i + CARD_BLOCK), high = some.reduce((n, x) => n + (by.get(x.id) ?? guess) + T.sp.sm, 0), stay = some.some((x) => s.delegate?.task === x.id);
       for (const x of some) far(x);
@@ -531,6 +532,7 @@ function board(o, host, t, s) {
     for (const c of cols) for (const x of c.tasks.slice(0, most(c.status))) farCard(o, x, () => selectTask(s.p, s, x.id));
     return div().id("mp-plan-board-room").h(s.boardH ?? Math.max(0, ...cols.map((c) => Math.min(c.tasks.length, most(c.status)))) * CARD_H);
   }
+  o.fewCards = cols.reduce((n, c) => n + Math.min(c.tasks.length, most(c.status)), 0) <= SHORT_ROWS;
   const drawn = h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.n ?? c.tasks.length))))
@@ -557,7 +559,7 @@ function board(o, host, t, s) {
       ? div().id(`mp-plan-rest-${c.status}`).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`${left} more, drawn in a moment`)
       : button(t, `mp-plan-more-${c.status}`, `${left} more`,
         (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; if ((c.n ?? 0) > c.tasks.length) readAll(s.p, s, cx); cx.notify(); }, { small: true, ghost: true })); })));
-  if (o.blocks) blocksOff(o.blocks, "cards", o.cardNames ?? []);
+  if (o.blocks) blocksOff(o.blocks, "cards", o.fewCards ? [] : o.cardNames ?? []);
   return drawn;
 }
 
