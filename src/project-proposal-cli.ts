@@ -3,7 +3,7 @@
 import { refuseAgent } from "./agent-guard.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
-import { pullFromHome } from "./plan-home.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
 import type { ProjectIo } from "./project-cli.ts";
 import { completeApproval } from "./project-new-plan.ts";
 import type { Proposal, ProposalEntry } from "./project-proposal.ts";
@@ -122,15 +122,19 @@ function show(stored: StoredProposal, json: boolean, io: ProjectIo): void {
 }
 
 /** Gate 2: the owner's word that the proposal is the plan. Nothing in it starts before his `task authorize`. */
-async function approve(root: string, io: ProjectIo): Promise<void> {
+async function approve(
+  root: string,
+  io: ProjectIo,
+  pull: (root: string) => Promise<HomePullResult>,
+): Promise<void> {
   await refuseAgent("approves a proposal", {
     ...(io.cwd === undefined ? {} : { cwd: io.cwd }),
     ...(io.home === undefined ? {} : { home: io.home }),
   });
   // Not the plan home: the home's plan first, so the new ids are free there too.
-  const pulled = await pullFromHome(root);
+  const pulled = await pull(root);
   if (pulled.state === "timed-out" || pulled.state === "failed")
-    io.err(`fleetctl project proposal: ${pulled.line}`);
+    throw new ChangeError(pulled.line);
   const others = readProposal(root)?.alsoChanged ?? [];
   const r = await approveProposal(root, {
     actor: (process.env.FLEET_AGENT ?? "").trim() || "owner",
@@ -230,6 +234,7 @@ function changeOf(words: string[], flags: Map<string, string[]>): Change {
 export async function runProjectProposal(
   args: string[],
   io: ProjectIo,
+  o: { pull?: (root: string) => Promise<HomePullResult> } = {},
 ): Promise<number> {
   const [verb, ...rest] = args;
   try {
@@ -246,7 +251,7 @@ export async function runProjectProposal(
     if (verb === "approve") {
       if (change.length > 0 || flags.size > 0 || json)
         throw new UsageError("approve takes the project and nothing else");
-      await approve(root, io);
+      await approve(root, io, o.pull ?? pullFromHome);
       return 0;
     }
     if (verb === "set") {
