@@ -6478,9 +6478,11 @@ export function fmtTime(iso) {
   return isNaN(d) ? "" : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 export function fmtDate(iso) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ""));
+  if (m) return `${months[Number(m[2]) - 1]} ${Number(m[3])}`;
   const d = new Date(iso);
   if (isNaN(d)) return "";
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const today = new Date();
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (d.toDateString() === today.toDateString()) return `Today ${time}`;

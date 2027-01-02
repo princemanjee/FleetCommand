@@ -670,8 +670,9 @@ function ringRooms(rings) {
  * Where across the sky a station's name stands (its middle): under its station, or, where it would lie over the planet
  * (138 by 96, at cx0, cy0), just beside the planet. No ship moves. Its height is judged from its length.
  */
-function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
-  const top = y - 18, tall = 18 * Math.ceil((String(title).length * 6.7) / (blocked ? 90 : 180));
+export function besidePlanet(x, y, title, blocked, cx0, cy0, W) {
+  const lines = Math.max(1, Math.ceil((String(title).length * 7.2) / (blocked ? 90 : 155)));
+  const top = y - 18, tall = 18 * lines;
   if (top >= cy0 + 48 || top + tall <= cy0 - 48 || Math.abs(x - cx0) >= 69 + 115) return x;
   const off = 69 + 115 + 4;
   const right = x >= cx0 ? cx0 + off + 115 <= W : cx0 - off - 115 < 0;
@@ -819,13 +820,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
       const built = sr.state === "done";
       const [fw, fh] = built ? [46, 43] : [64, 48];
       els.push(at(lit(s.id, div().id(`mp-pm-${ns}-s-${s.id}`)).cursor_pointer().on_click(show(s.id)).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
-      // The name wraps onto a second line under the station (task P30.SS2.SH3.T3).
+      // The name wraps onto a second line under the station (task P30.SS2.SH3.T3), or above it when the station sits directly above its planet.
+      const ly = sy < cy0 && Math.abs(sx - cx0) < 69 ? sy - ring - 32 : sy + ring + 39;
       els.push(at(h_flex().justify_center().items_start().child(h_flex().max_w(230).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
         .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
         .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))),
-        besidePlanet(sx, sy + ring + 39, s.title, sr.b > 0, cx0, cy0, W), sy + ring + 39, 230, 36));
+        besidePlanet(sx, ly, s.title, sr.b > 0, cx0, cy0, W), ly, 230, 36));
     });
   });
 
