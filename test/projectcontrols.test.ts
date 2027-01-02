@@ -74,8 +74,9 @@ const words = (el: Any) =>
 const card = { key: "local:/demo", slug: "local:demo", name: "demo" };
 const draw = (r: Any = card) => controls.projectControls(null, t, r, null);
 
-// A press and a click as the window sends them; `stopped` counts how often they were kept from the card.
-async function press(el: Any) {
+// A press and a click on `el` in `row`, as the window sends them: the press rises to the row, the click is the
+// control's own. `stopped` counts how often they were kept from the card.
+async function press(row: Any, el: Any) {
   let stopped = 0;
   const jobs: Promise<unknown>[] = [];
   const cx: Any = {
@@ -83,7 +84,7 @@ async function press(el: Any) {
     notify: () => {},
     spawn: (f: Any) => jobs.push(f(cx)),
   };
-  op(el, "on_mouse_down")?.[1]({}, cx);
+  op(row, "on_mouse_down")?.[1]({}, cx);
   op(el, "on_click")?.[0]({}, cx);
   await Promise.all(jobs);
   return stopped;
@@ -125,7 +126,7 @@ describe("a project card's controls", () => {
     expect(words(row)).toContain("Pause");
     expect(words(row)).not.toContain("Paused");
 
-    expect(await press(byId(row, /-pause$/))).toBeGreaterThanOrEqual(2);
+    expect(await press(row, byId(row, /-pause$/))).toBe(2);
     // Before the list is read again.
     expect(words(draw())).toContain("Paused");
     expect((await list()).status).toBe("paused");
@@ -133,7 +134,7 @@ describe("a project card's controls", () => {
     expect(words(row)).toContain("Resume");
     expect(calls.map((c) => c[0])).toEqual(["spacedock", "say"]);
 
-    await press(byId(row, /-pause$/));
+    await press(row, byId(row, /-pause$/));
     expect((await list()).status).toBe("active");
     expect(words(draw())).not.toContain("Paused");
     expect(calls.at(-1)?.join(" ")).toContain("Project resumed");
@@ -142,8 +143,12 @@ describe("a project card's controls", () => {
   it("De-register is greyed, with a tip saying why, while its dialog is not in the build", async () => {
     await list();
     globalThis.__fvForms?.delete("project-deregister");
-    const button = byId(draw(), /-dereg$/);
-    expect(op(button, "on_click")).toBeUndefined();
+    const row = draw();
+    const button = byId(row, /-dereg$/);
+    // Its click ends on it: nothing opens, neither a dialog nor the project.
+    const opened = openOverlayCalls.length;
+    expect(await press(row, button)).toBe(2);
+    expect(openOverlayCalls).toHaveLength(opened);
     expect(op(button, "tooltip")?.[0]).toContain("not in this build");
   });
 
@@ -151,8 +156,8 @@ describe("a project card's controls", () => {
     await list();
     form.declareForm("project-deregister", { spec: () => ({ fields: [] }) });
     const before = calls.length;
-    const button = byId(draw(), /-dereg$/);
-    expect(await press(button)).toBeGreaterThanOrEqual(2);
+    const row = draw();
+    expect(await press(row, byId(row, /-dereg$/))).toBe(2);
     expect(openOverlayCalls.at(-1)).toMatchObject({
       props: {
         role: "form",
@@ -163,11 +168,6 @@ describe("a project card's controls", () => {
     expect(calls.length).toBe(before);
     globalThis.__fvForms?.delete("project-deregister");
   }, 60_000);
-
-  it("a press beside the buttons is not a press on the card", async () => {
-    await list();
-    expect(await press(draw())).toBe(2);
-  });
 
   it("offers no Pause before the project's entry is listed, and nothing without a project", () => {
     lib.clearSpacedockCache();

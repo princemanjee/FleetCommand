@@ -4,7 +4,7 @@
 import { h_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { T } from "./tokens.js";
-import { button, cachedSpacedock, demo, holdStatus, hp, livePollNow, pill, say, toast, withHeldAttach } from "./lib.js";
+import { BAD, cachedSpacedock, demo, holdStatus, hp, livePollNow, say, toast, withHeldAttach } from "./lib.js";
 import { openForm } from "./form.js";
 
 /** The dialog De-register opens, declared under this name in projectderegform.js. */
@@ -57,14 +57,20 @@ export function projectControls(_ws, t, r, _cx) {
   // With no dialog declared an opened one would be an empty box: the control is greyed and its tip says so.
   const ready = Boolean(globalThis.__fvForms?.has(DEREG_FORM));
   const open = (e, cx) => { stop(e, cx); openForm("project-deregister", { project: slug }); };
-  const dereg = button(t, `${id}-dereg`, "De-register", open, { small: true, danger: true, disabled: !ready });
 
-  return h_flex().id(id).gap(T.sp.md).items_center().justify_end()
-    // A press between the buttons is not a press on the card either.
-    .on_mouse_down("left", stop).on_click(stop).cursor_default()
-    .when(paused, (el) => el.child(pill(t, "Paused", "#9aa3ad")).child(div().flex_1()))
-    .when(canSwitch, (el) => el.child(button(t, `${id}-pause`, paused ? "Resume" : "Pause", toggle, { small: true, iconName: paused ? "play" : "pause" })))
-    .child(ready ? dereg : dereg.tooltip(NOT_YET));
+  // Plain elements, not lib.js button(): every call on a card's element is time in the draw, which builds every card
+  // (test/p30-sh2-t5-draw-time.test.ts). The text size is set once on the row, which also keeps a press off the card.
+  const plain = (key, label) => div().id(`${id}-${key}`).px(T.sp.md).py(T.sp.xxs).rounded(T.r.chip).bg(t.raised).child(label);
+  const dereg = ready
+    ? plain("dereg", "De-register").text_color(BAD).cursor_pointer().on_click(open)
+    // Greyed, but its click still ends here and does not open the project.
+    : plain("dereg", "De-register").text_color(t.dim).on_click(stop).tooltip(NOT_YET);
+  const parts = [];
+  if (paused) parts.push(div().flex_1().text_color("#9aa3ad").child("Paused"));
+  if (canSwitch) parts.push(plain("pause", paused ? "Resume" : "Pause").cursor_pointer().on_click(toggle));
+  parts.push(dereg);
+
+  return h_flex().justify_end().gap(T.sp.md).text_size(T.text.xs).on_mouse_down("left", stop).children(parts);
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
