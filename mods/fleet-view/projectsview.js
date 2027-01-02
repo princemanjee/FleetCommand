@@ -19,6 +19,9 @@ import { setShared, settings, shared } from "herdr";
 import { T } from "./tokens.js";
 import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, livePageUnread, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause, liveDown, offBefore,lastKnown } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { projectBar, emptyProjectsText } from "./projectbar.js";
+import { projectControls } from "./projectcontrols.js";
+import { projectRunLine } from "./projectrunline.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -554,7 +557,7 @@ const line = (text, color, weight) => {
   return weight === "medium" ? el.font_medium() : el;
 };
 
-function projectCard(t, r) {
+function projectCard(ws, t, r, cx) {
   const id = `mp-pj-${safe(r.key)}`;
   const color = STATE_COLOR[r.state] ?? INFO;
   // Nothing found in what is read of its plan so far is not "Idle": it is not known yet (task P30.SS1.SH1.T60).
@@ -587,6 +590,8 @@ function projectCard(t, r) {
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
   const parts = [head, line(r.pending || unknown ? "Reading its plan file…" : r.headline, r.pending || unknown ? t.dim : t.muted), prog];
+  const run = projectRunLine(ws, t, r, cx);
+  if (run) parts.push(run);
   if (r.error) parts.push(line(r.error, BAD));
   else if (r.noPlan) parts.push(line("No plan yet: nothing to count.", t.dim));
   if (r.planGate) parts.push(planGateLine(t, `${id}-plan`, r.planGate));
@@ -632,6 +637,8 @@ function projectCard(t, r) {
   // (tasks P10.SS1.SH1.T175 and T183).
   const ml = machineLines(t, id, r);
   if (ml.length) parts.push(group(t, `${id}-machines`, "Machines", t.muted, ml));
+  const controls = projectControls(ws, t, r, cx);
+  if (controls) parts.push(controls);
 
   return card(t, id).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.lg).cursor_pointer()
     .text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
@@ -658,9 +665,9 @@ function countsStrip(t, c) {
 // others are on average. A height that was not the one counted with draws the page again.
 const CARD_HIGH = 300;
 const CARDS_TOP = 90; // the counts above the first card; a little off does no harm (planeditview.js MORE_PX)
-function cardsNear(ws, t, rows) {
+function cardsNear(ws, t, rows, cx) {
   const part = drawnPart(ws), width = ws?.contentW?.() ?? 0;
-  if (!part) return rows.map((r) => projectCard(t, r));
+  if (!part) return rows.map((r) => projectCard(ws, t, r, cx));
   if (P.high?.width !== width) P.high = { width, by: new Map() };
   const by = P.high.by, known = rows.map((r) => by.get(r.key)).filter(Boolean);
   const guess = known.length ? Math.round(known.reduce((n, h) => n + h, 0) / known.length) : CARD_HIGH;
@@ -672,7 +679,7 @@ function cardsNear(ws, t, rows) {
     if (y + high < part.top || y > part.bottom) room += high + T.sp.lg;
     else {
       close();
-      els.push(projectCard(t, r).flex_none().on_size_change((size, cx) => {
+      els.push(projectCard(ws, t, r, cx).flex_none().on_size_change((size, cx) => {
         const h = Math.round(size.height / (settings().zoom || 1));
         by.set(r.key, h);
         if (Math.abs(h - high) > 1) cx?.notify?.();
@@ -732,11 +739,13 @@ export function projectsView(ws, t, cx) {
   const cards = cardsNow();
   const notes = P.errors.map((e, i) => wrapText(t, e, { color: WARN }).id(`mp-pj-err-${i}`));
   if (demo()) notes.push(wrapText(t, "Demo mode: sample projects.", { color: t.dim }));
+  const top = projectBar(ws, t, cx);
   return v_flex().id("mp-pj").gap(T.sp.xl)
+    .when(Boolean(top), (e) => e.child(top))
     .child(countsStrip(t, cards.counts))
     .children(notes)
-    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows))
-      : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : "No projects registered on any Sector this machine knows. Commission one to see it here.")));
+    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows, cx))
+      : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : emptyProjectsText("No projects registered on any Sector this machine knows. Commission one to see it here."))));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

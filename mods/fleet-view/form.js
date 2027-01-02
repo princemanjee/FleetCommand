@@ -21,6 +21,10 @@ import {
   say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, freeTask, pause } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
+// Forms in files of their own (declareForm below).
+import "./projectnewform.js";
+import "./projectregisterform.js";
+import "./projectderegform.js";
 
 // A box for a sentence or more (Role and Done means of an agent): it wraps, and grows with its text from two rows to eight.
 // `prev` is the box the page already holds; a one-line box kept from before an upgrade is replaced, with its text.
@@ -237,18 +241,28 @@ function spacedockChoices(projects) {
   return out;
 }
 
+/**
+ * Declares a form in a file of its own: { spec(p, data): { title, submit, icon?, fields }, save?(form, input): an error or
+ * null, width?, tall? }. A declared kind takes the place of a built-in one of the same name. `tall`: the dialog has a
+ * fixed height and its fields scroll (a form with a rows field wants it). Such a file may import this one, which imports
+ * it: nothing of this file but its functions may be used while that file loads.
+ */
+export function declareForm(kind, decl) { (globalThis.__fvForms ??= new Map()).set(kind, decl); }
+function declared(kind) { return globalThis.__fvForms?.get(kind); }
+
 export function openForm(kind, extra = {}) {
   if (!formAvailable(kind) && !(kind === "vm-attach" && isHerdrSlug(extra?.project))) { toast("Not available yet", "fleetctl has no command for this yet.", "info"); return; }
   const no = formRefusal(kind, extra);
   if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
-  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" || kind === "assimilation" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
+  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" || declared(kind)?.tall ? { height: 0.88 } : {}), width: declared(kind)?.width ?? (kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" || kind === "assimilation" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480), modal: true });
 }
 
 // The tallest a note field grows before it scrolls (about nine lines of a decision's Why).
 export const NOTE_MAX_H = 220;
 
-// Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi, choices?, optional?, show?(values) }
+// Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi|rows, choices?, optional?, show?(values) }
+// A rows field: { columns: [{ key, ph?, optional? }], add (the button's words), value?: [row] }; see Form.rowsEditor.
 // No help text under fields: a label on top and a short placeholder inside.
 
 // Agent picker of the task / epic form: [value, label, short label for the closed dropdown].
@@ -262,6 +276,8 @@ function forChoices(project, agents) {
 }
 
 export function spec(p, data) {
+  const own = declared(p.kind);
+  if (own) return own.spec(p, data);
   // "No project yet" only of a list that was read (task P30.SS2.SH3.T5).
   const noDock = data.projectsFailed ? "The projects could not be read" : data.projectsRead === false ? "Reading the projects…" : "No project yet";
   const machines = data.machines.map((m) => [m.name, m.name]);
@@ -525,6 +541,12 @@ export class Form {
     for (const f of this.spec.fields) {
       const type = f.type ?? "text";
       if (["choice", "multi", "seg", "team", "access", "switch", "import", "note"].includes(type)) { this.values[f.key] = f.value; continue; }
+      if (type === "rows") {
+        (this.rows ??= {})[f.key] = (f.value?.length ? f.value : [{}]).map((x) => this.newRow(f, x));
+        this.readRows(f);
+        first ??= this.rows[f.key][0].inputs[f.columns[0].key];
+        continue;
+      }
       // Species rows (New Assimilation): one program path box and a Sector each; Add Species makes another row.
       if (type === "species") { this.speciesRows ??= [this.speciesRow()]; first ??= this.speciesRows[0].input; continue; }
       this.values[f.key] = f.value ?? "";
@@ -544,6 +566,47 @@ export class Form {
   }
 
   close() { this.takeBack?.(); try { this.cmdTimer?.cancel(); } catch {} closeOverlay(this.p.overlay); }
+
+  // A rows field: one line of boxes per row (f.columns), a cross on each row and Add under them. values[f.key] is the
+  // list of the rows that hold anything, each { <column key>: text }.
+  newRow(f, from = {}) {
+    const n = (this.rowSeq = (this.rowSeq ?? 0) + 1);
+    const inputs = {};
+    for (const c of f.columns) {
+      const st = InputState.new({ value: from[c.key] ?? "", placeholder: c.ph ?? "" });
+      st.on("change", (_e, cx) => { this.readRows(f); cx.notify(); });
+      st.on("submit", (_e, cx) => this.submit(cx));
+      st.on("focus", (_e, cx) => { this.focusedKey = `${f.key}:${n}:${c.key}`; cx.notify(); });
+      inputs[c.key] = st;
+    }
+    return { n, inputs };
+  }
+  readRows(f) {
+    this.values[f.key] = this.rows[f.key]
+      .map((r) => Object.fromEntries(f.columns.map((c) => [c.key, String(r.inputs[c.key].value() ?? "").trim()])))
+      .filter((r) => Object.values(r).some(Boolean));
+  }
+  rowsEditor(t, f) {
+    const rows = this.rows?.[f.key] ?? [];
+    const box = (r, c) => Input.new(r.inputs[c.key]).flex_1().min_w(0).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1()
+      .border_color(this.focusedKey === `${f.key}:${r.n}:${c.key}` ? t.accent : t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground);
+    return v_flex().gap(T.sp.sm)
+      .children(rows.map((r) => h_flex().id(`mp-f-rows-${f.key}-${r.n}`).gap(T.sp.sm).items_center()
+        .children(f.columns.map((c) => box(r, c)))
+        .child(h_flex().id(`mp-f-rows-${f.key}-${r.n}-x`).flex_none().size(24).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer()
+          .hover((s) => s.bg(t.hover)).tooltip("Remove this row")
+          .on_click((_e, cx) => { this.rows[f.key] = this.rows[f.key].filter((x) => x !== r); this.readRows(f); cx.notify(); })
+          .child(iconEl("x", t.dim, 12)))))
+      .child(h_flex().id(`mp-f-rows-${f.key}-add`).h(T.h.btnSm).gap(T.sp.xs).items_center().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+        .hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => {
+          const r = this.newRow(f);
+          this.rows[f.key] = [...this.rows[f.key], r];
+          cx.notify();
+          cx.timer.after(1, () => { try { r.inputs[f.columns[0].key].focus(); } catch {} });
+        })
+        .child(iconEl("plus", t.accent, 12)).child(f.add ?? "Add"));
+  }
 
   speciesRow() {
     const input = InputState.new({ placeholder: hostOs() === "windows" ? "C:\\Program Files\\App\\app.exe" : "/Applications/App.app" });
@@ -666,7 +729,14 @@ export class Form {
   visible() { return this.spec.fields.filter((f) => !f.show || f.show(this.values)); }
 
   missing() {
-    return this.visible().find((f) => !f.optional && f.type !== "multi" && f.type !== "species" && !String(this.values[f.key] ?? "").trim());
+    return this.visible().find((f) => {
+      // Rows: one at least (unless optional), and no row that lacks a column it must have.
+      if (f.type === "rows") {
+        const list = this.values[f.key] ?? [];
+        return (!f.optional && !list.length) || list.some((r) => f.columns.some((c) => !c.optional && !r[c.key]));
+      }
+      return !f.optional && f.type !== "multi" && f.type !== "species" && !String(this.values[f.key] ?? "").trim();
+    });
   }
 
   submit(cx) {
@@ -756,6 +826,7 @@ export class Form {
     if (p.tour || NOT_WORDS.has(p.kind)) return null;
     const fields = {};
     for (const f of this.visible()) if (WORD_TYPES.has(f.type) && String(v[f.key] ?? "").trim()) fields[f.key] = String(v[f.key]);
+    for (const f of this.visible()) if (f.type === "rows" && v[f.key]?.length) fields[f.key] = v[f.key].map((r) => Object.values(r).filter(Boolean).join(": ")).join("\n");
     if (p.kind === "decision") {
       const d = filledDecision(p.decision ?? {});
       const pick = this.decisionPick(d);
@@ -912,6 +983,8 @@ export class Form {
   async save(input = null) {
     const v = this.values, p = this.p, slug = v.spacedock || p.project;
     const s = (k) => String(v[k] ?? "").trim();
+    const own = declared(p.kind);
+    if (own?.save) return own.save(this, input);
     switch (p.kind) {
       case "project-new": {
         const path = s("path");
@@ -1235,6 +1308,7 @@ export class Form {
         return v_flex().child(label(f)).child(this.teamEditor(t));
       }
       if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
+      if (type === "rows") return v_flex().child(label(f)).child(this.rowsEditor(t, f));
       // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
       // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
       if (type === "note") {
@@ -1281,7 +1355,7 @@ export class Form {
       return v_flex().child(label(f)).child(control);
     };
     // Header and buttons stay put; only the fields scroll when the dialog is tall.
-    const tall = this.p.kind === "agent-new" || this.p.kind === "bug-report";
+    const tall = this.p.kind === "agent-new" || this.p.kind === "bug-report" || Boolean(declared(this.p.kind)?.tall);
     const compact = this.p.kind === "task-add";
     const fixedFor = compact && this.p.for ? this.p.for : null;
     return v_flex().id("mp-form").track_focus(this.handle)

@@ -43,6 +43,8 @@ import { oneLine } from "./answershape.js";
 import { spendView, spendRead } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
+import { projectIntake } from "./projectintake.js";
+import { projectPrivacyLine } from "./projectprivacyline.js";
 import { mapView, mapKey, mapRead } from "./mapview.js";
 import { topologyView, topologyRead } from "./topologyview.js";
 import { tasksView, ticketKeys, ticketMenu, ticketSeeSplit } from "./tasksview.js";
@@ -692,6 +694,7 @@ export class Workspace {
       case "resources": // old name (code sources + machines); sources have no UI any more
       case "machines": return this.machinesCard(t, p, true);
       case "settings": return this.settingsTab(t, p);
+      case "intake": return projectIntake(this, t, p, cx) ?? this.overviewTab(t, p);
       default: return this.overviewTab(t, p);
     }
   }
@@ -1588,14 +1591,17 @@ export class Workspace {
   // ------------------------------------------------------------ project settings
   settingsTab(t, p) {
     const strays = this.straysCard(t, p);
+    const privacy = projectPrivacyLine(this, t, p, this.rcx);
     if (!isEngineProject(p)) return v_flex().gap(16).child(card(t, "mp-ps-main").child(cardHeader(t, "Project", null))
       .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "Folder", shownPath(p) || "—")).child(this.metaRow(t, "Description", p.desc || "—"))
         .child(div().pt(8).text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(engineRefusal(p, p.name)))))
+      .when(Boolean(privacy), (e) => e.child(privacy))
       .when(Boolean(strays), (e) => e.child(strays));
     return v_flex().gap(16)
       .child(card(t, "mp-ps-main").child(cardHeader(t, "Project", button(t, "mp-ps-edit", "Edit", () => openForm("project-edit", { project: p.slug, name: p.name, desc: p.desc ?? "" }), { small: true })))
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "ID", p.slug)).child(this.metaRow(t, "Folder", shownPath(p)))
           .child(this.metaRow(t, "Description", p.desc || "—"))))
+      .when(Boolean(privacy), (e) => e.child(privacy))
       .when(Boolean(strays), (e) => e.child(strays))
       .child(card(t, "mp-ps-danger").child(cardHeader(t, "Delete project", this.confirmButton(t, "mp-ps-rm", "Delete Project", (_e, cx) => {
           cx.spawn(async (cx) => {
