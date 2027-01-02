@@ -34,7 +34,10 @@ export interface Unmerged {
   reason: string;
 }
 
-/** A branch that could not be pushed without force, or without a private file going out: `run.input.unpushed`. */
+/**
+ * A branch left unpushed: it needs force, holds a private file, or is the default branch where the
+ * charter's `land.push` is off. Kept in `run.input.unpushed`.
+ */
 export interface Unpushed {
   branch: string;
   reason: string;
@@ -328,8 +331,17 @@ export async function landAndPush(
   // Noted before the last push, which may stop the run.
   run.input.unmerged = unmerged;
 
-  if (origin && loadCharter(root, deps).charter.land.push)
-    await push((b) => b === main);
+  if (origin) {
+    if (loadCharter(root, deps).charter.land.push)
+      await push((b) => b === main);
+    else if (
+      !(await isIn(root, `refs/heads/${main}`, `refs/remotes/origin/${main}`))
+    )
+      unpushed.push({
+        branch: main,
+        reason: "land.push is off in the project's charter",
+      });
+  }
   run.input.unpushed = unpushed;
 
   const lines = [

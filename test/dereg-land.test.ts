@@ -338,6 +338,29 @@ test("a project with no origin still lands its finished work", async () => {
   );
 });
 
+test("where land.push is off, main stays unpushed, and the record and the result say so only when origin lacks some of it", async () => {
+  charter(
+    '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\n',
+  );
+  const level = await deregister();
+  expect(level.input.unpushed).toEqual([]);
+  expect(level.steps[0]?.result).toBe("0 branches pushed");
+  const before = git(origin, "rev-parse", "main");
+  await finished("T1", { "one.txt": "one\n" });
+
+  const run = await deregister();
+
+  expect(existsSync(join(project, "one.txt"))).toBe(true);
+  expect(git(origin, "rev-parse", "main")).toBe(before);
+  expect(recorded(run).input.unpushed).toEqual([
+    { branch: "main", reason: "land.push is off in the project's charter" },
+  ]);
+  expect(recorded(run).steps.map((s) => s.state)).toEqual(["done", "done"]);
+  expect(recorded(run).steps[0]?.result).toBe(
+    "1 branch pushed; 1 finished Mission landed; not pushed: main (land.push is off in the project's charter)",
+  );
+});
+
 test("under the squash policy the landed Mission is not called unmerged", async () => {
   charter('[merge]\npolicy = "squash"\n[land]\nauto = true\n');
   await finished("T1", { "one.txt": "one\n" });
