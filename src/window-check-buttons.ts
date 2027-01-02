@@ -3143,6 +3143,19 @@ const PROJECTS: ButtonRule[] = [
     "The page Decisions.",
     "decisions",
   ),
+  on("projects")(
+    "view",
+    "mp-pj-new",
+    '"New project"',
+    "A note says its form is not built yet.",
+    { at: "toast", shows: ["The New project form is not built yet."] },
+  ),
+  dialog(
+    "projects",
+    "mp-pj-register",
+    '"Register a project"',
+    "Its form opens.",
+  ),
   opensPage("projects", "mp-pj-*", "A project", "Its own page.", "project"),
 ];
 
