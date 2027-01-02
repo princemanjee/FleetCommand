@@ -15,7 +15,11 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { runProjectCandidates } from "../src/project-candidates.ts";
-import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
+import {
+  resetSharedStore,
+  setExecHandler,
+  setRecordElements,
+} from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -229,6 +233,65 @@ describe("pressing Register", () => {
 
   it("asks for a choice first", async () => {
     expect(await form.save(dialog({}))).toContain("Pick a repository");
+  });
+});
+
+describe("the dialog, drawn by the real Form", () => {
+  const ops = (el: Any): [string, Any[]][] => el?.__ops ?? [];
+  const arg = (el: Any, name: string) =>
+    ops(el).find(([n]) => n === name)?.[1]?.[0];
+  const kids = (el: Any): Any[] =>
+    ops(el).flatMap(([n, a]) =>
+      n === "child" ? [a[0]] : n === "children" ? a[0] : [],
+    );
+  const all = (el: Any): Any[] => [el, ...kids(el).flatMap(all)];
+  const row = (el: Any, id: string) => all(el).find((e) => arg(e, "id") === id);
+  const cx: Any = { notify: () => {}, spawn: () => {} };
+
+  it("greys a registered repository, which a click cannot pick; Register is grey until one is picked", async () => {
+    setRecordElements(true);
+    try {
+      const { Form } = await import(
+        new URL("../mods/fleet-view/form.js", import.meta.url).href
+      );
+      const f = new Form();
+      f.p = { kind: "project-register" };
+      f.data = { projects: [], machines: [], secrets: [] };
+      f.values = { address: "", depth: "quick" };
+      f.inputs = { address: { set_value: () => {} } };
+      f.spec = form.declaration.spec();
+      form.stateOf(f).local = {
+        repositories: [
+          { machine: "mac", folder: "/p/done", registered: true },
+          { machine: "mac", folder: "/p/fresh", registered: false },
+        ],
+        machines: [{ machine: "mac", state: "read" }],
+      };
+      // The address box is drawn by the Form itself; only the rows and the button are looked at here.
+      f.spec = {
+        ...f.spec,
+        fields: f.spec.fields.filter((x: Any) => x.type === "custom"),
+      };
+
+      let drawn = f.render();
+      expect(arg(row(drawn, "mp-f-ok"), "cursor_not_allowed")).toBeUndefined();
+      expect(ops(row(drawn, "mp-f-ok")).map(([n]) => n)).toContain(
+        "cursor_not_allowed",
+      );
+      const fresh = row(drawn, "mp-reg-machines-0");
+      const done = row(drawn, "mp-reg-machines-1");
+      expect(ops(done).map(([n]) => n)).toContain("cursor_not_allowed");
+      expect(arg(done, "on_click")).toBeUndefined();
+
+      arg(fresh, "on_click")({}, cx);
+      expect(f.values.picked).toBe("mac|/p/fresh");
+      drawn = f.render();
+      expect(ops(row(drawn, "mp-f-ok")).map(([n]) => n)).not.toContain(
+        "cursor_not_allowed",
+      );
+    } finally {
+      setRecordElements(false);
+    }
   });
 });
 

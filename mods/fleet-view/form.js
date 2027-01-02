@@ -265,6 +265,7 @@ export const NOTE_MAX_H = 220;
 
 // Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi|rows, choices?, optional?, show?(values) }
 // A rows field: { columns: [{ key, ph?, optional? }], add (the button's words), value?: [row] }; see Form.rowsEditor.
+// A custom field: { draw(form, t) }, what a declared form draws itself; mark it optional.
 // No help text under fields: a label on top and a short placeholder inside.
 
 // Agent picker of the task / epic form: [value, label, short label for the closed dropdown].
@@ -543,7 +544,7 @@ export class Form {
     let first = null;
     for (const f of this.spec.fields) {
       const type = f.type ?? "text";
-      if (["choice", "multi", "seg", "team", "access", "switch", "import", "note"].includes(type)) { this.values[f.key] = f.value; continue; }
+      if (["choice", "multi", "seg", "team", "access", "switch", "import", "note", "custom"].includes(type)) { this.values[f.key] = f.value; continue; }
       if (type === "rows") {
         (this.rows ??= {})[f.key] = (f.value?.length ? f.value : [{}]).map((x) => this.newRow(f, x));
         this.readRows(f);
@@ -1313,6 +1314,7 @@ export class Form {
       }
       if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
       if (type === "rows") return v_flex().child(label(f)).child(this.rowsEditor(t, f));
+      if (type === "custom") return f.draw(this, t);
       // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
       // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
       if (type === "note") {

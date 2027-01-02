@@ -292,11 +292,12 @@ export const declaration = {
   width: 640,
   tall: true,
   load,
-  ready: (values) => Boolean(values?.picked || String(values?.address ?? "").trim()),
   spec: () => ({
     title: "Register a project",
     submit: "Register",
     icon: "plus",
+    // Register is grey until something is chosen.
+    ready: (values) => Boolean(values?.picked || String(values?.address ?? "").trim()),
     fields: [
       { key: "lists", type: "custom", optional: true, draw: lists },
       { key: "address", label: "Or a folder path or a GitHub address", optional: true, ph: "/path/to/repo or https://github.com/owner/name" },
