@@ -997,6 +997,24 @@ async function docsAfterAnswer(
   }
 }
 
+/** After any answer: an archive question of a de-registered project commits and pushes when he said so. */
+async function archiveAfterAnswer(
+  root: string,
+  id: string,
+  o: HoldCommandOptions,
+  name: string,
+): Promise<void> {
+  try {
+    const { settleArchiveAnswer } = await import("./archive-publish.ts");
+    const line = await settleArchiveAnswer(root, id);
+    if (line !== undefined) o.out(line);
+  } catch (e) {
+    o.err(
+      `${name}: the answer stands, but the archive was not pushed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
 /**
  * `fleetctl hold suggest <id>`: 2 to 4 suggested options for a decision that has fewer than two, from the
  * cheap model, asked once and kept (src/decision-suggest-cache.ts). `<id>` is an open hold, whose options
@@ -1427,6 +1445,7 @@ export async function runAnswerCommand(
     o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
     if (by === "first-mate") await tellAsker(root, item, o);
     await docsAfterAnswer(root, item.id, o, po, "fleetctl answer");
+    await archiveAfterAnswer(root, item.id, o, "fleetctl answer");
     try {
       const plan = readPlan(root, po);
       if (plan !== undefined)
@@ -1951,6 +1970,7 @@ export async function runHoldCommand(
       );
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
       await docsAfterAnswer(root, item.id, o, po, name);
+      await archiveAfterAnswer(root, item.id, o, name);
       // Plan task 89: the answered decision goes to Memory Alpha as an Engineering Spec; a
       // hub that cannot be reached is a warning, the answer itself stands.
       try {
@@ -2204,6 +2224,28 @@ async function bearings(
           heldShips.push({ spacedock: d.name, path: d.path, ships: held });
       } catch {
         // unreadable bridge logs do not hide the rest of the bearings report
+      }
+    }
+    // A de-registered project is on no list, and nothing else of it is read: only its archive question.
+    if (root === undefined) {
+      const { ARCHIVE_QUESTION, deregisteredFolders } = await import(
+        "./archive-publish.ts"
+      );
+      for (const d of deregisteredFolders(
+        getFleetHome({ ...po, fleetHome: o.fleetHome }),
+      )) {
+        try {
+          const holds = openHolds(d.path, po).filter((h) =>
+            h.source?.startsWith(ARCHIVE_QUESTION),
+          );
+          if (holds.length > 0)
+            decisions.push({ spacedock: d.name, path: d.path, holds });
+        } catch (e) {
+          if (!(e instanceof PlanError)) throw e;
+          o.err(
+            `${d.name}: its archive question could not be read: ${e.message}`,
+          );
+        }
       }
     }
     if (f.json)

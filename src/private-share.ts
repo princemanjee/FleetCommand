@@ -13,11 +13,13 @@
 //   * the decisions: each `.fleet-decisions/<id>.json` goes to the side that lacks it or holds it at an earlier
 //     state (open < deferred < answered); at one state the machine that held it keeps its content (T84's rule).
 //   * the proposal of a project scan: src/project-proposal-store.ts says which versions go where.
+//   * an archive of chats kept out of git: each file goes one way, from here (`shareArchive`, spec part 4.7).
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -479,4 +481,23 @@ export function folderSide(dir: string): OtherSide {
       }
     },
   };
+}
+
+/** Copy the archive folder `rel` to the other side, with the ignore file that keeps it out of git there. */
+export async function shareArchive(
+  root: string,
+  rel: string,
+  other: OtherSide,
+): Promise<void> {
+  // First, so that git there never sees a byte of it.
+  await other.write(`${rel.split("/")[0]}/.gitignore`, "*\n");
+  const names = readdirSync(join(root, rel), { recursive: true }) as string[];
+  for (const name of names) {
+    const file = join(root, rel, name);
+    if (!statSync(file).isFile()) continue;
+    await other.write(
+      `${rel}/${name.split("\\").join("/")}`,
+      readFileSync(file, "utf8"),
+    );
+  }
 }

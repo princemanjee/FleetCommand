@@ -15,8 +15,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chatLogPath, noteChat } from "../src/chat-log.ts";
 import { attachFiles, type ChatFile, fmtSize } from "../src/chat-files.ts";
+import { chatLogPath, noteChat } from "../src/chat-log.ts";
 import { ledgerPath, makeRecord } from "../src/ledger.ts";
 import { archiveChats } from "../src/project-archive.ts";
 import type { ProjectRun } from "../src/project-runs.ts";
@@ -25,7 +25,11 @@ import type { ProjectRun } from "../src/project-runs.ts";
 const KEY = `sk-${"Zq7Lm2Xv9Rt4".repeat(3)}`;
 const REMOVED = "[secret removed]";
 
+// What the step says after the archive is committed in a private repository with no origin.
+const PUBLISHED = "committed on main; there is no origin to push to";
+
 let before: string | undefined;
+let visibility: string | undefined;
 let base: string;
 let home: string;
 let project: string;
@@ -37,7 +41,21 @@ beforeEach(() => {
   home = join(base, "home");
   project = join(base, "demo");
   mkdirSync(join(project, ".fleet", "ledger"), { recursive: true });
-  expect(spawnSync("git", ["init", "-q"], { cwd: project }).status).toBe(0);
+  const git = (...args: string[]) =>
+    expect(
+      spawnSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args],
+        { cwd: project },
+      ).status,
+    ).toBe(0);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.invalid");
+  git("config", "commit.gpgsign", "false");
+  git("commit", "-q", "--allow-empty", "-m", "first");
+  visibility = process.env.FLEETCTL_REPO_VISIBILITY;
+  process.env.FLEETCTL_REPO_VISIBILITY = "private";
   process.env.FLEET_HOME = home;
   archive = join(project, ".fleet-archive", "2027-01-02");
 });
@@ -45,6 +63,8 @@ beforeEach(() => {
 afterEach(() => {
   if (before === undefined) delete process.env.FLEET_HOME;
   else process.env.FLEET_HOME = before;
+  if (visibility === undefined) delete process.env.FLEETCTL_REPO_VISIBILITY;
+  else process.env.FLEETCTL_REPO_VISIBILITY = visibility;
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -181,7 +201,7 @@ describe("archiving the chats", () => {
     expect(readdirSync(join(archive, "files", notes.id))).toEqual(["plan.md"]);
     expect(everything()).not.toContain(KEY);
     expect(result).toBe(
-      "archived 1 chat record; attached files: 1 copied, 3 not copied",
+      `archived 1 chat record; attached files: 1 copied, 3 not copied; ${PUBLISHED}`,
     );
   });
 
@@ -276,7 +296,7 @@ describe("archiving the chats", () => {
     writeFileSync(ledgerPath(project), `${JSON.stringify(say("hi"))}\n{"v":1,`);
 
     expect(await archiveChats(run())).toBe(
-      "archived 1 chat record; 1 line of the ledger could not be read",
+      `archived 1 chat record; 1 line of the ledger could not be read; ${PUBLISHED}`,
     );
   });
 });
