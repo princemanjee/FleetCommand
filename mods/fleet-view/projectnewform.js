@@ -2,8 +2,9 @@
 // of that name. It only calls `fleetctl project new` on the chosen machine and says before Submit why a name cannot be
 // used; the command checks the same again before it makes anything.
 import { setShared } from "herdr";
+import { fleetChoices } from "./fleetsel.js";
 import { declareForm } from "./form.js";
-import { clearSpacedockCache, fleetctlFor, fleetctlNow, freeTask, isLocalFleet, pause, readFileOn, toast } from "./lib.js";
+import { clearSpacedockCache, fleetctlFor, fleetctlNow, freeTask, isLocalFleet, liveFleetListingNow, liveHere, liveUsable, pause, readFileOn, toast } from "./lib.js";
 import { modOf } from "./modreg.js";
 
 /** How long the dialog stays open for a refusal; a run that takes longer goes on with the dialog closed. */
@@ -52,12 +53,27 @@ function folderOf(data, fleet, root, name) {
   return f;
 }
 
+const NO_FOLDER = "This machine has no projects folder set. Set it there with: fleetctl fleet root <folder>";
+const noFolder = (data, values) => rootOf(data, fleetOf(values.fleet)).root === null;
+
+/**
+ * The machines to offer, as [value, name]. With the live store the fleet-wide answer names none (data.fleets holds this
+ * machine alone), so every connected machine is read from the live values, as the fleet selector does.
+ */
+function machinesOf(data) {
+  if (!liveUsable()) {
+    const fleets = data.fleets?.length ? data.fleets : [{ name: "local", label: "This fleet" }];
+    return fleets.map((f) => [f.name, f.label ?? f.name]);
+  }
+  const here = { members: [{ how: "this_machine", name: liveHere() }] };
+  return fleetChoices(liveFleetListingNow(), here).filter((c) => !c.all && c.reachable).map((c) => [c.value, c.label]);
+}
+
 /** Why `project new` would refuse this name on this machine, as far as is read by now; "" when nothing says so. */
 export function nameProblem(data, values) {
   const fleet = fleetOf(values.fleet);
   const name = text(values.name);
   const { root } = rootOf(data, fleet);
-  if (root === null) return "This machine has no projects folder set. Set it there with: fleetctl fleet root <folder>";
   if (!name) return "";
   if (!NAME.test(name)) return 'Use only letters, digits, ".", "_" and "-", and start with a letter or a digit.';
   const lower = name.toLowerCase();
@@ -68,18 +84,21 @@ export function nameProblem(data, values) {
 }
 
 function spec(p, data) {
-  const fleets = data.fleets?.length ? data.fleets : [{ name: "local", label: "This fleet" }];
   let why = "";
   return {
     title: "New project",
     submit: "Create project",
     icon: "plus",
+    // No folder to make the project in: the button is grey until the chosen machine has one.
+    ready: (v) => !noFolder(data, v),
     fields: [
       { key: "name", label: "Name", ph: "my-project" },
       // A line of its own under the name, only while there is something to say.
       { key: "nameWhy", type: "note", label: "This name cannot be used", optional: true, show: (v) => Boolean((why = nameProblem(data, v))), get text() { return why; } },
       { key: "desc", label: "Description", type: "textarea", rows: 3, ph: "What the project is for" },
-      { key: "fleet", label: "Machine", type: "choice", value: p.fleet ?? "local", choices: fleets.map((f) => [f.name, f.label ?? f.name]) },
+      { key: "fleet", label: "Machine", type: "choice", value: p.fleet ?? "local", get choices() { return machinesOf(data); } },
+      // The folder is the chosen machine's fault, not the name's: it stands under Machine.
+      { key: "folderWhy", type: "note", label: "No projects folder", optional: true, show: (v) => noFolder(data, v), text: NO_FOLDER },
       {
         key: "features", label: "Features", type: "rows", add: "Add feature",
         columns: [{ key: "title", ph: "Feature" }, { key: "note", ph: "Note (optional)", optional: true }],
@@ -120,6 +139,7 @@ async function save(form) {
   const v = form.values, data = form.data, fleet = fleetOf(v.fleet);
   // Submit waits for what the name is checked against.
   await rootOf(data, fleet).pending;
+  if (noFolder(data, v)) return NO_FOLDER;
   nameProblem(data, v);
   await Promise.all([...(data.folders?.values() ?? [])].map((f) => f.pending));
   const why = nameProblem(data, v);
