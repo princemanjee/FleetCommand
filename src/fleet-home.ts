@@ -626,6 +626,10 @@ export type ProjectState =
   | "paused"
   | "de-registering";
 
+/** Whether nothing is started or nudged in a project: every state but active. */
+export const isHeld = (status: string | undefined): boolean =>
+  status !== undefined && status !== "active";
+
 export interface SpacedockEntry {
   name: string;
   path: string;

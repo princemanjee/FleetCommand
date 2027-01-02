@@ -241,10 +241,10 @@ describe("project deregister", () => {
     expect(await runs()).toEqual([]);
   });
 
-  test("--confirm pauses the project and records the six steps in order", async () => {
+  test("--confirm marks the project de-registering and records the six steps in order", async () => {
     const r = await confirm();
 
-    expect(entry()?.status).toBe("paused");
+    expect(entry()?.status).toBe("de-registering");
     const [run] = await runs();
     expect(run.steps.map((s: { name: string }) => s.name)).toEqual([
       "Start",
@@ -255,7 +255,7 @@ describe("project deregister", () => {
       "Off the lists",
     ]);
     expect(run.steps[0].state).toBe("done");
-    // Everything after the pause is left to the agent.
+    // Everything after the first step is left to the agent.
     expect(run.steps[1]).toMatchObject({
       state: "stopped",
       result: "waiting for the de-register agent to go on",
@@ -268,9 +268,10 @@ describe("project deregister", () => {
     const listing = (await fleetctl("project", "runs")).out;
     expect(listing).toContain("6. Off the lists");
 
-    // The agent's go-on reaches the step itself, which is another ticket's.
+    // The agent's go-on reaches the step itself (test/dereg-stop.test.ts).
+    terminals.length = 0;
     const on = await fleetctl("project", "go-on", run.id);
-    expect(on.out).toMatch(/Stopping agents +stopped .*not built yet/);
+    expect(on.out).toMatch(/Stopping agents +done .*no agent was at work/);
   });
 
   test("fleetctl itself, with no terminal core running, records the run and prints the go-on line", async () => {
@@ -342,7 +343,7 @@ describe("project deregister", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain("no de-register agent was started: no free agent");
     expect(r.out).toContain(`go on with: fleetctl project go-on ${run.id}`);
-    expect(entry()?.status).toBe("paused");
+    expect(entry()?.status).toBe("de-registering");
   });
 
   test("a second --confirm is refused while the run is not done", async () => {

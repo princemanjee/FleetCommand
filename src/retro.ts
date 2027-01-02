@@ -23,7 +23,7 @@ import {
 } from "./agent-templates.ts";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX, defaultBase } from "./berth.ts";
 import { readClaudeResult } from "./claude-result.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { isHeld, listSpacedocks } from "./fleet-home.ts";
 import { forkPoint } from "./fork-point.ts";
 import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
@@ -1116,7 +1116,7 @@ export interface RetroPassOptions extends RetroOptions {
  */
 export async function retroPass(o: RetroPassOptions): Promise<void> {
   for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
-    if (s.exists === false || s.status === "paused") continue;
+    if (s.exists === false || isHeld(s.status)) continue;
     let task: string | undefined;
     try {
       const plan = readPlan(s.path, planOptions(o));

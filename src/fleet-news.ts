@@ -20,6 +20,7 @@ import { taskFiles } from "./clashes.ts";
 import { DISPATCH_EVENT } from "./dispatch.ts";
 import {
   getFleetHome,
+  isHeld,
   listSpacedocks,
   readFleetSettings,
   spacedockMirrorDir,
@@ -509,7 +510,7 @@ export async function newsPass(
   const home = settings?.plan_home_sector;
   const planHome = home === undefined || home === thisSector({ fleetHome });
   for (const s of listSpacedocks({ fleetHome })) {
-    if (!s.exists || s.status === "paused") continue;
+    if (!s.exists || isHeld(s.status)) continue;
     try {
       const plan = readPlan(s.path);
       if (plan === undefined) continue;
