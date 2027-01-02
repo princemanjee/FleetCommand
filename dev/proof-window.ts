@@ -253,28 +253,41 @@ function endLeftWindows(run: typeof spawnSync): void {
   }
 }
 
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/** The close of each window of this run that is still open. */
+const openWindows = new Set<() => void>();
+
+const closeAll = () => {
+  for (const close of [...openWindows]) close();
+};
+
+const stopped = (signal: NodeJS.Signals) => {
+  // Somebody else's handler ends the run its own way; the windows are closed at its exit.
+  if (process.listenerCount(signal) > 1) return;
+  closeAll();
+  process.kill(process.pid, signal);
+};
+
 /**
  * Calls `close` when this run ends, fails or is stopped. A run stopped by a signal that nothing else listens for still
- * dies of it. Returns the close to call in its place, which takes the listeners away.
+ * dies of it. One listener per signal serves all the run's windows. Returns the close to call in its place; the last
+ * one takes the listeners away.
  */
 function closedWithTheRun(close: () => void): () => void {
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  let closed = false;
   const once = () => {
-    if (closed) return;
-    closed = true;
-    process.off("exit", once);
-    for (const s of signals) process.off(s, stopped);
+    if (!openWindows.delete(once)) return;
+    if (openWindows.size === 0) {
+      process.off("exit", closeAll);
+      for (const s of STOP_SIGNALS) process.off(s, stopped);
+    }
     close();
   };
-  const stopped = (signal: NodeJS.Signals) => {
-    // Somebody else's handler ends the run its own way; the window is closed at its exit.
-    if (process.listenerCount(signal) > 1) return;
-    once();
-    process.kill(process.pid, signal);
-  };
-  process.on("exit", once);
-  for (const s of signals) process.prependListener(s, stopped);
+  if (openWindows.size === 0) {
+    process.on("exit", closeAll);
+    for (const s of STOP_SIGNALS) process.prependListener(s, stopped);
+  }
+  openWindows.add(once);
   return once;
 }
 

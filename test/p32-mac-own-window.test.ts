@@ -155,15 +155,15 @@ describe.skipIf(process.platform !== "darwin")("a hidden Mac window", () => {
   }, 60_000);
 
   // A run of its own, with stand-ins: what it asked of the window is kept in a file.
-  const runThat = async (ending: string) => {
-    const asked = join(dir, `asked-${ending}`);
-    const script = join(dir, `run-${ending}.ts`);
+  const runThat = async (ending: string, windows = 1) => {
+    const asked = join(dir, `asked-${ending}-${windows}`);
+    const script = join(dir, `run-${ending}-${windows}.ts`);
     writeFileSync(
       script,
       `import { appendFileSync } from "node:fs";
 import { openProofWindow } from ${JSON.stringify(resolve(import.meta.dir, "../dev/proof-window.ts"))};
-openProofWindow({
-  app: ${JSON.stringify(app)}, env: {}, name: "t64", platform: "darwin",
+for (let i = 0; i < ${windows}; i++) openProofWindow({
+  app: ${JSON.stringify(app)}, env: {}, name: "t64-" + i, platform: "darwin",
   appCopy: (b) => b,
   helper: { file: "/x/helper.dylib", isIn: () => true },
   spawnSync: ((cmd, args) => {
@@ -184,7 +184,10 @@ if (${JSON.stringify(ending)} === "stopped") setInterval(() => {}, 1000);
     );
     if (ending === "stopped")
       kid.stdout?.once("data", () => kid.kill("SIGTERM"));
+    // A run that ignores its stop is ended here, so the case fails and leaves nothing behind.
+    const deadline = setTimeout(() => kid.kill("SIGKILL"), 10_000);
     const signal = await over;
+    clearTimeout(deadline);
     return {
       signal,
       asked: existsSync(asked) ? readFileSync(asked, "utf8") : "",
@@ -198,6 +201,13 @@ if (${JSON.stringify(ending)} === "stopped") setInterval(() => {}, 1000);
     expect(await runThat("stopped")).toEqual({
       signal: "SIGTERM",
       asked: "do app.quit\n",
+    });
+  }, 60_000);
+
+  test("a run with two windows that is stopped closes both and dies of the signal", async () => {
+    expect(await runThat("stopped", 2)).toEqual({
+      signal: "SIGTERM",
+      asked: "do app.quit\ndo app.quit\n",
     });
   }, 60_000);
 });

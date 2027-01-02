@@ -1072,6 +1072,8 @@ export interface NewTest {
   added?: true;
   /** For `not-run` on a file that was there before: its list of tests grew. */
   grew?: true;
+  /** For `not-run` on a Python file: why, in plain words. */
+  why?: string;
 }
 
 type Ended = "passed" | "failed" | "skipped";
@@ -1119,6 +1121,325 @@ const DECLARED =
   /^\s*(?:async\s+)?def\s+test\w*|^func\s+(?:Test|Fuzz)\w*|#\[(?:\w+::)*test\]|(?<![\w.$])(?:test|it)(?:\.\w+)*\s*(?:\([^()]*\)\s*)?\(/gm;
 const declared = (text: string) => blanked(text).match(DECLARED)?.length ?? 0;
 
+// ---------------------------------------------------------------------------
+// Python tests, run by name with Python's own unittest (task P32.SS1.SH2.T66)
+
+const PY_TEST = /(?:^|\/)test_[^/]*\.py$/;
+
+/**
+ * Runs one test file and writes what each of its tests did. `loose`: what is named like a test and unittest does not
+ * run, as pytest's plain functions.
+ */
+const PY_RUNNER = `import importlib, inspect, json, os, sys, unittest
+
+path, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+said = {"tests": {}, "loose": []}
+names = {}
+
+def words(e):
+    return " ".join(f"{type(e).__name__}: {e}".split())[:300]
+
+def each(suite):
+    for t in suite:
+        if isinstance(t, unittest.TestSuite):
+            yield from each(t)
+        else:
+            yield t
+
+class Record(unittest.TestResult):
+    def mark(self, test, state):
+        name = names.get(id(test))
+        if name is not None and said["tests"][name] != "failed":
+            said["tests"][name] = state
+
+    def addSuccess(self, test):
+        self.mark(test, "passed")
+
+    def addExpectedFailure(self, test, err):
+        self.mark(test, "passed")
+
+    def addUnexpectedSuccess(self, test):
+        self.mark(test, "failed")
+
+    def addFailure(self, test, err):
+        self.mark(test, "failed")
+
+    def addError(self, test, err):
+        if id(test) in names:
+            self.mark(test, "failed")
+        else:
+            said["trouble"] = f"{test}: {words(err[1])}"
+
+    def addSubTest(self, test, subtest, err):
+        if err is not None:
+            self.mark(test, "failed")
+
+    def addSkip(self, test, reason):
+        if id(test) in names:
+            return self.mark(test, "skipped")
+        # A class or a module skipped while it was set up: none of its tests runs.
+        within = str(test).partition("(")[2].rstrip(")")
+        for t in loaded:
+            if t.id().startswith(within + "."):
+                self.mark(t, "skipped")
+
+loaded = []
+try:
+    folder = os.path.dirname(path)
+    parts = [os.path.splitext(os.path.basename(path))[0]]
+    while folder != os.getcwd() and os.path.isfile(os.path.join(folder, "__init__.py")):
+        parts.insert(0, os.path.basename(folder))
+        folder = os.path.dirname(folder)
+    sys.path[0] = folder
+    sys.path.insert(1, os.getcwd())
+    sys.argv = [path]
+    module = importlib.import_module(".".join(parts))
+    suite = unittest.defaultTestLoader.loadTestsFromModule(module)
+    loaded = list(each(suite))
+    for t in loaded:
+        if type(t).__module__ == "unittest.loader":
+            raise t._exception
+        method = getattr(t, "_testMethodName", "")
+        full = t.id() if method in ("", "runTest") else f"{type(t).__qualname__}.{method}"
+        name, n = full, 2
+        while name in said["tests"]:
+            name, n = f"{full} #{n}", n + 1
+        names[id(t)] = name
+        said["tests"][name] = "unrun"
+    run = {c for t in loaded for c in type(t).__mro__}
+    for name, value in list(vars(module).items()):
+        if getattr(value, "__module__", None) != module.__name__:
+            continue
+        if name.startswith("test") and inspect.isfunction(value):
+            said["loose"].append(name)
+        elif name.startswith("Test") and inspect.isclass(value) and value not in run:
+            if not issubclass(value, unittest.TestCase):
+                said["loose"] += [f"{name}.{m}" for m in vars(value) if m.startswith("test")]
+    suite.run(Record())
+except unittest.SkipTest as e:
+    said["skip"] = words(e)
+except BaseException as e:
+    said["load"] = words(e)
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(said, f)
+`;
+
+interface PyRun {
+  /** Why Python could not load the file. */
+  load?: string;
+  /** Why the whole file skipped itself. */
+  skip?: string;
+  /** What stopped tests from running, as a class that could not be set up. */
+  trouble?: string;
+  tests: Record<string, Ended | "unrun">;
+  loose: string[];
+}
+
+/** The word that starts a Python 3 on this machine, or undefined. */
+function pythonProgram(): string | undefined {
+  return ["python3", "python", "py -3"].find(
+    (p) =>
+      spawnSync(
+        commandShell(),
+        ["-c", `${p} -c 'import sys; sys.exit(sys.version_info[0] != 3)'`],
+        { windowsHide: true, stdio: "ignore", timeout: 30_000 },
+      ).status === 0,
+  );
+}
+
+/** The names a Python file gives at its top level. */
+const pythonNames = (text: string): string[] =>
+  [
+    ...text
+      .replace(/("""|''')[\s\S]*?\1/g, '""')
+      .matchAll(
+        /^(?:(?:async[ \t]+)?def[ \t]+(\w+)|class[ \t]+(\w+)|(\w+)[ \t]*(?::[^=\n]+)?=(?!=))/gm,
+      ),
+  ]
+    .map((m) => (m[1] ?? m[2] ?? m[3]) as string)
+    .filter((n) => !n.startsWith("__"));
+
+/** {@link emptied} for Python: a new file or name is there to import, and does nothing. */
+function emptiedPython(
+  dir: string,
+  fork: string,
+  commit: string,
+  changed: readonly string[],
+  all: boolean,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of changed) {
+    if (!f.endsWith(".py") || inTests(f)) continue;
+    const before = fileAt(dir, fork, f);
+    const was = all ? "" : (before ?? "");
+    const had = new Set(pythonNames(was));
+    const names = [
+      ...new Set(pythonNames(fileAt(dir, commit, f) ?? "")),
+    ].filter((n) => !had.has(n));
+    if (names.length > 0 || before === undefined)
+      out.set(
+        f,
+        `${was}\ndef __nothing(*args, **kwargs):\n    return None\n${names.map((n) => `${n} = __nothing\n`).join("")}`,
+      );
+  }
+  return out;
+}
+
+/** {@link newTestsOnMain} for the branch's Python test files. */
+async function newPythonTests(
+  task: string,
+  dir: string,
+  commit: string,
+  fork: string,
+  files: readonly string[],
+  changed: readonly string[],
+  gone: readonly string[],
+  notRun: (file: string, why: string) => NewTest,
+): Promise<NewTest[]> {
+  const python = pythonProgram();
+  if (python === undefined)
+    return files.map((f) => notRun(f, "there is no Python 3 on this machine"));
+  const top = join(dir, ".fleet", "proof");
+  mkdirSync(top, { recursive: true });
+  const reports = mkdtempSync(join(top, "tests-"));
+  const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+  const runner = join(reports, "runner.py").replaceAll("\\", "/");
+  writeFileSync(runner, PY_RUNNER);
+  let runs = 0;
+  /** Each of `list` run in a fresh copy of `at`; "late" for one ended at its limit, undefined for no report. */
+  const run = async (
+    list: readonly string[],
+    at: Parameters<typeof runCommands>[3],
+  ): Promise<Map<string, PyRun | "late" | undefined>> => {
+    const json = list.map(() =>
+      join(reports, `${runs++}.json`).replaceAll("\\", "/"),
+    );
+    const done = await runCommands(
+      task,
+      dir,
+      list.map((f, i) => ({
+        command: `${python} -B ${quoted(runner)} ${quoted(`./${f}`)} ${quoted(json[i] as string)}`,
+      })),
+      at,
+    );
+    return new Map(
+      list.map((f, i) => {
+        const file = json[i] as string;
+        return [
+          f,
+          done[i]?.exit === TIMED_OUT
+            ? "late"
+            : existsSync(file)
+              ? (JSON.parse(readFileSync(file, "utf8")) as PyRun)
+              : undefined,
+        ];
+      }),
+    );
+  };
+  const report = (r: PyRun | "late" | undefined) =>
+    r === "late" ? undefined : r;
+  const namesIn = (r: PyRun | "late" | undefined) => [
+    ...Object.keys(report(r)?.tests ?? {}),
+    ...(report(r)?.loose ?? []),
+  ];
+  const out: NewTest[] = [];
+  try {
+    const now = await run(files, { commit });
+    const before = files.filter((f) => fileAt(dir, fork, f) !== undefined);
+    const old = await run([...before, ...gone], { commit: fork });
+    const moved = new Set(gone.flatMap((f) => namesIn(old.get(f))));
+    const overlay = { from: commit, files: changed.filter(inTests) };
+    const stubs = (all: boolean) =>
+      new Map([
+        ...emptied(dir, fork, commit, changed, all),
+        ...emptiedPython(dir, fork, commit, changed, all),
+      ]);
+    const onMain = await run(files, {
+      commit: fork,
+      overlay,
+      written: stubs(false),
+    });
+    for (const file of files) {
+      const here = now.get(file);
+      const why =
+        here === "late"
+          ? "its run did not end within the time limit"
+          : here === undefined
+            ? "Python ended before it could say what ran"
+            : here.load !== undefined
+              ? `Python cannot load it: ${redactSecrets(here.load)}`
+              : here.skip !== undefined
+                ? `the whole file skips itself: ${redactSecrets(here.skip)}`
+                : Object.keys(here.tests).length === 0
+                  ? "unittest finds no test in it, and pytest's plain functions are not run"
+                  : undefined;
+      if (why !== undefined) {
+        out.push(notRun(file, why));
+        continue;
+      }
+      const { tests, loose, trouble } = here as PyRun;
+      const had = new Set(namesIn(old.get(file)));
+      const isNew = (name: string) => !had.has(name) && !moved.has(name);
+      /** One new test that did not run: it holds the work up whether the file is new or old. */
+      const unrun = (name: string, why: string): NewTest => ({
+        file,
+        name,
+        main: "not-run",
+        why,
+        ...(fileAt(dir, fork, file) === undefined
+          ? { added: true }
+          : { grew: true }),
+      });
+      const there = onMain.get(file);
+      for (const [name, ended] of Object.entries(tests)) {
+        if (!isNew(name)) continue;
+        if (ended === "skipped") out.push({ file, name, main: "skipped" });
+        else if (ended === "unrun")
+          out.push(
+            unrun(name, redactSecrets(trouble ?? "it did not run at all")),
+          );
+        else if (there === "late") out.push({ file, name, main: "unknown" });
+        else {
+          // One that could not be loaded or set up there fails for want of the work.
+          const was = there?.tests[name];
+          out.push({
+            file,
+            name,
+            main:
+              there?.skip !== undefined || was === "passed" || was === "skipped"
+                ? "passed"
+                : "failed",
+          });
+        }
+      }
+      for (const name of loose.filter(isNew))
+        out.push(
+          unrun(name, "unittest runs only the methods of a unittest.TestCase"),
+        );
+    }
+    const passed = out.filter((t) => t.main === "passed");
+    if (passed.length > 0) {
+      const hollow = stubs(true);
+      const onNothing =
+        hollow.size === 0
+          ? undefined
+          : await run([...new Set(passed.map((t) => t.file))], {
+              commit: fork,
+              overlay,
+              written: hollow,
+            });
+      for (const t of passed)
+        t.nothing =
+          report(onNothing?.get(t.file))?.tests[t.name] === "failed"
+            ? "failed"
+            : "not-failed";
+    }
+    return out;
+  } finally {
+    rmSync(reports, { recursive: true, force: true });
+  }
+}
+
 /**
  * Every test the branch adds, run on the default branch without its work, as {@link prove} runs a command there: the
  * branch's tests beside its new names doing nothing. None for a branch that changes only tests or only documents.
@@ -1148,12 +1469,13 @@ export async function newTestsOnMain(
   if (!every.some((f) => !inTests(f) && !DOCUMENT.test(f))) return [];
   const changed = names("--diff-filter=d");
   /** A file whose tests cannot be told apart; one the branch adds, or adds a test to, holds the work up. */
-  const notRun = (file: string): NewTest => {
+  const notRun = (file: string, why?: string): NewTest => {
     const was = fileAt(dir, fork, file);
     return {
       file,
       name: "",
       main: "not-run",
+      ...(why === undefined ? {} : { why }),
       ...(was === undefined
         ? { added: true }
         : declared(fileAt(dir, commit, file) ?? "") > declared(was)
@@ -1162,8 +1484,22 @@ export async function newTestsOnMain(
     };
   };
   const out: NewTest[] = changed
-    .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f))
-    .map(notRun);
+    .filter((f) => TEST_FILE.test(f) && !BUN_TEST.test(f) && !PY_TEST.test(f))
+    .map((f) => notRun(f));
+  const python = changed.filter((f) => PY_TEST.test(f));
+  if (python.length > 0)
+    out.push(
+      ...(await newPythonTests(
+        task,
+        dir,
+        commit,
+        fork,
+        python,
+        changed,
+        names("--diff-filter=D").filter((f) => PY_TEST.test(f)),
+        notRun,
+      )),
+    );
   const files = changed.filter((f) => BUN_TEST.test(f));
   if (files.length === 0) return out;
 
@@ -1268,13 +1604,18 @@ export async function newTestsOnMain(
 export function newTestFaults(tests: readonly NewTest[]): string[] {
   return tests.flatMap((t) => {
     if (t.main === "not-run") {
+      const why = t.why === undefined ? "" : ` (${t.why})`;
+      if (t.name !== "")
+        return [
+          `new test "${t.name}" in ${t.file} was not run${why}, so nothing shows that it can fail`,
+        ];
       if (t.added === true)
         return [
-          `new test file ${t.file} cannot be run test by test, so nothing shows that its tests can fail`,
+          `new test file ${t.file} cannot be run test by test${why}, so nothing shows that its tests can fail`,
         ];
       return t.grew === true
         ? [
-            `tests were added to ${t.file}, which cannot be run test by test, so nothing shows that they can fail`,
+            `tests were added to ${t.file}, which cannot be run test by test${why}, so nothing shows that they can fail`,
           ]
         : [];
     }

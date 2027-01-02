@@ -10,6 +10,7 @@ import {
   type Ticket,
   withTickets,
 } from "./ask.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import { appendEvent } from "./ledger.ts";
 import { approvedSpec } from "./plan-gate.ts";
 import {
@@ -24,8 +25,9 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { NEW_PROJECT_AGENT } from "./project-new-ask.ts";
-import type { ProposalArea } from "./project-proposal.ts";
+import type { ProposalArea, ProposalEntry } from "./project-proposal.ts";
 import { writeProposal } from "./project-proposal-store.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /** On the Intake Task: what each ticket holds beyond its title, until its Mission is approved. */
 const PROPOSED_KEY = "ask_proposed";
@@ -35,6 +37,7 @@ interface Kept {
   after: number[];
   priority: Priority;
   items: string[];
+  ship?: string;
 }
 
 /** A ticket's source in the proposal. It stays with the entry through every rename and move. */
@@ -82,9 +85,8 @@ export async function proposeTickets(
       ...fromSpec,
       state: "new",
       done: [],
-      left: s.ships
-        .flatMap((h) => h.tickets)
-        .map((t: Ticket) => {
+      left: s.ships.flatMap((h) =>
+        h.tickets.map((t: Ticket) => {
           const task = made.get(
             trial.result.tasks[kept.length] as string,
           ) as PlanItem;
@@ -93,6 +95,7 @@ export async function proposeTickets(
             after: t.after,
             priority: t.priority,
             items: t.items,
+            ship: h.title,
           });
           return {
             title: t.title,
@@ -100,6 +103,7 @@ export async function proposeTickets(
             sure: true,
           };
         }),
+      ),
     })),
   };
   await writeProposal(root, { areas: [area] });
@@ -130,10 +134,49 @@ export async function proposeTickets(
     },
     o,
   );
+  const line = `the proposal for ${o.project} (${kept.length} ticket${kept.length === 1 ? "" : "s"} from ${intake.id}) is ready: read it with fleetctl project proposal show ${o.project} and approve it with fleetctl project proposal approve ${o.project}`;
+  try {
+    enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), {
+      id: `proposal-${o.project}-${intake.id}`,
+      ts: at,
+      spacedock: o.project,
+      state: "proposal",
+      line,
+      reason: "terminal-verb",
+    });
+  } catch (e) {
+    o.err?.(
+      `fleetctl plan tickets: the owner was not told: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   return [
     `${kept.length} ticket${kept.length === 1 ? "" : "s"} of ${intake.id} ${kept.length === 1 ? "is" : "are"} a proposal, not yet in the plan`,
     `the owner reads it with fleetctl project proposal show ${o.project} and approves it with fleetctl project proposal approve ${o.project}`,
   ];
+}
+
+/** Look up the Ship title kept for a proposal entry on any Intake Task in `plan`. */
+export function proposedShipOf(
+  plan: Plan,
+): (entry: ProposalEntry) => string | undefined {
+  const bySource = new Map<string, string>();
+  for (const intake of plan.items) {
+    const raw = detailText(intake, PROPOSED_KEY);
+    if (raw === undefined) continue;
+    const kept = JSON.parse(raw) as Kept[];
+    const folder = detailText(intake, ASK_KEYS.folder) ?? "";
+    kept.forEach((k, i) => {
+      if (typeof k.ship === "string" && k.ship.trim() !== "")
+        bySource.set(sourceOf(folder, i + 1), k.ship);
+    });
+  }
+  return (entry) => {
+    for (const src of entry.from) {
+      const ship = bySource.get(src);
+      if (ship !== undefined) return ship;
+    }
+    return undefined;
+  };
 }
 
 /**
