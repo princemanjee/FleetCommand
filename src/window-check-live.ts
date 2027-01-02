@@ -578,10 +578,8 @@ const READS = [
   "agent template show",
   "assimilation list",
   "assimilation show",
-  "bearings",
   "berth diff",
   "berth ls",
-  "board",
   "bug list",
   "bug show",
   "director plan",
@@ -613,7 +611,6 @@ const READS = [
   "screen events",
   "secret requests",
   "screen editor list",
-  "sandbox",
   "screen fleet",
   "screen new-assimilation",
   "screen sleep",
@@ -625,26 +622,68 @@ const READS = [
   "services list",
   "services progress",
   "ship ls",
-  "shipslog",
   "spacedock list",
   "spacedock ls",
   "spacedock show",
   "task list",
-  "topology",
   "watch supervisor",
   "workflow view",
   "worktree diff",
 ];
-/** These take options only: a further word would be a command that may write. */
-const OPTIONS_ONLY = [
-  "limits",
-  "spend panel",
-  "spend",
-  "stats",
-  "status",
-  "usage",
-  "waste",
-];
+/**
+ * A command named by one word (and `spend panel`) writes with some further word or option: `sandbox off`,
+ * `shipslog send`, `status --write`. So only these options of each go through: `bare` ones alone, `valued` ones with
+ * the word after them. Anything else is refused.
+ */
+const OPTIONS_ONLY: Record<string, { bare?: string[]; valued?: string[] }> = {
+  bearings: { bare: ["--schema"], valued: ["--root"] },
+  board: { valued: ["--root"] },
+  limits: {},
+  sandbox: {},
+  shipslog: { bare: ["--all"], valued: ["--root"] },
+  "spend panel": { valued: ["--date", "--repo", "--url", "--sector"] },
+  spend: {
+    bare: ["--reconcile"],
+    valued: [
+      "--by",
+      "--since",
+      "--until",
+      "--period",
+      "--ship",
+      "--key",
+      "--task",
+      "--repo",
+      "--url",
+      "--sector",
+    ],
+  },
+  stats: { valued: ["--path"] },
+  status: { bare: ["--full"], valued: ["--root", "--task", "--since"] },
+  topology: { bare: ["--local"] },
+  usage: {
+    bare: ["--no-fleet-home"],
+    valued: ["--since", "--repo", "--under", "--task"],
+  },
+  waste: { valued: ["--file"] },
+};
+
+function optionsRead(a: string[]): boolean {
+  const two = a.slice(0, 2).join(" ");
+  const name = Object.hasOwn(OPTIONS_ONLY, two) ? two : (a[0] ?? "");
+  const may = Object.hasOwn(OPTIONS_ONLY, name)
+    ? OPTIONS_ONLY[name]
+    : undefined;
+  if (!may) return false;
+  for (let i = name.split(" ").length; i < a.length; i++) {
+    const word = a[i] as string;
+    if (word === "--json" || may.bare?.includes(word)) continue;
+    const value = a[i + 1];
+    if (!may.valued?.includes(word) || !value || value.startsWith("--"))
+      return false;
+    i++;
+  }
+  return true;
+}
 
 export function readAllowed(argv: string[], scratch?: string): boolean {
   const a = argv[0] === "--fleet" ? argv.slice(2) : argv;
@@ -658,9 +697,5 @@ export function readAllowed(argv: string[], scratch?: string): boolean {
   // The one secret the window needs: the password it reads the live store with.
   if (said === "secret get livestore-window") return true;
   const starts = (r: string) => said === r || said.startsWith(`${r} `);
-  if (READS.some(starts)) return true;
-  return OPTIONS_ONLY.some(
-    (r) =>
-      said === r || (said.startsWith(`${r} `) && said[r.length + 1] === "-"),
-  );
+  return READS.some(starts) || optionsRead(a);
 }

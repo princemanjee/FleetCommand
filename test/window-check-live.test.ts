@@ -264,4 +264,40 @@ describe("what the hidden window may run", () => {
     ])
       expect(readAllowed(a)).toBe(false);
   });
+
+  // A command named by one word has writes among its further words and options.
+  test("the writes of a one-word command are refused", () => {
+    for (const a of [
+      ["sandbox", "off"],
+      ["sandbox", "on"],
+      ["sandbox", "setup", "--apply"],
+      ["sandbox", "exec"],
+      ["sandbox", "--json", "off"],
+      ["shipslog", "send", "first-mate", "hi"],
+      ["shipslog", "--root", "/x", "send", "first-mate", "hi"],
+      ["status", "--write"],
+      ["status", "--json", "--write"],
+      ["spend", "--period", "history", "--refresh"],
+      ["usage", "--json", "backfill"],
+      ["waste", "add"],
+    ])
+      expect({ a, allowed: readAllowed(a) }).toEqual({ a, allowed: false });
+  });
+
+  test("the reads of a one-word command go through", () => {
+    for (const a of [
+      ["sandbox"],
+      ["sandbox", "--json"],
+      ["shipslog", "--json", "--all"],
+      ["shipslog", "--root", "/x", "--json"],
+      ["status", "--json"],
+      ["bearings", "--json"],
+      ["board", "--root", "/x", "--json"],
+      ["topology", "--json", "--local"],
+      ["spend", "panel", "--json"],
+      ["spend", "--period", "history", "--json"],
+      ["--fleet", "pc", "bearings", "--json"],
+    ])
+      expect({ a, allowed: readAllowed(a) }).toEqual({ a, allowed: true });
+  });
 });
