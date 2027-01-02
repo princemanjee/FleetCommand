@@ -3,9 +3,8 @@
 // used; the command checks the same again before it makes anything.
 import { setShared } from "herdr";
 import { declareForm } from "./form.js";
-import { clearSpacedockCache, fleetctlFor, fleetctlNow, freeTask, isLocalFleet, pause, toast } from "./lib.js";
+import { clearSpacedockCache, fleetctlFor, fleetctlNow, freeTask, isLocalFleet, pause, readFileOn, toast } from "./lib.js";
 import { modOf } from "./modreg.js";
-import { exists } from "./safefs.js";
 
 /** How long the dialog stays open for a refusal; a run that takes longer goes on with the dialog closed. */
 export const SUBMIT_WAIT_MS = 2500;
@@ -33,17 +32,21 @@ function rootOf(data, fleet) {
   return r;
 }
 
-/** Whether a folder of this name is in the projects folder; only this computer's folders can be looked at. */
-function folderOf(data, root, name) {
+/**
+ * Whether the projects folder of this machine holds something of this name. herdr-core is asked, not the window's own
+ * files: the window may not look into a projects folder. A file or a folder is there unless it says there is none.
+ */
+function folderOf(data, fleet, root, name) {
   const folders = (data.folders ??= new Map());
   const path = `${root}/${name}`;
-  let f = folders.get(path);
+  const key = `${fleet} ${path}`;
+  let f = folders.get(key);
   if (!f) {
-    f = { path, there: false, pending: null };
-    folders.set(path, f);
-    f.pending = freeTask(() => exists(path))
-      .then((y) => { f.there = y === true; })
-      .catch(() => {}) // the window may not look there: the command still refuses
+    f = { there: false, pending: null };
+    folders.set(key, f);
+    f.pending = freeTask(() => readFileOn(fleet === "local" ? null : fleet, path))
+      .then((r) => { f.there = r.ok || /not a regular file/.test(r.err); })
+      .catch(() => {}) // not known: the command still refuses
       .then(redraw);
   }
   return f;
@@ -60,7 +63,7 @@ export function nameProblem(data, values) {
   const lower = name.toLowerCase();
   if ((data.projects ?? []).some((p) => !p.loose && fleetOf(p.fleet) === fleet && String(p.name).toLowerCase() === lower))
     return `A project named ${name} exists.`;
-  if (root && fleet === "local" && folderOf(data, root, name).there) return `A folder named ${name} is there already in ${root}.`;
+  if (root && folderOf(data, fleet, root, name).there) return `A folder named ${name} is there already in ${root}.`;
   return "";
 }
 
@@ -95,16 +98,21 @@ export function newProjectArgs(v) {
 // A step that stopped leaves a run behind, and its card has Go on: the form must not be submitted a second time.
 const stopped = (r) => /step stopped/.test(String(r?.err ?? ""));
 
+// The Projects page and its run lines read again at their next draw, not at their next turn.
+function readAgain() {
+  for (const kept of [globalThis.__fvProjectsPage, globalThis.__fvProjectRuns]) if (kept) kept.at = 0;
+}
+
 function finished(name, r) {
   clearSpacedockCache();
+  readAgain();
   if (r.ok) toast(`Project ${name} made`, "", "success");
   else toast(`Project ${name}: not finished`, r.err, "error");
   redraw();
 }
 
-// The Projects page, reading the runs at once rather than at its next turn.
 async function showProjects() {
-  if (globalThis.__fvProjectRuns) globalThis.__fvProjectRuns.at = 0;
+  readAgain();
   (await modOf("projectsview", () => import("./projectsview.js"))).openProjectsPage();
 }
 

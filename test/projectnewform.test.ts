@@ -12,6 +12,7 @@ import {
   keepModState,
   notifyCalls,
   setExecHandler,
+  setReadTextFileHandler,
   setRecordElements,
 } from "./herdr-mod-mock.ts";
 
@@ -67,6 +68,12 @@ beforeEach(() => {
   root = "/nowhere/projects";
   answer = () => ({ code: 0, stdout: "" });
   notifyCalls.length = 0;
+  // `hc file read`, as the mock passes it on: nothing there, or herdr-core's words for a folder.
+  setReadTextFileHandler(async (path) => {
+    if (path.endsWith("/leftover"))
+      throw new Error(`${path} is not a regular file`);
+    return null;
+  });
   setExecHandler((_program: string, args: string[] = []) => {
     calls.push(args);
     if (args.includes("root"))
@@ -160,6 +167,18 @@ describe("the New project form", () => {
     await tick();
     expect(await f.save()).toBe("A project named widgets exists.");
     expect(newCalls()).toHaveLength(0);
+  });
+
+  it("says before Submit that a folder of the name is there already", async () => {
+    const f = open();
+    f.inputs.name.set_value("leftover");
+    words(f);
+    await tick();
+    words(f);
+    await tick();
+    expect(words(f)).toContain(
+      "A folder named leftover is there already in /nowhere/projects.",
+    );
   });
 
   it("says why a name is no folder name, and when no projects folder is set", async () => {
