@@ -40,7 +40,7 @@ function windowOn(s: FakeStore, files: Map<string, string>, over: Any = {}) {
   const values = new store.LiveValues();
   const cursors = new Map();
   const at = {
-    view: { kind: "tasks-page" } as Any,
+    view: { kind: "map" } as Any,
     project: "Alpha" as string | null,
   };
   const saved: string[] = [];
@@ -126,7 +126,7 @@ describe("a restarted window says how old its page is", () => {
 });
 
 describe("a save", () => {
-  const own = "tasks-page";
+  const own = "map";
   /** A window whose save of the open page does `f` in place of the first commit. */
   const failing = async (f: () => Promise<void>) => {
     const s = seeded();
@@ -211,7 +211,7 @@ describe("the start", () => {
     s = seeded();
     writes = async () => {};
     mock.sharedStore.set("fv.copyHome", HOME);
-    mock.sharedStore.set("mp.view", { kind: "tasks-page" });
+    mock.sharedStore.set("mp.view", { kind: "map" });
     mock.setReadTextFileHandler(async (p: string) =>
       p === `${HOME}/live-store/join.json`
         ? JSON.stringify({ machine: "pc", host: "127.0.0.1", wsPort: 65001 })

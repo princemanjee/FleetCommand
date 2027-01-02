@@ -364,7 +364,7 @@ describe("each page and tab names its own reads", () => {
     const dock = "spacedocks *.*.dock";
     const pages: Record<string, string[]> = {
       dashboard: ["spacedocks *.*.activity", dock],
-      "tasks-page": of("tasks", "agents"),
+      "tasks-page": [], // drawn from the summary (P39.SS2.SH2.T7)
       decisions: ["decisions pc.Alpha.Q1", dock, "assimilations >"],
       map: [...of("tasks", "agents"), "assimilations >"],
       "projects-page": [...of("tasks", "agents"), dock],
