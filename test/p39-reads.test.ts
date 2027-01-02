@@ -346,7 +346,6 @@ describe("each page and tab names its own reads", () => {
       undefined,
       "overview",
       "activity",
-      "board",
       "plan",
       "epics",
       "tasks",
@@ -361,6 +360,8 @@ describe("each page and tab names its own reads", () => {
       expect(reads.cacheName(view, c)).toBe("project--Alpha--pc");
       expect(reads.readsProject(view, c)).toBe(true);
     }
+    // The Board draws what `fleetctl board` prints (task P39.SS2.SH2.T2, test/p39-board.test.ts).
+    expect(text({ kind: "project", slug: SLUG, tab: "board" })).toEqual([]);
     const dock = "spacedocks *.*.dock";
     const pages: Record<string, string[]> = {
       dashboard: ["spacedocks *.*.activity", dock],
