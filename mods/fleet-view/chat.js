@@ -1292,6 +1292,7 @@ export class Chat {
     this.back = Math.max(0, all.length - start - size);
     this.held = null; this.jumped = null; this.selMsg = null; this.hoverMsg = null;
     this.endWas = { y: 0, end: false };
+    this.linesAsked = null;
     this.placing = { line: Math.max(0, top - start - EARLIER_LEAD), all: scrollPlace(this.scroll)?.all ?? 0, asked: false, tries: 0 };
     Chat.prototype.placeLine.call(this, cx);
     cx.notify();
@@ -1316,7 +1317,7 @@ export class Chat {
   }
   // The lines of `list` as the list's children: those near the part on screen drawn, a room for each other one (lineRooms).
   lineEls(t, cx, list, read) {
-    const draw = (e, i) => read(this.item(t, e, i, list[i - 1], list)), at = this.linesFollowed ? scrollPlace(this.scroll) : null;
+    const draw = (e, i) => read(this.item(t, e, i, list[i - 1], list)), at = this.linesFollowed && !this.placing ? scrollPlace(this.scroll) : null;
     if (!at) return list.map(draw);
     const now = Date.now(), zoom = settings().zoom || 1, sign = `${this.w}|${Boolean(this.fullOn)}|${zoom}|${t.background}`;
     if (sign !== this.linesSign) { this.linesSign = sign; this.lineH = new Map(); this.linesWas = null; }

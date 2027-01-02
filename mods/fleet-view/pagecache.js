@@ -158,6 +158,7 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // The projects whose chat is on screen: the one in view, and the open Task's.
   // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.
   const talked = () => [...new Set([chat()?.name ?? null, panel(), mate()].filter(Boolean))];
+  const ACTIVITY_LINES = 400; // Activity tab still reads the 400 lines per machine it showed before CHAT_LINES became 100
   const chatDepth = new Map(); // token(project) -> requested last (when "Earlier" read more than CHAT_LINES)
   const chats = () => talked().map((name) => {
     const own = token(meta()?.here ?? ""), sd = token(name), machines = [];
@@ -165,8 +166,10 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       const p = splitKey(k);
       if (p?.spacedock === sd && /\.listing$/.test(k) && p.machine !== own) machines.push(p.machine);
     }
-    const last = chatDepth.get(sd);
-    return { project: name, machines: machines.sort(), ...(last ? { last } : {}) };
+    const v = view();
+    const act = v?.kind === "project" && v.tab === "activity" && token(project()?.name ?? "") === sd;
+    const last = Math.max(chatDepth.get(sd) ?? CHAT_LINES, act ? ACTIVITY_LINES : 0);
+    return { project: name, machines: machines.sort(), ...(last !== CHAT_LINES ? { last } : {}) };
   });
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;

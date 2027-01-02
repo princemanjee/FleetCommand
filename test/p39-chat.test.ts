@@ -206,4 +206,47 @@ describe("P39.SS2.SH2.T11: the chat reads the lines it shows", () => {
       reads.CHAT_LINES + reads.CHAT_MORE * 2,
     ]);
   });
+
+  test("Activity tab still reads 400 log lines per machine while Overview reads 100", async () => {
+    const s = new FakeStore();
+    for (let i = 0; i < 450; i++)
+      s.log(`pc.FleetCommand.a${i}`, report(`a${i}`, i));
+
+    let tab = "overview";
+    const values = new store.LiveValues();
+    const cursors = new Map();
+    const client = clientOf(s, values, cursors);
+    const pages = cache.createPages({
+      values,
+      cursors,
+      view: () => ({ kind: "project", tab }),
+      project: () => ({ name: "FleetCommand", machine: "pc" }),
+      chat: () => ({ name: "FleetCommand" }),
+      meta: () => ({ here: "pc" }),
+      sleep: async () => {},
+      readFile: async () => null,
+      writeFile: async () => {},
+      commit: async () => {},
+    });
+
+    const logReads = () =>
+      pages
+        .plan()
+        .reads.flatMap((r: Any) => (typeof r === "function" ? r() : [r]))
+        .filter((r: Any) => r.bucket === "log");
+
+    // Overview: 100 lines.
+    await client.pollOne(logReads());
+    expect(values.bucket("log").size).toBe(100);
+    expect(values.get("log", "pc.FleetCommand.a50")).toBeUndefined();
+
+    // Activity tab: widens to 400 lines so it shows what it showed before.
+    tab = "activity";
+    await client.pollOne(logReads());
+    expect(values.bucket("log").size).toBe(400);
+    expect(values.get("log", "pc.FleetCommand.a50")).toBeDefined();
+    expect(values.get("log", "pc.FleetCommand.a49")).toBeUndefined();
+
+    pages.stop();
+  });
 });
