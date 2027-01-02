@@ -1203,6 +1203,12 @@ export async function handOverBranches(
       o.log?.(`${t.id}: branch not handed over: ${refused}`);
       continue;
     }
+    const { notForPush } = await import("./dereg-stop.ts");
+    const held = notForPush(root, [branch]).get(branch);
+    if (held !== undefined) {
+      o.log?.(`${t.id}: branch not handed over: ${held}`);
+      continue;
+    }
     const p = await run("git", ["push", "--quiet", "origin", branch], {
       cwd: root,
     });

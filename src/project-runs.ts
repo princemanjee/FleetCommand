@@ -74,7 +74,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const now = (): string => new Date().toISOString();
 
 /** Writes the record to the fleet home, and beside the project when its folder is there. */
-function save(run: ProjectRun): void {
+export function save(run: ProjectRun): void {
   const text = `${JSON.stringify(run, null, 2)}\n`;
   refuseRealWrite(recordFile(run.id), "the real fleet home");
   mkdirSync(runsDir(), { recursive: true });

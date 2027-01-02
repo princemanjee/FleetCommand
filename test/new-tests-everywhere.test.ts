@@ -28,6 +28,7 @@ import {
 } from "../src/new-tests-everywhere.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { readPlan } from "../src/plan-store.ts";
+import { save } from "../src/project-runs.ts";
 import { ReportError, report } from "../src/report.ts";
 import type {
   FleetMachine,
@@ -368,6 +369,33 @@ describe("the machines", () => {
       resultsOf(w.mac, sha).find((k) => k.machine === "pc")?.platform,
     ).toBe("win32");
     expect(r?.refusal).toContain("test/paths.test.ts fails on pc (Windows)");
+  });
+
+  test("a branch a de-register run holds back is not pushed to a public origin for the PC", async () => {
+    const w = await world();
+    commit(w.berth, { "test/good.test.ts": GOOD });
+    save({
+      id: "deregister-held",
+      workflow: "deregister",
+      project: "Shop",
+      projectPath: w.mac,
+      askedBy: "owner",
+      createdAt: new Date().toISOString(),
+      input: { heldBack: [`fleet/cmd/${w.id}`] },
+      steps: [],
+    });
+    const was = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      const r = await newTestsEverywhere(w.berth, fleetOf(w.pc));
+      expect(r?.lines.join("\n")).toContain(
+        "pc: not reached, skipped (the branch could not be pushed: unfinished work nobody looked at",
+      );
+      expect(git(w.mac, "ls-remote", "--heads", "origin")).not.toContain(w.id);
+    } finally {
+      if (was === undefined) delete process.env.FLEETCTL_REPO_VISIBILITY;
+      else process.env.FLEETCTL_REPO_VISIBILITY = was;
+    }
   });
 
   test("the PC turned off is named and does not refuse", async () => {
