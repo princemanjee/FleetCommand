@@ -1493,7 +1493,7 @@ export function dashboardView(ws, t, cx) {
     host.look = (cx) => lookAgain(host, cx);
     S.look = (cx) => host.look(cx); // a refresh that ends works the panels out, with no draw between
   }
-  const unread = (why) => { if (!here) said(dashboardRows()); waitAgain(ws, cx, why); return waitPage(t, cw, cx, host); };
+  const unread = (why) => { console.warn("DBG", Date.now() % 1000000, "view unread", why, S.at, Boolean(host?.list), host?.places.get("page")?.front); if (!here) said(dashboardRows()); waitAgain(ws, cx, why); return waitPage(t, cw, cx, host); };
   if (!S.at || dashUnread(S.projects)) return unread("projects");
   const X = seriesNow(cx);
   if (!X || dashUnread(S.projects, X.of)) return unread("charts");
@@ -1504,6 +1504,7 @@ export function dashboardView(ws, t, cx) {
     tilesWait(ws, P.tiles, cx);
     return layout(P, (name) => by.get(name)(cx));
   }
+  console.warn("DBG", Date.now() % 1000000, "view page", host.places.get("page")?.front, host.places.get("page")?.asked, Boolean(host.places.get("page")?.copies[0]));
   host.look(cx);
   if (host.places.get("page")?.front >= 0) S.greyFrom = 0;
   return pageAt(host, "page", cx, () => { waitAgain(ws, cx, "page"); return waitPage(t, cw, cx, host); });

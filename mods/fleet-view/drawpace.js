@@ -148,6 +148,7 @@ export function drawParts(host, cx, now = Date.now()) {
     // First pictures come in one frame, each in its own time: by eight a frame a page of twenty panels stood half empty for
     // three frames, and a window nobody sees draws a frame only when a picture is asked for (task P30.SS2.SH2.T4).
     const cost = p.ms || (p.front < 0 ? 1 : 5);
+    if (p.frame) console.warn("DBG", Date.now() % 1000000, "ask frame", Boolean(p.copies[0]), p.front);
     if (ms > 0 && ms + cost > FRAME_MS) break;
     ms += cost;
     host.queue.delete(p);
@@ -176,6 +177,7 @@ function partDrawn(c, cx) {
   const p = c.p, host = p.host, now = Date.now(), asked = p.asked > 0;
   const said = (DRAWS.parts[`${host.name}#${p.name}`] ??= { ms: 0, cut: 0 });
   p.asked = 0;
+  if (p.frame) console.warn("DBG", Date.now() % 1000000, "frame drawn", c.open ? "CUT" : "ok", c.ms);
   if (c.open) {
     c.open = false;
     c.bad = true;
@@ -272,6 +274,7 @@ export class Copy extends View {
     const c = (this.c ??= PLACES.by.get(this.no).copies[this.i]), { sig, draw } = c.p.want;
     const from = Date.now();
     c.open = true;
+    if (c.p.frame) console.warn("DBG", Date.now() % 1000000, "frame render begins");
     cx.timer.after(1, (cx) => partDrawn(c, cx));
     wordsBegin(c, div, h_flex, v_flex);
     const el = draw(cx);
