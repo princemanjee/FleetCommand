@@ -3529,6 +3529,14 @@ const artifactTabs = (page: string): ButtonRule[] => [
     { changes: "view" },
     { skip: "the sample fleet has no proposal", notDrawn: true },
   ),
+  on(page)(
+    "view",
+    "mp-art-edit-close",
+    '"Close" on the entry under "Change the proposal"',
+    "The entry and its controls are gone from the card, and its side panel closes.",
+    { changes: "view" },
+    { skip: "the sample fleet has no proposal", notDrawn: true },
+  ),
 ];
 
 /** The tree of a plan (planeditview.js), on the project's own page and under Artifacts. */
