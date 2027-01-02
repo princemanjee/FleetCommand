@@ -514,7 +514,7 @@ function group(t, id, label, color, lines) {
     .child(div().flex_none().w(96).pt(T.sp.xxs).text_size(T.text.xs).font_medium().text_color(color ?? t.muted).child(label))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs).children(lines));
 }
-const more = (t, n) => wrapText(t, `and ${n} more: open the project to see them`, { color: t.dim, size: T.text.xs });
+const more = (t, n) => line(`and ${n} more: open the project to see them`, t.dim).text_size(T.text.xs);
 
 // The machines holding a copy: each real machine on its own line with its state (offline, its reports read or not);
 // the test containers on one line, an offline one named.
@@ -551,9 +551,10 @@ export function planGateLine(t, id, gate) {
 }
 
 // A card's plain line. Its size, colour and wrapping are the card's own, set there once: a draw's time goes with the
-// calls on its elements, and each line set all of them again (task P30.SS2.SH2.T5).
+// calls on its elements, and each line set all of them again (task P30.SS2.SH2.T5). A line stacked in a column needs no
+// min_w(0); one beside others in a row asks for it itself.
 const line = (text, color, weight) => {
-  let el = div().min_w(0).child(String(text));
+  let el = div().child(String(text));
   if (color) el = el.text_color(color);
   return weight === "medium" ? el.font_medium() : el;
 };
@@ -567,7 +568,7 @@ function projectCard(ws, t, r, cx) {
   const asks = r.admiral.length > 0;
   const head = h_flex().gap(T.sp.md).items_center()
     .child(div().flex_none().size(T.dot + 2).rounded_full().bg(color))
-    .child(div().min_w(0).text_size(T.text.lg).font_semibold().whitespace_normal().child(r.name))
+    .child(div().min_w(0).text_size(T.text.lg).font_semibold().child(r.name))
     .when(Boolean(r.machine), (e) => e.child(badge(`on ${r.machine}`, "#8a8f98")))
     .child(div().flex_1())
     .child(badge(unknown ? "Reading…" : STATE_WORDS[r.state], color))
@@ -580,13 +581,13 @@ function projectCard(ws, t, r, cx) {
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("All Tasks"))
         .child(div().flex_1())
-        .child(div().id(`${id}-progress`).text_size(T.text.sm).font_medium().child(r.pending || r.part ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
+        .child(div().id(`${id}-progress`).font_medium().child(r.pending || r.part ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
       .child(bar(t, r.part ? 0 : r.progress.pct, OK)))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(DEFAULT_LABELS.sprint))
         .child(wrapText(t, r.ship ? r.ship.title : unread ? "counting…" : `No ${DEFAULT_LABELS.sprint} with tasks left`, { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
-        .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(r.part ? "counting…" : `${r.ship.done} of ${r.ship.total}`))))
+        .when(Boolean(r.ship), (e) => e.child(div().flex_none().font_medium().child(r.part ? "counting…" : `${r.ship.done} of ${r.ship.total}`))))
       .child(bar(t, r.part ? 0 : r.ship?.pct ?? 0, INFO)));
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
@@ -631,7 +632,7 @@ function projectCard(ws, t, r, cx) {
     ]));
   }
   const nextLine = r.next
-    ? h_flex().gap(T.sp.md).items_start().child(line(r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
+    ? h_flex().gap(T.sp.md).items_start().child(line(r.next.title).min_w(0).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
     : line(r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", t.dim);
   if (!r.noPlan && !r.error && !unread) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
   // Each machine holding a copy, with its state; the copies on other machines and containers fold under this card
