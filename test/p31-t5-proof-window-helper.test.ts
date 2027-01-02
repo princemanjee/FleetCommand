@@ -46,6 +46,7 @@ function open(isIn: boolean) {
       platform: "darwin",
       spawnSync: run as unknown as typeof spawnSync,
       helper: { file: "/x/helper.dylib", isIn: () => isIn },
+      appCopy: (b) => b,
     });
   } catch (e) {
     error = String(e);

@@ -3,9 +3,11 @@
 // Nothing a proof opens appears on the owner's screen or takes focus:
 //
 //   Windows  a desktop of its own that is never shown (dev/hidden-desktop.ps1).
-//   macOS    a new instance never brought to the front (`open -n -g -j`), with dev/proof-window-helper.m loaded into it
+//   macOS    a new instance never brought to the front (`open -n -g -j`) of a copy of the app that has an identifier of
+//            its own, so that a click on the owner's icon never lands on it, with dev/proof-window-helper.m loaded into it
 //            alone: its windows have no opacity and take no click, and it is in no Dock; `herdr-app shot` still draws
 //            its frame. Without the helper Herdr puts the window on the screen, so such a window is ended at once.
+//            A run closes its window when it ends, fails or is stopped; what a killed run left, the next one closes.
 //   Linux    a virtual display (`xvfb-run -a`); with none installed the proof refuses rather than show a window.
 //
 // A worker that must show a window asks first; once the owner said yes it passes `show: true` (a dev script's
@@ -23,10 +25,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 /** In a hidden Mac window's environment: which window it is, so that it is never taken for another. */
 export const WINDOW_MARK = "HERDR_PROOF_WINDOW";
@@ -50,6 +53,8 @@ export interface ProofWindowOptions {
   spawn?: typeof spawn;
   /** Tests: the helper of a hidden Mac window, and whether it says that it is in. */
   helper?: { file: string; isIn: (said: string) => boolean };
+  /** Tests: the copy of the app a hidden Mac window runs from. */
+  appCopy?: (bundle: string) => string;
 }
 
 export interface ProofWindow {
@@ -137,6 +142,140 @@ export function macHelper(run: typeof spawnSync = spawnSync): string {
     );
   renameSync(mine, file);
   return file;
+}
+
+/**
+ * A copy of the app with a bundle identifier of its own, made once for each version and build of it, beside the helper
+ * library. macOS takes a second instance of the app itself for the app the owner clicks (2 Jan 2027). The app is only
+ * read. The copy is signed again because its Info.plist is part of the signature. Throws where it cannot be made.
+ */
+export function macAppCopy(
+  bundle: string,
+  run: typeof spawnSync = spawnSync,
+): string {
+  const must = (cmd: string, args: string[]): string => {
+    const r = run(cmd, args, { encoding: "utf8", timeout: 60_000 });
+    if (r.status !== 0)
+      throw new Error(
+        `the copy of ${bundle} for a hidden window could not be made (${cmd}): ${r.error?.message ?? r.stderr}`,
+      );
+    return String(r.stdout).trim();
+  };
+  const plist = join(bundle, "Contents", "Info.plist");
+  const read = (key: string) =>
+    must("plutil", ["-extract", key, "raw", "-o", "-", plist]);
+  const version = read("CFBundleShortVersionString");
+  const program = statSync(
+    join(bundle, "Contents", "MacOS", read("CFBundleExecutable")),
+  );
+  const build = createHash("sha256")
+    .update(readFileSync(plist))
+    .update(`${program.size} ${program.mtimeMs}`)
+    .digest("hex")
+    .slice(0, 12);
+  const dir = join(
+    tmpdir(),
+    "fleetctl-proof-window",
+    `app-${version}-${build}`,
+  );
+  const copy = join(dir, basename(bundle));
+  // The system's clean-up of the temp folder takes single files, so a copy that is there is checked.
+  const whole = () =>
+    existsSync(copy) &&
+    run("codesign", ["--verify", "--strict", copy], { encoding: "utf8" })
+      .status === 0;
+  if (whole()) return copy;
+  mkdirSync(dir, { recursive: true });
+  const mine = join(dir, `${randomUUID()}.app`);
+  try {
+    must("cp", ["-cR", bundle, mine]);
+    must("plutil", [
+      "-replace",
+      "CFBundleIdentifier",
+      "-string",
+      `${read("CFBundleIdentifier")}.proof-window`,
+      join(mine, "Contents", "Info.plist"),
+    ]);
+    must("codesign", ["--force", "--sign", "-", mine]);
+    // Windows side by side may make it at once: the first one put in place is kept.
+    if (!whole()) {
+      rmSync(copy, { recursive: true, force: true });
+      try {
+        renameSync(mine, copy);
+      } catch (e) {
+        if (!whole()) throw e;
+      }
+    }
+  } finally {
+    rmSync(mine, { recursive: true, force: true });
+  }
+  return copy;
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+const environmentOf = (pid: number, run: typeof spawnSync): string =>
+  String(
+    run("ps", ["-E", "-ww", "-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+    }).stdout ?? "",
+  );
+
+/**
+ * End the hidden windows whose run is gone (killed, so it could not close them). Only a program of a copy of the app is
+ * looked at, never the installed app; it must carry the mark, which names the run's process.
+ */
+function endLeftWindows(run: typeof spawnSync): void {
+  const r = run("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
+  for (const line of String(r.stdout ?? "").split("\n")) {
+    const m =
+      /^\s*(\d+)\s+.*\/fleetctl-proof-window\/app-[^/]+\/[^/]+\.app\/Contents\/MacOS\//.exec(
+        line,
+      );
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const of = new RegExp(`${WINDOW_MARK}=run-(\\d+)-`).exec(
+      environmentOf(pid, run),
+    );
+    if (!of || alive(Number(of[1]))) continue;
+    try {
+      process.kill(pid);
+      for (let i = 0; i < 20 && alive(pid); i++) run("sleep", ["0.25"]);
+      if (alive(pid)) process.kill(pid, "SIGKILL");
+    } catch {}
+  }
+}
+
+/**
+ * Calls `close` when this run ends, fails or is stopped. A run stopped by a signal that nothing else listens for still
+ * dies of it. Returns the close to call in its place, which takes the listeners away.
+ */
+function closedWithTheRun(close: () => void): () => void {
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  let closed = false;
+  const once = () => {
+    if (closed) return;
+    closed = true;
+    process.off("exit", once);
+    for (const s of signals) process.off(s, stopped);
+    close();
+  };
+  const stopped = (signal: NodeJS.Signals) => {
+    // Somebody else's handler ends the run its own way; the window is closed at its exit.
+    if (process.listenerCount(signal) > 1) return;
+    once();
+    process.kill(process.pid, signal);
+  };
+  process.on("exit", once);
+  for (const s of signals) process.prependListener(s, stopped);
+  return once;
 }
 
 const saidIn = (said: string): boolean => {
@@ -271,21 +410,24 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
       throw new Error(
         `${o.app} is not inside an .app bundle, so it cannot be opened hidden; pass --show-window only after the owner said yes`,
       );
+    endLeftWindows(run);
+    const copy = (o.appCopy ?? ((b) => macAppCopy(b, run)))(bundle);
     let exe = o.app;
     try {
       exe = realpathSync(o.app);
     } catch {}
+    exe = join(copy, relative(bundle, exe));
     const helper = o.helper ?? { file: macHelper(run), isIn: saidIn };
     const before = pidsOf(exe, run);
     // `open` does not say which program it started. "The one that was not there before" may be another window opened
     // in the same second, and close() then ended that one (28 Dec 2026, two checks side by side). So the window
     // carries a mark of its own; where no program carries it, no pid is known and close() only asks it to quit.
-    const mark = `${o.name}-${randomUUID()}`;
+    const mark = `run-${process.pid}-${o.name}-${randomUUID()}`;
     const said = join(tmpdir(), `fleetctl-proof-window-${mark}`);
     const r = run(
       "open",
       macOpenArgs(
-        bundle,
+        copy,
         {
           ...env,
           [WINDOW_MARK]: mark,
@@ -296,14 +438,24 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
       ),
       { encoding: "utf8" },
     );
-    if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
+    if (r.status !== 0)
+      throw new Error(`open of the app's copy ${copy}: ${r.stderr}`);
     const marked = (p: number) =>
-      String(
-        run("ps", ["-E", "-ww", "-o", "command=", "-p", String(p)], {
-          encoding: "utf8",
-        }).stdout ?? "",
-      ).includes(`${WINDOW_MARK}=${mark}`);
+      environmentOf(p, run).includes(`${WINDOW_MARK}=${mark}`);
     let pid: number | undefined;
+    // From here the window is this run's to close, also when the run is stopped while the window is still starting.
+    const close = closedWithTheRun(() => {
+      quit();
+      for (let i = 0; i < 20 && pid !== undefined; i++) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          return;
+        }
+        run("sleep", ["0.25"]);
+      }
+      end(pid);
+    });
     for (let i = 0; i < 40 && pid === undefined; i++) {
       pid = [...pidsOf(exe, run)].find((p) => !before.has(p) && marked(p));
       if (pid === undefined) run("sleep", ["0.25"]);
@@ -316,8 +468,11 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
     }
     rmSync(said, { force: true });
     if (!isIn) {
-      quit();
-      end(pid);
+      // Ended at once: such a window is on the screen.
+      const shown = pid;
+      pid = undefined;
+      close();
+      end(shown);
       throw new Error(
         "the helper that keeps a proof's window off the screen did not get into Herdr (dev/proof-window-helper.m), so the window was ended",
       );
@@ -325,18 +480,7 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
     return {
       how: "hidden-app",
       ...(pid === undefined ? {} : { pid }),
-      close: () => {
-        quit();
-        for (let i = 0; i < 20 && pid !== undefined; i++) {
-          try {
-            process.kill(pid, 0);
-          } catch {
-            return;
-          }
-          run("sleep", ["0.25"]);
-        }
-        end(pid);
-      },
+      close,
     };
   }
 
