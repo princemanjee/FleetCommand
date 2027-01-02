@@ -21,6 +21,7 @@ import { writeSpacedockRegistry } from "../src/fleet-home.ts";
 import { PROTOCOL_GENERATION } from "../src/herdr/types.ts";
 import { inboxHistory } from "../src/inbox.ts";
 import { runProjectDeregister } from "../src/project-deregister.ts";
+import { getVersion } from "../src/version.ts";
 
 const KEYS = [
   "FLEET_HOME",
@@ -82,6 +83,32 @@ const agent = (address: string, cwd: string, status = "working"): Stand => ({
     "fleet.spacedock": "demo",
   },
 });
+
+/** The stand-in for the other machine: what its fleetctl was asked, and what it answers. */
+let rog: {
+  answers: boolean;
+  code: number;
+  stdout: string;
+  stderr: string;
+  ran: string[][];
+};
+
+function onRog(argv: string[]) {
+  const version = argv.at(-1) === "--version";
+  // The words after the program, and after the version it is expected to be.
+  const words = argv.slice(argv.indexOf("project"));
+  if (!version && rog.answers) rog.ran.push(words);
+  const b64 = (s: string) => Buffer.from(s).toString("base64");
+  return {
+    code: rog.answers ? (version ? 0 : rog.code) : 127,
+    signal: null,
+    ms: 1,
+    stdout: b64(version ? `${getVersion()}\n` : rog.stdout),
+    stderr: b64(version ? "" : rog.stderr),
+    timed_out: false,
+    truncated: false,
+  };
+}
 
 /** Confirms the de-registration and lets the de-register agent go on once: step 2 runs. */
 async function stopStep() {
@@ -147,6 +174,7 @@ beforeEach(async () => {
       ? `\\\\.\\pipe\\dstop-${process.pid}-${Date.now()}`
       : join("/tmp", `dstop-${process.pid}-${Date.now()}.sock`);
   terminals = [agent("t1", berth)];
+  rog = { answers: true, code: 0, stdout: "", stderr: "", ran: [] };
   server = net.createServer((s) => {
     s.on("error", () => {});
     let had = "";
@@ -159,6 +187,9 @@ beforeEach(async () => {
         const at = terminals.find((t) => t.address === params?.terminal);
         let result: unknown = { generation: PROTOCOL_GENERATION };
         if (method === "terminal.list") result = { terminals };
+        else if (method === "machine.list")
+          result = { machines: [{ name: "rog", state: "connected" }] };
+        else if (method === "machine.exec") result = onRog(params.argv);
         else if (method === "terminal.get") result = at;
         else if (method === "terminal.kill" && at) {
           at.state = "finished";
@@ -284,16 +315,100 @@ describe("project deregister: stopping the agents", () => {
     expect(terminals).toHaveLength(1);
   });
 
-  test("an agent on another machine is not closed, as its work cannot be committed from here", async () => {
+  test("an agent on another machine is stopped by the same step there, through that machine's fleetctl", async () => {
     const away = agent("rog/t3", "/elsewhere", "idle");
     terminals.push(away);
+    rog.stdout = "1 agent terminal(s) closed";
+
+    const step = await stopStep();
+
+    const [run] = await runs();
+    expect(step.state).toBe("done");
+    expect(step.result).toContain("rog: 1 agent terminal(s) closed");
+    expect(rog.ran).toEqual([
+      ["project", "deregister", "demo", "--stop-agents", run.id],
+    ]);
+    // Closing it is that machine's work: nothing here touched it.
+    expect(away.state).toBe("live");
+    expect(git(origin, "show", `${BRANCH}:half.txt`)).toBe("half done");
+  });
+
+  test("a machine that does not answer stops the run and is named", async () => {
+    terminals.push(agent("rog/t3", "/elsewhere"));
+    rog.answers = false;
 
     const step = await stopStep();
 
     expect(step.state).toBe("stopped");
-    expect(step.result).toContain("rog/t3");
-    expect(away.state).toBe("live");
+    expect(step.result).toContain("rog");
+    expect(step.result).toContain("not reachable");
     // This machine's own agent was stopped all the same.
     expect(git(origin, "show", `${BRANCH}:half.txt`)).toBe("half done");
+  });
+
+  test("what the other machine could not finish stops the run, in its words", async () => {
+    terminals.push(agent("rog/t3", "/elsewhere"));
+    rog.code = 1;
+    rog.stderr = "the work of P9 is not kept yet";
+
+    const step = await stopStep();
+
+    expect(step.state).toBe("stopped");
+    expect(step.result).toContain("rog: the work of P9 is not kept yet");
+  });
+
+  test("asked by another machine's run, --stop-agents keeps and closes this machine's agents only", async () => {
+    const away = agent("mac/t3", "/elsewhere");
+    terminals.push(away);
+
+    const r = await fleetctl(
+      ...["project", "deregister", "demo", "--stop-agents", "deregister-1"],
+    );
+
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("1 agent terminal(s) closed");
+    expect(git(origin, "show", `${BRANCH}:half.txt`)).toBe("half done");
+    expect(terminals).toEqual([away]);
+    expect(rog.ran).toEqual([]);
+    expect(await runs()).toEqual([]);
+  });
+
+  test("with no de-register agent started, the first go-on stops the agents", async () => {
+    const code = await runProjectDeregister(
+      ["demo", "--confirm", "demo"],
+      { out: () => {}, err: () => {} },
+      {
+        carry: async () => {
+          throw new Error("no free agent");
+        },
+      },
+    );
+    expect(code).toBe(1);
+    const [run] = await runs();
+
+    await fleetctl("project", "go-on", run.id);
+
+    expect((await runs())[0].steps[1].state).toBe("done");
+    expect(terminals).toEqual([]);
+  });
+
+  test("so it does when the run could not even pause the project at first", async () => {
+    if (process.platform === "win32") return;
+    const list = join(base, "home", "spacedocks.json");
+    chmodSync(list, 0o444);
+    const code = await runProjectDeregister(
+      ["demo", "--confirm", "demo"],
+      { out: () => {}, err: () => {} },
+      { carry: async () => "t9" },
+    );
+    chmodSync(list, 0o644);
+    expect(code).toBe(1);
+    const [run] = await runs();
+
+    await fleetctl("project", "go-on", run.id);
+
+    expect((await runs())[0].steps[1].state).toBe("done");
+    expect(terminals).toEqual([]);
   });
 });

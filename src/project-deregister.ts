@@ -13,7 +13,7 @@ import { flagString, parseArgs } from "./args.ts";
 import { BERTH_BRANCH_PREFIX, defaultBase } from "./berth.ts";
 import { landAndPush } from "./dereg-land.ts";
 import { takeOffTheLists } from "./dereg-remove.ts";
-import { projectAgents, stopAgents } from "./dereg-stop.ts";
+import { projectAgents, stopAgents, stopAgentsHere } from "./dereg-stop.ts";
 import { builtBlockLines } from "./dispatch-template.ts";
 import {
   getFleetHome,
@@ -56,26 +56,27 @@ const why = (e: unknown): string =>
 const sameEntry = (e: { path: string }, path: string | null): boolean =>
   path !== null && normalizePath(e.path, here) === normalizePath(path, here);
 
-/** Step 1: nothing new starts in a paused project. */
+/** Step 1: the entry says the project is being de-registered, and nothing new starts in it. */
 function pause(run: ProjectRun): string {
   const home = getFleetHome();
   const entries = readSpacedockRegistry(home);
   const entry = entries.find((e) => sameEntry(e, run.projectPath));
   if (!entry) throw new Error(`no project named ${run.project} on the list`);
-  entry.status = "paused";
+  entry.status = "de-registering";
   writeSpacedockRegistry(home, entries);
-  return "the project is paused";
+  return "the project is de-registering: nothing new starts in it";
 }
 
+/** The projects whose `--confirm` is running in this process. */
+const confirming = new Set<string>();
+
 /**
- * Step 2. `--confirm` leaves it, and all after it, to the agent: its first pass only says so,
- * and the next `go-on` stops the agents.
+ * Step 2. `--confirm` leaves it, and all after it, to the agent: its own pass only says so, and
+ * any `go-on` stops the agents, also when `--confirm` ended before it reached this step.
  */
 const stoppingAgents: typeof stopAgents = (run) => {
-  if (run.input.handOver === true) {
-    delete run.input.handOver;
+  if (confirming.has(run.project))
     throw new Error("waiting for the de-register agent to go on");
-  }
   return stopAgents(run);
 };
 
@@ -307,19 +308,19 @@ async function start(
     throw new RunError(
       `${project.name} is being de-registered already: fleetctl project go-on ${open.id}`,
     );
+  confirming.add(project.name);
   const run = await startRun({
     workflow: WORKFLOW,
     project: project.name,
     projectPath: project.path,
-    input: { handOver: true },
-  });
+  }).finally(() => confirming.delete(project.name));
   const goOn = `go on with: fleetctl project go-on ${run.id}`;
   if (run.steps[0]?.state !== "done") {
-    out(`run ${run.id}: the project could not be paused`);
+    out(`run ${run.id}: the project could not be marked de-registering`);
     out(goOn);
     return 1;
   }
-  out(`${project.name} is paused; run ${run.id} is recorded`);
+  out(`${project.name} is de-registering; run ${run.id} is recorded`);
   try {
     const address = await deps.carry({
       runId: run.id,
@@ -344,15 +345,14 @@ export async function runProjectDeregister(
     io.err(`fleetctl project deregister: ${reason}`);
     return 1;
   };
-  const p = parseArgs(args, ["confirm"], ["check"]);
+  // `--stop-agents <run>` is for a run on another machine, which asks for its step 2 here.
+  const p = parseArgs(args, ["confirm", "stop-agents"], ["check"]);
   if (p.error) return fail(p.error);
   const name = p.positional[0];
   const confirm = flagString(p.flags, "confirm");
-  if (
-    name === undefined ||
-    p.positional.length !== 1 ||
-    p.flags.has("check") === (confirm !== undefined)
-  )
+  const runId = flagString(p.flags, "stop-agents");
+  const asked = [p.flags.has("check"), confirm, runId].filter(Boolean);
+  if (name === undefined || p.positional.length !== 1 || asked.length !== 1)
     return fail("takes a project's name and --check or --confirm <name>");
 
   const all = listSpacedocks();
@@ -370,6 +370,14 @@ export async function runProjectDeregister(
       `the folder of ${project.name} is not there: ${project.path} (fleetctl spacedock rm takes it off the list)`,
     );
 
+  if (runId !== undefined) {
+    try {
+      io.out(await stopAgentsHere(project.name, project.path, runId));
+      return 0;
+    } catch (e) {
+      return fail(why(e));
+    }
+  }
   if (confirm === undefined) {
     await check(project, io.out);
     return 0;

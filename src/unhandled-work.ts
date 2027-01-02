@@ -22,6 +22,7 @@ import type { DecisionOption } from "./decision-options.ts";
 import { sameMachine } from "./dispatch-template.ts";
 import {
   getFleetHome,
+  isHeld,
   listSpacedocks,
   readFleetSettings,
   spacedockMirrorDir,
@@ -543,7 +544,7 @@ export async function unhandledPass(
   const now = o.now ?? Date.now();
   const limits = { ...unhandledLimits(fleetHome), ...o.limits };
   for (const s of listSpacedocks({ fleetHome })) {
-    if (!s.exists || s.status === "paused") continue;
+    if (!s.exists || isHeld(s.status)) continue;
     try {
       const records = readLedger(ledgerPath(s.path)).records;
       const mark = `${filesMark(s.path)}|${limits.tellMs}|${limits.raiseMs}`;

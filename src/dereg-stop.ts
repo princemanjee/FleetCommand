@@ -3,6 +3,8 @@
 // uncommitted in its berth is committed on its Task branch, the branch is pushed and its terminal
 // is closed. Nothing is merged. An agent whose work could not be kept this way stays listed and
 // stops the run, so that go-on takes it up again: the step can be run any number of times.
+// Another machine's agents are stopped by the same step there (`--stop-agents`), through
+// `fleetctl --fleet <machine>`.
 import { basename } from "node:path";
 import {
   type AgentRow,
@@ -14,6 +16,7 @@ import { type Berth, isClean, listBerths } from "./berth.ts";
 import { autocommitBerth, branchSha, pushBranches } from "./berth-push.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
+import { runInFleet } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { ackInbox, awayOf, inboxHistory, sendInbox } from "./inbox.ts";
@@ -67,7 +70,7 @@ const berthOf = (berths: Berth[], a: AgentRow): Berth | undefined =>
 function atRest(berths: Berth[], a: AgentRow): boolean {
   if (a.state === "exited") return true;
   if (a.state === "working") return false;
-  const berth = awayOf(a.address) === undefined && berthOf(berths, a);
+  const berth = berthOf(berths, a);
   try {
     return !berth || isClean(berth.path);
   } catch {
@@ -75,7 +78,18 @@ function atRest(berths: Berth[], a: AgentRow): boolean {
   }
 }
 
-/** Waits until every agent is at rest, or the wait is over. */
+/** The project's agents whose terminals are on this machine. */
+async function ourAgents(
+  client: Pick<HcClient, "call">,
+  project: string,
+  root: string,
+): Promise<AgentRow[]> {
+  return (await projectAgents(client, project, root)).filter(
+    (a) => awayOf(a.address) === undefined,
+  );
+}
+
+/** Waits until every agent here is at rest, or the wait is over. */
 async function wait(
   client: Pick<HcClient, "call">,
   project: string,
@@ -83,7 +97,7 @@ async function wait(
 ): Promise<AgentRow[]> {
   const end = Date.now() + waitMs();
   for (;;) {
-    const agents = await projectAgents(client, project, root);
+    const agents = await ourAgents(client, project, root);
     const left = end - Date.now();
     const berths = listBerths(root);
     if (left <= 0 || agents.every((a) => atRest(berths, a))) return agents;
@@ -113,83 +127,148 @@ async function keep(root: string, berth: Berth): Promise<string | undefined> {
   return said("pushed" in p ? " (pushed)" : ` (not pushed: ${p.skipped})`);
 }
 
-export const stopAgents: StepDefinition["run"] = async (run) => {
-  const root = run.projectPath;
-  if (root === null) throw new Error("the run has no project folder");
+const NONE = "no agent was at work";
+
+async function withCore<T>(fn: (client: HcClient) => Promise<T>): Promise<T> {
   const session = await connectHc({ timeoutMs: 30_000 });
   try {
     const client = createHcClient(session);
     await client.hello();
-    const found = await projectAgents(client, run.project, root);
-    if (found.length === 0) return "no agent was at work";
-
-    const request = (task: string) => `${run.id}-${task}`;
-    const tasks = new Set(found.flatMap((a) => (a.task ? [a.task] : [])));
-    for (const a of found) {
-      if (a.task === undefined || a.state === "exited") continue;
-      try {
-        await sendInbox(root, a.task, TOLD, {
-          from: "deregister",
-          request: request(a.task),
-        });
-      } catch {
-        // It cannot be told; its work is still committed for it below.
-      }
-    }
-
-    const agents = await wait(client, run.project, root);
-    const problems: string[] = [];
-    const done: string[] = [];
-    const ours = agents.filter((a) => awayOf(a.address) === undefined);
-    // Every program is ended before any berth is read, so that nothing is writing in it.
-    const stillRunning = new Set<string | undefined>();
-    for (const a of ours) {
-      const s = await stopAgent(client, a.address);
-      if (s.terminal.state === "finished" && s.left.length === 0) continue;
-      stillRunning.add(a.task);
-      problems.push(`${a.address} could not be stopped`);
-    }
-
-    const berths = listBerths(root);
-    const unkept = new Set(stillRunning);
-    for (const task of new Set(ours.map((a) => a.task))) {
-      const berth = berths.find(
-        (b) => b.task === task && b.state !== "missing",
-      );
-      if (!berth || stillRunning.has(task)) continue;
-      try {
-        const line = await keep(root, berth);
-        if (line) done.push(line);
-      } catch (e) {
-        unkept.add(task);
-        problems.push(`the work of ${task} is not kept yet: ${why(e)}`);
-      }
-    }
-
-    let closed = 0;
-    for (const a of ours) {
-      if (unkept.has(a.task)) continue;
-      await closeAgent(client, a.address);
-      closed++;
-    }
-    // Handled, so that no later agent of the same Mission is told to stop.
-    for (const task of tasks) {
-      if (unkept.has(task)) continue;
-      for (const m of inboxHistory(root, task))
-        if (m.request === request(task) && !m.handled)
-          await ackInbox(root, task, m.num);
-    }
-
-    // Its berth is on that machine: nothing here can commit it, so it is not closed unseen.
-    for (const a of agents)
-      if (awayOf(a.address) !== undefined)
-        problems.push(
-          `${a.address} is on another machine: close it there once its work is committed`,
-        );
-
-    if (problems.length > 0) throw new Error(problems.join("; "));
-    return [`${closed} agent terminal(s) closed`, ...done].join("; ");
+    return await fn(client);
   } finally {
     session.close();
   }
+}
+
+/** Stops this machine's own agents of the project; throws with what is not done. */
+async function stopOurs(
+  client: HcClient,
+  name: string,
+  root: string,
+  runId: string,
+): Promise<string> {
+  const found = await ourAgents(client, name, root);
+  if (found.length === 0) return NONE;
+
+  const request = (task: string) => `${runId}-${task}`;
+  const tasks = new Set(found.flatMap((a) => (a.task ? [a.task] : [])));
+  for (const a of found) {
+    if (a.task === undefined || a.state === "exited") continue;
+    try {
+      await sendInbox(root, a.task, TOLD, {
+        from: "deregister",
+        request: request(a.task),
+      });
+    } catch {
+      // It cannot be told; its work is still committed for it below.
+    }
+  }
+
+  const ours = await wait(client, name, root);
+  const problems: string[] = [];
+  const done: string[] = [];
+  // Every program is ended before any berth is read, so that nothing is writing in it.
+  const stillRunning = new Set<string | undefined>();
+  for (const a of ours) {
+    const s = await stopAgent(client, a.address);
+    if (s.terminal.state === "finished" && s.left.length === 0) continue;
+    stillRunning.add(a.task);
+    problems.push(`${a.address} could not be stopped`);
+  }
+
+  const berths = listBerths(root);
+  const unkept = new Set(stillRunning);
+  for (const task of new Set(ours.map((a) => a.task))) {
+    const berth = berths.find((b) => b.task === task && b.state !== "missing");
+    if (!berth || stillRunning.has(task)) continue;
+    try {
+      const line = await keep(root, berth);
+      if (line) done.push(line);
+    } catch (e) {
+      unkept.add(task);
+      problems.push(`the work of ${task} is not kept yet: ${why(e)}`);
+    }
+  }
+
+  let closed = 0;
+  for (const a of ours) {
+    if (unkept.has(a.task)) continue;
+    await closeAgent(client, a.address);
+    closed++;
+  }
+  // Handled, so that no later agent of the same Mission is told to stop.
+  for (const task of tasks) {
+    if (unkept.has(task)) continue;
+    for (const m of inboxHistory(root, task))
+      if (m.request === request(task) && !m.handled)
+        await ackInbox(root, task, m.num);
+  }
+
+  if (problems.length > 0) throw new Error(problems.join("; "));
+  return [`${closed} agent terminal(s) closed`, ...done].join("; ");
+}
+
+/** The step as another machine's run asks for it here: this machine's own agents only. */
+export function stopAgentsHere(
+  name: string,
+  root: string,
+  runId: string,
+): Promise<string> {
+  return withCore((client) => stopOurs(client, name, root, runId));
+}
+
+/**
+ * The same step on another machine, by its own fleetctl: the berths and the work in them are
+ * there. Throws, naming the machine, when it does not answer or could not finish.
+ */
+async function stopThere(
+  machine: string,
+  name: string,
+  runId: string,
+): Promise<string> {
+  const said: string[] = [];
+  const failed: string[] = [];
+  const text = (to: string[]) => (bytes: Uint8Array) =>
+    to.push(Buffer.from(bytes).toString("utf8"));
+  const code = await runInFleet(
+    machine,
+    ["project", "deregister", name, "--stop-agents", runId],
+    {
+      out: (l) => said.push(l),
+      err: (l) => failed.push(l),
+      writeOut: text(said),
+      writeErr: text(failed),
+    },
+  );
+  const line = (lines: string[]) => lines.join(" ").trim();
+  if (code !== 0)
+    throw new Error(
+      `${machine}: ${line(failed) || line(said) || `fleetctl exited ${code}`}`,
+    );
+  return `${machine}: ${line(said)}`;
+}
+
+export const stopAgents: StepDefinition["run"] = async (run) => {
+  const root = run.projectPath;
+  if (root === null) throw new Error("the run has no project folder");
+  return withCore(async (client) => {
+    const away = new Set(
+      (await projectAgents(client, run.project, root)).flatMap(
+        (a) => awayOf(a.address) ?? [],
+      ),
+    );
+    // At once, so that the waits do not add up.
+    const results = await Promise.allSettled([
+      stopOurs(client, run.project, root, run.id),
+      ...[...away].map((m) => stopThere(m, run.project, run.id)),
+    ]);
+    const problems = results.flatMap((r) =>
+      r.status === "rejected" ? [why(r.reason)] : [],
+    );
+    if (problems.length > 0) throw new Error(problems.join("; "));
+    const done = results.flatMap((r) =>
+      r.status === "fulfilled" && r.value !== NONE ? [r.value] : [],
+    );
+    return done.join("; ") || NONE;
+  });
 };
