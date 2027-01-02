@@ -235,6 +235,23 @@ describe("the Map", () => {
     ).toBeGreaterThan(5 * MB);
   }, 30000);
 
+  test("left and opened again, it has the same ships and tickets", async () => {
+    const w = await window();
+    await w.openMap();
+    mock.sharedStore.set("mp.view", { kind: "mailbox" });
+    await w.pages.open();
+    await w.poll();
+    expect(await w.pages.letGo()).toBe(true); // the values were given back
+    await w.openMap();
+    const { all } = ships();
+    expect(all.map((f: Any) => f.a.name).sort()).toEqual(
+      ON_MAP.map((x) => `cmd-${x.id}`).sort(),
+    );
+    expect(all.find((f: Any) => f.a.task === RUNNING[0].id).cur.title).toBe(
+      LONG,
+    );
+  }, 30000);
+
   test("pressing Past ships reads the ended agents, and says Reading… meanwhile", async () => {
     const w = await window();
     await w.openMap();
