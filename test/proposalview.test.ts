@@ -152,6 +152,31 @@ test("the proposal waits, is drawn as Approve will write it, and is gone once ap
   expect(shape(after.rows)).toEqual(shape(plan));
 });
 
+test("an idle page with no proposal makes no plan read, nor one whose proposal is approved", async () => {
+  const m = machine();
+  const asked: string[] = [];
+  const run = (argv: string[]) => {
+    asked.push(argv.slice(0, 2).join(" "));
+    return fleetctl(argv);
+  };
+  await view.readProposalState(ctxOf(m.dir), run);
+  expect(asked).toEqual(["project proposal"]);
+
+  await writeProposal(m.dir, sample, { machine: "laptop" });
+  const mark = view.proposalMark(sample);
+  // Known from an earlier read, or said by the page's own rows.
+  asked.length = 0;
+  await view.readProposalState(ctxOf(m.dir), run, [], mark);
+  await view.readProposalState(ctxOf(m.dir), run, [
+    { detail: { proposal_approved: mark } },
+  ]);
+  expect(asked).toEqual(["project proposal", "project proposal"]);
+  // While it stands the plan is read.
+  asked.length = 0;
+  await view.readProposalState(ctxOf(m.dir), run);
+  expect(asked).toEqual(["project proposal", "plan list"]);
+});
+
 test("a running scan is said, and a project with no proposal has none", async () => {
   const m = machine();
   const add = async (...a: string[]) =>
@@ -159,12 +184,7 @@ test("a running scan is said, and a project with no proposal has none", async ()
       "",
     );
   const empty = await view.readProposalState(ctxOf(m.dir), fleetctl);
-  expect(empty).toEqual({
-    proposal: null,
-    approved: false,
-    scan: null,
-    err: null,
-  });
+  expect(empty).toEqual({ proposal: null, approved: false, err: null });
   expect((await fleetctl(["plan", "init", "--root", m.dir])).err).toBe("");
   await add("--level", "epic", "--title", "Registering", "--id", "P1");
   await add("--level", "feature", "--title", "Scan", "--parent", "P1");
@@ -173,10 +193,28 @@ test("a running scan is said, and a project with no proposal has none", async ()
     ...["--level", "task", "--title", "Scan demo", "--parent", "P1.SS1.SH1"],
     ...["--status", "doing"],
   );
-  const running = await view.readProposalState(ctxOf(m.dir), fleetctl);
-  expect(running.scan).toEqual({ is: "running" });
-  expect(running.proposal).toBeNull();
+  const rows = requirePlan(m.dir).items;
+  expect(view.scanOf(rows)).toEqual({ is: "running" });
+  // Read level by level, a Task not on show has no title.
+  expect(
+    view.scanOf(
+      rows.map(({ title, ...x }) => (x.level === "task" ? x : { ...x, title })),
+    ),
+  ).toEqual({ is: "running" });
 });
+
+/** A page's rows with the scan's Mission in this state. */
+const scanned = (status: string, why?: string) => [
+  { id: "P1", level: "epic", parent: null, title: "Registering" },
+  {
+    id: "T",
+    level: "task",
+    parent: "P1",
+    title: "Scan demo",
+    status,
+    blocked_reason: why,
+  },
+];
 
 // ---- what the page draws
 const ops = (e: unknown): RecordedOp[] =>
@@ -224,36 +262,33 @@ function drawn(read: object, tree: object[] = []) {
 
 test("a waiting proposal is marked and offers Approve; an approved one shows nothing", () => {
   expect(T).toBeDefined();
-  const waiting = drawn({
-    proposal: sample,
-    approved: false,
-    scan: { is: "ended" },
-    err: null,
-  });
+  const waiting = drawn(
+    { proposal: sample, approved: false, err: null },
+    scanned("review"),
+  );
   expect(waiting?.said).toContain(view.PROPOSAL_WORDS);
   expect(waiting?.said).toContain("See it as a list");
   expect(waiting?.got.waits).toBe(true);
   expect(waiting?.button).not.toBeNull();
   expect(waiting?.got.items.length).toBeGreaterThan(0);
-  expect(
-    drawn({ proposal: sample, approved: true, scan: null, err: null }),
-  ).toBeNull();
+  expect(drawn({ proposal: sample, approved: true, err: null })).toBeNull();
 });
 
 test("a scan that runs, stopped or kept no proposal says so", () => {
   const none = { proposal: null, approved: false, err: null };
-  expect(drawn({ ...none, scan: { is: "running" } })?.said).toContain(
+  expect(drawn(none, scanned("doing"))?.said).toContain(
     "The scan of demo is running",
   );
-  expect(
-    drawn({ ...none, scan: { is: "stopped", why: "no answer" } })?.said,
-  ).toContain("no answer");
-  expect(drawn({ ...none, scan: { is: "ended" } })?.said).toContain(
+  expect(drawn(none, scanned("blocked", "no answer"))?.said).toContain(
+    "no answer",
+  );
+  expect(drawn(none, scanned("review"))?.said).toContain(
     "No proposal of it is kept",
   );
   // Long after, in a plan with its own Planets, the old scan is not news.
   expect(
-    drawn({ ...none, scan: { is: "ended" } }, [
+    drawn(none, [
+      ...scanned("review"),
       { level: "epic", title: "Core", id: "P2" },
     ]),
   ).toBeNull();

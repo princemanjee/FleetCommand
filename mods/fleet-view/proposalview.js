@@ -79,7 +79,8 @@ export function proposalItems(proposal) {
 export function scanOf(rows) {
   const byId = new Map((rows ?? []).map((x) => [x.id, x]));
   const under = (x) => { for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) if (p.level === "epic") return p.title === "Registering"; return false; };
-  const m = (rows ?? []).find((x) => x.level === "task" && /^Scan /.test(x.title ?? "") && under(x));
+  // A plan read level by level has no title for a Task that is not on show: under "Registering" it is the scan's.
+  const m = (rows ?? []).find((x) => x.level === "task" && (x.title === undefined || x.title.startsWith("Scan ")) && under(x));
   if (!m) return null;
   if (m.status === "doing") return { is: "running" };
   if (m.status === "blocked") return { is: "stopped", why: String(m.blocked_reason ?? "") };
@@ -92,41 +93,46 @@ export const isApproved = (rows, proposal) => {
 };
 const NONE = /has no proposal|is not a fleetctl command/;
 const firstLine = (s) => String(s ?? "").split(/\r?\n/)[0].replace(/^fleetctl project proposal: /, "").slice(0, 240);
-/** Reads the project of `ctx`: { proposal (null: none), approved, scan, err }. `run(argv)` resolves as fleetctlNow does. */
-export async function readProposalState(ctx, run) {
-  const [shown, listed] = await Promise.all([
-    run(["project", "proposal", "show", ctx.root, "--json"]),
-    run(["plan", "list", "--json", "--root", ctx.root]),
-  ]);
-  const rows = listed.ok ? parse(listed.out) : null;
+/**
+ * Reads the proposal of the project of `ctx`: { proposal (null: none), approved, err }. `run(argv)` resolves as fleetctlNow
+ * does. The plan is read only while a proposal stands: not with none, nor with one that the page's own rows (`tree`) or an
+ * earlier read (`done`, its mark) say is approved.
+ */
+export async function readProposalState(ctx, run, tree = [], done = null) {
+  const shown = await run(["project", "proposal", "show", ctx.root, "--json"]);
   const proposal = shown.ok ? parse(shown.out) : null;
-  // A project with no plan yet has no rows, which is no fault.
-  const scan = scanOf(Array.isArray(rows) ? rows : []);
-  if (!shown.ok && !NONE.test(shown.err ?? "")) return { proposal: null, approved: false, scan, err: firstLine(shown.err) };
-  if (!proposal?.areas) return { proposal: null, approved: false, scan, err: null };
+  if (!shown.ok && !NONE.test(shown.err ?? "")) return { proposal: null, approved: false, err: firstLine(shown.err) };
+  if (!proposal?.areas) return { proposal: null, approved: false, err: null };
+  if (done === proposalMark(proposal) || isApproved(tree, proposal)) return { proposal, approved: true, err: null };
+  const listed = await run(["plan", "list", "--json", "--root", ctx.root]);
+  const rows = listed.ok ? parse(listed.out) : null;
   // Without the plan it is not known whether this proposal is in it: nothing is offered for Approve.
   if (!Array.isArray(rows)) {
-    if (!/no plan/i.test(listed.err ?? "")) return { proposal: null, approved: false, scan, err: firstLine(listed.err) };
-    return { proposal, approved: false, scan, err: null };
+    // A project with no plan yet has no rows, which is no fault.
+    if (!/no plan/i.test(listed.err ?? "")) return { proposal: null, approved: false, err: firstLine(listed.err) };
+    return { proposal, approved: false, err: null };
   }
   const approved = isApproved(rows, proposal);
   // Approved: the plan's own rows too, which the page may not have read again yet.
-  return { proposal, approved, scan, err: null, ...(approved ? { rows } : {}) };
+  return { proposal, approved, err: null, ...(approved ? { rows } : {}) };
 }
 function parse(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
 /** The project's read state, read again when it is old. */
-function stateOf(ctx, cx) {
+function stateOf(ctx, cx, tree, scan) {
   let s = P.get(ctx.key);
   if (!s) P.set(ctx.key, (s = { at: 0, busy: false, read: null, approving: false, failed: null, settle: 0, items: null, sign: "" }));
-  const live = !s.read || s.read.scan?.is === "running" || (s.read.proposal && !s.read.approved);
+  // A scan that began or ended: what was read is from before it.
+  if (s.scan !== undefined && s.scan !== scan?.is) { s.at = 0; if (!s.read?.proposal) s.read = null; }
+  s.scan = scan?.is;
+  const live = !s.read || scan?.is === "running" || (s.read.proposal && !s.read.approved);
   if (!s.busy && Date.now() - s.at > (live ? FAST : SLOW)) {
     s.busy = true;
     cx.spawn(async (cx) => {
-      try { keep(s, await readProposalState(ctx, (argv) => fleetctlNow(ctx.fleet, argv))); }
-      catch (e) { s.read = { proposal: null, approved: false, scan: null, err: firstLine(e?.message ?? e) }; }
+      try { keep(s, await readProposalState(ctx, (argv) => fleetctlNow(ctx.fleet, argv), tree, s.settle ? null : s.done)); }
+      catch (e) { s.read = { proposal: null, approved: false, err: firstLine(e?.message ?? e) }; }
       s.at = Date.now(); s.busy = false;
       cx.notify();
     });
@@ -135,6 +141,7 @@ function stateOf(ctx, cx) {
 }
 function keep(s, read) {
   s.read = read;
+  if (read.approved) s.done = proposalMark(read.proposal);
   const sign = read.proposal ? JSON.stringify(read.proposal) : "";
   // The same list for the same proposal: the tree and the map keep what they laid out for it.
   if (sign !== s.sign) { s.sign = sign; s.items = read.proposal ? proposalItems(read.proposal) : null; s.failed = null; }
@@ -154,7 +161,8 @@ const holds = (tree, items) => {
  */
 export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
   if (!a?.spacedock || !a.ctx) return null;
-  const s = stateOf(a.ctx, cx);
+  const scan = scanOf(tree); // from the rows the page has: nothing is read for it
+  const s = stateOf(a.ctx, cx, tree, scan);
   const r = s.read;
   if (!r) return null;
   const waits = Boolean(r.proposal) && !r.approved;
@@ -162,11 +170,11 @@ export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
   // that read is in, the same picture as before the press).
   if (s.settle && (Date.now() - s.settle > SETTLE_MS || (s.items && holds(tree, s.items)))) { s.settle = 0; s.planned = null; }
   const items = waits ? s.items : s.settle ? s.planned ?? s.items : null;
-  const running = r.scan?.is === "running";
+  const running = scan?.is === "running";
   // A scan that ended with no proposal kept, in a plan that holds nothing but the scan, is said; in a plan with more it is history.
   const bare = tree.every((x) => x.level !== "epic" || x.title === "Registering");
-  const stopped = !r.proposal && r.scan?.is === "stopped";
-  const unkept = !r.proposal && r.scan?.is === "ended" && bare;
+  const stopped = !r.proposal && scan?.is === "stopped";
+  const unkept = !r.proposal && scan?.is === "ended" && bare;
   if (!items && !running && !stopped && !unkept && !r.err && !s.failed) return null;
 
   const approve = (_e, cx) => {
@@ -208,7 +216,7 @@ export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
           ? "What is below is the proposal from before it."
           : "Its proposal shows here, on Breakdown and Map, when the scan ends.")));
       if (stopped)
-        out.push(line("mp-art-scan", BAD, "alert", words(`The scan of ${a.project} stopped, so there is no proposal`, r.scan.why || "It gave no reason.")));
+        out.push(line("mp-art-scan", BAD, "alert", words(`The scan of ${a.project} stopped, so there is no proposal`, scan.why || "It gave no reason.")));
       if (unkept)
         out.push(line("mp-art-scan", WARN, "alert", words(`The scan of ${a.project} ended`, "No proposal of it is kept for this project, so there is none to show yet.")));
       if (waits) {
