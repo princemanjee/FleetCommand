@@ -69,7 +69,10 @@ export function ticketMenu(ws, t, cx, sd, ns, el, ticket) {
   const open = Boolean(m && m.ns === ns && m.id === id && m.plan === o.ctx?.key);
   const saved = Boolean(o.ctx && saveNote(o.ctx.key, id));
   // The page has the summary's short rows alone: an open menu reads its ticket and those beside it (task P39.SS2.SH2.T7).
-  if (open) liveReadNow(sd.slug, { ids: [id], branch: (sd.planItems ?? []).find((x) => String(x.id) === id)?.parent ?? null });
+  if (open) {
+    const parent = (sd.planItems ?? []).find((x) => String(x.id) === id)?.parent;
+    liveReadNow(sd.slug, parent ? { branch: parent } : { ids: [id] }); // what stands below its parent holds the ticket too
+  }
   if (open || saved) withPlan(o, sd);
   const item = o.view.byId.get(id) ?? stubOf(id);
   const mark = saved ? rowMark(o, t, item) : null; // null once "Saved" has gone, and a child must not be

@@ -82,6 +82,24 @@ s.put("fleet", "pc._.machine", { version: "1", watcher: { lastPassAt: at } });
 s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha", path: "/x/Alpha" });
 for (const c of [...changes, ...agents, ...summaries.changes()])
   if (c.op === "put") s.put(c.bucket, c.key, c.value);
+// A second machine whose watcher is from before the summaries: its listing and its records, and no summary.
+s.put("fleet", "mac._.machine", {
+  version: "0.10.3 (e384aa41 2026-12-23)",
+  watcher: { lastPassAt: at },
+});
+s.put("spacedocks", "mac.Old.listing", {
+  name: "Old",
+  path: "/x/Old",
+  planAt: Date.parse(at),
+});
+const oldTask = (n: number, status: string) => ({
+  id: `P1.SS1.SH1.T${n}`,
+  level: "task",
+  title: `Old machine task ${n}`,
+  status,
+});
+for (const x of [oldTask(1, "backlog"), oldTask(2, "done")])
+  s.put("tasks", `mac.Old.${x.id}`, x);
 
 let restore: () => void;
 let client: Any;
@@ -121,14 +139,20 @@ const rows = () => {
   };
 };
 
-/** The page as it is drawn: its texts, and the click of the element that holds one. */
+/** The page as it is drawn: its texts, the click of the element that holds one, and the right press of the one of an id. */
 function draw() {
   const found: { text: string; click?: Any }[] = [];
+  const presses = new Map<string, Any>();
   const walk = (e: Any, click: Any) => {
     if (typeof e === "string") return void found.push({ text: e, click });
     if (Array.isArray(e)) return void e.map((x) => walk(x, click));
     const ops: [string, Any[]][] = e?.__ops ?? [];
     const own = ops.find(([n]) => n === "on_click")?.[1][0] ?? click;
+    const id = ops.find(([n]) => n === "id")?.[1][0];
+    const right = ops.find(
+      ([n, a]) => n === "on_mouse_down" && a[0] === "right",
+    );
+    if (id && right) presses.set(id, right[1][1]);
     for (const [n, a] of ops)
       if (n === "child" || n === "children") walk(a[0], own);
   };
@@ -146,6 +170,11 @@ function draw() {
       const hit = found.find((x) => text.test(x.text));
       expect(hit?.click).toBeDefined();
       hit?.click(null, cx);
+    },
+    rightPress(id: string) {
+      const press = presses.get(id);
+      expect(press).toBeDefined();
+      press?.({ button: "right" }, { ...cx, stop_propagation() {} });
     },
   };
 }
@@ -236,5 +265,57 @@ describe("the Tasks page", () => {
 
     after.click(/^Hide the/);
     expect(draw().text).toContain(`${finished} finished · show`);
+  }, 60000);
+
+  test("an open ticket menu reads that ticket and those beside it, once", async () => {
+    // What the finished tasks brought is let go, so that the page has the summary's short rows alone again.
+    await pages.letGo();
+    await settle();
+    const values = lib.liveValues();
+    expect(values.keys("tasks")).toEqual([]);
+
+    const ticket = started[1];
+    let asked = 0;
+    lib.setLivePoll(() => asked++);
+    const row = view.tasksPage().tasks.find((x: Any) => x.id === ticket.id);
+    draw().rightPress(`mp-tasks-${row.key}`);
+    expect(asked).toBe(0); // the press opens the menu; its draw asks
+    draw();
+    draw();
+    expect(asked).toBe(1);
+    s.sent = [];
+    await poll();
+    const beside = plan.items
+      .filter((x) => String(x.id).startsWith(`${ticket.parent}.`))
+      .map((x) => `$KV.tasks.pc.Alpha.${x.id}`);
+    expect(beside.length).toBeGreaterThan(5);
+    expect(s.sent.filter((x) => x.startsWith("$KV.tasks.")).sort()).toEqual(
+      beside.sort(),
+    );
+    expect(values.get("tasks", `pc.Alpha.${ticket.id}`).desc).toBe(ticket.desc);
+
+    s.sent = [];
+    draw();
+    await poll();
+    expect(asked).toBe(1);
+    expect(s.sent.filter((x) => x.startsWith("$KV.tasks."))).toEqual([]);
+  }, 60000);
+
+  test("a project whose machine keeps no summary has its tasks read whole", async () => {
+    mock.sharedStore.set("mp.project", "mac:Old");
+    await pages.open();
+    await poll();
+    await view.refreshTasksPage();
+    s.sent = [];
+    draw(); // it has no rows to draw from, and says so to the reads
+    await settle();
+
+    expect(s.sent.filter((x) => x.startsWith("$KV.tasks.mac.")).sort()).toEqual(
+      ["$KV.tasks.mac.Old.P1.SS1.SH1.T1", "$KV.tasks.mac.Old.P1.SS1.SH1.T2"],
+    );
+    const drawn = draw();
+    expect(drawn.text).toContain("Old machine task 1");
+    expect(drawn.text).toContain("1 finished · show");
+    expect(drawn.text).not.toContain("Reading");
   }, 60000);
 });
