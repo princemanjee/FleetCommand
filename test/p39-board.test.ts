@@ -160,9 +160,15 @@ describe("the Board", () => {
     // The made-up project is as large as the owner's, or the nought below would prove nothing.
     expect(held(w.s)).toBeGreaterThan(6 * MB);
     const got = await w.go({ kind: "project", slug: SLUG, tab: "board" });
-    expect(ofProject(got.sent)).toEqual([]);
-    expect(got.bytes).toBeLessThan(0.05 * MB);
+    // The plan's own name is kept beside the tasks and is no task: the page's header says it.
+    expect(
+      ofProject(got.sent).filter((x) => x !== "$KV.tasks.pc.Alpha.plan"),
+    ).toEqual([]);
+    expect(got.bytes).toBeLessThan(0.002 * MB);
     expect(w.pages.ready()).toBe(true); // it does not go on saying that it reads
+    expect(lib.liveProjectsNow().find((p: Any) => p.slug === SLUG).desc).toBe(
+      plan.title,
+    );
   }, 30000);
 
   test("a demo project's Board is drawn from its own tasks", () => {
