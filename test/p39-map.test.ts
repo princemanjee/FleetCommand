@@ -104,6 +104,7 @@ afterEach(() => {
     sel: null,
     pastOpen: false,
     pastIn: undefined,
+    pastAsked: false,
   });
   restore();
   lib.liveValues().asOf = asOf;

@@ -1099,6 +1099,7 @@ export function mapView(ws, t, cx) {
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
   const { past, all } = mapShipFacts(S.projects);
   const shown = all.slice(0, MAX);
+  if (S.pastOpen) S.pastAsked = true;
   S.pastIn = askReads(S.taskProjects ?? S.projects, all, Boolean(S.pastOpen) || (S.at > 0 && all.length === 0), cx);
   if (S.pendingSel) { const f = shown.find((x) => x.a.name === S.pendingSel || x.key === S.pendingSel); if (f) { S.sel = f.key; S.kb = f.key; S.pendingSel = null; } }
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
@@ -1242,7 +1243,8 @@ export function mapView(ws, t, cx) {
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all, top.chipsMax)))
     .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow, workingAsOf))
-    .child(syncStrip(t, past, S.pastIn))
+    // A number only once the list was asked for: the same on every visit, whatever other pages have read.
+    .child(syncStrip(t, past, S.pastIn && (Boolean(S.pastAsked) || !liveUsable())))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past, S.pastIn)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
     .when(Boolean(assimOpen()), (e) => e.child(assimilationScreen(t, G, assimOpen())))
