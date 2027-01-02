@@ -1,0 +1,71 @@
+{
+  "stays": [
+    {
+      "path": "dev/",
+      "reason": "Development tools that nobody reads on a screen of the product."
+    },
+    {
+      "path": "containers/",
+      "reason": "Build and test containers, read by no one on a screen."
+    },
+    {
+      "path": "examples/",
+      "reason": "Tool examples that nobody reads on a screen of the product."
+    },
+    {
+      "path": "spikes/",
+      "reason": "Kept experiments; they are evidence of what was tried."
+    },
+    {
+      "path": "test/",
+      "reason": "A test follows the words it checks and changes in the ticket that changes them, never in a sweep of its own."
+    },
+    {
+      "path": "src/agent-templates-embedded.ts",
+      "reason": "Made by a script from the templates, which are checked themselves."
+    },
+    {
+      "path": "src/skills-embedded.ts",
+      "reason": "Made by a script from the skills, which are checked themselves."
+    },
+    {
+      "path": "src/supervisor-contract.generated.ts",
+      "reason": "Made by a script from docs/supervisor-contract.md, which is checked itself."
+    },
+    {
+      "path": "src/insignia-embedded.ts",
+      "reason": "Made by a script, never edited by hand."
+    },
+    {
+      "path": "src/delta-master-embedded.ts",
+      "reason": "Made by a script, never edited by hand."
+    },
+    {
+      "path": "src/rule-cards.ts",
+      "reason": "Cut word for word from the owner's rule pack, which FleetCommand never writes."
+    },
+    {
+      "path": "src/level-words.ts",
+      "text": "\"Task\"",
+      "reason": "The old default label, which a stored plan still holds and which is read as Mission."
+    },
+    {
+      "path": "GLOSSARY.md",
+      "text": "called Task until",
+      "reason": "The line that says what Mission was called before."
+    },
+    {
+      "path": "docs/glossary.md",
+      "text": "called Task until",
+      "reason": "The copy of the glossary's line that says what Mission was called before."
+    },
+    {
+      "path": "scripts/word-census.ts",
+      "reason": "The census itself names the word it counts."
+    },
+    {
+      "path": "scripts/word-census-stays.json",
+      "reason": "The list of what stays names the word in its reasons."
+    }
+  ]
+}

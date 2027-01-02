@@ -14,6 +14,14 @@ import {
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { runProjectCandidates } from "./project-candidates.ts";
+import { runProjectDeregister } from "./project-deregister.ts";
+import { runProjectIntake } from "./project-intake.ts";
+import { runProjectNew } from "./project-new.ts";
+import { runProjectProposal } from "./project-proposal-cli.ts";
+import { runProjectRegister } from "./project-register.ts";
+import { runProjectRuns } from "./project-runs-cli.ts";
+import { runProjectScan } from "./project-scan.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
@@ -22,7 +30,16 @@ export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl spacedock rm [--force] <name|path>   (a spacedock whose folder is gone; --force also one in the temporary folder)
        fleetctl spacedock attach <sector> [--spacedock NAME]
        fleetctl spacedock detach <sector> [--spacedock NAME]
-(<name> may be the spacedock's path when two share a name)`;
+(<name> may be the spacedock's path when two share a name)
+       fleetctl project new --name N --desc D --feature "<title>[: note]" ... [--machine M] [--no-github]
+       fleetctl project candidates [--github] [--json]
+       fleetctl project register <folder or GitHub address> [--machine M] [--keep-plan | --scan quick|deep]
+       fleetctl project scan <name> [--quick | --deep] [--estimate]
+       fleetctl project proposal show|set|approve <name>
+       fleetctl project intake <name> [--json]
+       fleetctl project deregister <name> --check | --confirm <name>
+       fleetctl project runs [--json]
+       fleetctl project go-on <run>`;
 
 export const SOURCE_USAGE = `Usage: fleetctl source add <name> [--kind K] [--url U] [--branch B] [--secret S] [--local PATH] [--vm MACHINE:/PATH] [--spacedock NAME]
        fleetctl source set <name> [same options]
@@ -32,11 +49,13 @@ export const SOURCE_USAGE = `Usage: fleetctl source add <name> [--kind K] [--url
 
 const here = { platform: process.platform as Platform };
 
-interface IO {
+export interface ProjectIo {
   out: (l: string) => void;
   err: (l: string) => void;
   /** Where the command runs, for finding the spacedock; default the process folder. */
   cwd?: string;
+  /** The user's home folder. */
+  home?: string;
 }
 
 class ProjectError extends Error {}
@@ -115,9 +134,22 @@ function showOf(s: SpacedockRecord): ProjectShow {
   };
 }
 
-export function runProjectCommand(args: string[], io: IO): number {
+export function runProjectCommand(
+  args: string[],
+  io: ProjectIo,
+): number | Promise<number> {
   const { out, err } = io;
   const sub = args[0];
+  // The project workflows read their own flags, so they go before the parse below.
+  const rest = args.slice(1);
+  if (sub === "new") return runProjectNew(rest, io);
+  if (sub === "candidates") return runProjectCandidates(rest, io);
+  if (sub === "register") return runProjectRegister(rest, io);
+  if (sub === "scan") return runProjectScan(rest, io);
+  if (sub === "proposal") return runProjectProposal(rest, io);
+  if (sub === "intake") return runProjectIntake(rest, io);
+  if (sub === "deregister") return runProjectDeregister(rest, io);
+  if (sub === "runs" || sub === "go-on") return runProjectRuns(sub, rest, io);
   const p = parseArgs(
     args.slice(1),
     ["name", "desc", "status", "spacedock"],
@@ -301,7 +333,7 @@ export const SOURCE_KINDS = [
 
 const SOURCE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export function runSourceCommand(args: string[], io: IO): number {
+export function runSourceCommand(args: string[], io: ProjectIo): number {
   const { out, err } = io;
   const sub = args[0];
   const p = parseArgs(args.slice(1), OPTIONS, ["json"]);

@@ -1,8 +1,9 @@
-// `fleetctl decommission [path] [--force]` (plan task 37): take a spacedock out of service.
-// It removes the berths (worktrees and their git records, with the Windows long-path
-// fallback), the `.fleet/` silo, the exclude entry, the spacedock's entry in the fleet home
-// registry and its mirror folder, and nothing else: the repository, its files and its
-// branches stay as they are. It refuses to remove anything while a berth holds uncommitted
+// `fleetctl decommission [path] [--force] [--remove-plan]` (plan task 37): take a spacedock out
+// of service. It removes the berths (worktrees and their git records, with the Windows long-path
+// fallback), the spacedock's entry in the fleet home registry and its mirror folder, and nothing
+// else: the repository, its files and its branches stay as they are. The `.fleet/` silo (plan,
+// ledger, chat file, retros) stays too, with its exclude entry so git never sees it; both go
+// only with `--remove-plan`. It refuses to remove anything while a berth holds uncommitted
 // changes or commits not merged into the default branch, unless `--force` is given. It works
 // after a `git clean` already took the `.fleet/` folder. Standard library only.
 import { spawnSync } from "node:child_process";
@@ -36,6 +37,8 @@ export interface DecommissionOptions {
   fleetHome?: string;
   /** Remove berths that still hold uncommitted or unmerged work. */
   force?: boolean;
+  /** Also delete `.fleet/` (plan, ledger, chat file, retros) and its exclude entry. */
+  removePlan?: boolean;
   /** Folders counted as temporary by `spacedock rm --force` (default: the system's). */
   tempRoots?: string[];
 }
@@ -293,15 +296,19 @@ export function decommission(
       );
   }
 
-  // The silo, and only the silo.
+  // The silo holds the plan, ledger, chat file and retros: it goes only when asked by name.
   const silo = joinPath(p, root, SILO_DIR);
-  if (existsSync(silo)) {
+  if (o.removePlan === true && existsSync(silo)) {
     rmSync(silo, { recursive: true, force: true });
     removed.push(`removed ${SILO_DIR}/`);
   }
 
-  // The exclude entry; every other line of the exclude file stays.
-  if (removeExcludeEntry(root, p) === "removed")
+  // The exclude entry; every other line of the exclude file stays. The file is shared by all
+  // worktrees, so the entry stays while a silo it hides from git is still there.
+  const siloKept = [root, mainRoot].some((r) =>
+    existsSync(joinPath(p, r, SILO_DIR)),
+  );
+  if (!siloKept && removeExcludeEntry(root, p) === "removed")
     removed.push(`removed the exclude entry ${EXCLUDE_ENTRY}`);
 
   // The registry entry and the mirror folder in the fleet home.
@@ -343,7 +350,7 @@ export function decommission(
 // Command line
 
 export const DECOMMISSION_USAGE =
-  "Usage: fleetctl decommission [path] [--force]";
+  "Usage: fleetctl decommission [path] [--force] [--remove-plan]";
 
 export interface DecommissionCommandOptions {
   out: (line: string) => void;
@@ -359,7 +366,8 @@ export function runDecommissionCommand(
   o: DecommissionCommandOptions,
 ): number {
   const force = args.includes("--force");
-  const rest = args.filter((a) => a !== "--force");
+  const removePlan = args.includes("--remove-plan");
+  const rest = args.filter((a) => a !== "--force" && a !== "--remove-plan");
   const unknown = rest.find((a) => a.startsWith("--"));
   if (unknown !== undefined || rest.length > 1) {
     o.err(DECOMMISSION_USAGE);
@@ -370,6 +378,7 @@ export function runDecommissionCommand(
       platform: o.platform,
       home: o.home,
       force,
+      removePlan,
     });
     if (r.removed.length === 0) o.out(`nothing to remove: ${r.root}`);
     else for (const line of r.removed) o.out(line);

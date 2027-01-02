@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { main } from "../src/cli.ts";
+import { writeSpacedockRegistry } from "../src/fleet-home.ts";
+import { normalizePath, type Platform } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 
 test("--version prints the package.json version and exits 0", () => {
@@ -103,4 +108,98 @@ test("a frozen command still runs when called", async () => {
   // It ran the spend command rather than printing top-level help
   expect(err.join("\n")).toContain("fleetctl spend:");
   expect(err.join("\n")).not.toContain("Commands:");
+});
+
+async function run(args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+test("project new says it is not built yet and exits 1", async () => {
+  const r = await run([
+    "project",
+    "new",
+    "--name",
+    "x",
+    "--desc",
+    "y",
+    "--feature",
+    "z",
+  ]);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("not built yet");
+});
+
+test("every other project command, and retro project, is wired in and not built yet", async () => {
+  for (const args of [
+    ["project", "candidates", "--github", "--json"],
+    ["project", "register", "x", "--keep-plan"],
+    ["project", "scan", "x", "--estimate"],
+    ["project", "proposal", "show", "x"],
+    ["project", "intake", "x", "--json"],
+    ["project", "deregister", "x", "--check"],
+    ["project", "runs", "--json"],
+    ["project", "go-on", "1"],
+    ["retro", "project", "x"],
+  ]) {
+    const r = await run(args);
+    expect(r).toMatchObject({ code: 1, out: "" });
+    expect(r.err).toContain("not built yet");
+  }
+});
+
+test("project alone prints a usage that lists every project command", async () => {
+  const r = await run(["project"]);
+  expect(r.code).toBe(1);
+  for (const verb of [
+    "new",
+    "candidates",
+    "register",
+    "scan",
+    "proposal",
+    "intake",
+    "deregister",
+    "runs",
+    "go-on",
+  ])
+    expect(r.err).toContain(`fleetctl project ${verb}`);
+});
+
+test("spacedock ls and project ls print what they printed before", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "cli-ls-"));
+  const before = process.env.FLEET_HOME;
+  process.env.FLEET_HOME = join(scratch, "home");
+  try {
+    // The listing prints paths in the machine's own form.
+    const repo = normalizePath(join(scratch, "alpha"), {
+      platform: process.platform as Platform,
+    });
+    mkdirSync(repo);
+    writeSpacedockRegistry(process.env.FLEET_HOME, [
+      { name: "alpha", path: repo, status: "paused" },
+    ]);
+    const row = `${"alpha".padEnd(20)} ${repo}`;
+
+    // `spacedock ls` has never said "(paused)"; `project ls` has.
+    expect(await run(["spacedock", "ls"])).toEqual({
+      code: 0,
+      out: row,
+      err: "",
+    });
+    expect(await run(["project", "ls"])).toEqual({
+      code: 0,
+      out: `${row} (paused)`,
+      err: "",
+    });
+  } finally {
+    if (before === undefined) delete process.env.FLEET_HOME;
+    else process.env.FLEET_HOME = before;
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
