@@ -17,7 +17,7 @@ import { CHAT_KINDS } from "./chat-log.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import type { StepDefinition } from "./project-runs.ts";
-import { redactSecrets } from "./secrets-check.ts";
+import { holdsSecret, redactSecrets } from "./secrets-check.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const ARCHIVE_DIR = ".fleet-archive";
@@ -52,24 +52,11 @@ function chatRecords(root: string) {
   return { records, unreadable };
 }
 
-// Two forms `redactSecrets` misses: a quoted name (`"password": "..."`, also escaped inside another
-// string) and a longer name that ends in one (`DB_PASSWORD=...`, `AWS_SECRET_ACCESS_KEY=...`).
-const NAMED_SECRET =
-  /(?:password|passwd|pwd|token|secret|api[_-]?key)(?:[_-](?:access[_-])?key)?(?:\\?["'])?\s*[:=]\s*(?:\\?"(?:\\.|[^"\\\n]){8,}?\\?"|\\?'(?:\\.|[^'\\\n]){8,}?\\?'|[^\s"',;}\\]{8,})/gi;
-
-/** `text` with every secret-shaped run replaced. */
-export const hideSecrets = (text: string): string =>
-  redactSecrets(text).replace(NAMED_SECRET, "[secret removed]");
-
-const hidden = hideSecrets;
-
-const holds = (text: string): boolean => hidden(text) !== text;
-
 /** `value` with every secret replaced, also one that only its field's name shows to be one. */
 function cleaned(value: unknown, field = ""): unknown {
   if (typeof value === "string") {
-    const out = hidden(value);
-    return out === value && holds(`${field}: ${value}`)
+    const out = redactSecrets(value);
+    return out === value && holdsSecret(`${field}: ${value}`)
       ? "[secret removed]"
       : out;
   }
@@ -142,7 +129,7 @@ function keep(path: string, archive: string) {
   const text = BINARY_NAME.test(file.name) ? null : asText(bytes);
   if (text === null)
     return no(`not copied (binary file, ${fmtSize(size)}); ${stays}`);
-  if (holds(text) || holds(file.name))
+  if (holdsSecret(text) || holdsSecret(file.name))
     return no(`left out, it holds a secret; ${stays}`);
   write(join(archive, "files", file.id, file.name), bytes);
   return { copied: true, said: `copied to files/${file.id}/${file.name}` };
@@ -179,7 +166,7 @@ export const archiveChats: StepDefinition["run"] = (run) => {
       const got = kept.get(path) ?? keep(path, archive);
       kept.set(path, got);
       list.push(
-        hidden(
+        redactSecrets(
           `- ${name}: ${got.said}\n  with the message of ${record.ts} from ${record.data?.from ?? record.actor ?? "not known"}: ${message}`,
         ),
       );
@@ -198,7 +185,17 @@ export const archiveChats: StepDefinition["run"] = (run) => {
       : []),
   ];
 
-  return archiveSessions(run, archive, { hideSecrets }).then((sessions) => {
+  return archiveSessions(run, archive).then((sessions) => {
+    const prev = Array.isArray(run.input.retrySteps)
+      ? run.input.retrySteps.map(String)
+      : [];
+    const next =
+      sessions.off.length > 0
+        ? [...new Set([...prev, "Archiving the chats"])]
+        : prev.filter((s) => s !== "Archiving the chats");
+    if (next.length > 0) run.input.retrySteps = next;
+    else delete run.input.retrySteps;
+
     const sessParts: string[] = [];
     if (sessions.archived > 0)
       sessParts.push(

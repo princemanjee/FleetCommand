@@ -72,7 +72,10 @@ const HOME_PATH_PATTERNS: Array<{ desc: string; regex: RegExp }> = [
 /** More shapes that only matter when reading free text such as a chat (task P15.SS3.SH1.T3). */
 const TEXT_SECRET_PATTERNS: RegExp[] = [
   /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/gi,
-  /\b(?:password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}['"]?/gi,
+  // Named secrets: plain, quoted (`"password": "..."`, escaped JSON), or prefixed (`DB_PASSWORD=...`,
+  // `AWS_SECRET_ACCESS_KEY=...`), including short values under 8 characters, while leaving empty quotes
+  // and already-redacted `[secret removed]` alone.
+  /(?:\\?["'])?(?:[A-Za-z0-9_-]*[_-])?(?:password|passwd|pwd|token|secret|api[_-]?key)(?:[_-](?:access[_-])?key)?(?:\\?["'])?\s*[:=]\s*(?:\\?"(?!\[secret removed\])(?:\\.|[^"\\\n])+?\\?"|\\?'(?!\[secret removed\])(?:\\.|[^'\\\n])+?\\?'|(?!\[secret removed\])[^\s"',;}\\[\]]+)/gi,
   new RegExp(
     "-----BEGIN [A-Z0-9 ]*PRIVATE " +
       "KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE " +

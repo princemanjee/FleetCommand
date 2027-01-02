@@ -4,10 +4,14 @@
 // Reads the First Mate's and each Commander's and Fighter's Claude Code transcripts for the
 // project on this machine and on every other reachable machine, keeps only the owner's and
 // agents' words (no tool calls or tool output), replaces secrets before writing, and stores
-// each conversation under `<archive>/sessions/<machine>/<mission>/<session>.jsonl`. A machine
-// that is off or does not answer is recorded in `<archive>/sessions/machines.md` as
-// "not read: off" and the run goes on; a later `go-on` reads it when it is back. Original
-// transcripts are only read.
+// each conversation under `<archive>/sessions/<machine>/<mission>/<session>.jsonl`.
+//
+// Conversations inside `<fleetHome>` (the shared First Mate folder) cover every project on
+// that machine, so only turns about this project are archived from there; words about other
+// projects are left out. A machine that is off or unreachable is recorded in
+// `<archive>/sessions/machines.md` as "not read: off" and the run goes on; a later `go-on`
+// reads it when it is back. A failed read on this machine or a connected peer stops the step
+// honestly instead of calling the machine off. Original transcripts are only read.
 import {
   existsSync,
   mkdirSync,
@@ -20,15 +24,23 @@ import { basename, dirname, join } from "node:path";
 import { getFleetHome, type SpacedockRecord } from "./fleet-home.ts";
 import { onThisMachine } from "./fleet-sync.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
-import { createHcClient, type HcClient } from "./herdr/client.ts";
+import {
+  createHcClient,
+  type HcClient,
+  HcError,
+  HcRpcError,
+  HcTimeoutError,
+} from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import {
   chatLineText,
+  claudeProjectsDir,
   encodeProjectPath,
   type PastChatOptions,
-  transcriptDirs,
 } from "./past-chats.ts";
+import { readPlan } from "./plan-store.ts";
 import type { ProjectRun } from "./project-runs.ts";
+import { redactSecrets } from "./secrets-check.ts";
 import { execOnSector, hereMachine, listSectors } from "./sector.ts";
 import { readWholeSectorFile } from "./sector-large-file.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -53,16 +65,17 @@ export interface ArchiveSessionsResult {
 }
 
 export interface ArchiveSessionsOptions {
-  /** Override secret replacement (defaults to project-archive's redactor). */
-  hideSecrets: (text: string) => string;
   /** Override this machine's name (default: hereMachine().name). */
   localMachine?: string;
   /** Override local Claude Code transcript lookup. */
   localChats?: PastChatOptions;
 }
 
+type TranscriptScope = "project" | "fleet-home";
+
 interface RawSession {
   where: string;
+  scope: TranscriptScope;
   sessionId: string;
   body: string;
 }
@@ -74,6 +87,9 @@ interface MachineSessions {
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+const why = (e: unknown): string =>
+  (e instanceof Error ? e.message : String(e)).split(/\r?\n/)[0] ?? "";
 
 /** Path-safe single folder or file segment (never empty, never escapes its parent). */
 function safeSegment(raw: string, fallback = "unknown"): string {
@@ -94,34 +110,42 @@ function write(file: string, body: string): void {
 
 /**
  * Matches a Claude Code project directory name against this project's repository root and
- * fleet home using the same rules as `transcriptDirs` in `src/past-chats.ts`.
+ * fleet home using the same rules as `transcriptDirs` in `src/past-chats.ts`, and records
+ * whether the folder belongs solely to this project or to the shared fleet home.
  */
 function matchTranscriptDir(
   dirName: string,
   o: { root?: string; fleetHome?: string },
-): string | undefined {
-  const rules: { prefix: string; child: string; label: string }[] = [];
+): { where: string; scope: TranscriptScope } | undefined {
+  const rules: {
+    prefix: string;
+    child: string;
+    label: string;
+    scope: TranscriptScope;
+  }[] = [];
   if (o.root !== undefined)
     rules.push({
       prefix: encodeProjectPath(o.root).toLowerCase(),
       child: "--fleet-",
       label: "repo",
+      scope: "project",
     });
   if (o.fleetHome !== undefined)
     rules.push({
       prefix: encodeProjectPath(o.fleetHome).toLowerCase(),
       child: "-",
       label: "fleet-home",
+      scope: "fleet-home",
     });
   const low = dirName.toLowerCase();
   for (const r of rules) {
-    if (low === r.prefix) return r.label;
+    if (low === r.prefix) return { where: r.label, scope: r.scope };
     if (low.startsWith(r.prefix + r.child)) {
       const where = dirName
         .slice(r.prefix.length)
         .replace(/^-+/, "")
         .replace(/^fleet-(home-|spacedock-)?/, "");
-      return where || r.label;
+      return { where: where || r.label, scope: r.scope };
     }
   }
   return undefined;
@@ -147,11 +171,70 @@ function missionFolder(where: string, cwd?: string): string {
   return safeSegment(restored, "unknown");
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Builds a predicate for whether a turn in the shared fleet-home First Mate conversation
+ * is about this project (naming the project, its folder, its path, or one of its plan ids).
+ */
+function projectMatcher(
+  project: string,
+  root: string,
+): (text: string) => boolean {
+  const needles = new Set<string>();
+  const add = (v: string | undefined) => {
+    const trimmed = v?.trim();
+    if (trimmed) needles.add(trimmed);
+  };
+  add(project);
+  add(basename(root));
+  try {
+    for (const item of readPlan(root)?.items ?? []) add(item.id);
+  } catch {
+    // No readable plan yet; project name and folder name still match.
+  }
+  const patterns = [...needles].map(
+    (n) =>
+      new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(n)}(?![A-Za-z0-9_-])`, "i"),
+  );
+  const normRoot = root.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  return (text: string) => {
+    if (patterns.some((p) => p.test(text))) return true;
+    return (
+      normRoot !== "" &&
+      text.replaceAll("\\", "/").toLowerCase().includes(normRoot)
+    );
+  };
+}
+
+/**
+ * Filters turns from the shared fleet-home First Mate transcript so only words about this
+ * project are archived (never turns about other projects).
+ */
+function filterProjectTurns(
+  turns: ArchivedTurn[],
+  mentionsProject: (text: string) => boolean,
+): ArchivedTurn[] {
+  const kept: ArchivedTurn[] = [];
+  let inProjectExchange = false;
+  for (const turn of turns) {
+    if (mentionsProject(turn.text)) {
+      kept.push(turn);
+      inProjectExchange = turn.role === "user";
+    } else if (turn.role === "assistant" && inProjectExchange) {
+      kept.push(turn);
+      inProjectExchange = false;
+    } else {
+      inProjectExchange = false;
+    }
+  }
+  return kept;
+}
+
 /** Extracts user and assistant text turns from a Claude Code JSONL transcript, secrets replaced. */
-function extractTurns(
-  raw: string,
-  hide: (text: string) => string,
-): { turns: ArchivedTurn[]; cwd?: string } {
+function extractTurns(raw: string): { turns: ArchivedTurn[]; cwd?: string } {
   const turns: ArchivedTurn[] = [];
   let cwd: string | undefined;
   for (const line of raw.split(/\r?\n/)) {
@@ -175,7 +258,7 @@ function extractTurns(
     turns.push({
       role: got.role,
       ...(got.ts === undefined ? {} : { ts: got.ts }),
-      text: hide(got.text),
+      text: redactSecrets(got.text),
     });
   }
   return { turns, ...(cwd === undefined ? {} : { cwd }) };
@@ -197,27 +280,35 @@ function readLocalSessions(
   ) {
     return [];
   }
-  const dirs = transcriptDirs({ ...o, root, fleetHome, env });
+  const base = claudeProjectsDir({ ...o, root, fleetHome, env });
+  if (!existsSync(base)) return [];
+  const dirNames = readdirSync(base).sort();
   const sessions: RawSession[] = [];
-  for (const d of dirs) {
+  for (const dirName of dirNames) {
+    const matched = matchTranscriptDir(dirName, { root, fleetHome });
+    if (matched === undefined) continue;
+    const dir = join(base, dirName);
     let names: string[];
     try {
-      names = readdirSync(d.dir);
-    } catch {
-      continue;
+      names = readdirSync(dir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
     }
     for (const name of names.sort()) {
       if (!name.endsWith(".jsonl")) continue;
-      const file = join(d.dir, name);
+      const file = join(dir, name);
       try {
         if (!statSync(file).isFile()) continue;
         sessions.push({
-          where: d.where,
+          where: matched.where,
+          scope: matched.scope,
           sessionId: name.slice(0, -".jsonl".length),
           body: readFileSync(file, "utf8"),
         });
-      } catch {
-        // skip unreadable transcript
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw e;
       }
     }
   }
@@ -242,6 +333,15 @@ async function execThere(
     out: text(r.stdout),
     err: text(r.stderr),
   };
+}
+
+/** Whether an error means the peer machine itself is off or unreachable (not a failed read). */
+function isMachineOffError(e: unknown): boolean {
+  if (e instanceof HcTimeoutError) return true;
+  if (e instanceof HcRpcError) {
+    return e.kind === "unavailable" || e.kind === "machine_unknown";
+  }
+  return e instanceof HcError;
 }
 
 /** Lists all `.jsonl` files under the remote machine's Claude Code `projects` folder. */
@@ -307,14 +407,15 @@ async function readPeerSessions(
     const parts = filePath.split(/[\\/]/);
     const fileName = parts.pop() ?? "";
     const parentDir = parts.pop() ?? "";
-    const where = matchTranscriptDir(parentDir, {
+    const matched = matchTranscriptDir(parentDir, {
       ...(remoteRoot === undefined ? {} : { root: remoteRoot }),
       fleetHome: remoteFleetHome,
     });
-    if (where === undefined) continue;
+    if (matched === undefined) continue;
     const body = await readWholeSectorFile(client, filePath, { on: machine });
     sessions.push({
-      where,
+      where: matched.where,
+      scope: matched.scope,
       sessionId: fileName.slice(0, -".jsonl".length),
       body,
     });
@@ -328,10 +429,17 @@ async function readAllPeers(
   localRoot: string,
 ): Promise<MachineSessions[]> {
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  let client: HcClient;
   try {
     session = await connectHc({ timeoutMs: 5000 });
-    const client = createHcClient(session);
+    client = createHcClient(session);
     await client.hello();
+  } catch {
+    // No running core in this environment: only this machine's conversations are archived.
+    session?.close();
+    return [];
+  }
+  try {
     const { machines } = await listSectors(client);
     const results: MachineSessions[] = [];
     for (const m of machines) {
@@ -348,16 +456,17 @@ async function readAllPeers(
           localRoot,
         );
         results.push({ name: m.name, status: "read", sessions });
-      } catch {
-        results.push({ name: m.name, status: "off", sessions: [] });
+      } catch (e) {
+        if (isMachineOffError(e)) {
+          results.push({ name: m.name, status: "off", sessions: [] });
+          continue;
+        }
+        throw new Error(`${m.name}: could not read conversations (${why(e)})`);
       }
     }
     return results;
-  } catch {
-    // No running core in this environment: only this machine's conversations are archived.
-    return [];
   } finally {
-    session?.close();
+    session.close();
   }
 }
 
@@ -397,12 +506,13 @@ function readExistingMachines(
 export async function archiveSessions(
   run: Pick<ProjectRun, "project" | "projectPath" | "createdAt">,
   archiveDir: string,
-  options: ArchiveSessionsOptions,
+  options: ArchiveSessionsOptions = {},
 ): Promise<ArchiveSessionsResult> {
   const root = run.projectPath;
   if (root === null) throw new Error(`${run.project} has no folder`);
   const fleetHome = options.localChats?.fleetHome ?? getFleetHome();
   const localName = options.localMachine ?? hereMachine({ fleetHome }).name;
+  const mentionsProject = projectMatcher(run.project, root);
 
   const local: MachineSessions = {
     name: localName,
@@ -432,9 +542,13 @@ export async function archiveSessions(
     let written = 0;
     const machineDir = safeSegment(machine.name, "machine");
     for (const sess of machine.sessions) {
-      const { turns, cwd } = extractTurns(sess.body, options.hideSecrets);
+      const extracted = extractTurns(sess.body);
+      const turns =
+        sess.scope === "fleet-home"
+          ? filterProjectTurns(extracted.turns, mentionsProject)
+          : extracted.turns;
       if (turns.length === 0) continue;
-      const mission = missionFolder(sess.where, cwd);
+      const mission = missionFolder(sess.where, extracted.cwd);
       const file = join(
         sessionsRoot,
         machineDir,

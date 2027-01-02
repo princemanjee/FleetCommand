@@ -26,6 +26,7 @@ import { encodeProjectPath } from "../src/past-chats.ts";
 import { archiveChats } from "../src/project-archive.ts";
 import { runProjectDeregister } from "../src/project-deregister.ts";
 import type { ProjectRun } from "../src/project-runs.ts";
+import { redactSecrets } from "../src/secrets-check.ts";
 
 // Made up, built here so no key-shaped text stands in the file.
 const KEY = `sk-${"Ab8Cd3Ef6Gh9".repeat(3)}`;
@@ -137,6 +138,7 @@ async function coreAnswer(
 ): Promise<unknown> {
   const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
   if (method === "server.status") return { core: { id: "one", name: "one" } };
+  if (method === "terminal.list") return { terminals: [] };
   if (method === "machine.list")
     return {
       machines: [
@@ -451,7 +453,7 @@ describe("archiving agent conversations from every machine", () => {
       {
         role: "user",
         ts: "2027-01-02T01:00:20.000Z",
-        text: `Owner follow-up: rotate DB_${REMOVED}`,
+        text: `Owner follow-up: rotate ${REMOVED}`,
       },
       {
         role: "assistant",
@@ -467,6 +469,120 @@ describe("archiving agent conversations from every machine", () => {
     expect(raw).not.toContain("INTERNAL_THINKING_NOT_ARCHIVED");
     expect(raw).not.toContain(KEY);
     expect(raw).not.toContain("made-up-secret-value-99");
+  });
+
+  test("redactSecrets and archived conversations replace quoted, longer-named and short (<8 char) secrets", async () => {
+    const cases = [
+      { input: '{"password": "made-up-value-1"}', secret: "made-up-value-1" },
+      { input: "DB_PASSWORD=made-up-value-2", secret: "made-up-value-2" },
+      {
+        input: '{\\"client_secret\\":\\"made-up-value-3\\"}',
+        secret: "made-up-value-3",
+      },
+      {
+        input: "AWS_SECRET_ACCESS_KEY='made-up-value-4'",
+        secret: "made-up-value-4",
+      },
+      { input: "password=abc1", secret: "abc1" },
+      { input: "token: xyz", secret: "xyz" },
+      { input: '{"password": "pw12"}', secret: "pw12" },
+      { input: "DB_PASSWORD=1234", secret: "1234" },
+      { input: "api_key=k9", secret: "k9" },
+    ];
+    for (const c of cases) {
+      const cleaned = redactSecrets(c.input);
+      expect(cleaned).not.toContain(c.secret);
+      expect(cleaned).toContain(REMOVED);
+    }
+
+    const berth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T4");
+    writeTranscript(
+      oneClaude,
+      berth,
+      "sess-short-secrets",
+      cases.map((c) => ({
+        type: "user",
+        message: { content: `value: ${c.input}` },
+      })),
+    );
+
+    await archiveChats(makeRun());
+
+    const raw = readFileSync(
+      join(
+        archive,
+        "sessions",
+        "one",
+        "P1.SS1.SH1.T4",
+        "sess-short-secrets.jsonl",
+      ),
+      "utf8",
+    );
+    for (const c of cases) {
+      expect(raw).not.toContain(c.secret);
+    }
+  });
+
+  test("First Mate's words about other projects in the shared fleet home are not archived", async () => {
+    const oneSharedFm = join(oneHome, "first-mate");
+    const twoSharedFm = join(twoHome, "first-mate");
+    writeTranscript(oneClaude, oneSharedFm, "fm-shared-one", [
+      {
+        type: "user",
+        message: { content: "How is other-app going?" },
+      },
+      {
+        type: "assistant",
+        message: { content: "other-app has PRIVATE_OTHER_PROJECT_PLANS." },
+      },
+      {
+        type: "user",
+        message: { content: "What is the status of demo?" },
+      },
+      {
+        type: "assistant",
+        message: { content: "demo is ready to archive." },
+      },
+    ]);
+    writeTranscript(twoClaude, twoSharedFm, "fm-shared-two", [
+      {
+        type: "user",
+        message: {
+          content: "Check other-app: SECOND_MACHINE_OTHER_PROJECT_WORDS.",
+        },
+      },
+    ]);
+
+    await archiveChats(makeRun());
+
+    const fmOut = join(
+      archive,
+      "sessions",
+      "one",
+      "first-mate",
+      "fm-shared-one.jsonl",
+    );
+    expect(existsSync(fmOut)).toBe(true);
+    const fmRaw = readFileSync(fmOut, "utf8");
+    expect(fmRaw).toContain("What is the status of demo?");
+    expect(fmRaw).toContain("demo is ready to archive.");
+    expect(fmRaw).not.toContain("PRIVATE_OTHER_PROJECT_PLANS");
+    expect(fmRaw).not.toContain("other-app");
+
+    const allFiles = readdirSync(join(archive, "sessions"), {
+      recursive: true,
+    }) as string[];
+    const allText = allFiles
+      .map((f) => {
+        try {
+          return readFileSync(join(archive, "sessions", f), "utf8");
+        } catch {
+          return "";
+        }
+      })
+      .join("\n");
+    expect(allText).not.toContain("PRIVATE_OTHER_PROJECT_PLANS");
+    expect(allText).not.toContain("SECOND_MACHINE_OTHER_PROJECT_WORDS");
   });
 
   test("First Mate, Commander and Fighter conversations are archived; another project's are not", async () => {
@@ -555,12 +671,7 @@ describe("archiving agent conversations from every machine", () => {
     const date = runRec.createdAt.slice(0, 10);
     const runArchive = join(oneRepo, ".fleet-archive", date);
 
-    // Mark steps 1..4 done so `go-on` starts at step 5 ("Archiving the chats") and proceeds to step 6.
-    const saved = JSON.parse(readFileSync(runFile, "utf8")) as ProjectRun;
-    for (const s of saved.steps.slice(0, 4)) s.state = "done";
-    // Keep step 6 passed over on the first go-on check? No: let step 6 run to prove the run goes on!
-    writeFileSync(runFile, JSON.stringify(saved));
-
+    // Run `go-on` with nothing set by hand: every step runs in order and the run goes on past step 5.
     const first = await fleetctl(oneHome, "project", "go-on", runRec.id);
     expect(first.code).toBe(0);
 
@@ -587,13 +698,8 @@ describe("archiving agent conversations from every machine", () => {
       readFileSync(join(runArchive, "sessions", "machines.md"), "utf8"),
     ).toContain("- two: not read: off");
 
-    // Machine two comes back: re-running step 5 via `go-on` reads its conversation and clears "not read: off".
+    // Machine two comes back: plain `go-on` (no hand edits) reads its conversation and clears "not read: off".
     twoState = "connected";
-    const retry = JSON.parse(readFileSync(runFile, "utf8")) as ProjectRun;
-    const step5 = retry.steps.find((s) => s.name === "Archiving the chats");
-    if (step5) step5.state = "waiting";
-    writeFileSync(runFile, JSON.stringify(retry));
-
     const second = await fleetctl(oneHome, "project", "go-on", runRec.id);
     expect(second.code).toBe(0);
 
@@ -619,7 +725,7 @@ describe("archiving agent conversations from every machine", () => {
     expect(machinesAfter).toContain("- two: 1 conversation archived");
   });
 
-  test("a connected peer that fails mid-read is recorded 'not read: off' and re-running is idempotent", async () => {
+  test("a failed read on a connected peer fails honestly instead of calling it 'not read: off', and re-running is idempotent", async () => {
     const oneBerth = join(oneRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T1");
     const twoBerth = join(twoRepo, ".fleet", "spacedock", "cmd-P1.SS1.SH1.T2");
     writeTranscript(oneClaude, oneBerth, "sess-1", [
@@ -630,11 +736,12 @@ describe("archiving agent conversations from every machine", () => {
     ]);
 
     failTwoExec = true;
-    const firstResult = await archiveChats(makeRun());
-    expect(firstResult).toContain("two: not read: off");
-    expect(
-      readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
-    ).toContain("- two: not read: off");
+    await expect(archiveChats(makeRun())).rejects.toThrow(/two/i);
+    if (existsSync(join(archive, "sessions", "machines.md"))) {
+      expect(
+        readFileSync(join(archive, "sessions", "machines.md"), "utf8"),
+      ).not.toContain("not read: off");
+    }
 
     failTwoExec = false;
     await archiveChats(makeRun());
