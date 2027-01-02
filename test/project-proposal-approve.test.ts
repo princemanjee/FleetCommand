@@ -25,6 +25,7 @@ import {
   approvingProposal,
   authorizeItems,
   type NewItem,
+  noteItem,
   type Plan,
   type PlanItem,
   type PlanOptions,
@@ -222,8 +223,7 @@ async function olderPlan(m: Machine): Promise<PlanItem[]> {
     desc: "the older plan's own words",
   });
   await add({ level: "item", parent: task, title: "Read the code" });
-  const note = await run(m, "task", "note", task, "kept", "--root", m.dir);
-  expect(note.code).toBe(0);
+  await noteItem(m.dir, task, "kept", "builder");
   return items(m);
 }
 
