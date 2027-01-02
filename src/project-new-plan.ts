@@ -6,8 +6,8 @@ import {
   detailText,
   parseTickets,
   type RecordOptions,
-  type Ticket,
   TICKETS_EVENT,
+  type Ticket,
   withTickets,
 } from "./ask.ts";
 import { appendEvent } from "./ledger.ts";
@@ -15,6 +15,7 @@ import { approvedSpec } from "./plan-gate.ts";
 import {
   nextId,
   type Plan,
+  PlanError,
   type PlanItem,
   type PlanOptions,
   type Priority,
@@ -22,9 +23,9 @@ import {
   TRY_CHECKED_KEY,
   updatePlan,
 } from "./plan-store.ts";
+import { NEW_PROJECT_AGENT } from "./project-new-ask.ts";
 import type { ProposalArea } from "./project-proposal.ts";
 import { writeProposal } from "./project-proposal-store.ts";
-import { NEW_PROJECT_AGENT } from "./project-new-ask.ts";
 
 /** On the Intake Task: what each ticket holds beyond its title, until its Mission is approved. */
 const PROPOSED_KEY = "ask_proposed";
@@ -61,7 +62,7 @@ export async function proposeTickets(
   const trial = withTickets(plan, intake.id, stations, at);
   const spec = approvedSpec(root, plan);
   if (spec === undefined)
-    throw new Error(
+    throw new PlanError(
       "the spec is not approved yet: ask for its approval (fleetctl hold, naming the spec file and its commit), then run this again",
     );
 
