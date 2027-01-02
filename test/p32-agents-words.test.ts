@@ -186,6 +186,62 @@ describe("P32.SS1.SH2.T51: one count, one set of words", () => {
     ).toBe(10);
   });
 
+  it("the side list beside Agents counts every machine's copy, as the Agents page's heading does", async () => {
+    // One more agent at work, in the second machine's copy of the same project.
+    const name = "cmd-away-1";
+    const other = {
+      ...project,
+      slug: "pc:Harbor",
+      fleet: "pc",
+      local: false,
+      machines: ["pc"],
+      tasks: [{ id: "T50", title: "task 50", status: "doing" }],
+      agents: [
+        {
+          name,
+          address: "pc/t50",
+          task: "T50",
+          commander: true,
+          role: "commander",
+          class: "claude-code",
+        },
+      ],
+    };
+    await show();
+    setTerminalsList([
+      ...terminals,
+      {
+        ...terminals[0],
+        address: "pc/t50",
+        name,
+        status: "working",
+        labels: { ...terminals[0]?.labels, "fleet.task": "T50" },
+      },
+    ]);
+    await Bun.sleep(1);
+    G.__fvLastAll.list = [project, other];
+    const heading = agentsview.projectAgents(ws(), project).counts.working;
+    expect(heading).toBe(4);
+    const tree = Object.assign(new side.Sidebar(), {
+      projects: [project, other],
+      q: "",
+      openNodes: {},
+      expanded: new Set([project.slug, other.slug]),
+      isOpen: (k: string) => /\/agents$/.test(k),
+    }).build(theme, {}, "projects");
+    for (const slug of [project.slug, other.slug]) {
+      const key = `p:${slug}/agents`;
+      expect(tree.rows.find((r: Any) => r.key === key).right.count).toBe(4);
+      const names = tree.rows
+        .filter((r: Any) => r.parent === key)
+        .map((r: Any) => r.label);
+      expect(names).toContain(name);
+    }
+    expect(new Set(tree.rows.map((r: Any) => r.key)).size).toBe(
+      tree.rows.length,
+    );
+  });
+
   it("the window check expects the working ones beside a project in the list of agents", () => {
     // The list of Agents: Templates and Agents: Limits is the one tested above, whose number is the working ones.
     for (const name of ["Shop", "Docs", "Site"])

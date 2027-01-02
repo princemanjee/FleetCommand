@@ -111,13 +111,14 @@ afterEach(() => {
 afterAll(() => resetSharedStore());
 
 describe("the First Mate's page", () => {
-  it("shows the model the side list shows, today's tokens and the last activity", () => {
+  it("shows the model of its sessions, today's tokens and the last activity; a list names only a recorded model", () => {
     log(HARBOR);
     const p = harbor();
     const text = open([p]);
     const side = views.shownTags(HARBOR, p.agents[0], { address: "t1" }, true);
-    expect(side.model).toBe("Opus 5.6");
-    expect(text).toContain(`Model | ${side.model}`);
+    // This terminal records no model, so `fleetctl agent ls` prints none and neither does a list (task P32.SS1.SH2.T51).
+    expect(side.model).toBe("");
+    expect(text).toContain("Model | Opus 5.6");
     expect(text).toContain("Tokens today · 7d | 1.2K · 1.2K");
     expect(text).toContain("Last active | now");
     expect(text).toContain("Land the fix");

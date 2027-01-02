@@ -81,7 +81,8 @@ const sidebar = () => {
   });
   sharedStore.set(
     "mp.treeOpen",
-    P.map((p) => `p:${p.slug}/agents`),
+    // The finished ones stand in a folded group of their own (task P32.SS1.SH2.T51): opened too.
+    P.flatMap((p) => [`p:${p.slug}/agents`, `p:${p.slug}/agents/finished`]),
   );
   return s;
 };
@@ -103,7 +104,7 @@ describe("P30.SS1.SH1.T62: the crew is worked out once in a draw", () => {
     const work = workOf(() => {
       rows = s.build(theme, view(), "projects").rows;
     });
-    expect(rows.filter((r) => r.level === 4 && r.right?.tags)).toHaveLength(40);
+    expect(rows.filter((r) => r.level >= 4 && r.right?.tags)).toHaveLength(40);
     expect(work).toEqual({ crews: 1, indexes: 1 });
   });
 
