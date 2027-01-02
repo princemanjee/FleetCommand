@@ -1,0 +1,225 @@
+// `fleetctl window check --live`: what a page shows is held against what fleetctl says. Everything here is made up: a
+// stand-in window and made-up facts, never the real fleet.
+import { describe, expect, test } from "bun:test";
+import {
+  comparesFor,
+  type Compare,
+  factsFor,
+  type LivePage,
+  readAllowed,
+  runLive,
+} from "../src/window-check-live.ts";
+import type { Part } from "../src/window-check.ts";
+import { pagesFor } from "../src/window-check-pages.ts";
+
+const view = (...words: string[]): Part[] => [
+  { part: "view projects", words, drawing: false },
+];
+
+const COUNT: Compare = {
+  what: "projects in the header",
+  find: /^(\d+) projects$/,
+  fact: "projects",
+};
+
+const page = (compares: Compare[], id = "projects"): LivePage => ({
+  id,
+  title: "Projects",
+  compares,
+});
+
+/** `shows` and `says` are asked once per reading: the last of each stays. */
+async function run(
+  pages: LivePage[],
+  shows: Part[][],
+  says: Record<string, number | string[]>[],
+) {
+  const lines: string[] = [];
+  let s = 0;
+  let f = 0;
+  const code = await runLive({
+    pages,
+    read: async () => shows[Math.min(s++, shows.length - 1)] as Part[],
+    facts: async () => says[Math.min(f++, says.length - 1)] ?? {},
+    out: (l) => lines.push(l),
+  });
+  return { code, text: lines.join("\n") };
+}
+
+describe("the live window check", () => {
+  test("a page that shows 3 where fleetctl says 15 ends red and names the page and both values", async () => {
+    const r = await run(
+      [page([COUNT])],
+      [view("3 projects")],
+      [{ projects: 15 }],
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("RED  projects (Projects)");
+    expect(r.text).toContain(
+      "differs: projects in the header: the page shows 3, fleetctl says 15",
+    );
+  });
+
+  test("equal values end green", async () => {
+    const r = await run(
+      [page([COUNT])],
+      [view("15 projects")],
+      [{ projects: 15 }],
+    );
+    expect(r.code).toBe(0);
+    expect(r.text).toContain("GREEN  projects (Projects)");
+    expect(r.text).toContain(
+      "same: projects in the header: the page shows 15, fleetctl says 15",
+    );
+  });
+
+  test("a page with nothing compared is not proven, never passed", async () => {
+    const r = await run([page([], "topology")], [view("x")], [{}]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("NOT PROVEN  topology");
+    expect(r.text).toContain("nothing was compared");
+  });
+
+  test("a number the page does not show, or fleetctl does not say, is not proven", async () => {
+    const unshown = await run(
+      [page([COUNT])],
+      [view("loading")],
+      [{ projects: 15 }],
+    );
+    expect(unshown.code).toBe(1);
+    expect(unshown.text).toContain("NOT PROVEN  projects");
+    expect(unshown.text).toContain("the page shows no such value");
+    const unsaid = await run([page([COUNT])], [view("15 projects")], [{}]);
+    expect(unsaid.code).toBe(1);
+    expect(unsaid.text).toContain("fleetctl gave no answer");
+  });
+
+  test("a value that changed while it was read is read again before it counts", async () => {
+    const r = await run(
+      [page([COUNT])],
+      [view("3 projects"), view("4 projects")],
+      [{ projects: 4 }],
+    );
+    expect(r.code).toBe(0);
+    expect(r.text).toContain("the page shows 4, fleetctl says 4");
+  });
+
+  test("a number under a tile's label is the one compared", async () => {
+    const tile: Compare = {
+      what: "Machines",
+      under: "Machines",
+      find: /^(\d+)$/,
+      fact: "machines",
+    };
+    const r = await run(
+      [page([tile])],
+      [view("9", "Machines", "2")],
+      [{ machines: 9 }],
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("the page shows 2, fleetctl says 9");
+  });
+
+  test("a name fleetctl lists and the page does not show is a difference", async () => {
+    const names: Compare = {
+      what: "spacedock names",
+      fact: "spacedocks",
+      names: true,
+    };
+    const r = await run(
+      [page([names])],
+      [view("alpha", "Beta · 2 tasks")],
+      [{ spacedocks: ["alpha", "beta", "gamma"] }],
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain(
+      "the page shows 2 of 3, fleetctl says 3; not on the page: gamma",
+    );
+  });
+
+  test("a name inside a longer name does not count as shown", async () => {
+    const names: Compare = { what: "machines", fact: "machines", names: true };
+    const r = await run(
+      [page([names])],
+      [view("pc-link")],
+      [{ machines: ["pc"] }],
+    );
+    expect(r.code).toBe(1);
+  });
+
+  test('"nothing here" is right only when fleetctl lists nothing', async () => {
+    const none: Compare = { what: "pull requests", fact: "prs", none: /^No / };
+    const ok = await run([page([none])], [view("No open ones")], [{ prs: 0 }]);
+    expect(ok.code).toBe(0);
+    const bad = await run([page([none])], [view("No open ones")], [{ prs: 2 }]);
+    expect(bad.code).toBe(1);
+    expect(bad.text).toContain("says there are none, fleetctl says 2");
+  });
+
+  test("no page at all is not a pass", async () => {
+    expect((await run([], [view()], [{}])).code).toBe(1);
+  });
+});
+
+describe("what fleetctl is asked", () => {
+  const ask = async (a: string[]) => {
+    const said = a.join(" ");
+    if (said === "spacedock ls")
+      return [
+        { name: "one", path: "/x/one" },
+        { name: "two", path: "/x/two" },
+      ];
+    if (said === "hold list --root /x/one") return [{}, {}];
+    if (said === "hold list --root /x/two") return [{}, {}, {}];
+    if (said === "sector ls") return { members: [{ name: "pc" }] };
+    return undefined;
+  };
+
+  test("decisions are every spacedock's, and this machine is counted", async () => {
+    expect(await factsFor(["decisions", "machines"], ask, {})).toEqual({
+      decisions: 5,
+      machines: 2,
+    });
+  });
+
+  test("a command that does not answer leaves its value out", async () => {
+    expect((await factsFor(["secrets"], ask, {})).secrets).toBeUndefined();
+  });
+
+  test("every page's comparison names a value that can be asked", async () => {
+    for (const p of pagesFor({ shop: "s", here: "h" }))
+      for (const c of comparesFor(p.id)) {
+        const facts = await factsFor([c.fact], async () => [], {});
+        expect(Object.keys(facts)).toEqual([c.fact]);
+      }
+  });
+});
+
+describe("what the hidden window may run", () => {
+  test("reads go through, on this machine or another", () => {
+    for (const a of [
+      ["agent", "ls", "--json"],
+      ["--fleet", "pc", "plan", "list"],
+      ["screen", "fleet", "--json"],
+      ["secret", "get", "livestore-window"],
+      ["usage", "--json"],
+    ])
+      expect(readAllowed(a)).toBe(true);
+  });
+
+  test("everything that writes, and every other secret, is refused", () => {
+    for (const a of [
+      ["plan", "set", "P1", "--status", "done"],
+      ["hold", "answer", "h1"],
+      ["secret", "get", "github"],
+      ["screen", "live-save", "a", "b"],
+      ["agent", "set", "x"],
+      ["limits", "set", "claude"],
+      ["mailbox", "mark", "--read", "all"],
+      ["agent", "template", "new", "x"],
+      ["--fleet", "pc", "say", "all", "hi"],
+      [],
+    ])
+      expect(readAllowed(a)).toBe(false);
+  });
+});

@@ -142,6 +142,7 @@ import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 import { playBadDays } from "./window-check-bad.ts";
+import { runLiveCheck } from "./window-check-live.ts";
 import {
   nameNotHidden,
   preloadOption,
@@ -202,7 +203,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--split <windows>] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --split shares the pages out over that many hidden windows side by side, each on a fleet of its own, and judges them together. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--split <windows>] [--bad-days [<day>,...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven. --live [--page <id>[,<id>...]] [--out <ignored folder>] instead only reads: a hidden window on the real fleet, each page's numbers and names held against fleetctl's. --split shares the pages out over that many hidden windows side by side, each on a fleet of its own, and judges them together. --bad-days plays instead a slow, silent and returning store, a restart, load, a busy First Mate and a message to an idle agent)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -322,6 +323,8 @@ export async function runWindowCheck(
     io.out(USAGE);
     return 0;
   }
+  // The real fleet, read only, nothing pressed (dev/window-check-live.ts).
+  if (argv.includes("--live")) return runLiveCheck(argv, io);
   // A word the command does not know is refused before anything is started.
   const known = [
     "--out",

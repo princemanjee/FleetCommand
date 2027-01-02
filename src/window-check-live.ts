@@ -1,0 +1,657 @@
+// `fleetctl window check --live` (task P32.SS1.SH2.T52): what each page shows on the real fleet, held against what
+// fleetctl says in the same seconds. This file is the judging, which a test can run with a stand-in window; the hidden
+// window and the calls are in dev/window-check-live.ts. It only reads: `readAllowed` is all the window may run.
+import type { Part } from "./window-check.ts";
+
+export type LiveFacts = Record<string, number | string[] | undefined>;
+
+export interface Compare {
+  what: string;
+  /** The key of the value fleetctl says (factsFor). */
+  fact: string;
+  /** The part to look in, by the start of its name. Default: the page ("view"). */
+  in?: string;
+  /** A tile's label: the number is looked for in the word drawn right after it, or right before it. */
+  under?: string;
+  before?: string;
+  /** Group 1 is the number the page shows. */
+  find?: RegExp;
+  /** The fact is a list of names, each of which the page must show. */
+  names?: boolean;
+  /** Words that say "nothing here": right exactly when the number is 0. */
+  none?: RegExp;
+}
+
+export interface LivePage {
+  id: string;
+  title: string;
+  compares: Compare[];
+}
+
+export interface Row {
+  what: string;
+  result: "same" | "differs" | "unproven";
+  said: string;
+}
+
+export type LiveVerdict = "GREEN" | "RED" | "NOT PROVEN";
+
+const inPart = (parts: Part[], role: string) =>
+  parts
+    .filter((p) => p.part === role || p.part.startsWith(`${role} `))
+    .flatMap((p) => p.words);
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether a word holds the name by itself: "pc" is not shown by "pc-link". */
+const holds = (words: string[], name: string) => {
+  const re = new RegExp(
+    `(?<![A-Za-z0-9_.-])${escaped(name)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])`,
+    "i",
+  );
+  return words.some((w) => re.test(w));
+};
+
+export function compareOne(c: Compare, parts: Part[], facts: LiveFacts): Row {
+  const row = (result: Row["result"], said: string): Row => ({
+    what: c.what,
+    result,
+    said,
+  });
+  const words = inPart(parts, c.in ?? "view");
+  const want = facts[c.fact];
+  if (want === undefined) return row("unproven", "fleetctl gave no answer");
+  if (c.names) {
+    if (!Array.isArray(want)) return row("unproven", "fleetctl gave no answer");
+    if (want.length === 0)
+      return row(
+        "unproven",
+        "fleetctl lists none, so there is no name to find",
+      );
+    const gone = want.filter((n) => !holds(words, n));
+    const said = `the page shows ${want.length - gone.length} of ${want.length}, fleetctl says ${want.length}`;
+    return gone.length === 0
+      ? row("same", said)
+      : row("differs", `${said}; not on the page: ${gone.join(", ")}`);
+  }
+  if (typeof want !== "number")
+    return row("unproven", "fleetctl gave no answer");
+  if (c.none) {
+    if (words.length === 0) return row("unproven", "the page shows no words");
+    const empty = words.some((w) => c.none?.test(w));
+    return row(
+      empty === (want === 0) ? "same" : "differs",
+      `the page ${empty ? "says there are none" : "does not say there are none"}, fleetctl says ${want}`,
+    );
+  }
+  const label = c.under ?? c.before;
+  const at = label === undefined ? -1 : words.indexOf(label);
+  const among =
+    label === undefined
+      ? words
+      : at < 0
+        ? []
+        : [words[c.under === undefined ? at - 1 : at + 1] ?? ""];
+  const shown = among.map((w) => c.find?.exec(w.trim())?.[1]).find(Boolean);
+  if (shown === undefined)
+    return row(
+      "unproven",
+      `the page shows no such value (fleetctl says ${want})`,
+    );
+  const said = `the page shows ${shown}, fleetctl says ${want}`;
+  return row(
+    Number(shown.replace(/,/g, "")) === want ? "same" : "differs",
+    said,
+  );
+}
+
+export const verdictOfRows = (rows: Row[]): LiveVerdict =>
+  rows.some((r) => r.result === "differs")
+    ? "RED"
+    : rows.length === 0 || rows.some((r) => r.result === "unproven")
+      ? "NOT PROVEN"
+      : "GREEN";
+
+/** Ends 0 only when every page compared something, nothing differs and nothing is unproven. */
+export async function runLive(o: {
+  pages: LivePage[];
+  /** Open the page (the first time it is asked for) and give the words it shows now. */
+  read: (page: LivePage) => Promise<Part[]>;
+  /** Ask fleetctl now. */
+  facts: (page: LivePage) => Promise<LiveFacts>;
+  out: (line: string) => void;
+}): Promise<number> {
+  const count = { GREEN: 0, RED: 0, "NOT PROVEN": 0 };
+  for (const page of o.pages) {
+    const reading = async () => {
+      const [parts, facts] = await Promise.all([o.read(page), o.facts(page)]);
+      return page.compares.map((c) => compareOne(c, parts, facts));
+    };
+    let rows: Row[] = [];
+    let failed: string | undefined;
+    try {
+      rows = await reading();
+      // A value that changes while it is read is read a second time before it counts.
+      if (rows.some((r) => r.result !== "same")) rows = await reading();
+    } catch (e) {
+      failed = e instanceof Error ? e.message : String(e);
+    }
+    const verdict = failed === undefined ? verdictOfRows(rows) : "NOT PROVEN";
+    count[verdict]++;
+    o.out(`${verdict}  ${page.id} (${page.title})`);
+    if (failed !== undefined) o.out(`    not read: ${failed}`);
+    else if (rows.length === 0) o.out("    nothing was compared");
+    for (const r of rows) o.out(`    ${r.result}: ${r.what}: ${r.said}`);
+  }
+  o.out(
+    `${o.pages.length} pages: ${count.GREEN} green, ${count.RED} red, ${count["NOT PROVEN"]} not proven`,
+  );
+  return o.pages.length > 0 && count.GREEN === o.pages.length ? 0 : 1;
+}
+
+// ---- the facts: each key is read from fleetctl, never from what the window reads its pages from where another
+// command says the same.
+
+type Ask = (argv: string[]) => Promise<unknown>;
+
+interface AgentRow {
+  name: string;
+  state?: string;
+  status?: string;
+  spacedock?: string;
+}
+interface Dock {
+  name: string;
+  path: string;
+}
+interface PlanRow {
+  level?: string;
+  status?: string;
+}
+
+/** What the window is opened on: a spacedock, this machine's name, and an agent that works there. */
+export interface Subject {
+  shop?: Dock;
+  here?: string;
+  agent?: string;
+}
+
+const list = <T>(v: unknown, key?: string): T[] | undefined => {
+  const l =
+    key === undefined ? v : (v as Record<string, unknown> | undefined)?.[key];
+  return Array.isArray(l) ? (l as T[]) : undefined;
+};
+
+export async function subjectOf(ask: Ask): Promise<Subject> {
+  const docks = list<Dock>(await ask(["spacedock", "ls"])) ?? [];
+  const agents = list<AgentRow>(await ask(["agent", "ls"])) ?? [];
+  const here = (
+    (await ask(["screen", "fleet"])) as { here?: { name?: string } } | undefined
+  )?.here?.name;
+  const working = (d: Dock) =>
+    agents.filter((a) => a.status === "working" && a.spacedock === d.name);
+  const shop = [...docks].sort(
+    (a, b) => working(b).length - working(a).length,
+  )[0];
+  return {
+    shop,
+    here,
+    agent: shop === undefined ? undefined : working(shop)[0]?.name,
+  };
+}
+
+/** The values of these keys, read now. A key fleetctl gives no answer for is left out. */
+export async function factsFor(
+  keys: string[],
+  ask: Ask,
+  subject: Subject,
+): Promise<LiveFacts> {
+  const asked = new Map<string, Promise<unknown>>();
+  const q = (...argv: string[]) => {
+    const k = JSON.stringify(argv);
+    let p = asked.get(k);
+    if (!p) {
+      p = ask(argv);
+      asked.set(k, p);
+    }
+    return p;
+  };
+  const docks = async () => list<Dock>(await q("spacedock", "ls"));
+  const agents = async () => list<AgentRow>(await q("agent", "ls"));
+  /** One list of every spacedock's, or none at all when one of them does not answer. */
+  const ofEvery = async <T>(argv: string[]): Promise<T[] | undefined> => {
+    const all = await docks();
+    if (!all) return;
+    const each = await Promise.all(
+      all.map(async (d) => list<T>(await q(...argv, "--root", d.path))),
+    );
+    return each.some((l) => l === undefined)
+      ? undefined
+      : (each as T[][]).flat();
+  };
+  const shopPlan = async () =>
+    subject.shop
+      ? list<PlanRow>(await q("plan", "list", "--root", subject.shop.path))
+      : undefined;
+  const planAll = () => ofEvery<PlanRow>(["plan", "list"]);
+  const sectors = async () =>
+    list<{ name: string; state?: string }>(await q("sector", "ls"), "members");
+  const services = async () => {
+    const v = await q("services", "list");
+    const rows = list<{ name: string; host?: string; state?: string }>(
+      v,
+      "services",
+    );
+    return rows && { rows, here: (v as { this_host?: string }).this_host };
+  };
+  const secrets = async () => list<{ name: string }>(await q("secret", "list"));
+  const fleet = async () =>
+    (await q("screen", "fleet")) as
+      | {
+          fleets?: { fleets?: { name: string }[] };
+          groups?: { spacedocks?: { name?: string }[] }[];
+        }
+      | undefined;
+
+  const count = <T>(l: T[] | undefined, want?: (x: T) => boolean) =>
+    l && (want ? l.filter(want) : l).length;
+  const namesOf = (l: { name: string }[] | undefined) => l?.map((x) => x.name);
+  const tasks = (l: PlanRow[] | undefined, status?: string) =>
+    count(
+      l,
+      (r) =>
+        r.level === "task" &&
+        (status === undefined ? r.status !== "done" : r.status === status),
+    );
+  const level = (l: PlanRow[] | undefined, name: string) =>
+    count(l, (r) => r.level === name);
+  const working = (a: AgentRow) => a.status === "working";
+  const live = (a: AgentRow) => a.state !== "asleep";
+  const inShop = (a: AgentRow) => a.spacedock === subject.shop?.name;
+
+  const source: Record<string, () => Promise<number | string[] | undefined>> = {
+    working: async () => count(await agents(), working),
+    running: async () => count(await agents(), live),
+    asleep: async () => count(await agents(), (a) => !live(a)),
+    workingNames: async () => namesOf((await agents())?.filter(working)),
+    shopWorking: async () =>
+      count(await agents(), (a) => inShop(a) && working(a)),
+    shopRunning: async () => count(await agents(), (a) => inShop(a) && live(a)),
+    shopAsleep: async () => count(await agents(), (a) => inShop(a) && !live(a)),
+    open: async () => tasks(await planAll()),
+    blocked: async () => tasks(await planAll(), "blocked"),
+    review: async () => tasks(await planAll(), "review"),
+    backlog: async () => tasks(await planAll(), "backlog"),
+    shopOpen: async () => tasks(await shopPlan()),
+    shopBacklog: async () => tasks(await shopPlan(), "backlog"),
+    shopTodo: async () => tasks(await shopPlan(), "todo"),
+    shopDoing: async () => tasks(await shopPlan(), "doing"),
+    shopReview: async () => tasks(await shopPlan(), "review"),
+    shopBlocked: async () => tasks(await shopPlan(), "blocked"),
+    shopDone: async () => tasks(await shopPlan(), "done"),
+    planets: async () => level(await shopPlan(), "epic"),
+    stations: async () => level(await shopPlan(), "feature"),
+    ships: async () => level(await shopPlan(), "sprint"),
+    tasks: async () => level(await shopPlan(), "task"),
+    targets: async () => level(await shopPlan(), "item"),
+    docks: async () => count(await docks()),
+    dockNames: async () => namesOf(await docks()),
+    planTitles: async () => (await docks())?.map((d) => `${d.name} plan`),
+    shopName: async () => (subject.shop ? [subject.shop.name] : undefined),
+    projects: async () => {
+      const groups = (await fleet())?.groups;
+      return (
+        groups &&
+        new Set(groups.flatMap((g) => g.spacedocks ?? []).map((d) => d.name))
+          .size
+      );
+    },
+    fleetNames: async () =>
+      (await fleet())?.fleets?.fleets
+        ?.map((f) => f.name)
+        .filter((n) => n !== "local"),
+    // This machine is not in its own list.
+    machines: async () => {
+      const m = await sectors();
+      return m && m.length + 1;
+    },
+    online: async () => {
+      const m = await sectors();
+      return m && count(m, (x) => x.state === "connected")! + 1;
+    },
+    machineNames: async () => namesOf(await sectors()),
+    services: async () => count((await services())?.rows),
+    servicesUp: async () =>
+      count((await services())?.rows, (s) => s.state === "up"),
+    servicesHere: async () => {
+      const s = await services();
+      return s?.rows.filter((r) => r.host === s.here).map((r) => r.name);
+    },
+    secrets: async () => count(await secrets()),
+    secretNames: async () => namesOf(await secrets()),
+    templates: async () =>
+      subject.shop
+        ? count(
+            list(
+              await q("agent", "template", "list", "--root", subject.shop.path),
+              "templates",
+            ),
+          )
+        : undefined,
+    bugs: async () => count(list(await q("bug", "list"), "bugs")),
+    assimilations: async () => count(list(await q("assimilation", "list"))),
+    prs: async () =>
+      subject.shop
+        ? count(list(await q("pr", "list", "--root", subject.shop.path)))
+        : undefined,
+    decisions: async () => count(await ofEvery<unknown>(["hold", "list"])),
+    spentToday: async () => {
+      const days = list<{ day: string; costUsd: number }>(
+        await q("usage"),
+        "days",
+      );
+      const d = new Date();
+      const two = (n: number) => String(n).padStart(2, "0");
+      const today = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+      return (
+        days &&
+        Math.round((days.find((x) => x.day === today)?.costUsd ?? 0) * 100) /
+          100
+      );
+    },
+    claudeWeek: async () =>
+      ((await q("limits")) as { claude?: { seven_day?: { used?: number } } })
+        ?.claude?.seven_day?.used,
+  };
+
+  const facts: LiveFacts = {};
+  await Promise.all(
+    keys.map(async (k) => {
+      facts[k] = await source[k]?.();
+    }),
+  );
+  return facts;
+}
+
+// ---- what is compared on each page of the check's page list
+
+const num = (
+  what: string,
+  fact: string,
+  find: RegExp,
+  more: Partial<Compare> = {},
+): Compare => ({ what, fact, find, ...more });
+const names = (
+  what: string,
+  fact: string,
+  more: Partial<Compare> = {},
+): Compare => ({ what, fact, names: true, ...more });
+const ONLY = /^([\d,]+)$/;
+const tile = (what: string, fact: string, label = what) =>
+  num(what, fact, ONLY, { under: label });
+
+const PLAN_LINE = [
+  num("Planets", "planets", /^([\d,]+) Planets ·/),
+  num("Space Stations", "stations", /· ([\d,]+) Space Stations ·/),
+  num("Ships", "ships", /· ([\d,]+) Ships ·/),
+  num("Tasks", "tasks", /· ([\d,]+) Tasks(?: ·|$)/),
+];
+const BOARD_LINE = (
+  [
+    ["Backlog", "shopBacklog"],
+    ["To Do", "shopTodo"],
+    ["In Progress", "shopDoing"],
+    ["Review", "shopReview"],
+    ["Blocked", "shopBlocked"],
+    ["Done", "shopDone"],
+  ] as const
+).map(([label, fact]) =>
+  num(`${label} in the board's line`, fact, new RegExp(`${label} (\\d+)`)),
+);
+const SIDE = [tile("SPACEDOCKS", "docks")].map((c) => ({
+  ...c,
+  in: "sidebar",
+}));
+const STATUS = [
+  num("working agents in the status bar", "working", /· (\d+) working$/, {
+    in: "status",
+  }),
+  num("machines online in the status bar", "online", /^(\d+)\/\d+ online$/, {
+    in: "status",
+  }),
+];
+const OVERVIEW = [
+  num("working agents of the spacedock", "shopWorking", /^(\d+) working$/),
+  tile("Open tasks", "shopOpen"),
+  tile("In progress", "shopDoing"),
+  tile("Blocked", "shopBlocked"),
+  tile("Completed", "shopDone"),
+  num("tasks in review", "shopReview", /^(\d+) in review$/),
+];
+const DECISIONS_HEADER = num(
+  "decisions waiting, in the header",
+  "decisions",
+  /(?:^|· )(\d+) (?:waiting on you|decisions? waiting)$/,
+  { in: "header" },
+);
+
+const PAGES: Record<string, Compare[]> = {
+  dashboard: [
+    tile("Agents working", "working"),
+    num("running agents", "running", /^of (\d+) running\b/),
+    num("asleep agents", "asleep", /· (\d+) asleep$/),
+    tile("Blocked", "blocked"),
+    tile("Open tasks", "open"),
+    num("tasks in review", "review", /· (\d+) in review\b/),
+    num("tasks in the backlog", "backlog", /· (\d+) backlog$/),
+    num("machines online", "online", /^(\d+)\/\d+$/, {
+      under: "Machines online",
+    }),
+    num("machines", "machines", /^\d+\/(\d+)$/, { under: "Machines online" }),
+    ...STATUS,
+  ],
+  tasks: [names("names of the working agents", "workingNames")],
+  projects: [
+    num("projects in the header", "projects", /^(\d+) projects?\b/, {
+      in: "header",
+    }),
+    names("spacedock names", "dockNames"),
+  ],
+  "project-overview": [...OVERVIEW, ...SIDE],
+  "project-plan": [...PLAN_LINE, ...BOARD_LINE],
+  "project-board": [
+    num("Planets", "planets", /^\d+\/(\d+) Planets ready$/),
+    num("Targets", "targets", /^\d+\/(\d+)$/, { before: "Targets done" }),
+    num("Ships", "ships", /^\d+\/(\d+)$/, { before: "Ships ready" }),
+  ],
+  "project-tasks": [
+    tile("Blocked", "shopBlocked"),
+    tile("Backlog", "shopBacklog"),
+  ],
+  "project-agents": [
+    num("running agents", "shopRunning", /^(\d+) running ·/),
+    num("working agents", "shopWorking", /· (\d+) working ·/),
+    num("asleep agents", "shopAsleep", /· (\d+) asleep$/),
+  ],
+  "project-epics": PLAN_LINE,
+  agent: [names("spacedock of the agent", "shopName")],
+  "project-prs": [
+    {
+      what: "open pull requests",
+      fact: "prs",
+      none: /^No open pull requests/,
+    },
+  ],
+  "project-machines": [
+    tile("Machines", "machines"),
+    names("machine names", "machineNames"),
+  ],
+  "project-settings": [names("spacedock name", "shopName")],
+  artifacts: [names("plans by spacedock", "planTitles")],
+  "plan-tree": [names("plans by spacedock", "planTitles")],
+  "plan-map": [names("plans by spacedock", "planTitles")],
+  templates: [num("templates", "templates", /^(\d+) templates for /)],
+  limits: [
+    num("Claude's weekly limit used, percent", "claudeWeek", /^(\d+)% used\b/),
+  ],
+  map: [
+    num("working, in the header", "working", /^(\d+) working ·/, {
+      in: "header",
+    }),
+    num("blocked Tasks, in the header", "blocked", /· (\d+) Tasks? blocked/, {
+      in: "header",
+    }),
+    num(
+      "waiting on you, in the header",
+      "decisions",
+      /· (\d+) waiting on you$/,
+      {
+        in: "header",
+      },
+    ),
+  ],
+  topology: [
+    num("working agents", "working", /^(\d+) agents? working$/),
+    names("fleet names", "fleetNames"),
+  ],
+  mailbox: [DECISIONS_HEADER],
+  shipslog: [DECISIONS_HEADER, names("spacedock names", "dockNames")],
+  decisions: [DECISIONS_HEADER, tile("Decisions", "decisions")],
+  bugs: [
+    num("bugs reported, in the header", "bugs", /\b(\d+) reported$/, {
+      in: "header",
+    }),
+  ],
+  assimilations: [
+    num("Assimilations", "assimilations", /^(\d+) Assimilations? on /),
+  ],
+  machines: [
+    num("machines in the header", "machines", /^(\d+) machines?$/, {
+      in: "header",
+    }),
+    num("machines online", "online", /· (\d+) online ·/),
+    num("agents working", "working", /· (\d+) agents? working$/),
+    names("machine names", "machineNames"),
+  ],
+  machine: [names("spacedock names", "dockNames")],
+  "machine-services": [names("services hosted here", "servicesHere")],
+  "machine-access": [names("spacedock names", "dockNames")],
+  services: [
+    num("services", "services", /^(\d+) services? ·/),
+    num("services up", "servicesUp", /· (\d+) up$/),
+  ],
+  spend: [
+    num("spent today, dollars", "spentToday", /^\$([\d,.]+)$/, {
+      under: "Spent today",
+    }),
+  ],
+  tokens: [
+    num("secrets in the header", "secrets", /^(\d+) secrets?$/, {
+      in: "header",
+    }),
+    names("secret names", "secretNames"),
+  ],
+  settings: [names("machine names", "machineNames")],
+};
+
+export const comparesFor = (id: string): Compare[] => PAGES[id] ?? [];
+
+// ---- what the hidden window may run
+
+/** Commands that only read, by their first words; the third word, where there is one, is an option or a name to read. */
+const READS = [
+  "agent asleep",
+  "agent kit list",
+  "agent kit show",
+  "agent list",
+  "agent ls",
+  "agent template list",
+  "agent template show",
+  "assimilation list",
+  "assimilation show",
+  "bearings",
+  "berth diff",
+  "berth ls",
+  "board",
+  "bug list",
+  "bug show",
+  "director plan",
+  "director show",
+  "fighter reservations",
+  "fleet home",
+  "fleet ls",
+  "fs read",
+  "fs stat",
+  "fs tree",
+  "git diff",
+  "git files",
+  "git log",
+  "git show",
+  "git status",
+  "hold list",
+  "inbox list",
+  "land show",
+  "land status",
+  "mailbox marks",
+  "mr show",
+  "plan export",
+  "plan health",
+  "plan home",
+  "plan list",
+  "plan ls",
+  "pr list",
+  "screen assimilations",
+  "screen events",
+  "secret requests",
+  "screen editor list",
+  "sandbox",
+  "screen fleet",
+  "screen new-assimilation",
+  "screen sleep",
+  "screen snapshot",
+  "secret list",
+  "sector here",
+  "sector ls",
+  "services choices",
+  "services list",
+  "services progress",
+  "ship ls",
+  "shipslog",
+  "spacedock list",
+  "spacedock ls",
+  "spacedock show",
+  "task list",
+  "topology",
+  "watch supervisor",
+  "workflow view",
+  "worktree diff",
+];
+/** These take options only: a further word would be a command that may write. */
+const OPTIONS_ONLY = [
+  "limits",
+  "spend panel",
+  "spend",
+  "stats",
+  "status",
+  "usage",
+  "waste",
+];
+
+export function readAllowed(argv: string[], scratch?: string): boolean {
+  const a = argv[0] === "--fleet" ? argv.slice(2) : argv;
+  const said = a.join(" ");
+  // The Activity page's read: a request file in, an answer file out, both in the run's own folder.
+  if (a[0] === "screen" && a[1] === "activity" && a.length === 4)
+    return (
+      scratch !== undefined &&
+      a.slice(2).every((p) => p.startsWith(`${scratch}/`) && !p.includes(".."))
+    );
+  // The one secret the window needs: the password it reads the live store with.
+  if (said === "secret get livestore-window") return true;
+  const starts = (r: string) => said === r || said.startsWith(`${r} `);
+  if (READS.some(starts)) return true;
+  return OPTIONS_ONLY.some(
+    (r) =>
+      said === r || (said.startsWith(`${r} `) && said[r.length + 1] === "-"),
+  );
+}
