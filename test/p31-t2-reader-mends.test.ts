@@ -258,3 +258,46 @@ test("window check: the known faults hold no line for the reader", () => {
   ) as { part: string }[];
   expect(list.filter((l) => l.part === "reader")).toEqual([]);
 });
+
+describe("window check: a part of the header's line that is left out whole", () => {
+  const spec: PageSpec = {
+    id: "project-prs",
+    title: "Spacedock: PRs",
+    go: "x",
+    view: "project/prs",
+    head: "sample-shop",
+  };
+  const said = (words: string[], drawn: string[]) => {
+    const lines = drawn.map((w, i) => line(w, 100 + 300 * i, 16, 200, 14));
+    const shot: Capture = {
+      second: 10,
+      picture: "project-prs-10s.png",
+      cut: [],
+      parts: [
+        { part: "header", words, drawing: false },
+        { part: "view project/prs", words: [], drawing: false },
+      ],
+      read: {
+        width: 1900,
+        height: 986,
+        lines,
+        texts: lines.map((l) => l.text),
+      },
+    };
+    return provePage(spec, [shot], {})
+      .findings.filter((f) => f.part === "reader")
+      .map((f) => f.detail);
+  };
+  const words = ["This fleet", "· Sample Shop plan"];
+
+  test("is not looked for in the picture", () => {
+    expect(said(words, ["This fleet"])).toEqual([]);
+  });
+
+  test("any other header text the picture does not show stays not proven", () => {
+    expect(said(words, [])).toEqual(['the header: "This fleet"']);
+    expect(said([...words, "2 working"], ["This fleet"])).toEqual([
+      'the header: "2 working"',
+    ]);
+  });
+});
