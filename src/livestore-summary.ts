@@ -82,10 +82,7 @@ function headOf(v: SummaryValue): SummaryHead {
     const level = row.level ?? "task";
     if (level === "item") continue;
     const id = String(row.id);
-    // An open question kept in the plan is no Task (counts.js isDecision).
-    const decision =
-      Boolean(row.held) && !(row.held !== "open" && /\.T\d+$/.test(id));
-    if (row.status !== "done" && !decision) {
+    if (row.status !== "done" && !isDecision(row)) {
       if (level === "task") unfinished.tasks++;
       else if (level === "epic") unfinished.planets++;
     }
@@ -140,6 +137,13 @@ const TASK_FIELDS = [
   "accepted",
   "unhandled",
 ];
+
+/**
+ * A decision kept in the plan, by the pages' own rule (counts.js isDecision): a Task (`.T<n>`) whose decision was
+ * answered is a Task again, and counts as one (task P39.SS2.SH2.T6).
+ */
+const isDecision = (v: Obj): boolean =>
+  Boolean(v.held) && !(v.held !== "open" && /\.T\d+$/.test(String(v.id ?? "")));
 
 /** A second ticket for the same work, closed as one (counts.js isClosedDuplicate). */
 const isDuplicate = (v: Obj): boolean =>
@@ -262,7 +266,7 @@ export class Summaries {
           row: taskRow(v),
           // A decision kept in the plan (`held`) is no Task, and a ticket closed as a duplicate no Task done: the
           // Projects page's own rule (projectsmodel.js progressOf).
-          count: `${v.held ? "decision" : isDuplicate(v) ? "duplicate" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
+          count: `${isDecision(v) ? "decision" : isDuplicate(v) ? "duplicate" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
         });
       return;
     }
@@ -340,7 +344,11 @@ export class Summaries {
     };
     const finished: { id: string; at: number }[] = [];
     for (const [id, { row }] of d.tasks) {
-      if ((row.level ?? "task") !== "task" || row.held || isDuplicate(row))
+      if (
+        (row.level ?? "task") !== "task" ||
+        isDecision(row) ||
+        isDuplicate(row)
+      )
         continue;
       const done = row.status === "done";
       count(row.created, "made");
@@ -390,7 +398,7 @@ export class Summaries {
     for (const { row } of d.tasks.values()) {
       if (
         (row.level ?? "task") !== "task" ||
-        row.held ||
+        isDecision(row) ||
         isDuplicate(row) ||
         row.parent === undefined
       )
@@ -408,7 +416,7 @@ export class Summaries {
         row.status === "done" &&
         level === "task" &&
         !row.completed &&
-        !row.held
+        !isDecision(row)
       )
         undated++;
       if (
@@ -424,7 +432,7 @@ export class Summaries {
       else if (
         row.status === "done" &&
         level === "task" &&
-        !row.held &&
+        !isDecision(row) &&
         !isDuplicate(row)
       ) {
         if (after(row.completed, dated) || after(row.created, dated))
