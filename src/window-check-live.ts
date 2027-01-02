@@ -18,6 +18,11 @@ export interface Compare {
   find?: RegExp;
   /** The fact is a list of names, each of which the page must show. */
   names?: boolean;
+  /**
+   * The page is longer than what is read of it (three places of its scroll): a name not found there is not proven,
+   * never a difference.
+   */
+  long?: boolean;
   /** Words that say "nothing here": right exactly when the number is 0. */
   none?: RegExp;
 }
@@ -70,9 +75,11 @@ export function compareOne(c: Compare, parts: Part[], facts: LiveFacts): Row {
       );
     const gone = want.filter((n) => !holds(words, n));
     const said = `the page shows ${want.length - gone.length} of ${want.length}, fleetctl says ${want.length}`;
-    return gone.length === 0
-      ? row("same", said)
-      : row("differs", `${said}; not on the page: ${gone.join(", ")}`);
+    if (gone.length === 0) return row("same", said);
+    return row(
+      c.long ? "unproven" : "differs",
+      `${said}; not ${c.long ? "in what was read of this long page" : "on the page"}: ${gone.join(", ")}`,
+    );
   }
   if (typeof want !== "number")
     return row("unproven", "fleetctl gave no answer");
@@ -165,6 +172,7 @@ interface Dock {
   path: string;
 }
 interface PlanRow {
+  id?: string;
   level?: string;
   status?: string;
 }
@@ -185,9 +193,14 @@ const list = <T>(v: unknown, key?: string): T[] | undefined => {
 export async function subjectOf(ask: Ask): Promise<Subject> {
   const docks = list<Dock>(await ask(["spacedock", "ls"])) ?? [];
   const agents = list<AgentRow>(await ask(["agent", "ls"])) ?? [];
-  const here = (
-    (await ask(["screen", "fleet"])) as { here?: { name?: string } } | undefined
-  )?.here?.name;
+  const sector = await ask(["sector", "ls"]);
+  const others = new Set(
+    list<{ name: string }>(sector, "machines")?.map((m) => m.name),
+  );
+  // This machine is the member that is not among the other machines.
+  const here = list<{ name: string }>(sector, "members")?.find(
+    (m) => !others.has(m.name),
+  )?.name;
   const working = (d: Dock) =>
     agents.filter((a) => a.status === "working" && a.spacedock === d.name);
   const shop = [...docks].sort(
@@ -234,8 +247,8 @@ export async function factsFor(
       ? list<PlanRow>(await q("plan", "list", "--root", subject.shop.path))
       : undefined;
   const planAll = () => ofEvery<PlanRow>(["plan", "list"]);
-  const sectors = async () =>
-    list<{ name: string; state?: string }>(await q("sector", "ls"), "members");
+  const sectors = async (key = "machines") =>
+    list<{ name: string; state?: string }>(await q("sector", "ls"), key);
   const services = async () => {
     const v = await q("services", "list");
     const rows = list<{ name: string; host?: string; state?: string }>(
@@ -253,6 +266,10 @@ export async function factsFor(
         }
       | undefined;
 
+  // A decision's row ("…T1.D2") is kept at the Task level and is no Task.
+  const isTask = (r: PlanRow) =>
+    r.level === "task" && !/\.D\d+$/.test(r.id ?? "");
+
   const count = <T>(l: T[] | undefined, want?: (x: T) => boolean) =>
     l && (want ? l.filter(want) : l).length;
   const namesOf = (l: { name: string }[] | undefined) => l?.map((x) => x.name);
@@ -260,7 +277,7 @@ export async function factsFor(
     count(
       l,
       (r) =>
-        r.level === "task" &&
+        isTask(r) &&
         (status === undefined ? r.status !== "done" : r.status === status),
     );
   const level = (l: PlanRow[] | undefined, name: string) =>
@@ -292,7 +309,7 @@ export async function factsFor(
     planets: async () => level(await shopPlan(), "epic"),
     stations: async () => level(await shopPlan(), "feature"),
     ships: async () => level(await shopPlan(), "sprint"),
-    tasks: async () => level(await shopPlan(), "task"),
+    tasks: async () => count(await shopPlan(), isTask),
     targets: async () => level(await shopPlan(), "item"),
     docks: async () => count(await docks()),
     dockNames: async () => namesOf(await docks()),
@@ -319,7 +336,7 @@ export async function factsFor(
       const m = await sectors();
       return m && count(m, (x) => x.state === "connected")! + 1;
     },
-    machineNames: async () => namesOf(await sectors()),
+    machineNames: async () => namesOf(await sectors("members")),
     services: async () => count((await services())?.rows),
     servicesUp: async () =>
       count((await services())?.rows, (s) => s.state === "up"),
@@ -450,12 +467,12 @@ const PAGES: Record<string, Compare[]> = {
     num("machines", "machines", /^\d+\/(\d+)$/, { under: "Machines online" }),
     ...STATUS,
   ],
-  tasks: [names("names of the working agents", "workingNames")],
+  tasks: [names("names of the working agents", "workingNames", { long: true })],
   projects: [
     num("projects in the header", "projects", /^(\d+) projects?\b/, {
       in: "header",
     }),
-    names("spacedock names", "dockNames"),
+    names("spacedock names", "dockNames", { long: true }),
   ],
   "project-overview": [...OVERVIEW, ...SIDE],
   "project-plan": [...PLAN_LINE, ...BOARD_LINE],

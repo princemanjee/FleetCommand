@@ -137,6 +137,23 @@ describe("the live window check", () => {
     );
   });
 
+  test("a name not found on a long page is not proven, never a difference", async () => {
+    const long: Compare = {
+      what: "spacedock names",
+      fact: "spacedocks",
+      names: true,
+      long: true,
+    };
+    const r = await run(
+      [page([long])],
+      [view("alpha")],
+      [{ spacedocks: ["alpha", "beta"] }],
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("NOT PROVEN  projects");
+    expect(r.text).not.toContain("differs");
+  });
+
   test("a name inside a longer name does not count as shown", async () => {
     const names: Compare = { what: "machines", fact: "machines", names: true };
     const r = await run(
@@ -171,7 +188,17 @@ describe("what fleetctl is asked", () => {
       ];
     if (said === "hold list --root /x/one") return [{}, {}];
     if (said === "hold list --root /x/two") return [{}, {}, {}];
-    if (said === "sector ls") return { members: [{ name: "pc" }] };
+    if (said === "sector ls")
+      return {
+        machines: [{ name: "pc", state: "connected" }],
+        members: [{ name: "pc" }, { name: "mac" }],
+      };
+    if (said === "plan list --root /x/one")
+      return [
+        { id: "P1.T1", level: "task", status: "backlog" },
+        { id: "P1.T1.D1", level: "task", status: "backlog" },
+      ];
+    if (said === "plan list --root /x/two") return [];
     return undefined;
   };
 
@@ -180,6 +207,10 @@ describe("what fleetctl is asked", () => {
       decisions: 5,
       machines: 2,
     });
+  });
+
+  test("a decision's row is no Task", async () => {
+    expect((await factsFor(["backlog"], ask, {})).backlog).toBe(1);
   });
 
   test("a command that does not answer leaves its value out", async () => {
