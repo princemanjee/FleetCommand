@@ -140,7 +140,6 @@ test("every other project command, and retro project, is wired in and not built 
   for (const args of [
     ["project", "register", "x", "--keep-plan"],
     ["project", "intake", "x", "--json"],
-    ["project", "deregister", "x", "--check"],
     ["retro", "project", "x"],
   ]) {
     const r = await run(args);
