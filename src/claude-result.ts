@@ -9,6 +9,8 @@ export interface ClaudeResult {
   text: string;
   model?: string;
   usage?: Tokens;
+  /** The whole run's, subagents among them, where `usage` is the main agent's only. */
+  totalTokens?: Tokens;
   costUsd?: number;
 }
 
@@ -54,6 +56,21 @@ function tokensOf(u: unknown): Tokens | undefined {
   };
 }
 
+/** `modelUsage` summed over its models; undefined when it counts nothing. */
+function totalOf(modelUsage: unknown): Tokens | undefined {
+  const total = { input: 0, cached: 0, cacheWrite: 0, output: 0 };
+  for (const model of Object.values(fields(modelUsage) ?? {})) {
+    const m = fields(model) ?? {};
+    const n = (k: string): number =>
+      typeof m[k] === "number" && Number.isFinite(m[k]) ? (m[k] as number) : 0;
+    total.input += n("inputTokens");
+    total.cached += n("cacheReadInputTokens");
+    total.cacheWrite += n("cacheCreationInputTokens");
+    total.output += n("outputTokens");
+  }
+  return Object.values(total).some((v) => v > 0) ? total : undefined;
+}
+
 /** The model's own words for what went wrong, or the kind of error claude names. */
 function errorOf(e: Fields): string {
   if (typeof e.result === "string" && e.result.trim() !== "") return e.result;
@@ -90,10 +107,12 @@ export function readClaudeResult(
     throw new Error(`${failed}: ${short(errorOf(e))}`);
   const usage = tokensOf(e.usage);
   const model = Object.keys(fields(e.modelUsage) ?? {})[0];
+  const totalTokens = totalOf(e.modelUsage);
   return {
     text: e.result,
     ...(model === undefined ? {} : { model }),
     ...(usage === undefined ? {} : { usage }),
+    ...(totalTokens === undefined ? {} : { totalTokens }),
     ...(typeof e.total_cost_usd === "number"
       ? { costUsd: e.total_cost_usd }
       : {}),
