@@ -279,6 +279,20 @@ describe("project deregister: stopping the agents", () => {
     expect(git(origin, "branch", "--list", BRANCH)).toBe("");
   });
 
+  test("nor is it pushed when GitHub does not say whether the repository is public", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "unknown";
+
+    const step = await stopStep();
+
+    expect(step.state).toBe("done");
+    expect(step.result).toContain(
+      "(not pushed: repository not known to be private)",
+    );
+    expect(git(project, "show", `${BRANCH}:half.txt`)).toBe("half done");
+    expect(git(origin, "branch", "--list", BRANCH)).toBe("");
+    expect((await record()).input.heldBack).toEqual([BRANCH]);
+  });
+
   const HELD = "unfinished work nobody looked at; the repository is public";
   /** The record of the run with its input, as it stands on disk. */
   const record = async () => {

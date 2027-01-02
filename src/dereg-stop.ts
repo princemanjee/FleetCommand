@@ -1,6 +1,7 @@
 // Step 2, stopping the agents, of `fleetctl project deregister` (spec part 4.6). Wired in by src/project-deregister.ts.
 // Each agent is told to commit and stop. After the wait its program is ended, what it left
-// uncommitted in its berth is committed on its Task branch, the branch is pushed and its terminal
+// uncommitted in its berth is committed on its Task branch, the branch is pushed (that work only to a
+// private repository) and its terminal
 // is closed. Nothing is merged. An agent whose work could not be kept this way stays listed and
 // stops the run, so that go-on takes it up again: the step can be run any number of times.
 // Another machine's agents are stopped by the same step there (`--stop-agents`), through
@@ -107,7 +108,7 @@ async function wait(
 }
 
 /**
- * The branches that hold work step 2 committed for a stopped agent in a public repository, and did not push:
+ * The branches that hold work step 2 committed for a stopped agent and did not push, as the repository is not private:
  * `run.input.heldBack`. No later step makes them public (src/dereg-land.ts).
  */
 export function heldBack(run: ProjectRun): string[] {
@@ -122,10 +123,10 @@ async function keep(
   hold: (branch: string) => void,
 ): Promise<string | undefined> {
   const branch = `fleet/cmd/${berth.task}`;
-  const isPublic = repoVisibility(berth.path) === "public";
+  const visibility = repoVisibility(berth.path);
   let committed = false;
   if (!isClean(berth.path)) {
-    // A commit on this machine publishes nothing, so a public repository gets one too.
+    // A commit on this machine publishes nothing, so a repository that is not private gets one too.
     const c = await autocommitBerth(berth.path, berth.task, () => "private");
     if ("error" in c) throw new Error(c.error);
     committed = true;
@@ -136,11 +137,13 @@ async function keep(
   const unseen = committed || tip.out === `WIP: ${berth.task} autocommit`;
   const said = (how: string) =>
     `${committed ? "committed for it on " : ""}${branch}${how}`;
-  // What no one has looked at is never made public.
-  if (isPublic) {
+  // What no one has looked at goes to a private repository only. One that did not say may be public.
+  if (visibility !== "private") {
     if (!unseen) return undefined;
     hold(branch);
-    return said(" (not pushed: public repository)");
+    return said(
+      ` (not pushed: ${visibility === "public" ? "public repository" : "repository not known to be private"})`,
+    );
   }
   const p = await pushBranches(root, [branch]);
   if ("error" in p) throw new Error(`push of ${branch}: ${p.error}`);

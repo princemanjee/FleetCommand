@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import sample from "../assets/demo/sample-fleet.json" with { type: "json" };
 import { runAgentCommand } from "../src/agent-cli.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { LEVEL_WORDS } from "../src/level-words.ts";
 import { allText } from "../src/screen-check-host.ts";
 import type { PageSpec, Truth } from "../src/window-check.ts";
 import { judgePage } from "../src/window-check.ts";
@@ -33,6 +34,8 @@ import {
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
+/** The word the pages say for the plan's Tasks, more than one of them. */
+const MISSIONS = `${LEVEL_WORDS.task}s`;
 const pages = pagesFor({ shop: "sample-shop", here: "sample-mac" });
 const spec = (id: string) => pages.find((p) => p.id === id) as PageSpec;
 
@@ -281,16 +284,16 @@ const CASES: [string, string[], [number, string][], string?][] = [
     // biome-ignore format: a row of the page on each line
     [
       "Board", "0/2 Planets ready", "0/4", "Space Stations ready", "7/11", "Targets done", "0", "Targets locked",
-      "0/4", "Ships ready", "P2", "Bugs", "P2.SS1", B1, "P2.SS1.SH1", "Intake", "0/day · 0/1 Tasks", "P2.SS2", B2, "P2.SS2.SH1", "Intake", "0/day · 0/1 Tasks",
-      "P1.SS1.SH1", "Checkout sprint 1", "0.29/day · 2/3 Tasks", "P1.SS2.SH1", "Release pipeline", "0/day · 0/3 Tasks",
+      "0/4", "Ships ready", "P2", "Bugs", "P2.SS1", B1, "P2.SS1.SH1", "Intake", `0/day · 0/1 ${MISSIONS}`, "P2.SS2", B2, "P2.SS2.SH1", "Intake", `0/day · 0/1 ${MISSIONS}`,
+      "P1.SS1.SH1", "Checkout sprint 1", `0.29/day · 2/3 ${MISSIONS}`, "P1.SS2.SH1", "Release pipeline", `0/day · 0/3 ${MISSIONS}`,
     ],
     [
       // The decisions counted as Tasks, a done one too many, and a wrong speed.
-      [24, "0.29/day · 2/4 Tasks"],
-      [24, "0.29/day · 3/3 Tasks"],
-      [24, "0.43/day · 2/3 Tasks"],
-      [27, "0/day · 0/4 Tasks"],
-      [16, "0/day · 0/2 Tasks"],
+      [24, `0.29/day · 2/4 ${MISSIONS}`],
+      [24, `0.29/day · 3/3 ${MISSIONS}`],
+      [24, `0.43/day · 2/3 ${MISSIONS}`],
+      [27, `0/day · 0/4 ${MISSIONS}`],
+      [16, `0/day · 0/2 ${MISSIONS}`],
       [1, "1/2 Planets ready"],
       [2, "1/4"],
       [4, "8/11"],
@@ -352,10 +355,13 @@ const CASES: [string, string[], [number, string][], string?][] = [
   ],
   [
     "artifacts",
-    ["2 Planets · 3 Space Stations · 3 Ships · 3 Tasks", "0 of 3 Tasks done."],
     [
-      [0, "1 Planets · 3 Space Stations · 3 Ships · 3 Tasks"],
-      [1, "0 of 2 Tasks done."],
+      `2 Planets · 3 Space Stations · 3 Ships · 3 ${MISSIONS}`,
+      `0 of 3 ${MISSIONS} done.`,
+    ],
+    [
+      [0, `1 Planets · 3 Space Stations · 3 Ships · 3 ${MISSIONS}`],
+      [1, `0 of 2 ${MISSIONS} done.`],
     ],
   ],
   [
@@ -363,14 +369,14 @@ const CASES: [string, string[], [number, string][], string?][] = [
     // It opens with its Planets only (task P31.SS1.SH1.T37): a Space Station is listed when its Planet is opened.
     // biome-ignore format: a row of the page on each line
     [
-      "2 Planets · 3 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done",
+      `2 Planets · 3 Space Stations · 3 Ships · 3 ${MISSIONS} · 0 of 3 tasks done`,
       "Planet", "Ad hoc", "0/2",
       "Planet", "Assimilation: How the old shop takes payments", "0/1",
     ],
     [
       [
         0,
-        "2 Planets · 2 Space Stations · 3 Ships · 3 Tasks · 0 of 3 tasks done",
+        `2 Planets · 2 Space Stations · 3 Ships · 3 ${MISSIONS} · 0 of 3 tasks done`,
       ],
       [3, "0/1"],
       [6, "1/1"],
