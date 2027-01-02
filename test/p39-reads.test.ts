@@ -18,6 +18,7 @@ const cache: Any = await import(mod("pagecache.js"));
 const start: Any = await import(mod("livestart.js"));
 const panel: Any = await import(mod("taskpanel.js"));
 const reads: Any = await import(mod("pagereads.js"));
+const mapReads: Any = await import(mod("reads-map.js"));
 const live: Any = await import(mod("livepages.js"));
 
 const MB = 1024 * 1024;
@@ -341,6 +342,7 @@ describe("each page and tab names its own reads", () => {
   const of = (...b: string[]) => b.map((x) => `${x} pc.Alpha.>`);
 
   test("they are the ones of before", () => {
+    mapReads.wantKeys([], []); // a file run before this one may have left the Map's ships named
     const whole = of("tasks", "agents", "decisions", "bugs");
     const rows = "spacedocks *.*.rows";
     // The Plan and Epics tabs read the Planets and Space Stations alone (task P39.SS2.SH2.T1); the Plan's board asks
