@@ -196,6 +196,7 @@ import {
   verifySpacedock,
 } from "./pr-verify.ts";
 import { processAlive, processEnd, processTreeEnd } from "./proc.ts";
+import { retryProposalWakes } from "./project-new-plan.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import {
   heldByLevels,
@@ -2312,6 +2313,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         landing = (async () => {
           for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
             if (stop.signal.aborted || !s.exists) continue;
+            await retryProposalWakes(s.path, {
+              project: s.name,
+              fleetHome: o.fleetHome,
+              err: (l) => o.log?.(`${s.name}: ${l}`),
+            });
             const due = await landPass(s.path, s.name, {
               // An idle catch-up worker that did not report (task P30.SS1.SH1.T46), seen on this watcher's core.
               workerAt: async (root, task) =>
