@@ -97,13 +97,13 @@ describe("a page's reads", () => {
 describe("which reads a page has", () => {
   const tokens = (r: { bucket: string; filter: string }[]) =>
     r.map((x) => `${x.bucket}/${x.filter}`);
-  test("Map: the tasks of the project in view and nothing of another's", () => {
-    const r = reads.readsOf({ kind: "map" }, { project: "My App" });
+  test("Projects: the tasks of the project in view and nothing of another's", () => {
+    const r = reads.readsOf({ kind: "projects-page" }, { project: "My App" });
     expect(tokens(r)).toContain("tasks/*.My_App.>");
     expect(tokens(r)).not.toContain("tasks/>");
   });
-  test("with no project in view the Map asks for no task", () => {
-    const r = reads.readsOf({ kind: "map" }, { project: null });
+  test("with no project in view the Projects page asks for no task", () => {
+    const r = reads.readsOf({ kind: "projects-page" }, { project: null });
     expect(r.some((x: { bucket: string }) => x.bucket === "tasks")).toBe(false);
   });
   test("no page asks for every task, every answered decision or the whole store", () => {

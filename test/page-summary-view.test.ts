@@ -186,7 +186,7 @@ describe("the window's projects and counts", () => {
       const dash = lib.liveProjectsNow();
       expect(dash[1].planItems).toHaveLength(2);
       expect(dash[1].agents).toHaveLength(1);
-      sharedStore.set("mp.view", { kind: "map" });
+      sharedStore.set("mp.view", { kind: "projects-page" });
       const after = lib.liveProjectsNow();
       expect(after[1].planItems).toHaveLength(1);
       expect(after[1].planItems[0].status).toBe("review");
