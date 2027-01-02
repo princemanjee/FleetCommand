@@ -369,7 +369,7 @@ describe("each page and tab names its own reads", () => {
       map: [...of("tasks", "agents"), "assimilations >"],
       "projects-page": [...of("tasks", "agents"), dock],
       shipslog: ["log tail"],
-      bugs: ["bugs >", ...of("tasks")],
+      bugs: ["bugs >"],
       assimilations: ["assimilations >"],
       mailbox: [],
       topology: [],
