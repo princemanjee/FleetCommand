@@ -36,7 +36,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  process.env.FLEET_HOME = before;
+  if (before === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = before;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -66,7 +67,11 @@ const newDemo = (...more: string[]) =>
   );
 
 const git = (cwd: string, ...args: string[]) =>
-  spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
+  spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  }).stdout.trim();
 
 const runs = async () =>
   JSON.parse((await fleetctl("project", "runs", "--json")).out).runs;
