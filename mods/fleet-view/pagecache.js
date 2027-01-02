@@ -346,7 +346,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
   function covered(reads, id) {
     const cut = id.indexOf("|"), bucket = id.slice(0, cut), rest = id.slice(cut + 1);
-    return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && keyMatches(r.filter, rest)));
+    // A read of all under a name (`>`) is covered by another such read only: a `*` is one word, never the rest.
+    return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && (!rest.endsWith(">") || r.filter.endsWith(">")) && keyMatches(r.filter, rest)));
   }
   const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|")));
   /** The caches of pages that are left, whose values no page in view needs all of. */
@@ -568,7 +569,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       return more.length > 0;
     },
     /** Whether all of it is here. */
-    readIn: (c, what) => pickReads(c, what).every(isHere),
+    /** `read`: by a read of its own. A plan marked as read whole does not say the rows are still here. */
+    readIn: (c, what) => pickReads(c, what).every(what.read ? (r) => cursors.has(idOf(r)) : isHere),
     /** The ticket `c` ({ project, machine, id }) once its own value was read: { value }, undefined where there is none; else null. */
     ticketRead(c) {
       const key = itemKey(c, c.id), value = values.get("tasks", key);

@@ -125,15 +125,36 @@ const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of c
 // an opened row's children when it is opened and an item's texts when it is clicked. The Tasks not finished come from the
 // project's summary, which every page has, and so do the counts. With the whole plan here nothing below applies.
 const ALL = { all: true };
+// A plan this small is read whole on opening: it costs what its parts would, and the board keeps every card it had.
+export const SMALL_PLAN = 200;
 /** The summary of the copy of `p` the page shows, or null. */
 function summaryFor(p) {
   const m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet));
   return liveValues().get("spacedocks", `${m}.${token(p.name)}.summary`) ?? null;
 }
-/** Whether the page has a part of this plan only, by design. */
-export const planInParts = (p) => !demo() && livePaged() && Array.isArray(p?.planItems) && planHolds(p) !== "all" && !liveReadIn(p.slug, ALL);
+/** How many items the plan has by its summary, and how many of them are loaded here, counted once per change of the values. */
+const LOADED = new Map();
+function loadedOf(p) {
+  const values = liveValues(), m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet)), at = `${m}.${token(p.name)}.`;
+  const rev = typeof values.revOf === "function" ? values.revOf("tasks") : values.rev, had = LOADED.get(at);
+  if (had && had.values === values && had.rev === rev) return had.n;
+  const n = values.keys("tasks").filter((k) => k.startsWith(at) && k !== `${at}plan`).length;
+  LOADED.set(at, { values, rev, n });
+  return n;
+}
+const totalOf = (p) => Object.values(summaryFor(p)?.counts ?? {}).reduce((n, x) => n + Number(x || 0), 0);
+/** Whether the page looks after this plan itself: a window that loads page by page, and a machine that says how much there is. */
+export const planByParts = (p) => !demo() && livePaged() && Array.isArray(p?.planItems) && totalOf(p) > 0;
+/**
+ * Whether the page has a part of this plan only, by design. By what is loaded, not by a plan once marked as read
+ * (lib.js planHolds): this machine's own records leave that mark, and the rows under it may be a few.
+ */
+export const planInParts = (p) => {
+  if (demo() || !livePaged() || !Array.isArray(p?.planItems)) return false;
+  return totalOf(p) ? loadedOf(p) < totalOf(p) : planHolds(p) !== "all" && !liveReadIn(p.slug, ALL);
+};
 // A Station of a watcher that does not count finished Ships is read with their Tasks, and counted from them.
-const kidsWhat = (p, x) => (x.level === "feature" && !summaryFor(p)?.finished ? { branch: x.id } : { kids: x.id, targets: x.level === "sprint" });
+const kidsWhat = (p, x) => ({ ...(x.level === "feature" && !summaryFor(p)?.finished ? { branch: x.id } : { kids: x.id, targets: x.level === "sprint" }), read: true });
 /** The rows of a part of a plan, each Planet, Station and Ship with the summary's counts (`counted`), its status by them (`rolled`) and whether its children are still to be read (`more`). */
 function partialItems(p, s, rows) {
   const sum = summaryFor(p);
@@ -145,7 +166,7 @@ function partialItems(p, s, rows) {
   }
   return rows.map((x) => {
     if (x.level === "task" || x.level === "item") {
-      const desc = x.desc === undefined && s.selRead === x.id && liveReadIn(p.slug, { ids: [x.id] }) ? "" : x.desc;
+      const desc = x.desc === undefined && s.selRead === x.id && liveReadIn(p.slug, { ids: [x.id], read: true }) ? "" : x.desc;
       return { ...x, ...(x.ref === undefined && x.num !== undefined ? { ref: x.num } : {}), ...(desc === undefined ? {} : { desc }) };
     }
     const read = x.level === "epic" || (s.wanted?.has(x.id) && liveReadIn(p.slug, kidsWhat(p, x)));
@@ -178,10 +199,8 @@ function doneCount(p, model, scope) {
 }
 /** How far the read of the whole plan is. */
 function allNote(p) {
-  const total = Object.values(summaryFor(p)?.counts ?? {}).reduce((n, x) => n + Number(x || 0), 0);
-  const m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet)), at = `${m}.${token(p.name)}.`;
-  const here = liveValues().keys("tasks").filter((k) => k.startsWith(at) && k !== `${at}plan`).length;
-  return total ? `Reading the whole plan: ${Math.min(here, total)} of ${total}` : "Reading the whole plan…";
+  const total = totalOf(p);
+  return total ? `Reading the whole plan: ${Math.min(loadedOf(p), total)} of ${total}` : "Reading the whole plan…";
 }
 /** Ask for all of it, and draw again until it is in. */
 function readAll(p, s, cx = null) {
@@ -192,7 +211,7 @@ function readAll(p, s, cx = null) {
 /** What is on screen is asked for: the children of the rows that stand open, and the item that is clicked. */
 function see(p, s, { pick = null, open = [], all = false }, cx) {
   if (!planInParts(p)) return;
-  if (all || s.askedAll || !summaryFor(p)?.progress) return readAll(p, s, cx);
+  if (all || s.askedAll || !summaryFor(p)?.progress || totalOf(p) <= SMALL_PLAN) return readAll(p, s, cx);
   s.wanted ??= new Set();
   for (const id of open) {
     const x = s.model?.byId.get(id);
@@ -216,7 +235,7 @@ export function partsOfPlan(p, s, cx) {
 function partsSign(p, s) {
   if (!planInParts(p)) return "whole";
   return [...(s.wanted ?? [])].filter((id) => { const x = s.model?.byId.get(id); return x && liveReadIn(p.slug, kidsWhat(p, x)); }).join()
-    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead] }) ? s.selRead : ""}`;
+    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}`;
 }
 
 // Task P30.SS1.SH1.T13 (message 28): the plan of the local copy is drawn as soon as its model is built, with the default level
@@ -891,7 +910,8 @@ export function planTab(host, t, p, cx) {
   }
   const had = state(host, p);
   const inParts = planInParts(p);
-  const reading = !demo() && (inParts ? !livePageReady() : liveReadingPlans(had.model ? had.rows : p?.planItems));
+  // Where the summary counts the plan, the page waits for its own reads alone: nothing else is coming.
+  const reading = !demo() && (planByParts(p) ? inParts && !livePageReady() : liveReadingPlans(had.model ? had.rows : p?.planItems));
   const count = reading ? liveReadingCount(p) : null;
   // Until the plan is in and built, its last rows (task P30.SS1.SH1.T64).
   const last = () => (demo() ? null : planLastView(t, p?.slug));

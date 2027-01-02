@@ -179,6 +179,7 @@ async function windowOn() {
   };
   const t = new Proxy({}, { get: () => "#123456" });
   const w = {
+    cursors,
     pages,
     values,
     /** One poll: the bytes the store sent for it, and the ids of the plan's items among them. */
@@ -324,6 +325,20 @@ describe("the Epics tab", () => {
     page = await w.draw(epics);
     expect(page.text).toMatch(/Reading the whole plan: \d+ of \d+/);
     expect((await w.poll()).ids.length).toBeGreaterThan(3500);
+    page = await w.draw(epics);
+    expect(page.text).not.toContain("Reading");
+    expect(page.text).toContain(SHIP.title);
+    // Left, given back and opened again: what was expanded is read again.
+    mock.sharedStore.set("mp.view", { kind: "dashboard" });
+    await w.pages.open();
+    await w.poll();
+    await w.pages.letGo();
+    expect(w.values.keys("tasks").length).toBeLessThan(1000);
+    // What was given back is not marked as still read.
+    expect(w.cursors.has("tasks|pc.Alpha.>")).toBe(false);
+    await w.go("epics");
+    page = await w.draw(epics);
+    await w.poll();
     page = await w.draw(epics);
     expect(page.text).not.toContain("Reading");
     expect(page.text).toContain(SHIP.title);

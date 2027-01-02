@@ -129,6 +129,9 @@ const DATED_FIELDS = [
   "parent",
   "created",
   "completed",
+  "priority",
+  "agent",
+  "comments",
 ];
 
 const AGENT_FIELDS = [
