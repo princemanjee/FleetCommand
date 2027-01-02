@@ -117,18 +117,16 @@ describe("project new", () => {
 
     const listing = (await fleetctl("project", "runs")).out;
 
-    expect(listing).toMatch(/new +demo +stopped/);
+    expect(listing).toMatch(/new +demo +done/);
     expect(listing).toMatch(/1\. folder +done/);
     expect(listing).toMatch(/2\. github +passed over/);
     expect(listing).toMatch(/3\. register +done/);
-    expect(listing).toMatch(/4\. ask +stopped .*not built yet/);
-    // The last step is another ticket's: the command says where the run stopped and how to go on.
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("not built yet");
-    expect(r.err).toContain(`fleetctl project go-on ${(await runs())[0].id}`);
+    expect(listing).toMatch(/4\. ask +done/);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
   });
 
-  test("the run keeps the features word for word, and the entry says new until it ends", async () => {
+  test("the run keeps the features word for word, and the entry is active when it ends", async () => {
     await fleetctl(
       "project",
       "new",
@@ -153,7 +151,7 @@ describe("project new", () => {
     ]);
     const list = JSON.parse((await fleetctl("spacedock", "ls", "--json")).out);
     expect(list.find((s: { name: string }) => s.name === "demo").status).toBe(
-      "new",
+      "active",
     );
   });
 

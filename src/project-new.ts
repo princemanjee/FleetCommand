@@ -118,8 +118,8 @@ defineWorkflow(WORKFLOW, [
   { name: "register", run: register },
   {
     name: "ask",
-    run: (run) => {
-      const outcome = keepFirstAsk(run);
+    run: async (run) => {
+      const outcome = await keepFirstAsk(run);
       // The last step: the project is no longer being made.
       setEntry(folderOf(run), { status: "active" });
       return outcome;
