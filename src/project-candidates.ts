@@ -20,6 +20,7 @@ import {
   type GitHubOptions,
   githubOrigin,
   githubRepositories,
+  LIST_LIMIT,
 } from "./github-repos.ts";
 import { projectsRoot } from "./portable-path.ts";
 import type { ProjectIo } from "./project-cli.ts";
@@ -70,9 +71,21 @@ interface Candidates {
 
 function here(github: boolean): Candidates {
   const machine = hereMachine().name;
+  const registered = listSpacedocks();
+  // A registered project holds a clone too, wherever its folder is.
+  const clonesIn = (listed: string[]): Clone[] => {
+    const folders = [...listed];
+    for (const s of registered)
+      if (!folders.some((f) => sameFolder(f, s.path))) folders.push(s.path);
+    return folders.flatMap((folder) => {
+      const slug = githubOrigin(folder);
+      return slug === undefined ? [] : [{ machine, folder, slug }];
+    });
+  };
   const notRead = (reason: string): Candidates => ({
     repositories: [],
     machines: [{ machine, state: "not read", reason }],
+    ...(github ? { clones: clonesIn([]) } : {}),
   });
   const root = projectsRoot();
   if (root === null)
@@ -83,7 +96,6 @@ function here(github: boolean): Candidates {
   } catch (e) {
     return notRead(e instanceof Error ? e.message : String(e));
   }
-  const registered = listSpacedocks();
   const repositories = names
     .map((name) => join(root, name))
     .filter((folder) => isCloneRoot(folder))
@@ -100,16 +112,7 @@ function here(github: boolean): Candidates {
     repositories,
     machines: [{ machine, state: "read" }],
   };
-  if (github) {
-    // A registered project holds a clone too, wherever its folder is.
-    const folders = repositories.map((r) => r.folder);
-    for (const s of registered)
-      if (!folders.some((f) => sameFolder(f, s.path))) folders.push(s.path);
-    found.clones = folders.flatMap((folder) => {
-      const slug = githubOrigin(folder);
-      return slug === undefined ? [] : [{ machine, folder, slug }];
-    });
-  }
+  if (github) found.clones = clonesIn(repositories.map((r) => r.folder));
   return found;
 }
 
@@ -175,7 +178,7 @@ async function ask(
 async function others(
   o: CandidatesOptions,
   github: boolean,
-): Promise<Candidates | { error: string }> {
+): Promise<(Candidates & { noClones: string[] }) | { error: string }> {
   const self = o.self ?? selfCommand();
   const timeoutMs = o.timeoutMs ?? ANSWER_MS;
   const r = await runProgram([...self, "fleet", "ls", "--json"], timeoutMs);
@@ -197,6 +200,10 @@ async function others(
   return {
     repositories: answers.flatMap((a) => a.repositories),
     clones: answers.flatMap((a) => a.clones ?? []),
+    // Answered without saying what it holds: a fleetctl from before `--github`.
+    noClones: answers.flatMap((a) =>
+      a.clones === undefined ? a.machines.map((m) => m.machine) : [],
+    ),
     machines: [
       ...answers.flatMap((a) => a.machines),
       ...listing.unreachable.map((u) => ({
@@ -208,16 +215,25 @@ async function others(
   };
 }
 
-/** A GitHub repository with the folders, on any machine read, that hold a clone of it. */
-function withClones(list: GitHubList, clones: Clone[]) {
+/**
+ * A GitHub repository with the folders, on any machine, that hold a clone of it. With none
+ * known, `notKnownOn` names the machines that could not say.
+ */
+function withClones(list: GitHubList, clones: Clone[], unknown: string[]) {
   return {
     ...list,
-    repositories: list.repositories.map((r) => ({
-      ...r,
-      clones: clones
+    repositories: list.repositories.map((r) => {
+      const held = clones
         .filter((c) => c.slug.toLowerCase() === r.name.toLowerCase())
-        .map(({ machine, folder }) => ({ machine, folder })),
-    })),
+        .map(({ machine, folder }) => ({ machine, folder }));
+      return {
+        ...r,
+        clones: held,
+        ...(held.length === 0 && unknown.length > 0
+          ? { notKnownOn: unknown }
+          : {}),
+      };
+    }),
   };
 }
 
@@ -236,8 +252,13 @@ function printGitHub(g: ReturnType<typeof withClones>, io: ProjectIo): void {
     const held = r.clones
       .map((c) => `cloned on ${c.machine}: ${c.folder}`)
       .join(", ");
-    io.out(`github  ${r.name}  ${r.visibility}  ${held || "no clone"}`);
+    const none = r.notKnownOn
+      ? `not known on ${r.notKnownOn.join(", ")}`
+      : "no clone";
+    io.out(`github  ${r.name}  ${r.visibility}  ${held || none}`);
   }
+  if (g.cutShort)
+    io.out(`github  the list may be cut short at ${LIST_LIMIT} repositories`);
   if (g.repositories.length === 0) io.out("github  no repositories");
 }
 
@@ -271,11 +292,14 @@ export async function runProjectCandidates(
       ? githubRepositories({ ...o, keptOnly: args.includes("--kept") })
       : undefined;
   const all = here(github);
+  // Machines that gave no list of clones, besides those not read.
+  const noClones: string[] = [];
   // `--here`: what another machine is asked, so that it asks no further.
   if (!args.includes("--here")) {
     const rest = await others(o, github);
     if ("error" in rest) {
       all.others = { state: "not read", reason: rest.error };
+      noClones.push("other machines");
       io.err(
         `fleetctl project candidates: other machines not read: ${rest.error}`,
       );
@@ -283,12 +307,20 @@ export async function runProjectCandidates(
       all.repositories.push(...rest.repositories);
       all.machines.push(...rest.machines);
       all.clones?.push(...(rest.clones ?? []));
+      noClones.push(...rest.noClones);
     }
   }
+  const unread = all.machines
+    .filter((m) => m.state !== "read")
+    .map((m) => m.machine);
   const account =
-    list === undefined ? undefined : withClones(await list, all.clones ?? []);
+    list === undefined
+      ? undefined
+      : withClones(await list, all.clones ?? [], [
+          ...new Set([...unread, ...noClones]),
+        ]);
   if (args.includes("--json")) {
-    const { clones, ...local } = all;
+    const { clones: _clones, ...local } = all;
     io.out(
       JSON.stringify(
         account === undefined ? all : { ...local, github: account },

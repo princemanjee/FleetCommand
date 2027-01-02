@@ -199,6 +199,69 @@ describe("fleetctl project candidates --github", () => {
     }
   });
 
+  const answering = (got: unknown): string =>
+    `console.log(${JSON.stringify(JSON.stringify(got))});`;
+  const gammaThere = {
+    repositories: [],
+    machines: [{ machine: "x", state: "read" }],
+    clones: [
+      { machine: "x", folder: "/srv/code/gamma", slug: "someone/gamma" },
+    ],
+  };
+  const named = (text: string, name: string) =>
+    JSON.parse(text).github.repositories.find(
+      (r: { name: string }) => r.name === `someone/${name}`,
+    );
+
+  test('a machine not read, or too old to list clones, makes it "not known", never "no clone"', async () => {
+    const self = fleet({
+      // Refuses `--github`, as a fleetctl from before it does.
+      old: `if (a.includes("--github")) process.exit(1); ${answering({ repositories: [], machines: [{ machine: "x", state: "read" }] })}`,
+      dark: 'console.error("not reachable"); process.exit(1);',
+      rog: answering(gammaThere),
+    });
+    const o = { gh: answers(FOUR), self };
+    const r = await candidates(["--github"], o);
+    expect(lineOf(r.out, "alpha")).toEndWith("  not known on dark, old");
+    expect(lineOf(r.out, "gamma")).toEndWith("cloned on rog: /srv/code/gamma");
+    expect(r.text).not.toContain("no clone");
+    const json = (await candidates(["--github", "--json"], o)).out[0] as string;
+    expect(named(json, "alpha").notKnownOn).toEqual(["dark", "old"]);
+    expect(named(json, "gamma").notKnownOn).toBeUndefined();
+  });
+
+  test('when `fleet ls` fails, no repository is said to have "no clone"', async () => {
+    const broken = join(base, "broken-fleet.ts");
+    writeFileSync(broken, "process.exit(1);\n");
+    const r = await candidates(["--github"], {
+      gh: answers(FOUR),
+      self: [process.execPath, broken],
+    });
+    expect(lineOf(r.out, "alpha")).toEndWith("  not known on other machines");
+  });
+
+  test("with no projects folder here, other machines' clones still show", async () => {
+    process.env.FLEET_HOME = join(base, "bare-home");
+    const r = await candidates(["--github"], {
+      gh: answers(FOUR),
+      self: fleet({ rog: answering(gammaThere) }),
+    });
+    expect(lineOf(r.out, "gamma")).toEndWith("cloned on rog: /srv/code/gamma");
+    expect(lineOf(r.out, "alpha")).toContain("  not known on ");
+  });
+
+  test("at 1000 repositories the list is said to be possibly cut short", async () => {
+    const many = (n: number) =>
+      answers(Array.from({ length: n }, (_, i) => listed(`r${i}`, "PUBLIC")));
+    const note = "github  the list may be cut short at 1000 repositories";
+    const under = await candidates(["--github"], { gh: many(999) });
+    expect(under.out).not.toContain(note);
+    const full = await candidates(["--github"], { gh: many(1000) });
+    expect(full.out).toContain(note);
+    const json = await candidates(["--github", "--json"], { gh: many(1000) });
+    expect(JSON.parse(json.text).github.cutShort).toBe(true);
+  });
+
   test("without --github the --json answer is as it was", async () => {
     repo("alpha", "https://github.com/someone/alpha");
     const r = await candidates(["--json"], {});

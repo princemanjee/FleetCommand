@@ -20,6 +20,8 @@ import { selfCommand } from "./self-command.ts";
 const LIST_MS = 60_000;
 const CLONE_MS = 10 * 60_000;
 const CACHE_FILE = "github-repos.json";
+/** The most repositories asked for; a list this long may have more behind it. */
+export const LIST_LIMIT = 1000;
 
 export interface GitHubOptions {
   /** The command that is GitHub's command line; tests pass a stand-in. */
@@ -42,6 +44,8 @@ export interface GitHubList {
   ageSeconds: number | null;
   /** Why GitHub was not read this time. */
   problem?: string;
+  /** The list is as long as was asked for, so the account may have more. */
+  cutShort?: true;
 }
 
 function ghCommand(o: GitHubOptions): string[] | undefined {
@@ -105,7 +109,7 @@ async function read(
       "repo",
       "list",
       "--limit",
-      "1000",
+      String(LIST_LIMIT),
       "--json",
       "nameWithOwner,visibility,url",
     ],
@@ -141,6 +145,7 @@ export async function githubRepositories(
     readAt: new Date(v.readAt).toISOString(),
     ageSeconds: Math.max(0, Math.round((now() - v.readAt) / 1000)),
     ...(problem === undefined ? {} : { problem }),
+    ...(v.repositories.length >= LIST_LIMIT ? { cutShort: true as const } : {}),
   });
   const last = kept();
   if (o.keptOnly && last !== undefined) return given(last);
