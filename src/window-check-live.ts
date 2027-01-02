@@ -3,7 +3,14 @@
 // window and the calls are in dev/window-check-live.ts. It only reads: `readAllowed` is all the window may run.
 import type { Part } from "./window-check.ts";
 
-export type LiveFacts = Record<string, number | string[] | undefined>;
+/** Why fleetctl gave no value. */
+interface NoAnswer {
+  noAnswer: string;
+}
+export type LiveFacts = Record<
+  string,
+  number | string[] | NoAnswer | undefined
+>;
 
 export interface Compare {
   what: string;
@@ -66,6 +73,8 @@ export function compareOne(c: Compare, parts: Part[], facts: LiveFacts): Row {
   const words = inPart(parts, c.in ?? "view");
   const want = facts[c.fact];
   if (want === undefined) return row("unproven", "fleetctl gave no answer");
+  if (typeof want === "object" && !Array.isArray(want))
+    return row("unproven", `fleetctl gave no answer: ${want.noAnswer}`);
   if (c.names) {
     if (!Array.isArray(want)) return row("unproven", "fleetctl gave no answer");
     if (want.length === 0)
@@ -191,11 +200,15 @@ const list = <T>(v: unknown, key?: string): T[] | undefined => {
 };
 
 export async function subjectOf(ask: Ask): Promise<Subject> {
-  const docks = list<Dock>(await ask(["spacedock", "ls"])) ?? [];
-  const agents = list<AgentRow>(await ask(["agent", "ls"])) ?? [];
+  // What does not answer is left out here; the pages' own comparisons say why.
+  const quiet = (argv: string[]) => ask(argv).catch(() => undefined);
+  const docks = list<Dock>(await quiet(["spacedock", "ls"])) ?? [];
+  const agents = list<AgentRow>(await quiet(["agent", "ls"])) ?? [];
   // The name the window itself opens this machine's page under (`go:vm:<name>`).
   const here = (
-    (await ask(["screen", "fleet"])) as { here?: { name?: string } } | undefined
+    (await quiet(["screen", "fleet"])) as
+      | { here?: { name?: string } }
+      | undefined
   )?.here?.name;
   const working = (d: Dock) =>
     agents.filter((a) => a.status === "working" && a.spacedock === d.name);
@@ -227,21 +240,32 @@ export async function factsFor(
   };
   const docks = async () => list<Dock>(await q("spacedock", "ls"));
   const agents = async () => list<AgentRow>(await q("agent", "ls"));
+  /** One spacedock's list. One that has no plan yet has no rows of it; any other failure is thrown, by name. */
+  const ofOne = async <T>(argv: string[], d: Dock): Promise<T[]> => {
+    try {
+      const l = list<T>(await q(...argv, "--root", d.path));
+      if (!l) throw new Error("its answer is no list");
+      return l;
+    } catch (e) {
+      const why = (e as Error).message;
+      if (argv[0] === "plan" && why.includes("no plan in this repository yet"))
+        return [];
+      throw new Error(`${d.name}: ${why}`);
+    }
+  };
   /** One list of every spacedock's, or none at all when one of them does not answer. */
   const ofEvery = async <T>(argv: string[]): Promise<T[] | undefined> => {
     const all = await docks();
     if (!all) return;
-    const each = await Promise.all(
-      all.map(async (d) => list<T>(await q(...argv, "--root", d.path))),
+    const each = await Promise.allSettled(all.map((d) => ofOne<T>(argv, d)));
+    const failed = each.flatMap((r) =>
+      r.status === "rejected" ? [(r.reason as Error).message] : [],
     );
-    return each.some((l) => l === undefined)
-      ? undefined
-      : (each as T[][]).flat();
+    if (failed.length > 0) throw new Error(failed.join("; "));
+    return each.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   };
   const shopPlan = async () =>
-    subject.shop
-      ? list<PlanRow>(await q("plan", "list", "--root", subject.shop.path))
-      : undefined;
+    subject.shop ? ofOne<PlanRow>(["plan", "list"], subject.shop) : undefined;
   const planAll = () => ofEvery<PlanRow>(["plan", "list"]);
   const sectors = async (key = "machines") =>
     list<{ name: string; state?: string }>(await q("sector", "ls"), key);
@@ -375,7 +399,11 @@ export async function factsFor(
   const facts: LiveFacts = {};
   await Promise.all(
     keys.map(async (k) => {
-      facts[k] = await source[k]?.();
+      try {
+        facts[k] = await source[k]?.();
+      } catch (e) {
+        facts[k] = { noAnswer: (e as Error).message };
+      }
     }),
   );
   return facts;
