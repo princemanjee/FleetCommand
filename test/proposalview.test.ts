@@ -148,6 +148,8 @@ test("the proposal waits, is drawn as Approve will write it, and is gone once ap
 
   const after = await view.readProposalState(ctx, fleetctl);
   expect(after.approved).toBe(true);
+  // The plan's own rows come with it, to stand in while the page still reads the plan from before.
+  expect(shape(after.rows)).toEqual(shape(plan));
 });
 
 test("a running scan is said, and a project with no proposal has none", async () => {

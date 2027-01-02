@@ -5,7 +5,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { button, toast, iconEl, fleetctlNow, fleetctlUrgent, projectAsked, OK, WARN, BAD, INFO } from "./lib.js";
+import { button, toast, iconEl, fleetctlNow, fleetctlUrgent, projectAsked, WARN, BAD, INFO } from "./lib.js";
 import { rollUpStatuses } from "./planmodel.js";
 
 export const PROPOSAL_WORDS = "Proposal: not the plan yet";
@@ -109,7 +109,9 @@ export async function readProposalState(ctx, run) {
     if (!/no plan/i.test(listed.err ?? "")) return { proposal: null, approved: false, scan, err: firstLine(listed.err) };
     return { proposal, approved: false, scan, err: null };
   }
-  return { proposal, approved: isApproved(rows, proposal), scan, err: null };
+  const approved = isApproved(rows, proposal);
+  // Approved: the plan's own rows too, which the page may not have read again yet.
+  return { proposal, approved, scan, err: null, ...(approved ? { rows } : {}) };
 }
 function parse(text) {
   try { return JSON.parse(text); } catch { return null; }
@@ -136,6 +138,7 @@ function keep(s, read) {
   const sign = read.proposal ? JSON.stringify(read.proposal) : "";
   // The same list for the same proposal: the tree and the map keep what they laid out for it.
   if (sign !== s.sign) { s.sign = sign; s.items = read.proposal ? proposalItems(read.proposal) : null; s.failed = null; }
+  if (s.settle && read.rows && !s.planned) s.planned = rollUpStatuses(read.rows.map((x) => ({ ...x, parent: x.parent ?? null })));
 }
 
 /** True once the page's plan holds every Planet of the proposal. */
@@ -155,9 +158,10 @@ export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
   const r = s.read;
   if (!r) return null;
   const waits = Boolean(r.proposal) && !r.approved;
-  // Approved, and the page still reads the plan from before: the same picture stays, without the words.
-  if (s.settle && (Date.now() - s.settle > SETTLE_MS || (s.items && holds(tree, s.items)))) s.settle = 0;
-  const items = waits || s.settle ? s.items : null;
+  // Approved, and the page still reads the plan from before: the plan as read here stands in, without the words (before
+  // that read is in, the same picture as before the press).
+  if (s.settle && (Date.now() - s.settle > SETTLE_MS || (s.items && holds(tree, s.items)))) { s.settle = 0; s.planned = null; }
+  const items = waits ? s.items : s.settle ? s.planned ?? s.items : null;
   const running = r.scan?.is === "running";
   // A scan that ended with no proposal kept, in a plan that holds nothing but the scan, is said; in a plan with more it is history.
   const bare = tree.every((x) => x.level !== "epic" || x.title === "Registering");
@@ -187,7 +191,7 @@ export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
   };
 
   return {
-    items, waits, why: READ_ONLY_WHY,
+    items, waits, why: waits ? READ_ONLY_WHY : "Approved just now: it can be changed here once the page has read the plan again.",
     button: () => (waits ? button(t, "mp-art-approve", s.approving ? "Approving…" : "Approve", approve, { primary: true, small: true }) : null),
     lines: (tab, go) => {
       const out = [];
@@ -213,7 +217,7 @@ export function proposalFor(ws, t, cx, a, tree, reread = () => {}) {
         const what = `The scan proposes ${count(n("epic"), "area")}, ${count(n("feature"), "feature")} and ${count(n("task"), "piece")} of work. Approve makes it ${a.project}'s plan.`;
         const to = tab === "map" ? ["tree", "See it as a list"] : ["map", "See it on the map"];
         out.push(line("mp-art-proposal", WARN, "alert", words(PROPOSAL_WORDS, what), link(...to)));
-      } else if (items) out.push(line("mp-art-approved", OK, "check-circle", words("Approved", "Reading the plan as it is now…")));
+      }
       if (r.err) out.push(line("mp-art-proposal-err", BAD, "alert", words("The proposal could not be read", r.err)));
       if (s.failed) out.push(line("mp-art-approve-err", BAD, "alert", words("Not approved", s.failed)));
       return out;
