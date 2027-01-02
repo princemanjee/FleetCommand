@@ -485,7 +485,7 @@ export function priorityChip(o, t, item, where = "row") {
     chip = chip.w(worded ? CHIP_W + 130 : CHIP_W);
     if (p.from) chip = chip.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑"));
   }
-  chip = chip.tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title})` : `Priority: ${WORD(p.value)}`);
+  chip = chip.tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title ?? p.from.id})` : `Priority: ${WORD(p.value)}`);
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.

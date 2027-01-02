@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, WASTE_LIST } from "./pagereads.js";
+import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, SMALL_PLAN, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -157,7 +157,13 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     return b ? { ...v, brief: b.brief, briefRev: b.rev } : v;
   }
   let reading = null; // the page a read is on now: the page on screen may change while it runs
-  const inView = () => { const p = project(); return { project: p?.name ?? null, machine: p?.machine ?? null }; };
+  // `small`: its summary counts so few items that its pages read it whole (reads-shared.js SMALL_PLAN).
+  const inView = () => {
+    const p = project(), name = p?.name ?? null, machine = p?.machine ?? null;
+    const counts = name && machine ? headOf(values, `${token(machine)}.${token(name)}`)?.counts : null;
+    const total = counts ? Object.values(counts).reduce((n, x) => n + Number(x || 0), 0) : 0;
+    return { project: name, machine, small: total > 0 && total <= SMALL_PLAN };
+  };
   const current = () => cacheName(view(), inView());
   // The projects whose chat is on screen: the one in view, and the open Task's.
   // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.

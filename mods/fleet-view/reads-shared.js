@@ -25,8 +25,13 @@ export const ofProject = (c, ...buckets) =>
 
 /** All of the project in view: what every tab of a project reads until it says what it shows. */
 export const wholeProject = (c) => ofProject(c, "tasks", "agents", "decisions", "bugs");
-/** The Planets and Space Stations alone (keys of one or two parts); a project with no machine known is read whole. */
-export const topReads = (c) => (c.project && c.machine
+/**
+ * A plan of this many items or fewer is read whole: it costs what its parts would, and it stays in the page's cache, so the
+ * page opened again has all of it in its first draw.
+ */
+export const SMALL_PLAN = 200;
+/** The Planets and Space Stations alone (keys of one or two parts); a small plan, or a project with no machine known, is read whole. */
+export const topReads = (c) => (c.project && c.machine && !c.small
   ? ["*", "*.*"].map((f) => ({ bucket: "tasks", filter: `${token(c.machine)}.${token(c.project)}.${f}` }))
   : wholeProject(c));
 /** Whether a read takes every key one project has in its bucket. */

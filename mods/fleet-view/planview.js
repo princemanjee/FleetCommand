@@ -7,7 +7,7 @@ import { T } from "./tokens.js";
 import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner, projectAsked, livePaged, livePageReady, liveReadNow, liveReadIn, liveHere, isLocalFleet, planHolds } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
 import { token } from "./livestore-read.js";
-import { headOf } from "./pagereads.js";
+import { headOf, SMALL_PLAN } from "./pagereads.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
@@ -24,7 +24,7 @@ import {
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
-import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
+import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, authorizedIn, GONE } from "./planedit.js";
 import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, readLabels, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -125,8 +125,6 @@ const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of c
 const ALL = { all: true };
 // The summary's task rows of the project: asked for when the board comes on screen, and given back when the page is left.
 const ROWS_READ = { rows: true, read: true };
-// A plan this small is read whole on opening: it costs what its parts would, and the board keeps every card it had.
-export const SMALL_PLAN = 200;
 /** The summary of the copy of `p` the page shows, or null. */
 function summaryFor(p) {
   const m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet));
@@ -143,15 +141,17 @@ function loadedOf(p) {
   return n;
 }
 const totalOf = (p) => Object.values(summaryFor(p)?.counts ?? {}).reduce((n, x) => n + Number(x || 0), 0);
-/** Whether the page looks after this plan itself: a window that loads page by page, and a machine that says how much there is. */
-export const planByParts = (p) => !demo() && livePaged() && Array.isArray(p?.planItems) && totalOf(p) > 0;
+/** Whether the page looks after this plan itself: a window that loads page by page, and a machine that counts more than a small plan. */
+export const planByParts = (p) => !demo() && livePaged() && Array.isArray(p?.planItems) && totalOf(p) > SMALL_PLAN;
 /**
  * Whether the page has a part of this plan only, by design. By what is loaded, not by a plan once marked as read
  * (lib.js planHolds): this machine's own records leave that mark, and the rows under it may be a few.
  */
 export const planInParts = (p) => {
   if (demo() || !livePaged() || !Array.isArray(p?.planItems)) return false;
-  return totalOf(p) ? loadedOf(p) < totalOf(p) : planHolds(p) !== "all" && !liveReadIn(p.slug, ALL);
+  // A small plan is one of the page's own reads (pagereads.js): it is waited for as any whole plan is.
+  const total = totalOf(p);
+  return total ? total > SMALL_PLAN && loadedOf(p) < total : planHolds(p) !== "all" && !liveReadIn(p.slug, ALL);
 };
 // A Station of a watcher that does not count finished Ships is read with their Tasks, and counted from them.
 const kidsWhat = (p, x) => ({ ...(x.level === "feature" && !summaryFor(p)?.finished ? { branch: x.id } : { kids: x.id, targets: x.level === "sprint" }), read: true });
@@ -218,9 +218,17 @@ function readAll(p, s, cx = null, said = true) {
 }
 /** What is on screen is asked for: the children of the rows that stand open, and the item that is clicked. */
 function see(p, s, { pick = null, open = [], all = false }, cx) {
-  if (!planInParts(p)) return;
+  // The Tasks the panel names, of which no title is here, are read by their keys, whether or not the plan is in parts.
+  const named = untitled(s, pick);
+  if (pick !== s.selRead) s.selAlso = null;
+  if (named.length) s.selAlso = { of: pick, ids: named };
+  const also = s.selAlso?.of === pick && pick ? s.selAlso.ids : [];
+  if (!planInParts(p)) {
+    if (also.length) liveReadNow(p.slug, { ids: also }, "sel");
+    return;
+  }
   if (all || s.askedAll) return readAll(p, s, cx);
-  if (!summaryFor(p)?.progress || totalOf(p) <= SMALL_PLAN) return readAll(p, s, cx, false);
+  if (!summaryFor(p)?.progress) return readAll(p, s, cx, false);
   s.wanted ??= new Set();
   for (const id of open) {
     const x = s.model?.byId.get(id);
@@ -228,12 +236,20 @@ function see(p, s, { pick = null, open = [], all = false }, cx) {
     s.wanted.add(id);
     liveReadNow(p.slug, kidsWhat(p, x));
   }
-  // Its texts, and the Tasks it comes after by name; the ones of the item before are let go.
+  // Its texts, and the Tasks named; the ones of the item before are let go.
   const x = pick ? s.model?.byId.get(pick) : null;
   if (pick !== s.selRead) { s.selRead = pick; s.selNeeds = Boolean(pick) && x?.desc === undefined; }
-  const also = (Array.isArray(x?.after) ? x.after : []).filter((id) => !s.model.byId.get(id)?.title);
-  if (also.length) s.selAlso = { of: pick, ids: also };
-  liveReadNow(p.slug, { ids: [...(s.selNeeds ? [pick] : []), ...(s.selAlso?.of === pick && pick ? s.selAlso.ids : [])] }, "sel");
+  liveReadNow(p.slug, { ids: [...(s.selNeeds ? [pick] : []), ...also] }, "sel");
+  // The panel of a Planet, Station or Ship lists the Tasks under it that are not finished: the summary's rows hold them all.
+  if (x && !isTaskItem(x) && x.level !== "item") liveReadNow(p.slug, boardReads(p));
+}
+/** The ids that the item `pick` and its authorized Tasks wait for, of which no title is here. */
+function untitled(s, pick) {
+  const model = s.view?.byId.has(pick) ? s.view : s.model, x = pick ? model?.byId.get(pick) : null;
+  if (!x) return [];
+  const view = { byId: model.byId, kids: { get: (id) => model.children.get(id) } };
+  const waiting = [x, ...authorizedIn(view, x).map((a) => a.task)].flatMap((t) => (Array.isArray(t.after) ? t.after : []));
+  return [...new Set(waiting)].filter((id) => !view.byId.get(id)?.title);
 }
 /** What the Epics page's tree needs of a plan read in parts (artifacts.js planTree), or null. */
 export function partsOfPlan(p, s, cx) {
@@ -251,7 +267,7 @@ function partsSign(p, s) {
  * while the board is on screen.
  */
 function boardReady(p, s, host) {
-  if (!planInParts(p) || totalOf(p) <= SMALL_PLAN) return true;
+  if (!planInParts(p)) return true;
   const what = boardReads(p);
   if (liveReadIn(p.slug, what) || liveReadIn(p.slug, ALL)) return true;
   // `s.treeH`: the height of the tree as last drawn (of the rows it draws, not of all it has). A short first draw does not ask.
@@ -937,8 +953,6 @@ export function planTab(host, t, p, cx) {
   }
   const had = state(host, p);
   const inParts = planInParts(p);
-  // A small plan is asked for whole before its first draw: drawn from the Planets first, it was drawn twice over.
-  if (inParts && totalOf(p) > 0 && totalOf(p) <= SMALL_PLAN) liveReadNow(p.slug, ALL);
   // Where the summary counts the plan, the page waits for its own reads alone: nothing else is coming.
   const reading = !demo() && (inParts ? !livePageReady() : !planByParts(p) && liveReadingPlans(had.model ? had.rows : p?.planItems));
   const count = reading ? liveReadingCount(p) : null;

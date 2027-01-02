@@ -20,6 +20,7 @@ const start: Any = await import(mod("livestart.js"));
 const view: Any = await import(mod("planview.js"));
 const art: Any = await import(mod("artifacts.js"));
 const model: Any = await import(mod("planmodel.js"));
+const edit: Any = await import(mod("planedit.js"));
 
 const MB = 1024 * 1024;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -69,11 +70,22 @@ class CountingStore extends FakeStore {
     return conn;
   }
 }
-function filled() {
+/** `change`: items that stand otherwise than the made-up plan has them, in their own values and in the summary. */
+function filled(change: Any[] = []) {
   const s = new CountingStore();
   s.put("fleet", "pc._.machine", { version: "1" });
   s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha", path: "/x/Alpha" });
-  for (const c of [...changes, ...summaries.changes()] as Any[])
+  const now = changes.map((c) => {
+    const x = change.find((y) => c.key === `pc.Alpha.${y.id}`);
+    return x ? { ...c, value: x } : c;
+  });
+  let sums = summaries;
+  if (change.length) {
+    sums = new Summaries();
+    for (const c of now)
+      if (c.op === "put") sums.note(c.bucket, c.key, c.value);
+  }
+  for (const c of [...now, ...sums.changes()] as Any[])
     if (c.op === "put") s.put(c.bucket, c.key, c.value);
   return s;
 }
@@ -134,8 +146,8 @@ function cards(e: Any): string[] {
 }
 
 /** The window as livestart.js puts it together, on the Dashboard with the project Alpha picked. */
-async function windowOn() {
-  const s = filled();
+async function windowOn(change: Any[] = []) {
+  const s = filled(change);
   const values = lib.liveValues();
   const cursors = new Map();
   const pages = cache.createPages({
@@ -342,6 +354,56 @@ describe("the Plan tab", () => {
     const held = w.values.keys("tasks") as string[];
     expect(held).toContain(`pc.Alpha.${OTHER.id}`);
     expect(held).not.toContain(`pc.Alpha.${OPEN.id}`);
+  }, 30000);
+});
+
+describe("a title that is not here", () => {
+  test("a Task that waits for a row without a title names it by its id", () => {
+    const after = { id: "P1.T1", level: "task", status: "todo" };
+    const x = {
+      id: "P1.T2",
+      level: "task",
+      status: "todo",
+      after: [after.id],
+      authorized: { at: "2027-01-01T00:00:00Z" },
+    };
+    const got = edit.authOf(
+      {
+        items: [after, x],
+        byId: new Map<string, Any>([
+          [after.id, after],
+          [x.id, x],
+        ]),
+      },
+      x,
+    );
+    expect(got.words).toBe("Waits for P1.T1");
+  });
+
+  test("the panel of a Planet reads what its authorized Tasks wait for by its key", async () => {
+    const todo = items.filter(
+      (x) => x.level === "task" && ["backlog", "todo"].includes(x.status),
+    );
+    const [task] = todo;
+    const planet = task.id.split(".")[0];
+    const far = todo.find((x) => !x.id.startsWith(`${planet}.`));
+    const w = await windowOn([
+      {
+        ...task,
+        after: [far.id],
+        authorized: { at: "2027-01-01T00:00:00Z" },
+      },
+      { ...far, title: undefined },
+    ]);
+    await w.go("plan");
+    let page = await w.draw();
+    await w.poll(); // the board is on screen here: its rows
+    page = await w.draw();
+    w.press(page.el, `mp-plan-${planet}`);
+    page = await w.draw();
+    expect(page.text).toContain(`Waits for ${far.id}`);
+    expect(page.text).not.toContain("undefined");
+    expect((await w.poll()).ids).toContain(far.id);
   }, 30000);
 });
 
