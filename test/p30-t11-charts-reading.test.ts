@@ -25,8 +25,16 @@ const settle = async () => {
   for (let i = 0; i < 4; i++) await turn();
 };
 
-/** `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes. */
-function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
+/**
+ * `lose(n, kind)`: whether the n-th step handed to the runtime (a timer, a sleep, a spawned body) never comes.
+ * `loseFrameRedraw`: the redraw of the page asked for right after its frame was made does nothing.
+ */
+function newWindow(
+  lose: (n: number, kind: string) => boolean = () => false,
+  { loseFrameRedraw = false } = {},
+) {
+  let frameAsked = false;
+  let redrawLost = false;
   const held = new Map<unknown, Any>();
   let timers: { at: number; no: number; f: () => void }[] = [];
   let steps = 0;
@@ -41,6 +49,10 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
     const o: Any = { dirty: true, tree: null, render };
     o.cx = {
       notify: (e?: unknown) => {
+        if (!e && loseFrameRedraw && frameAsked && !redrawLost) {
+          redrawLost = true;
+          return;
+        }
         if (alive) (e ? held.get(e) : o).dirty = true;
       },
       sleep: (ms: number) =>
@@ -54,6 +66,8 @@ function newWindow(lose: (n: number, kind: string) => boolean = () => false) {
         every: () => ({ cancel: () => {} }),
       },
       new: (Class: Any, props: unknown) => {
+        // The first copy made is the frame's: frames are asked first.
+        if (Class === pace.Copy) frameAsked = true;
         const view = new Class();
         const c = add((cx) => view.render(cx));
         view.init?.(props, c.cx);
@@ -199,6 +213,16 @@ test("whichever one step of its start is lost, the charts come, with no value ch
       expect([k, waits(w)]).toEqual([k, []]);
       expect(w.said()).toContain("Tasks throughput");
     }
+});
+
+// P39.SS2.SH2.T8, seen in a window on the Mac at the first open: the frame was asked, the page's redraw after it was
+// asked for too and never came, and the page said "Reading the charts…" until its next retry, 7 s later.
+test("the redraw after the page's frame is asked is lost: the page is whole at once, not at a retry", async () => {
+  fresh();
+  const w = newWindow(undefined, { loseFrameRedraw: true });
+  await w.run(900);
+  expect(waits(w), w.why()).toEqual([]);
+  expect(w.said()).toContain("Tasks throughput");
 });
 
 test("the page is made anew at any step of its read (a layout switch): the charts come in the new one", async () => {
@@ -389,21 +413,21 @@ function crews(at = now) {
   }
 }
 const running = (w: Any) =>
-  w.said().find((x: string) => /of \d+ running/.test(x)) ?? "";
+  w.said().find((x: string) => /\d+ working · \d+ waiting/.test(x)) ?? "";
 
 test("the store away: the agents counted last stay, with their time, and are counted anew when it is back", async () => {
   fresh();
   crews();
   const w = newWindow();
   await w.run(20_000);
-  expect(running(w)).toContain("of 2 running");
+  expect(running(w)).toContain("2 working · 0 waiting");
   lib.setLiveState({ phase: "down", error: "no answer" });
   for (let i = 0; i < 12; i++) {
     w.wake();
     await w.run(10_000);
     expect([i, running(w)]).toEqual([
       i,
-      expect.stringContaining("of 2 running"),
+      expect.stringContaining("2 working · 0 waiting"),
     ]);
   }
   expect(running(w)).toContain("as of ");
@@ -411,7 +435,7 @@ test("the store away: the agents counted last stay, with their time, and are cou
   lib.setLiveState({ phase: "live", error: null });
   w.wake();
   await w.run(5_000);
-  expect(running(w)).toContain("of 2 running");
+  expect(running(w)).toContain("2 working · 0 waiting");
   crews();
   const v = lib.liveValues();
   v.set("agents", "rog.Orchard.T2", {
@@ -423,7 +447,7 @@ test("the store away: the agents counted last stay, with their time, and are cou
   });
   w.wake();
   await w.run(5_000);
-  expect(running(w)).toContain("of 1 running");
+  expect(running(w)).toContain("1 working · 0 waiting");
   expect(running(w)).not.toContain("as of ");
 });
 
@@ -482,7 +506,7 @@ test("the store away: every count of the Agents card and the Working list stay a
   await w.run(20_000);
   const before = running(w);
   expect(before).toBe(
-    "of 6 running · 1 waiting for orders · 1 asks a question · 1 finished · 1 asleep",
+    "3 working · 1 waiting for orders · 1 asks a question · 1 finished · 1 asleep",
   );
   expect(workingNow().length).toBe(3);
   expect(tab(w, "Working")).toBe("3");
@@ -506,7 +530,7 @@ test("the store away: every count of the Agents card and the Working list stay a
   w.wake();
   await w.run(5_000);
   expect(running(w)).toBe(
-    "of 3 running · 1 waiting for orders · 0 finished · 0 asleep",
+    "2 working · 1 waiting for orders · 0 finished · 0 asleep",
   );
   expect(tab(w, "Working")).toBe("2");
   expect(workingNow().join()).not.toContain("as of");
@@ -524,7 +548,7 @@ test("the store away before the Dashboard was opened: the counts are those of th
   setSystemTime(new Date(now));
   const w = newWindow();
   await w.run(20_000);
-  expect(running(w)).toContain("of 6 running");
+  expect(running(w)).toContain("3 working · 1 waiting for orders · 1 asks");
   expect(tab(w, "Working")).toBe("3");
 });
 

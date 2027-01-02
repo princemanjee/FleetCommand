@@ -69,9 +69,9 @@ export function pagesFor(o: {
       expect: [
         tile("Agents working", "working"),
         {
-          what: "running agents under Agents working",
-          find: /^of (\d+) running\b/,
-          truth: "agents",
+          what: "working agents under Agents working",
+          find: /^(\d+) working · \d+ waiting for orders\b/,
+          truth: "working",
         },
         tile("Needs you", "needYou"),
         {
@@ -672,7 +672,6 @@ export function madeFacts(now = new Date(), up = uptime()): Truth {
     "made:ships": STARTED + 1,
     "made:agentsHere": STARTED - AWAY_AGENTS + 1,
     "made:workingAway": AWAY_AGENTS,
-    "made:past": 0,
     "made:zoom": 100,
     "made:heldByOthers": 0,
     "made:noLines": 0,
@@ -1019,7 +1018,7 @@ const LINES: Record<string, string[][]> = {
     [
       "Agents working",
       "{working}",
-      "of {agents} running · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
+      "{working} working · {idle} waiting for orders · {blocked} asks a question · {agentsDone} finished · {stoodDown} asleep",
     ],
     ["Needs you", "{needYou}", "{decisions} decisions · {asking} asking"],
     [
@@ -1167,7 +1166,9 @@ const LINES: Record<string, string[][]> = {
     ["Uptime", "{made:upDays}d {made:upHours}h"],
   ],
   "project-agents": [
-    ["{agentsShop} running · {workingShop} working · {stoppedShop} asleep"],
+    [
+      "{workingShop} working · 0 waiting for orders · {blocked} asks a question · 0 finished · {stoppedShop} asleep",
+    ],
     ["Asleep", "{stoppedShop}"],
   ],
   "project-epics": [
@@ -1246,7 +1247,8 @@ const LINES: Record<string, string[][]> = {
     ["All", "{made:ships}"],
     ["sample-shop · Mac", "{agentsShopAll}"],
     ["Spacedock", "+{ended} not counted"],
-    ["Past ships {made:past}"],
+    // No number until the past ships are read, which the button asks for.
+    ["Past ships"],
     ["Mothball Yard", "{stoodDown}"],
     ["Neutral Zone", "{working}"],
     ["Federation Space", "{notWorking}"],

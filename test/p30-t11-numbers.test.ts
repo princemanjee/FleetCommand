@@ -307,7 +307,7 @@ const CASES: [string, string[], [number, string][], string?][] = [
     [
       "Spacedock", "+2 not counted", "All", "6", "sample-shop · Mac", "4",
       "3", "working", "1", "waiting for orders", "1", "asks a question", "4", "waiting on you", "1", "asleep", "100%",
-      "Past ships 0",
+      "Past ships",
     ],
     [
       [1, "+3 not counted"],
@@ -316,7 +316,6 @@ const CASES: [string, string[], [number, string][], string?][] = [
       [6, "2"],
       [12, "3"],
       [16, "150%"],
-      [17, "Past ships 2"],
     ],
   ],
   [

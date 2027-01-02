@@ -8,6 +8,8 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -649,16 +651,82 @@ export interface SpacedockRecord extends SpacedockEntry {
   gone: boolean;
 }
 
-export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
-  const p = { platform: process.platform as Platform };
-  const file = joinPath(p, homeDir, "spacedocks.json");
-  if (!existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+const registryFile = (homeDir: string): string =>
+  joinPath(
+    { platform: process.platform as Platform },
+    homeDir,
+    "spacedocks.json",
+  );
+
+/**
+ * Windows refuses for a moment to rename over a file another program has open, or to open one
+ * being renamed over: such a step is tried again for up to two seconds.
+ */
+function whenFree<T>(step: () => T): T {
+  const until = Date.now() + 2000;
+  for (;;) {
+    try {
+      return step();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      const busy =
+        process.platform === "win32" &&
+        ["EPERM", "EACCES", "EBUSY"].includes(code);
+      if (!busy || Date.now() > until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
   }
+}
+
+/** The list on disk. A missing file is an empty list; one that cannot be read is not. */
+function loadRegistry(homeDir: string): {
+  entries: SpacedockEntry[];
+  unreadable: boolean;
+} {
+  try {
+    const parsed = JSON.parse(
+      whenFree(() => readFileSync(registryFile(homeDir), "utf8")),
+    );
+    if (Array.isArray(parsed)) return { entries: parsed, unreadable: false };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return { entries: [], unreadable: false };
+  }
+  return { entries: [], unreadable: true };
+}
+
+/** The projects listed; none when the file is missing or cannot be read. */
+export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
+  return loadRegistry(homeDir).entries;
+}
+
+/** Written beside the list and renamed over it, so a reader never sees half a list. */
+function replaceRegistry(file: string, entries: SpacedockEntry[]): void {
+  const tmp = `${file}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(entries, null, 2)}\n`);
+    whenFree(() => renameSync(tmp, file));
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+export class UnreadableRegistryError extends Error {
+  constructor(homeDir: string) {
+    super(
+      `the list of projects ${registryFile(homeDir)} cannot be read, so nothing was changed; repair it or move it away, then try again`,
+    );
+  }
+}
+
+/**
+ * Whatever registers or removes a project asks this before its first change: with a list that
+ * cannot be read it is refused, and no new list is started (it would lack the other projects).
+ */
+export function assertRegistryReadable(homeDir: string): void {
+  if (loadRegistry(homeDir).unreadable)
+    throw new UnreadableRegistryError(homeDir);
 }
 
 /**
@@ -673,11 +741,11 @@ export function writeSpacedockRegistry(
 ): void {
   refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
-  const p = { platform: process.platform as Platform };
-  const file = joinPath(p, homeDir, "spacedocks.json");
-  const before = o.marks === false ? [] : readSpacedockRegistry(homeDir);
-  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
-  if (o.marks !== false) noteRegistryChange(homeDir, before, entries);
+  const file = registryFile(homeDir);
+  const stored = loadRegistry(homeDir);
+  if (stored.unreadable) throw new UnreadableRegistryError(homeDir);
+  replaceRegistry(file, entries);
+  if (o.marks !== false) noteRegistryChange(homeDir, stored.entries, entries);
 }
 
 export interface RegisterSpacedockOptions extends FleetHomeOptions {
@@ -846,6 +914,7 @@ export function registerSpacedock(
       homeDir: getFleetHome(opts),
     };
   }
+  assertRegistryReadable(getFleetHome(opts));
   const { homeDir } = ensureFleetHome(opts);
 
   const entries = readSpacedockRegistry(homeDir);

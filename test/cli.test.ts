@@ -159,10 +159,10 @@ test("spacedock ls and project ls print what they printed before", async () => {
     ]);
     const row = `${"alpha".padEnd(20)} ${repo}`;
 
-    // `spacedock ls` has never said "(paused)"; `project ls` has.
+    // Both say "(paused)" of a paused project, `spacedock ls` since P34.SS8.SH1.T3.
     expect(await run(["spacedock", "ls"])).toEqual({
       code: 0,
-      out: row,
+      out: `${row} (paused)`,
       err: "",
     });
     expect(await run(["project", "ls"])).toEqual({

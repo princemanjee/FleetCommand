@@ -25,8 +25,11 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, barPicture, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, tagChips, isLocalFleet,
-  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
-  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown, liveNews } from "./lib.js";
+  AGENT_WORDS, countOfShip, crewNow, waitingNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, readyForDraws, liveAssimilationsNow, fleetAgents,
+  FIRST_MATE, eventsRead, needsYouNow, shortAgentName, everyPageRead, agentsKnown, liveNews,
+  liveReadNow, liveReadIn, livePollNow, projectCopy, storeItem } from "./lib.js";
+import { itemKey } from "./reads-shared.js";
+import { wantKeys } from "./reads-map.js";
 import { drawRead, drawn, numberOf, revOf } from "./drawpace.js";
 import { readState, stateText } from "./readstate.js";
 import { shownTags } from "./activityview.js";
@@ -148,8 +151,48 @@ export function endedAgents(projects) {
   for (const r of crewNow(projects).ended) add(r.p, r.a.name);
   return { n: names.size, all };
 }
+const taskOf = (a) => (a?.task ? String(a.task).replace(/@.*$/, "") : null);
+/** The copy of the project in view among the ones on the map, or null. */
+function inViewOf(projects) {
+  const c = projectCopy();
+  return c ? arr(projects).find((p) => { const s = storeItem(p.slug, ""); return s && s.project === c.name && s.machine === c.machine; }) ?? null : null;
+}
+/**
+ * Task P39.SS2.SH2.T8: the map reads the summaries, and by key only what its ships need beyond them: the drawn agents'
+ * tickets, and the agents of Tasks in review or just finished, whose ship still stands on the map. Every ended agent of the
+ * project in view, with its ticket, is read only where `past` asks (the "Past ships" list, or a map without a ship).
+ * Answers whether the past ships are here.
+ */
+function askReads(projects, ships, past, cx) {
+  const tasks = [], agents = [];
+  // A summary keeps the Tasks finished in the last 7 days; a ship stands docked as long as the "past ships" setting says.
+  const days = pastShipsDays(), since = Date.now() - (days < 0 ? 7 : Math.min(days, 7)) * 86400000;
+  // Every ship drawn, one of a machine not heard from too: its card shows its ticket.
+  for (const f of ships) {
+    const id = taskOf(f.a) ?? f.cur?.id;
+    const c = id ? storeItem(f.p.slug, id) : null;
+    if (c) tasks.push(itemKey(c, id));
+  }
+  for (const p of arr(projects)) {
+    const c = storeItem(p.slug, "");
+    if (!c) continue;
+    // One finished with no date on record stays docked for good (lib.js shipState), so it is asked for too.
+    for (const x of arr(p.tasks)) if (x.status === "review" || (x.status === "done" && !(Date.parse(x.completed ?? "") < since))) agents.push(itemKey(c, x.id));
+  }
+  // The draw calls this, and the store may not be asked from inside a draw: asking redraws.
+  const asks = [], done = (here) => { if (asks.length) cx.timer.after(1, () => { for (const ask of asks) ask(); }); return here; };
+  if (wantKeys(tasks, agents)) asks.push(livePollNow);
+  const p = inViewOf(projects);
+  if (!p) return done(true);
+  // Kept for longer than the summaries reach: the older docked ships are among all the agents only.
+  if (past || days < 0 || days > 7) asks.push(() => liveReadNow(p.slug, { everyAgent: true }));
+  if (!liveReadIn(p.slug, { everyAgent: true })) return done(false);
+  const ids = [...arr(p.agents), ...arr(p.pastAgents)].filter((a) => !a.liveStatus && a.task).map(taskOf);
+  asks.push(() => liveReadNow(p.slug, { ids }));
+  return done(liveReadIn(p.slug, { ids }));
+}
 // Task P32.SS1.SH2.T41: all the map shows of its read; its agents' states are in liveNews, what is pressed draws itself.
-const pageNews = () => liveNews(Boolean(S.at), S.err ? String(S.err?.message ?? S.err) : null, S.ended ?? null, S.sourcesRev ?? 0, S.assimRev ?? 0, assimState().list, S.result?.at ?? 0, liveWaiting());
+const pageNews = () => liveNews(Boolean(S.at), S.err ? String(S.err?.message ?? S.err) : null, S.ended ?? null, S.sourcesRev ?? 0, S.assimRev ?? 0, assimState().list, S.result?.at ?? 0, liveWaiting(), S.pastIn ?? true);
 const mapDraw = (cx) => drawRead(S, cx, pageNews());
 /** The view's own read came back: a change is read now, not at the map's next tick. */
 export function mapRead(cx) {
@@ -160,7 +203,8 @@ function refresh(cx) {
   runRefresh(S, cx, async (cx, beat) => {
     // A read that failed keeps the ships of the one before, and the map says so.
     try { S.projects = await load(beat); S.err = null; S.okAt = Date.now(); } catch (e) { S.err = e; }
-    try { S.ended = endedAgents(S.taskProjects ?? S.projects); } catch {}
+    // Where not every ended agent is read, their count is "at least".
+    try { const e = endedAgents(S.taskProjects ?? S.projects); S.ended = S.pastIn === false ? { ...e, all: false } : e; } catch {}
     S.at = Date.now();
     mapDraw(cx);
   }, { silentMs: liveUsable() ? 10000 : 60000 });
@@ -726,7 +770,7 @@ function countsBar(t, by, extra, nb = 0, least = "", n = 0, below = false, worki
 const MONO = "JetBrains Mono";
 // When what is running was last read from each machine; a machine that could not be read says
 // so in red instead of its ships looking current. And the past ships (off the map), with the setting for when they leave.
-function syncStrip(t, past) {
+function syncStrip(t, past, pastIn) {
   // A machine every count has left out is not a green one here, though its last read is seconds old (task P30.SS1.SH1.T63).
   const rows = liveSync().map((r) => { const gone = r.ok && r.machine ? awayText(r.machine) : ""; return gone ? { ...r, ok: false, err: gone } : r; });
   const days = pastShipsDays();
@@ -750,10 +794,10 @@ function syncStrip(t, past) {
     .child(h_flex().id("mp-map-past").h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg("#0d1410d0").cursor_pointer()
       .tooltip(`Ships whose work is finished and landed and whose terminal is gone leave the map after ${days < 0 ? "never" : `${days} day${days === 1 ? "" : "s"}`}. Click for the list.`)
       .on_click((_e, cx) => { S.pastOpen = !S.pastOpen; if (S.pastOpen) { S.moreOpen = null; S.assimSel = null; } cx.notify(); })
-      .child(div().text_size(T.text.micro).text_color("#ffffff").child(`Past ships ${past.length}`)))
+      .child(div().text_size(T.text.micro).text_color("#ffffff").child(pastIn ? `Past ships ${past.length}` : "Past ships")))
     .when(Boolean(S.pastOpen), (e) => e);
 }
-function pastPanel(t, past) {
+function pastPanel(t, past, pastIn) {
   const days = pastShipsDays();
   const opt = (d, label) => div().id(`mp-map-past-d${d}`).px(T.sp.sm).rounded(T.r.chip).cursor_pointer().text_size(T.text.xs)
     .bg(days === d ? t.selected : clear).text_color(days === d ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
@@ -761,11 +805,11 @@ function pastPanel(t, past) {
   return v_flex().id("mp-map-pastp").absolute().top(T.sp.lg + T.h.btn + 36).right(T.sp.lg).w(360).max_h(420).p(T.sp.md).gap(T.sp.xs).rounded(T.r.panel)
     .bg(alpha(t.surface, "f2")).border_1().border_color(t.border).shadow_md().on_mouse_down("left", stopDown).on_scroll_wheel((_e, cx) => cx.stop_propagation())
     .child(h_flex().items_center().gap(T.sp.sm)
-      .child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child(`Past ships · ${past.length}`))
+      .child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child(pastIn ? `Past ships · ${past.length}` : "Past ships"))
       .child(iconButton(t, "mp-map-past-x", "x", (_e, cx) => { S.pastOpen = false; cx.notify(); }, "Close", { size: 18 })))
     .child(h_flex().gap(T.sp.xs).items_center().flex_wrap().text_size(T.text.xs).text_color(t.dim).child("Leave the map after").child(opt(1, "1 day")).child(opt(7, "7 days")).child(opt(30, "30 days")).child(opt(-1, "never")))
     .child(v_flex().id("mp-map-past-list").overflow_y_scrollbar().max_h(320)
-      .children(past.length ? past.map((f, i) => h_flex().id(`mp-map-past-${i}`).flex_none().h(24).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()
+      .children(!pastIn ? [div().id("mp-map-past-wait").text_size(T.text.xs).text_color(t.dim).child(planStopped() ? "The live store stopped answering" : "Reading…")] : past.length ? past.map((f, i) => h_flex().id(`mp-map-past-${i}`).flex_none().h(24).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()
         .hover((s) => s.bg(t.hover)).tooltip(f.why).on_click(() => openPage(f))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
         .child(machineChip(t, f.mach, T.text.micro))
@@ -1055,11 +1099,16 @@ export function mapView(ws, t, cx) {
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
   const { past, all } = mapShipFacts(S.projects);
   const shown = all.slice(0, MAX);
+  if (S.pastOpen) S.pastAsked = true;
+  S.pastIn = askReads(S.taskProjects ?? S.projects, all, Boolean(S.pastOpen) || (S.at > 0 && all.length === 0), cx);
   if (S.pendingSel) { const f = shown.find((x) => x.a.name === S.pendingSel || x.key === S.pendingSel); if (f) { S.sel = f.key; S.kb = f.key; S.pendingSel = null; } }
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
   const by = {};
   for (const f of all) { const k = countOfShip(f); if (k) by[k] = (by[k] ?? 0) + 1; }
+  // Who waits is the status bar's number, asked of the same function.
+  const waiting = waitingNow(S.projects);
+  if (waiting) by.waiting = waiting; else delete by.waiting;
   const zc = {};
   // Of every ship, also those past the most the map draws, so the zones add up to "All" (task P30.SS2.SH2.T3).
   zc.off = {};
@@ -1197,8 +1246,9 @@ export function mapView(ws, t, cx) {
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all, top.chipsMax)))
     .child(countsBar(t, by, all.length - shown.length, nBlocked, least, all.length, top.countsBelow, workingAsOf))
-    .child(syncStrip(t, past))
-    .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
+    // A number only once the list was asked for: the same on every visit, whatever other pages have read.
+    .child(syncStrip(t, past, S.pastIn && (Boolean(S.pastAsked) || !liveUsable())))
+    .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past, S.pastIn)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
     .when(Boolean(assimOpen()), (e) => e.child(assimilationScreen(t, G, assimOpen())))
     .when(Boolean(S.blList) && blockedShown.length > 0, (e) => e.child(blockedPanel(t, G, blockedShown)))

@@ -16,6 +16,7 @@ import { takeOffTheLists } from "./dereg-remove.ts";
 import { projectAgents, stopAgents, stopAgentsHere } from "./dereg-stop.ts";
 import { builtBlockLines } from "./dispatch-template.ts";
 import {
+  assertRegistryReadable,
   getFleetHome,
   listSpacedocks,
   readSpacedockRegistry,
@@ -354,6 +355,11 @@ export async function runProjectDeregister(
   const asked = [p.flags.has("check"), confirm, runId].filter(Boolean);
   if (name === undefined || p.positional.length !== 1 || asked.length !== 1)
     return fail("takes a project's name and --check or --confirm <name>");
+  try {
+    assertRegistryReadable(getFleetHome());
+  } catch (e) {
+    return fail(why(e));
+  }
 
   const all = listSpacedocks();
   let hits = all.filter((s) => s.name === name);

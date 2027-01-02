@@ -47,7 +47,8 @@ describe("F11 / F12 / F13 / F14 wiring", () => {
     );
   });
   it("the status bar and the map count who waits with one function, at each draw", () => {
-    expect(src("status.js")).toContain("shipCounts(listNow).waiting");
+    expect(src("status.js")).toContain("waitingNow(listNow)");
+    expect(src("mapview.js")).toContain("waitingNow(S.projects)");
     expect(src("status.js") + src("mapview.js")).not.toContain("mp.mapCounts");
   });
   it("the Mailbox header takes its count from the list shown", () => {

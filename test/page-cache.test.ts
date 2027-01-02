@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveSave } from "../src/screen-helpers.ts";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { WHOLE_PAGE } from "./whole-page.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
@@ -25,7 +26,7 @@ function windowOn(home: string, s: FakeStore, clock = {}) {
   const values = new store.LiveValues();
   const cursors = new Map();
   const at = {
-    view: { kind: "tasks-page" } as { kind: string; slug?: string },
+    view: { ...WHOLE_PAGE } as { kind: string; slug?: string },
     project: "Alpha" as string | null,
   };
   const readFiles: string[] = [];
@@ -101,7 +102,12 @@ describe("a page's cache", () => {
       expect(w.pages.ready()).toBe(true);
       expect(w.values.keys("tasks").length).toBe(5);
       expect(s.sent.some((x) => x.includes("Beta.T"))).toBe(false);
-      expect(s.sent.some((x) => x.includes("$KV.decisions"))).toBe(false);
+      // A whole project has its decisions too; nobody else's are asked for.
+      expect(
+        s.sent.filter(
+          (x) => x.includes("$KV.decisions") && !x.includes("Alpha"),
+        ),
+      ).toEqual([]);
     }));
 
   // Task P30.SS1.SH1.T64: the runtime ends a step past 50 ms without a word, and the poll that waited for the save ended with it.
@@ -187,7 +193,7 @@ describe("a page's cache", () => {
         b.values.keys("tasks").every((k: string) => k.includes("Alpha")),
       ).toBe(true);
       const text = readFileSync(
-        join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
+        join(home, "live", "pages", "project--Alpha--mac", "last.json"),
         "utf8",
       );
       expect(text.includes("Beta.T")).toBe(false);
@@ -220,11 +226,11 @@ describe("a page's cache", () => {
       ).toBe(true);
       expect(
         existsSync(
-          join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
+          join(home, "live", "pages", "project--Alpha--mac", "last.json"),
         ),
       ).toBe(true);
       expect(
-        existsSync(join(home, "live", "pages", "tasks-page--Beta--mac")),
+        existsSync(join(home, "live", "pages", "project--Beta--mac")),
       ).toBe(false);
     }));
 

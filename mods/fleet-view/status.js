@@ -5,11 +5,12 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, spaces, panes, window as win } from "herdr";
-import { liveNews, projectsNews, rowsNews, seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { liveNews, projectsNews, rowsNews, seen, keepLists, keptLists, crewNow, waitingNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveDown, offBefore,liveUsable, liveListed, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, agentsKnown } from "./lib.js";
+import { countsOf, countsText } from "./crew.js";
 import { drawNews } from "./drawpace.js";
 import { countKnown } from "./localcopy.js";
 import { asOfText } from "./chatsaved.js";
-import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
+import { exec, lendHoldTimer, demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, isCurrentBuild, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, fleetShips, countOfShip, fleetctlRate } from "./lib.js";
 import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -473,7 +474,8 @@ export class Status {
     // The open project's agents on every machine that holds a copy of it (task P30.SS1.SH1.T63).
     const working = p ? crewOfProject(p, listNow).working.length : 0;
     // How many wait is asked at this draw: the map's own number, kept for a minute, was seen a step behind (task P30.SS1.SH1.T63).
-    const waiting = shipCounts(listNow).waiting;
+    // The crew's number, as the cell with all the words says it (task P32.SS1.SH2.T51).
+    const waiting = waitingNow(listNow);
     const stats = vmStats(); // the shared answers, as the Dashboard and every machine page read them (task P30.SS1.SH1.T63)
     // Not heard from is known at each draw, not at the next read of the list (task P30.SS1.SH1.T32).
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)
@@ -488,7 +490,8 @@ export class Status {
     // with the store stopped the bar showed "agents: reading…" until its timed read came round.
     // Task P30.SS1.SH1.T63: the crew, from the window's own terminals: `fleetctl agent ls`'s number, as every page has it.
     // With the store away those counted last stay, "as of" then (lib.js agentsKnown, task P30.SS2.SH1.T11).
-    const crew = crewNow(listNow), { running: live, working: busy, at: heardAt } = agentsKnown(listNow);
+    const crew = crewNow(listNow), { running: live, at: heardAt, kept: held } = agentsKnown(listNow);
+    const counts = countsOf([...crew.running, ...held], crew.asleep.length + held.filter((r) => r.word === "asleep").length), busy = counts.working;
     const lost = crew.away.length ? `\nNot counted: ${crew.away.map((m) => `${machineShort(m.machine)} (${awayLine(m)})`).join(", ")}` : "";
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
     // While the other machines' lists are still coming, this machine alone is no count of the fleet: "0 agents, 1/1 online"
@@ -500,7 +503,7 @@ export class Status {
     // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
     // alone, with no "0 working" of the project and no second "reading" beside it.
     if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
-    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : this.projectsFailed ? "agents: not known" : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
+    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${countsText(counts)}${oldLive ? ` ${oldLive}` : ""}` : this.projectsFailed ? "agents: not known" : "agents: reading…", tip: `Every agent on every machine: ${countsText(counts)} · Enter: Agents${lost}`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.

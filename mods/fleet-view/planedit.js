@@ -327,7 +327,7 @@ export function authOf(view, x, now = Date.now()) {
   if (x.status === "doing") return of("working", "Working", true);
   if (x.status === "blocked" && str(x.started) > a.at) return of("waiting", "Blocked", true);
   const first = (Array.isArray(x.after) ? x.after : []).map((id) => view.byId.get(id)).filter((y) => y && y.status !== "done");
-  if (first.length && x.status !== "blocked") return of("waiting", `Waits for ${first.map((y) => `${y.id} "${y.title}"`).join(" and ")}`);
+  if (first.length && x.status !== "blocked") return of("waiting", `Waits for ${first.map((y) => (y.title ? `${y.id} "${y.title}"` : y.id)).join(" and ")}`);
   if (a.waits) return of("waiting", `Waits for ${a.waits}`);
   const heard = Math.max(Date.parse(a.at) || 0, Date.parse(a.checked ?? "") || 0);
   return now - heard > DIRECTOR_MS ? of("waiting", "Waits for the Director, which has not started it yet") : of("starting", "Starting");

@@ -448,13 +448,24 @@ export const FACTS: Fact[] = [
     truth: "working",
     places: [
       { in: "lcars-bottom", find: /^(\d+) WORKING$/ },
-      { in: "status", find: /^\d+ agents? · (\d+) working$/ },
+      { in: "status", find: /^(\d+) working(?= · \d+ waiting for orders)/ },
     ],
   },
+  // The rest of the one line of the status bar (task P32.SS1.SH2.T51).
   {
-    what: "running agents",
-    truth: "agents",
-    places: [{ in: "status", find: /^(\d+) agents? · \d+ working$/ }],
+    what: "agents waiting for orders",
+    truth: "idle",
+    places: [{ in: "status", find: /· (\d+) waiting for orders\b/ }],
+  },
+  {
+    what: "finished agents",
+    truth: "agentsDone",
+    places: [{ in: "status", find: /· (\d+) finished\b/ }],
+  },
+  {
+    what: "agents asleep",
+    truth: "stoodDown",
+    places: [{ in: "status", find: /· (\d+) asleep\b/ }],
   },
   {
     what: "machines",
@@ -475,6 +486,12 @@ export { isLoading };
 
 /** Numbers every page's frame shows, each with the true value's name (rule 7: the same fact in every place). */
 export const READINGS: Reading[] = [
+  {
+    what: "agents that ask a question, in the status bar",
+    in: "status",
+    find: /· (\d+) asks a question\b/,
+    truth: ["blocked"],
+  },
   {
     what: "the Herdr window's spaces, in the frame's side",
     in: "lcars-side",
@@ -706,10 +723,10 @@ export const READINGS: Reading[] = [
     truth: ["bugsOpen", "bugs"],
   },
   {
-    what: "running agents under Agents working",
+    what: "working agents under Agents working",
     in: "view dashboard",
-    find: /^of (\d+) running\b/,
-    truth: ["agents"],
+    find: /^(\d+) working · \d+ waiting for orders\b/,
+    truth: ["working"],
   },
   {
     what: "decisions under Needs you",
@@ -741,7 +758,7 @@ export const READINGS: Reading[] = [
 
 /**
  * In the side list of projects the figure after a project is how many of its agents wait on the owner; in the list of
- * agents it is how many agents it has (mods/fleet-view/sidebar.js).
+ * agents it is how many of them are working (mods/fleet-view/sidebar.js; task P32.SS1.SH2.T51).
  */
 const UNDER_SPACEDOCKS: Record<string, string> = {
   "sidebar:sample-shop": "blockedShop",
@@ -786,9 +803,9 @@ export const UNDER: Record<string, string> = {
   // The side lists: projects of each fleet, agents of each project, the load of each machine.
   "sidebar:This fleet": "projectsHere",
   "sidebar:sample-pc": "projectsAway",
-  "sidebar:sample-shop": "agentsShop",
-  "sidebar:sample-docs": "agentsDocs",
-  "sidebar:sample-site": "agentsSite",
+  "sidebar:sample-shop": "workingShop",
+  "sidebar:sample-docs": "workingDocs",
+  "sidebar:sample-site": "workingSite",
   "sidebar:Mac": "range:0..100",
   "sidebar:PC": "range:0..100",
   "sidebar:Asleep": "stoodDown",

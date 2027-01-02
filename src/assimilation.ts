@@ -22,7 +22,11 @@ import { dirname } from "node:path";
 import { BERTH_PREFIX } from "./berth.ts";
 import { commission } from "./commission.ts";
 import { optionTexts, type StoredOption } from "./decision-options.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import {
+  assertRegistryReadable,
+  getFleetHome,
+  listSpacedocks,
+} from "./fleet-home.ts";
 import { answerHold, holdTask } from "./hold.ts";
 import { ledgerPath, readLedger, withLedgerLock } from "./ledger.ts";
 import { joinPath, type Platform, stripBom } from "./paths.ts";
@@ -640,6 +644,7 @@ export function createProject(name: string, folder: string | null): string {
     throw new AssimilationError(
       "no projects folder is set; set it with fleetctl fleet root <folder> (for example W:\\Code\\Github)",
     );
+  assertRegistryReadable(getFleetHome());
   if (listSpacedocks().some((s) => s.name === name))
     throw new AssimilationError(
       `a project named ${name} is in the fleet already; use --project ${name}`,

@@ -61,6 +61,18 @@ export function agentWord(status, task = null) {
   if (status === "blocked") return "asks";
   return ["working", "error", "starting", "asleep"].includes(status) ? status : "silent";
 }
+/** The order agents stand in wherever they are listed or counted: the working ones first (task P32.SS1.SH2.T51). */
+export const WORD_ORDER = ["working", "asks", "error", "starting", "waiting", "silent", "finished", "asleep", "ended"];
+export const wordRank = (word) => { const i = WORD_ORDER.indexOf(word); return i < 0 ? WORD_ORDER.length : i; };
+/** How many agents do what: `rows` run, each with its word ("asleep" rows among them sleep), `asleep` more sleep. */
+export function countsOf(rows, asleep = 0) {
+  const c = { working: 0, waiting: 0, asks: 0, error: 0, starting: 0, silent: 0, finished: 0, asleep };
+  for (const r of arr(rows)) if (Object.hasOwn(c, r.word)) c[r.word]++;
+  return c;
+}
+/** The one line every place says: "3 working · 2 waiting for orders · 10 finished · 8 asleep". The rarer words only when there are any. */
+export const countsText = (c) => ["working", "waiting", "asks", "error", "starting", "silent", "finished", "asleep"]
+  .filter((k) => c[k] > 0 || ["working", "waiting", "finished", "asleep"].includes(k)).map((k) => `${c[k]} ${AGENT_WORDS[k]}`).join(" · ");
 /** The word in a sentence, after "its agent" or "its Commander": "is waiting for orders", "asks a question", "has ended". */
 export const doesText = (word) => (["asks", "error", "silent"].includes(word) ? "" : word === "ended" || word === "finished" ? "has " : "is ") + (AGENT_WORDS[word] ?? str(word));
 /** The word as a page shows it on its own: "Waiting for orders". */

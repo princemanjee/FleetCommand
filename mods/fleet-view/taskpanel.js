@@ -383,9 +383,9 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
   const chip = (d, y) => {
     const done = y?.status === "done";
     return h_flex().id(`mp-tp-dep-${d}`).h(22).px(6).gap(4).max_w(220).rounded(T.r.ctrl).items_center().cursor_pointer().border_1().border_color(t.border)
-      .hover((s) => s.bg(t.hover)).tooltip(y ? `#${d} ${y.title} · ${TASK_EN[y.status] ?? y.status}` : ticketWait(p.slug, d) ? `#${d}` : `#${d} (deleted)`).on_click(() => { if (y) openTaskPanel(p.slug, d); })
+      .hover((s) => s.bg(t.hover)).tooltip(y ? `#${d} ${y.title ?? ""} · ${TASK_EN[y.status] ?? y.status}` : ticketWait(p.slug, d) ? `#${d}` : `#${d} (deleted)`).on_click(() => { if (y) openTaskPanel(p.slug, d); })
       .child(div().flex_none().size(T.dot).rounded_full().bg(y ? TASK_COLOR[y.status] ?? t.dim : t.dim))
-      .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : ticketWait(p.slug, d) ? "…" : "(deleted)"}`));
+      .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title ?? "" : ticketWait(p.slug, d) ? "…" : "(deleted)"}`));
   };
   const proof = proofWords(p.proofs?.[x.id]), wait = ticketWait(p.slug, x.id, x);
   const checked = arr(x.notes).filter((n) => String(n.text).startsWith("Whole-app check")).at(-1);

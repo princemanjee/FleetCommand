@@ -9,7 +9,7 @@ import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { AgentPass } from "./livestore-keys.ts";
 
 /** The spacedock a terminal with no `fleet.spacedock` label is shown under: the First Mate's, which lives in FleetCommand. */
-const FIRST_MATE_DOCK = "FleetCommand";
+export const FIRST_MATE_DOCK = "FleetCommand";
 
 /** What a page shows for an agent's state; a program that has ended, or sleeps, is not running and has no status. */
 const STATUS: Partial<Record<AgentRow["state"], string>> = {

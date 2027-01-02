@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveSave } from "../src/screen-helpers.ts";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { viewOf, WHOLE_PAGE } from "./whole-page.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -161,7 +162,7 @@ function windowOn(
   const pages = cache.createPages({
     values,
     cursors,
-    view: () => ({ kind }),
+    view: () => viewOf(kind),
     project: () => ({ name: "Alpha", machine: "pc" }),
     meta: () => ({ here: "mac", home: "pc" }),
     readFile: async (page: string, name: string) => {
@@ -218,8 +219,8 @@ describe("the first page's own small slice", () => {
   test("what every page shares is drawn first, without answered decisions; an ended agent does not run in it", () =>
     withHome(async (home) => {
       const s = olderFleet();
-      await windowOn(home, s, "tasks-page").poll();
-      const b = windowOn(home, s, "tasks-page");
+      await windowOn(home, s, "whole").poll();
+      const b = windowOn(home, s, "whole");
       let first: string[] = [];
       await b.pages.open(() => {
         first = [
@@ -271,8 +272,8 @@ describe("the first page's own small slice", () => {
     withHome(async (home) => {
       const s = olderFleet();
       s.put("tasks", "pc.Alpha.T2", { id: "T2", status: "todo", ...LONG });
-      await windowOn(home, s, "tasks-page").poll();
-      const b = windowOn(home, s, "tasks-page");
+      await windowOn(home, s, "whole").poll();
+      const b = windowOn(home, s, "whole");
       let first: Any = null;
       await b.pages.open(null, () => {
         first = b.values.get("tasks", "pc.Alpha.T2");
@@ -306,13 +307,13 @@ describe("the first page's own small slice", () => {
   const ended = async (home: string) => {
     const s = olderFleet();
     s.put("agents", "pc.Alpha.T7", { task: "T7", live: { status: "working" } });
-    await windowOn(home, s, "tasks-page").poll(); // the shared cache, with T7 at work
+    await windowOn(home, s, "whole").poll(); // the shared cache, with T7 at work
     s.put("fleet", "pc._.machine", { name: "pc", version: NEWER });
     s.put("agents", "pc.Alpha.T7", { task: "T7", state: "done" });
     const base = join(home, "live", "pages", "base");
     const kept = join(home, "base-then");
     cpSync(base, kept, { recursive: true });
-    await windowOn(home, s, "tasks-page").poll(); // the page's own cache, with T7 ended
+    await windowOn(home, s, "whole").poll(); // the page's own cache, with T7 ended
     rmSync(base, { recursive: true });
     cpSync(kept, base, { recursive: true });
     return s;
@@ -320,7 +321,7 @@ describe("the first page's own small slice", () => {
   test("an agent that ended is not running because another cache is older", () =>
     withHome(async (home) => {
       const s = await ended(home);
-      const c = windowOn(home, s, "tasks-page");
+      const c = windowOn(home, s, "whole");
       await c.pages.open();
       expect(c.values.get("agents", "pc.Alpha.T7").live).toBeUndefined();
       await c.poll();
@@ -342,19 +343,19 @@ describe("the first page's own small slice", () => {
       s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha" });
       s.put("agents", "pc.Alpha.T7", working);
       summary({ T7: working });
-      await windowOn(home, s, "tasks-page").poll();
+      await windowOn(home, s, "whole").poll();
       await sleep(5);
       s.put("agents", "pc.Alpha.T7", T7);
       summary({});
       await windowOn(home, s, "mailbox").poll(); // only the shared cache is saved again
       // What Tasks lists, through lib.js as the window draws it.
-      const c = windowOn(home, s, "tasks-page", lib.liveValues());
+      const c = windowOn(home, s, "whole", lib.liveValues());
       await c.pages.open();
       expect(c.values.get("agents", "pc.Alpha.T7")).toEqual(working);
       lib.setLiveWho({ here: "pc", home: "pc" });
       lib.setLiveState({ phase: "live" });
       lib.setLivePages(c.pages);
-      mock.sharedStore.set("mp.view", { kind: "tasks-page" });
+      mock.sharedStore.set("mp.view", { ...WHOLE_PAGE });
       const slug = lib.liveProjectsNow().find((p: Any) => p.name === "Alpha");
       mock.sharedStore.set("mp.project", slug.slug);
       const runs = () =>
@@ -377,7 +378,7 @@ describe("the first page's own small slice", () => {
   test("a cache an older build saved is drawn, and read whole again", () =>
     withHome(async (home) => {
       const s = olderFleet();
-      const a = windowOn(home, s, "tasks-page");
+      const a = windowOn(home, s, "whole");
       await a.poll();
       // Its place says all was read, its value is an old one.
       const dir = join(home, "live", "pages", a.pages.current());
@@ -392,7 +393,7 @@ describe("the first page's own small slice", () => {
         );
       }
       rmSync(join(home, "live", "pages", "base"), { recursive: true });
-      const b = windowOn(home, s, "tasks-page");
+      const b = windowOn(home, s, "whole");
       await b.pages.open();
       expect(b.pages.ready()).toBe(true);
       expect(b.values.get("agents", "pc.Alpha.T1").live).toBeDefined();
@@ -405,12 +406,12 @@ describe("the first page's own small slice", () => {
       const s = olderFleet();
       const whole = { id: "T2", status: "todo", ...LONG };
       s.put("tasks", "pc.Alpha.T2", whole);
-      const a = windowOn(home, s, "tasks-page");
+      const a = windowOn(home, s, "whole");
       await a.poll();
       rmSync(join(home, "live", "pages", cache.textName(a.pages.current())), {
         recursive: true,
       });
-      const b = windowOn(home, s, "tasks-page");
+      const b = windowOn(home, s, "whole");
       await b.pages.open();
       expect(b.values.get("tasks", "pc.Alpha.T2").cut).toBe(true);
       await b.poll();

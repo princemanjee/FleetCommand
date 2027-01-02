@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { commission } from "./commission.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { assertRegistryReadable, getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
 export const REA_PROJECT_NAME = "REA";
@@ -43,6 +43,7 @@ function git(cwd: string, args: string[]): void {
 /** Make and commission the standing REA project if it is not there yet; returns its folder. */
 export function ensureReaProject(o: ReaProjectOptions = {}): string {
   const dir = reaProjectPath(o);
+  assertRegistryReadable(getFleetHome({ home: o.home }));
   if (
     !existsSync(
       joinPath(

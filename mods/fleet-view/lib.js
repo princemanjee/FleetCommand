@@ -21,7 +21,7 @@ import { CHAT_LINES, PAGES as STORE_PAGES, headOf, keepsSummaries, lacksRows, re
 import { isWatcher, isDecision, heldBelow, needsYouTotal, decisionsPart, isDegraded, dropTally, boardFacts, boardColumnsOf, dayTasks, taskTally, TASK_COLS } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, readyPlan, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
-import { AGENT_WORDS } from "./crew.js";
+import { AGENT_WORDS, countsOf } from "./crew.js";
 export { AGENT_WORDS, agentWord, doesText, groupText, seenText, wordText } from "./crew.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -788,6 +788,35 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 // so many screens asking for the same thing start one fleetctl program, not one each. Anything that
 // can change state is never cached and drops every kept answer.
 export const READ_TTL = 4000;
+// `last` only says whether an answer differs from the one before it: above RAW_KEEP characters it keeps the answer's
+// length and a 32-bit hash of SAMPLES characters spread over it and of its end, never the text (a plan export is some
+// megabytes), and it keeps LAST_KEEP answers at most. Every character of 5.7 million took 476 ms of the window's script
+// (2 Jan 2027), which is cut off; so a change that keeps the length and touches none of the sampled characters is
+// missed. All that misses is that the timed reads do not quicken again: the answer itself is the caller's, whole.
+const RAW_KEEP = 4096, LAST_KEEP = 64, SAMPLES = 32768, SAMPLED_END = 2048;
+function answerSign(out) {
+  if (typeof out !== "string" || out.length <= RAW_KEEP) return out;
+  let h = 0x811c9dc5;
+  const mix = (i) => { h = Math.imul(h ^ out.charCodeAt(i), 0x01000193); };
+  const step = Math.max(1, Math.floor(out.length / SAMPLES));
+  for (let i = 0; i < out.length; i += step) mix(i);
+  for (let i = Math.max(0, out.length - SAMPLED_END); i < out.length; i++) mix(i);
+  return `${out.length}:${h >>> 0}`;
+}
+/** Keeps what `key` answered; true when it differs from the last time. */
+function answerChanged(key, out) {
+  const sign = answerSign(out), differs = RC.last.get(key) !== sign;
+  RC.last.delete(key); // set anew, so the oldest stands first
+  RC.last.set(key, sign);
+  if (RC.last.size > LAST_KEEP) RC.last.delete(RC.last.keys().next().value);
+  return differs;
+}
+/** An answer past READ_TTL is never used again: it is not held either. */
+function keepAnswer(key, r) {
+  const now = Date.now();
+  for (const [k, v] of RC.cache) if (now - v.at >= READ_TTL) RC.cache.delete(k);
+  RC.cache.set(key, { at: now, r });
+}
 const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
 const READ_ONLY = [
   ["land", "show"],
@@ -869,8 +898,8 @@ async function runFleetctl(positional, options, timeout, input) {
         // A read that started before a change from here ended answers with the state before it: it is not kept
         // (task 166: after Remove of the last agent the next read was that old answer, and the agent stayed on screen).
         // A failure is kept too: a failing call is not retried by every screen. Not one this window refused itself: it asked nobody.
-        if ((RC.gen ?? 0) === gen && r.error?.kind !== "live_store_down") RC.cache.set(key, { at: Date.now(), r });
-        if (r.ok && RC.last.get(key) !== r.out) { RC.last.set(key, r.out); RC.changed++; } // an answer that differs: something changed
+        if ((RC.gen ?? 0) === gen && r.error?.kind !== "live_store_down") keepAnswer(key, r);
+        if (r.ok && answerChanged(key, r.out)) RC.changed++; // an answer that differs: something changed
         return r;
       })
       .finally(() => { if (RC.flight.get(key) === p) RC.flight.delete(key); });
@@ -1698,7 +1727,7 @@ export function panelProject() {
   return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
 }
 // One item of a project in the store: { project, machine (the copy `slug` names), id }; null for a space that has no plan there.
-function storeItem(slug, id) {
+export function storeItem(slug, id) {
   const at = !demo() && slug && id != null && !isHerdrSlug(slug) && !String(slug).startsWith(LOOSE_PREFIX) ? parseSpacedockSlug(slug) : null;
   const machine = at && (isLocalFleet(at.fleet) ? LIVE.here : liveToken(String(at.fleet)));
   return at?.name && machine ? { project: at.name, machine, id: String(id) } : null;
@@ -1722,9 +1751,22 @@ export function ticketWait(slug, id, x = null) {
  * or all that stands below one (`branch`), now, ahead of anything else. They stay, and follow their changes, while the page is
  * open. `liveReadIn` says whether they are here; until then the page says "Reading…".
  */
-export function liveReadNow(slug, what) {
+export function liveReadNow(slug, what, tag = null) {
   const c = storeItem(slug, "");
-  if (c && LIVE.pages?.readNow?.(c, what)) livePollNow();
+  if (c && LIVE.pages?.readNow?.(c, what, tag)) livePollNow();
+}
+/**
+ * A plan's level names as its machine put them in the store (the `plan` value, which holds nothing else of the plan): the
+ * labels; null where they are not here (with `ask`, they are asked for); undefined where there is no store, and only
+ * fleetctl can say. The Plan and Epics pages read that value with their own reads.
+ */
+export function livePlanLabels(fleet, name, ask = false) {
+  const slug = `${fleet}:${name}`, c = liveUsable() ? storeItem(slug, "plan") : null;
+  if (!c) return undefined;
+  const v = liveValues().get("tasks", `${c.machine}.${liveToken(c.project)}.plan`);
+  if (v) return v.labels ?? [];
+  if (ask) liveReadNow(slug, { ids: ["plan"] });
+  return null;
 }
 export const liveReadIn = (slug, what) => { const c = storeItem(slug, ""); return !c || !LIVE.pages?.readIn || LIVE.pages.readIn(c, what); };
 /** Task P39.SS2.SH2.T11: ask the live store for up to `last` log lines of project `name` (when "Earlier" is pressed). */
@@ -5245,19 +5287,38 @@ function terminalRecord(address) {
   if (!m) BY_ADDRESS.set(list, (m = new Map(list.map((x) => [String(x?.address), x]))));
   return m.get(String(address)) ?? null;
 }
-export function agentTags(a, live) {
+export function agentTags(a, live, ix) {
   const rec = terminalRecord(live?.address ?? a?.address ?? a?.term?.address) ?? a?.term;
-  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: rec.model ?? a?.model, route: rec.route ?? a?.route });
-  if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: a.model, route: a.route });
-  return harnessTags({ app: live?.app });
+  const own = terminalModel(live?.address ?? a?.address ?? a?.term?.address, ix);
+  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: own ?? rec.model ?? a?.model, route: rec.route ?? a?.route });
+  if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: own ?? a.model, route: a.route });
+  return harnessTags({ app: live?.app, model: own });
+}
+// The model the agent's terminal was started with, read as `fleetctl agent ls` reads it (src/agent-model.ts modelOf), from the
+// window's own list of every machine's terminals: with the live store `screen fleet` names none (task P32.SS1.SH2.T51).
+export function terminalModel(address, ix = turnIndex()) {
+  if (!address) return null;
+  let t = null;
+  try { t = ix.terminalAt(address); } catch {}
+  if (!t) return null;
+  const label = t.labels?.["fleet.model"];
+  if (label) return label;
+  for (const argv of [t.argv, t.foreground?.argv]) {
+    const l = arr(argv);
+    const i = l.findIndex((x) => x === "--model" || String(x).startsWith("--model="));
+    const m = i < 0 ? null : l[i] === "--model" ? l[i + 1] : l[i].slice("--model=".length);
+    if (m) return m;
+  }
+  return null;
 }
 // The two chips beside the machine's: harness (coloured) and model. `compact` (narrow rows): one chip, short words.
 export function tagChips(t, tags, { size = 10, compact = false } = {}) {
   const row = h_flex().flex_none().gap(3).items_center();
   if (!tags) return row;
   const chip = (text, bg, color) => div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color(color).child(text);
-  if (compact) return row.child(chip(`${tags.short} · ${tags.model === "default model" ? "default" : tags.model}`, tags.color, "#e8edf3"));
-  return row.child(chip(tags.harness, tags.color, "#e8edf3")).child(chip(tags.model, t.raised, t.foreground));
+  const model = tags.model === "default model" ? "" : tags.model;
+  if (compact) return row.child(chip([tags.short, model].filter(Boolean).join(" · "), tags.color, "#e8edf3"));
+  return row.child(chip(tags.harness, tags.color, "#e8edf3")).when(Boolean(model), (el) => el.child(chip(model, t.raised, t.foreground)));
 }
 // The address hc understands for a live agent ("t7" here, "<machine>/t7" on another machine).
 export function hcAddress(project, name, live) {
@@ -6066,6 +6127,8 @@ function planCopies(projects) {
 }
 // Agents working right now, one definition for every place: the crew (crew.js), as `fleetctl agent ls` lists them.
 export const workingAgents = (projects) => crewNow(projects).working.length;
+// Agents waiting for orders right now: the status bar and the Map ask this, so they say one number.
+export const waitingNow = (projects) => countsOf(crewNow(projects).running).waiting;
 
 // Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator; otherwise none.
 // Never simply the first agent: the roster is fleet-wide, so the first roster agent became "Team lead" of every

@@ -4,26 +4,28 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner, projectAsked } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveNewest, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner, projectAsked, livePaged, livePageReady, liveReadNow, liveReadIn, liveHere, isLocalFleet, planHolds } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
+import { token } from "./livestore-read.js";
+import { headOf, SMALL_PLAN } from "./pagereads.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
-import { rolledUp, tallied, treeOf } from "./planmodel.js";
+import { isTaskItem, rolledUp, tallied, treeOf } from "./planmodel.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
 import { settings, shared, setShared } from "herdr";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
-  STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
+  STATUSES, buildPlanModel, levelNames, planListCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
   waitingOn, pathNames, childrenOf, countsOf, isCounted, chatCall, inboxListCall, messageStateLines, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
   commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
-import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
+import { planCtx, withEdits, editSign, heldPlan, forgetPlan, priorityOf, authorizedIn, GONE } from "./planedit.js";
+import { ROWS, ROWS_TOP, drawnPart, restBlocks, rowBlocks, countWide, pageCx, blocksOff, cardBlock, CARD_BLOCK, farCard, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, readLabels, planSaved, seeSplit, canEdit, startEdit, rowTitle } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -72,11 +74,8 @@ export async function loadPlan(p, s = {}) {
     rows = r.json ?? [];
   }
   let labels = s.labels ?? null;
-  if (!labels) {
-    const r = await fc(p, planLabelsCall(rootOf(p)));
-    labels = labelsFromExport(r.ok ? r.out : "");
-  }
-  return { error: null, model: buildPlanModel(rows, labels), labels, rows };
+  if (!labels) labels = await readLabels(planCtx(p) ?? { fleet: p?.fleet, name: p?.name, root: rootOf(p) });
+  return { error: null, model: buildPlanModel(rows, labels ?? levelNames(null)), labels, rows };
 }
 
 export function reloadPlan(host, p, cx) {
@@ -119,17 +118,180 @@ export function refreshPlan(host, p, cx) {
 }
 const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of childrenOf(s.model, null)) s.open.add(e.id); };
 
+// ---------------------------------------------------------------- a plan read in parts
+// Task P39.SS2.SH2.T1, the owner's order of 30 Dec: the Plan and Epics pages read the Planets and Space Stations (reads-plan.js),
+// an opened row's children when it is opened and an item's texts when it is clicked. The Tasks not finished come from the
+// project's summary, which every page has, and so do the counts. With the whole plan here nothing below applies.
+const ALL = { all: true };
+// The summary's task rows of the project: asked for when the board comes on screen, and given back when the page is left.
+const ROWS_READ = { rows: true, read: true };
+/** The summary of the copy of `p` the page shows, or null. */
+function summaryFor(p) {
+  const m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet));
+  return headOf(liveValues(), `${m}.${token(p.name)}`) ?? null;
+}
+/** How many items the plan has by its summary, and how many of them are loaded here, counted once per change of the values. */
+const LOADED = new Map();
+function loadedOf(p) {
+  const values = liveValues(), m = isLocalFleet(p.fleet) ? liveHere() : token(String(p.fleet)), at = `${m}.${token(p.name)}.`;
+  const rev = typeof values.revOf === "function" ? values.revOf("tasks") : values.rev, had = LOADED.get(at);
+  if (had && had.values === values && had.rev === rev) return had.n;
+  const n = values.keys("tasks").filter((k) => k.startsWith(at) && k !== `${at}plan`).length;
+  LOADED.set(at, { values, rev, n });
+  return n;
+}
+const totalOf = (p) => Object.values(summaryFor(p)?.counts ?? {}).reduce((n, x) => n + Number(x || 0), 0);
+/** Whether the page looks after this plan itself: a window that loads page by page, and a machine that counts more than a small plan. */
+export const planByParts = (p) => !demo() && livePaged() && Array.isArray(p?.planItems) && totalOf(p) > SMALL_PLAN;
+/**
+ * Whether the page has a part of this plan only, by design. By what is loaded, not by a plan once marked as read
+ * (lib.js planHolds): this machine's own records leave that mark, and the rows under it may be a few.
+ */
+export const planInParts = (p) => {
+  if (demo() || !livePaged() || !Array.isArray(p?.planItems)) return false;
+  // A small plan is one of the page's own reads (pagereads.js): it is waited for as any whole plan is.
+  const total = totalOf(p);
+  return total ? total > SMALL_PLAN && loadedOf(p) < total : planHolds(p) !== "all" && !liveReadIn(p.slug, ALL);
+};
+// A Station of a watcher that does not count finished Ships is read with their Tasks, and counted from them.
+const kidsWhat = (p, x) => ({ ...(x.level === "feature" && !summaryFor(p)?.finished ? { branch: x.id } : { kids: x.id, targets: x.level === "sprint" }), read: true });
+/** The rows of a part of a plan, each Planet, Station and Ship with the summary's counts (`counted`), its status by them (`rolled`) and whether its children are still to be read (`more`). */
+function partialItems(p, s, rows) {
+  const sum = summaryFor(p);
+  // The Tasks not finished under each item: all of them are here, from the summary's rows. Before those are read (the
+  // board asks for them), the head says the status of each by its parent's id.
+  const byId = new Map(rows.map((x) => [x.id, x])), open = new Map();
+  const under = (id, x) => (open.get(id) ?? open.set(id, []).get(id)).push(x);
+  for (const x of rows) {
+    if (!isTaskItem(x) || x.status === "done") continue;
+    for (let up = byId.get(x.parent), hops = 0; up && hops < 64; up = byId.get(up.parent), hops++) under(up.id, x);
+  }
+  if (!liveReadIn(p.slug, ROWS_READ)) for (const [parent, tasks] of Object.entries(sum?.settled ?? {})) {
+    const working = Object.values(tasks).filter((v) => typeof v === "string" && v !== "done");
+    // An id says what stands above it by its parts.
+    for (let up = parent; up && working.length; up = up.slice(0, Math.max(0, up.lastIndexOf(".")))) if (byId.has(up)) for (const status of working) under(up, { status });
+  }
+  return rows.map((x) => {
+    if (x.level === "task" || x.level === "item") {
+      const desc = x.desc === undefined && s.selRead === x.id && liveReadIn(p.slug, { ids: [x.id], read: true }) ? "" : x.desc;
+      return { ...x, ...(x.ref === undefined && x.num !== undefined ? { ref: x.num } : {}), ...(desc === undefined ? {} : { desc }) };
+    }
+    const read = x.level === "epic" || (s.wanted?.has(x.id) && liveReadIn(p.slug, kidsWhat(p, x)));
+    // A Ship read to its Tasks counts them itself where the summary does not.
+    const n = sum?.progress?.[x.id] ?? x.progressOf ?? sum?.finished?.[x.id] ?? null;
+    if (!n && x.level === "sprint" && read) return { ...x, more: false };
+    const working = open.get(x.id) ?? [];
+    const reopened = working.some((k) => String(k.created ?? "") > String(x.completed ?? "￿") || String(k.started ?? "") > String(x.completed ?? "￿"));
+    const rolled = !n?.total ? null : n.done >= n.total || (x.status === "done" && !reopened) ? "done"
+      : n.done > 0 || working.some((k) => !["backlog", "todo"].includes(k.status)) ? "doing" : "backlog";
+    return { ...x, counted: { total: n?.total ?? 0, done: n?.done ?? 0, percent: n?.total ? Math.round((100 * n.done) / n.total) : 0 }, ...(rolled ? { rolled } : {}),
+      more: !read && (x.level === "feature" || (x.level === "sprint" && (!n || n.total > 0))) };
+  });
+}
+/** How many items each level has, by the summary (planmodel.js isTaskItem: a decision kept in the plan is no Task). */
+function levelTotals(sum) {
+  if (!sum?.counts) return null;
+  const out = {};
+  for (const [k, n] of Object.entries(sum.counts)) {
+    const [level] = k.split(":"), l = level === "duplicate" ? "task" : level;
+    out[l] = (out[l] ?? 0) + Number(n || 0);
+  }
+  return out;
+}
+/** Of the Tasks finished, how many there are under `scope` (an item) or in all. */
+function doneCount(p, model, scope) {
+  if (scope) return model.counts.get(scope)?.done ?? 0;
+  const c = summaryFor(p)?.counts ?? {};
+  return Number(c["task:done"] ?? 0) + Number(c["duplicate:done"] ?? 0);
+}
+/** How far the read of the whole plan is. */
+function allNote(p) {
+  const total = totalOf(p);
+  return total ? `Reading the whole plan: ${Math.min(loadedOf(p), total)} of ${total}` : "Reading the whole plan…";
+}
+/** Ask for all of it, and draw again until it is in. */
+function readAll(p, s, cx = null, said = true) {
+  if (said) s.askedAll = true; // a press asked for it: the head says how far it is
+  liveReadNow(p.slug, ALL);
+  // A timer of a page that was left never runs: after a second another is set.
+  if (cx && !(Date.now() - (s.allTick ?? 0) < 1000)) { s.allTick = Date.now(); cx.timer?.after?.(300, (cx) => { s.allTick = 0; cx.notify(); }); }
+}
+/** What is on screen is asked for: the children of the rows that stand open, and the item that is clicked. */
+function see(p, s, { pick = null, open = [], all = false }, cx) {
+  // The Tasks the panel names, of which no title is here, are read by their keys, whether or not the plan is in parts.
+  const named = untitled(s, pick);
+  if (pick !== s.selRead) s.selAlso = null;
+  if (named.length) s.selAlso = { of: pick, ids: named };
+  const also = s.selAlso?.of === pick && pick ? s.selAlso.ids : [];
+  if (!planInParts(p)) {
+    if (also.length) liveReadNow(p.slug, { ids: also }, "sel");
+    return;
+  }
+  if (all || s.askedAll) return readAll(p, s, cx);
+  if (!summaryFor(p)?.progress) return readAll(p, s, cx, false);
+  s.wanted ??= new Set();
+  for (const id of open) {
+    const x = s.model?.byId.get(id);
+    if (!x) continue;
+    s.wanted.add(id);
+    liveReadNow(p.slug, kidsWhat(p, x));
+  }
+  // Its texts, and the Tasks named; the ones of the item before are let go.
+  const x = pick ? s.model?.byId.get(pick) : null;
+  if (pick !== s.selRead) { s.selRead = pick; s.selNeeds = Boolean(pick) && x?.desc === undefined; }
+  liveReadNow(p.slug, { ids: [...(s.selNeeds ? [pick] : []), ...also] }, "sel");
+  // The panel of a Planet, Station or Ship lists the Tasks under it that are not finished: the summary's rows hold them all.
+  if (x && !isTaskItem(x) && x.level !== "item") liveReadNow(p.slug, boardReads(p));
+}
+/** The ids that the item `pick` and its authorized Tasks wait for, of which no title is here. */
+function untitled(s, pick) {
+  const model = s.view?.byId.has(pick) ? s.view : s.model, x = pick ? model?.byId.get(pick) : null;
+  if (!x) return [];
+  const view = { byId: model.byId, kids: { get: (id) => model.children.get(id) } };
+  const waiting = [x, ...authorizedIn(view, x).map((a) => a.task)].flatMap((t) => (Array.isArray(t.after) ? t.after : []));
+  return [...new Set(waiting)].filter((id) => !view.byId.get(id)?.title);
+}
+/** What the Epics page's tree needs of a plan read in parts (artifacts.js planTree), or null. */
+export function partsOfPlan(p, s, cx) {
+  if (!planInParts(p)) return null;
+  return { totals: levelTotals(summaryFor(p)), see: (what) => see(p, s, what, cx), readAll: () => readAll(p, s), note: s.askedAll ? allNote(p) : "" };
+}
+/** What of the asked-for is in: a change of it has the model built again, whether or not a row moved. */
+function partsSign(p, s) {
+  if (!planInParts(p)) return "whole";
+  return [...(s.wanted ?? [])].filter((id) => { const x = s.model?.byId.get(id); return x && liveReadIn(p.slug, kidsWhat(p, x)); }).join()
+    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}|${liveReadIn(p.slug, boardReads(p))}`;
+}
+/**
+ * Whether the board of a plan read in parts has its cards: a small plan is read whole; of another the rows are asked for
+ * while the board is on screen.
+ */
+function boardReady(p, s, host) {
+  if (!planInParts(p)) return true;
+  const what = boardReads(p);
+  if (liveReadIn(p.slug, what) || liveReadIn(p.slug, ALL)) return true;
+  // `s.treeH`: the height of the tree as last drawn (of the rows it draws, not of all it has). A short first draw does not ask.
+  if (!host.shortDraw && boardNear(host, s)) liveReadNow(p.slug, what);
+  return false;
+}
+// The rows hold no Task finished more than a week ago: the Done column's cards are the newest ones the summary names.
+const boardReads = (p) => ({ ...ROWS_READ, ids: summaryFor(p)?.newest ?? [] });
+
 // Task P30.SS1.SH1.T13 (message 28): the plan of the local copy is drawn as soon as its model is built, with the default level
 // names until the plan's own are read; it used to wait for three programs. The model is built after the draw, never in it.
 function modelFromCopy(p, s, cx) {
   const b = (s.build ??= {});
-  if (s.rows === p.planItems || busy(b)) return;
+  const parts = partsSign(p, s);
+  if ((s.rows === p.planItems && s.parts === parts) || busy(b)) return;
   runRefresh(b, cx, async (cx) => {
     const rows = p.planItems, kept = heldPlan(planCtx(p)?.key, rows);
     if (!kept.gone || !s.model) {
       let from = Date.now();
       const rest = async () => { if (Date.now() - from >= 10) { await pause(1); from = Date.now(); } };
-      const model = buildPlanModel(kept.items, s.labels), key = planCtx(p)?.key ?? null;
+      const inParts = planInParts(p);
+      const model = buildPlanModel(inParts ? partialItems(p, s, kept.items) : kept.items, s.labels), key = planCtx(p)?.key ?? null;
+      const totals = inParts ? levelTotals(summaryFor(p)) : null;
+      if (totals) model.levelCount = { ...model.levelCount, ...totals };
       // What the page would work out in its first draw of it, ahead of that draw, with a pause whenever a part of the time one
       // step of the script has is used up (task P30.SS1.SH1.T98).
       await rest();
@@ -147,6 +309,7 @@ function modelFromCopy(p, s, cx) {
     }
     s.gone = kept.gone;
     s.rows = rows;
+    s.parts = parts;
     openPlanets(s);
     cx.notify();
   });
@@ -163,8 +326,8 @@ function planExtras(host, p, s, cx) {
   s.extras = true;
   cx.spawn(async (cx) => {
     if (!s.labels) {
-      const r = await fc(p, planLabelsCall(rootOf(p)));
-      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) renamed(s, levelNames(s.labels)); cx.notify(); }
+      const got = await readLabels(planCtx(p) ?? { fleet: p?.fleet, name: p?.name, root: rootOf(p) });
+      if (got) { s.labels = got; keepLabels(planCtx(p), got); if (s.model) renamed(s, levelNames(got)); cx.notify(); }
     }
     await readBeside(p, s);
     cx.notify();
@@ -186,9 +349,10 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 // of them changed. `o` is what planeditview.js needs to edit and move its items.
 const viewSig = () => editSign(planSort());
 function editable(host, p, s, cx) {
+  const inParts = planInParts(p);
   const ctx = planCtx(p), sort = planSort(), sig = viewSig();
   if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }
-  if (ctx && s.sel && s.view.byId.get(s.sel)?.desc === undefined) wantFull(ctx, cx); // a short row, with no details
+  if (!inParts && ctx && s.sel && s.view.byId.get(s.sel)?.desc === undefined) wantFull(ctx, cx); // a short row, with no details
   // One `o` and one `s.p` for the page, filled anew at each draw. A row's or card's view that did not change keeps the handlers of the
   // draw it was made in, and the app frees no view that has drawn: with an `o` or a project of its own each held a whole plan as it
   // was then, 10 to 50 MiB more a visit (task P30.SS2.SH2.T9). They work on the plan as it is now, too.
@@ -196,7 +360,7 @@ function editable(host, p, s, cx) {
   for (const k of Object.keys(o)) delete o[k];
   s.p = p;
   Object.assign(o, {
-    host, ns: "plan", ctx, sort, sel: s.sel, names: (l) => s.model.names[l] ?? l,
+    host, ns: "plan", ctx, sort, partial: inParts, sel: s.sel, names: (l) => s.model.names[l] ?? l,
     why: ctx ? "" : "This project has no folder here, so its plan cannot be changed.",
     view: { items: s.view.items, byId: s.view.byId, kids: { get: (id) => s.view.children.get(id === "" ? null : id) } },
     pick: (id) => selectItem(p, s, id),
@@ -236,7 +400,7 @@ function treeView(o, t, s, reading) {
   const most = Math.max(o.host.shortDraw ? TREE_LIGHT : s.rowsMost ?? ROWS, at + 5), rows = every.slice(0, most);
   const countW = countWide(rows.filter((r) => r.hasKids && r.counts).map((r) => small ? `${r.counts.done}/${r.counts.total}` : progressText(r.counts)), small ? 32 : 72);
   const tree = planRows(o, t, rows.map(({ item, depth, counts, hasKids, open }) => {
-    if (depth === 0) whole = countWhole(s.p, s, item, reading);
+    if (depth === 0 && !item.reading) whole = countWhole(s.p, s, item, reading);
     const toggle = hasKids ? (cx) => {
       if (open) s.open.delete(item.id);
       // A Planet opened: its tasks are read ahead of the rest of the plan (T230), so they show within the 3 s.
@@ -245,6 +409,7 @@ function treeView(o, t, s, reading) {
     } : null;
     return { id: item.id, parent: item.parent, depth, item, toggle, open, counts, hasKids, whole };
   }), ({ item, depth, counts, hasKids, open, toggle, whole }) => {
+    if (item.reading) return h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16 + 19).items_center().text_size(T.text.xs).text_color(t.muted).child("Reading…");
     const mark = rowMark(o, t, item), group = item.level === "epic" || item.level === "feature" || item.level === "sprint";
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
       .text_size(T.text.xs).bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover(shade), item, { toggle, open })
@@ -262,7 +427,7 @@ function treeView(o, t, s, reading) {
       ].filter(Boolean));
   }, T.h.rowTall, ROWS_TOP,
   // What a row of this tree shows of its own (planeditview.js rowSign has the rest).
-  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level], (s.sel ?? s.scope) === item.id, countW]);
+  ({ item, depth, counts, hasKids, open, whole }) => [depth, open, hasKids, counts, whole || partWord(), s.model.names[item.level] ?? "", (s.sel ?? s.scope) === item.id, countW]);
   s.treeH = rows.length * T.h.rowTall; // where the board under it begins (boardNear)
   return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
@@ -299,6 +464,9 @@ export const CARDS_LIGHT = 2;
 function boardCols(s) {
   const under = s.scope && s.view.byId.has(s.scope) ? s.scope : null; // one taken out of the plan holds no Task: every Task then
   if (s.colsOf !== s.view || s.colsScope !== under) { s.cols = boardColumns(s.view, under); s.colsOf = s.view; s.colsScope = under; }
+  // Of a plan read in parts the finished Tasks here are the newest ones; the column says how many there are.
+  const done = s.cols.find((c) => c.status === "done");
+  if (done) done.n = s.p && planInParts(s.p) ? Math.max(doneCount(s.p, s.model, under), done.tasks.length) : undefined;
   return s.cols;
 }
 /**
@@ -365,7 +533,7 @@ function board(o, host, t, s) {
   }
   const drawn = h_flex().on_size_change((size) => { s.boardH = Math.round(size.height / (settings().zoom || 1)); }).gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
-      .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
+      .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.n ?? c.tasks.length))))
     .children(columnNear(o, t, host, s, c.status, c.tasks.slice(0, most(c.status)), (x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[priorityOf(s.view.byId, x).value] ?? PRIO.normal;
@@ -385,10 +553,10 @@ function board(o, host, t, s) {
     }, (x) => farCard(o, x, () => selectTask(s.p, s, x.id)), sign))
     // While the draw is short the two cards are the limit whatever is pressed, so the rest is said, not offered: a
     // "1 more" button stood under a column of three for those seconds and a press did nothing (task P30.SS2.SH1.T14).
-    .when(c.tasks.length > most(c.status), (el) => el.child(host.shortDraw
-      ? div().id(`mp-plan-rest-${c.status}`).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`${c.tasks.length - most(c.status)} more, drawn in a moment`)
-      : button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
-        (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
+    .when((c.n ?? c.tasks.length) > Math.min(c.tasks.length, most(c.status)), (el) => { const left = (c.n ?? c.tasks.length) - Math.min(c.tasks.length, most(c.status)); return el.child(host.shortDraw
+      ? div().id(`mp-plan-rest-${c.status}`).whitespace_normal().text_size(T.text.xs).text_color(t.dim).child(`${left} more, drawn in a moment`)
+      : button(t, `mp-plan-more-${c.status}`, `${left} more`,
+        (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; if ((c.n ?? 0) > c.tasks.length) readAll(s.p, s, cx); cx.notify(); }, { small: true, ghost: true })); })));
   if (o.blocks) blocksOff(o.blocks, "cards", o.cardNames ?? []);
   return drawn;
 }
@@ -683,21 +851,24 @@ function itemPanelView(host, o, t, p, s, x, cx, reading) {
       .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label)))))
     .child(tabBody(host, t, p, s, x, cx));
   const c = countsOf(s.view, x.id);
-  const growth = x.level === "epic" && countWhole(p, s, x, reading) ? growthWords(s.view, x) : "";
+  const growth = x.level === "epic" && countWhole(p, s, x, reading) ? growthWords(s.view, x, x.counted ? { first: summaryFor(p)?.started?.[x.id], now: c.total } : null) : "";
   return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
     progress: extra ? "" : !countWhole(p, s, x, reading) ? partWord() : !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`,
     extra: growth ? div().id("mp-plan-growth").text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(growth) : extra });
 }
 // How much a Planet has grown, and whether it is closed for new tasks (task P32.SS1.SH2.T6). It started with the tasks
 // it had when work on the first of them began; before that, with all it has.
-function growthWords(view, planet) {
+function growthWords(view, planet, total = null) {
   const tasks = [], left = [planet.id];
   while (left.length) for (const x of childrenOf(view, left.pop())) { if (isCounted(x)) tasks.push(x); left.push(x.id); }
   const begun = Math.min(...tasks.map((x) => Date.parse(x.started)).filter(Number.isFinite));
   const first = tasks.filter((x) => !(Date.parse(x.created) > begun)).length;
   const next = planet.detail?.closed_next;
+  // Of a plan read in parts the summary says both.
+  const said = total === null ? null : { first: total.first ?? first, now: total.now };
+  const [a, b] = said ? [said.first, said.now] : [first, tasks.length];
   return [
-    tasks.length ? `Started with ${first} ${first === 1 ? "task" : "tasks"}, now ${tasks.length}` : "",
+    b ? `Started with ${a} ${a === 1 ? "task" : "tasks"}, now ${b}` : "",
     next ? `Closed for new tasks: they go to ${next}` : "",
   ].filter(Boolean).join(" · ");
 }
@@ -758,9 +929,14 @@ export function planLastView(t, slug) {
 /** The project's plan as this tab holds it, read when it is due: its state, with `model` once there is one (also for its Epics page). */
 export function planHeld(host, p, cx) {
   const s = state(host, p);
-  s.labels ??= labelsFor(planCtx(p));
+  // The store's names may arrive after the model was built.
+  if (!s.labels) {
+    const got = labelsFor(planCtx(p));
+    if (got) { s.labels = got; if (s.model) renamed(s, levelNames(got)); }
+  }
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
+  if (held && livePlanRows(p) !== p.planItems) p = { ...p, planItems: livePlanRows(p) };
   if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
   return s;
 }
@@ -776,18 +952,24 @@ export function planTab(host, t, p, cx) {
     if (rows !== p.planItems) p = { ...p, planItems: rows };
   }
   const had = state(host, p);
-  const reading = !demo() && liveReadingPlans(had.model ? had.rows : p?.planItems);
+  const inParts = planInParts(p);
+  // Where the summary counts the plan, the page waits for its own reads alone: nothing else is coming.
+  const reading = !demo() && (inParts ? !livePageReady() : !planByParts(p) && liveReadingPlans(had.model ? had.rows : p?.planItems));
   const count = reading ? liveReadingCount(p) : null;
   // Until the plan is in and built, its last rows (task P30.SS1.SH1.T64).
   const last = () => (demo() ? null : planLastView(t, p?.slug));
-  if (reading && !count) { planDrawn(p, had, true); return last() ?? planNone(emptyLine(t, "mp-plan-empty", planPartText(0), null)); }
+  if (reading && (!count || inParts)) { planDrawn(p, had, true); return last() ?? planNone(emptyLine(t, "mp-plan-empty", planPartText(0), null)); }
   const s = planHeld(host, p, cx);
   if (!s.model) return (s.error ? null : last()) ?? planNone(planMissing(host, t, p, s));
   planSeen("plan");
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
   const pc = takePlanCommand();
   if (pc) s.wantEdit = pc.edit ? pc.id : null;
-  if (pc && s.model.byId.has(pc.id)) {
+  if (pc && inParts) s.pc = s.model.byId.has(pc.id) ? null : pc; // one finished a while ago is read first
+  const go = pc ?? s.pc;
+  if (s.pc && s.model.byId.has(s.pc.id)) s.pc = null;
+  if (go && s.model.byId.has(go.id)) {
+    const pc = go;
     // A Planet opened from the palette is expanded as its row's click would, and its tasks are read ahead (T230).
     if (s.model.byId.get(pc.id).level === "epic") { s.open.add(pc.id); livePrioritizePlanet(p.name, pc.id); } else {
       s.sel = pc.id;
@@ -802,6 +984,7 @@ export function planTab(host, t, p, cx) {
       });
     }
   }
+  see(p, s, { pick: s.sel ?? s.pc?.id ?? null, open: treeRows(s.model, s.open).filter((r) => r.open && r.item.more).map((r) => r.item.id) }, cx);
   planDrawn(p, s, reading);
   if (!reading && !demo()) {
     const asOf = liveValues().asOf ?? Date.now(), kept = `${[...s.open].join(",")}|${Math.floor(asOf / 60000)}`;
@@ -822,12 +1005,13 @@ export function planTab(host, t, p, cx) {
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host.takeSide);
   if (aside) { host.takeSide(); host.side = panel; }
-  const head = reading ? planPartText(count.read) : [summaryLine(s.model), planOld(p)].filter(Boolean).join(" · ");
+  const head = reading ? planPartText(count.read) : [s.askedAll && inParts ? allNote(p) : "", summaryLine(s.model), planOld(p)].filter(Boolean).join(" · ");
   // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
   // wrapped text) are drawn again at every draw of the window.
   // The first draw knows no height of the tree yet, and made the whole board too, far below the screen: 8,093 calls, now 3,214 (P30.SS2.SH1.T11).
   s.treeH ??= Math.min(treeRows(s.model, s.open).length, host.shortDraw ? TREE_LIGHT : ROWS) * T.h.rowTall;
-  const cards = reading ? null : board(o, host, t, s);
+  const boarded = !reading && boardReady(p, s, host);
+  const cards = boarded ? board(o, host, t, s) : null;
   if (!cards && o.blocks) blocksOff(o.blocks, "cards", []);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
@@ -840,9 +1024,9 @@ export function planTab(host, t, p, cx) {
       .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, s, reading)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : !boarded ? "Reading the board…" : scope ?`Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // What the board holds and that it scrolls (review, message 2): it showed three columns and hid the rest.
-      .when(!reading && Boolean(boardSign(boardCols(s), TASK_EN)), (el) => el.child(div().id("mp-plan-board-sign").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(boardSign(boardCols(s), TASK_EN))))
+      .when(boarded && Boolean(boardSign(boardCols(s), TASK_EN)),(el) => el.child(div().id("mp-plan-board-sign").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(boardSign(boardCols(s), TASK_EN))))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .when(Boolean(cards), (el) => el.child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(cards))))
     .when(Boolean(panel) && !aside, (el) => el.child(v_flex().id("mp-plan-panel").w(400).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).child(panel)));

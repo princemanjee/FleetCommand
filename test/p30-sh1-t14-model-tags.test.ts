@@ -1,4 +1,5 @@
 // P30.SS2.SH1.T14: an agent with no model on record reads the same on its chip and in Activity, never "default".
+// P32.SS1.SH2.T51: it has no model there at all, as `fleetctl agent ls` names none: no "?".
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +10,7 @@ const mod = (f: string) => join(import.meta.dir, "..", "mods", "fleet-view", f);
 const load = (f: string) => import(pathToFileURL(mod(f)).href);
 
 describe("the model tag of an agent with no model on record", () => {
-  it('is "?" on an Activity row, as on the chip', async () => {
+  it("is empty on an Activity row, as on the chip", async () => {
     const { projectRuns } = await load("projectactivity.js");
     const project = {
       slug: "local:tags",
@@ -28,7 +29,7 @@ describe("the model tag of an agent with no model on record", () => {
     ];
     const runs = projectRuns({ events }, project, null);
     expect(runs.map((r: { tags: { model: string } }) => r.tags.model)).toEqual([
-      "?",
+      "",
     ]);
   });
 
