@@ -106,6 +106,8 @@ export function ageText(readAt, now = Date.now()) {
 }
 
 const plain = (err) => String(err ?? "").replace(/^fleetctl project \S+: /, "").trim();
+// The estimate of a folder that is none is refused by the project's name, which the owner never typed.
+export const estimateRefusal = (err) => (/^no spacedock named /.test(err) ? "no git repository in that folder" : err);
 
 // ---- reads -----------------------------------------------------------------
 
@@ -157,7 +159,7 @@ export async function readEstimate(form, redraw) {
   redraw();
   const fleet = c.machine && c.machine !== view.here ? c.machine : "local";
   const r = await fleetctlNow(fleet, ["project", "scan", c.folder, "--estimate"], {}, ESTIMATE_MS);
-  s.estimates.set(key, r.ok ? { out: r.out } : { error: plain(r.err) });
+  s.estimates.set(key, r.ok ? { out: r.out } : { error: estimateRefusal(plain(r.err)) });
   redraw();
 }
 
@@ -196,7 +198,7 @@ export async function save(form) {
     return null;
   }
   clearSpacedockCache();
-  toast(`Registering ${name}`, "Its card on the Projects page shows it. The scan can take a while.", "info");
+  toast(`Registering ${name}`, "The scan can take a while.", "info");
   run.then(done, (e) => done({ ok: false, err: String(e?.message ?? e) }));
   return null;
 }
