@@ -333,7 +333,7 @@ export function pickTab(k) {
   if (v.kind === "vm" && k === "editor") modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(v.name));
   else showCenter("mp-view");
 }
-const PLAN_TABS = new Set(["plan", "board"]);
+const PLAN_TABS = new Set(["plan", "board", "intake"]);
 export function tabsOf(v) {
   if (v.kind === "vm") return VM_TABS;
   if (v.kind !== "project" || isLooseSlug(v.slug) || v.via === "agents") return [];
@@ -789,7 +789,6 @@ export class ProjectMenu {
       .on_click((e, cx) => onClick(e, cx))
       .child(svg(icon(ic)).size(14).text_color(danger ? "#d57c74" : t.muted)).child(label);
     return v_flex().id("mp-pmenu").size_full().py(6).gap(2).bg(t.popover).text_color(t.foreground)
-      .child(item("mp-pm-settings", "settings", "Project settings", () => { close(); pickTab("settings"); }))
       .child(item("mp-pm-rename", "settings", "Rename & description", () => { close(); openForm("project-edit", { project: p.project, name: p.name, desc: p.desc }); }))
       .child(item("mp-pm-creds", "key", "Project access", () => { close(); openForm("project-secrets", { project: p.project }); }))
       .when(engineHas("project", "docs"), (el) => el.child(item("mp-pm-docs", "loader", "Regenerate AGENTS.md", (_e, cx) => cx.spawn(async () => {

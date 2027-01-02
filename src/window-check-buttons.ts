@@ -1827,14 +1827,6 @@ const FRAME: ButtonRule[] = [
   // ---- the menu of the project
   frame(
     "pmenu",
-    "mp-pm-settings",
-    '"Project settings"',
-    "The project's Settings tab opens.",
-    { page: "project/settings" },
-    { first: [at("header", "mp-h-more")] },
-  ),
-  frame(
-    "pmenu",
     "mp-pm-rename",
     '"Rename & description"',
     "The form with the project's name.",
@@ -3375,6 +3367,16 @@ const PROJECT_INTAKE: ButtonRule[] = [
     "The grilling question's held decision is answered.",
     { changes: "view" },
     { skip: "shown only when a grilling round waits" },
+  ),
+  on("project-intake")(
+    "view",
+    "mp-intake-r*-all",
+    '"Accept recommended" on a grilling round',
+    "Every waiting question in the round is answered with its recommended option.",
+    { changes: "view" },
+    {
+      skip: "shown only when a grilling round has more than one waiting question",
+    },
   ),
   on("project-intake")(
     "view",
