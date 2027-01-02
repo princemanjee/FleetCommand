@@ -42,7 +42,13 @@ export async function runWindowCheckEntry(
     process.env.FLEET_WINDOW_CHECK_TREE ||
     process.env.FLEET_WINDOW_CHECK_STORE ||
     process.env.FLEET_WINDOW_CHECK_SHARE;
-  if (again || args.includes("--help") || args.includes("-h"))
+  // A live run reads the real fleet: it is no result for the landing gate, and it has no short run before it.
+  if (
+    again ||
+    args.includes("--help") ||
+    args.includes("-h") ||
+    args.includes("--live")
+  )
     return mod.runWindowCheck(args, io);
   const no = await refuse(join(import.meta.dir, ".."));
   if (no !== undefined) {
