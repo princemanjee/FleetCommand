@@ -608,3 +608,68 @@ test("not-accepted spec renders 'Answered yes, but ...' with the gate's reason a
   const tb = await load("toolbar.js");
   expect(tb.PROJECT_TABS).toContainEqual(["intake", "Grilling & Spec"]);
 });
+
+test("Approve says approved only when the gate accepts it, else why not, with a way on", async () => {
+  const { dir, git } = makeProject();
+  const { task, folder } = await createGrillTask(dir);
+  const specFile = `${folder}/spec.md`;
+  mkdirSync(join(dir, folder), { recursive: true });
+  writeFileSync(join(dir, specFile), "# Demo Spec\n");
+  git("add", specFile);
+  git("commit", "-q", "-m", "add spec");
+  const commit = git("rev-parse", "--short", "HEAD");
+  const proj = { slug: "demo", name: "demo", path: dir, fleet: "local" };
+  const ctx = ctxOf(dir);
+
+  // Presses Approve on a newly asked approval, as `by`.
+  const press = async (ask: string, by: string) => {
+    await askQuestion(
+      dir,
+      task,
+      `${ask} the spec ${specFile} at commit ${commit}?`,
+      "Approve the spec",
+      "Change it first",
+    );
+    const read = await view.readIntakeState(ctx, fleetctl, readLocalFile);
+    const s = { read, approving: false, specErr: null };
+    const said: string[][] = [];
+    let done: Promise<void> = Promise.resolve();
+    const cx = {
+      spawn: (f: (c: unknown) => Promise<void>) => {
+        done = f(cx);
+      },
+      notify: () => {},
+    };
+    view.approveSpec(null, ctx, s, read.intake.spec, cx, {
+      write: fleetctl,
+      run: fleetctl,
+      readFile: readLocalFile,
+      say: (...a: string[]) => said.push(a),
+      by,
+    });
+    await done;
+    return { read: s.read, said };
+  };
+
+  const refused = await press("Approve", "proof");
+  expect(refused.read.intake.spec.state).toBe("not-accepted");
+  expect(refused.said).toEqual([
+    [
+      "Spec not approved",
+      `Answered yes, but ${refused.read.intake.spec.reason}.`,
+      "error",
+    ],
+  ]);
+  const drawn = renderWithRead(refused.read, proj);
+  expect(drawn.said).toContain("Answered yes, but");
+  const way = findById(drawn.el, "mp-intake-spec-decisions");
+  const click = ops(way).find(([name]) => name === "on_click");
+  (click?.[1][0] as () => void)();
+  expect((sharedStore.get("mp.view") as { kind?: string }).kind).toBe(
+    "decisions",
+  );
+
+  const accepted = await press("Please approve", "fleet-admiral");
+  expect(accepted.read.intake.spec.state).toBe("approved");
+  expect(accepted.said).toEqual([["Spec approved", specFile, "success"]]);
+});

@@ -189,9 +189,11 @@ function refreshNow(ctx, s, cx) {
   if (s.busy) return;
   s.busy = true;
   s.rev = statusRev();
+  const gen = s.gen ?? 0;
   cx.spawn(async (cx) => {
     try {
       const read = await readIntakeState(ctx, (argv) => fleetctlNow(ctx.fleet, argv), readTextFile);
+      if (gen !== (s.gen ?? 0)) { s.busy = false; return; }
       s.read = read;
       if (read.intake) prepInputs(s, read.intake);
     } catch (e) {
@@ -290,26 +292,51 @@ function acceptRecommendedRound(ws, ctx, s, round, cx) {
   });
 }
 
-function approveSpec(ws, ctx, s, spec, cx) {
+const unacceptedWords = (spec) => `Answered yes, but ${spec?.reason || "the plan gate did not accept it"}.`;
+
+/** What to say once Approve is sent, from the state read after it: approved only when the plan gate accepted it. */
+function approveNotice(read, name) {
+  const spec = read?.intake?.spec;
+  if (spec?.state === "approved") return ["Spec approved", spec.file ?? name, "success"];
+  if (spec?.state === "not-accepted") return ["Spec not approved", unacceptedWords(spec), "error"];
+  if (spec?.state === "waiting") return ["Spec not approved yet", "The approval question is still open. Press Approve again.", "error"];
+  return ["Answer sent", read?.err ? `Could not read whether it was accepted: ${read.err}` : "The spec does not read as approved.", "info"];
+}
+
+/** The Approve press. `io` stands in for the window's calls in a test. */
+export function approveSpec(ws, ctx, s, spec, cx, io = {}) {
+  const {
+    write = (argv) => fleetctlUrgent(ctx.fleet, argv),
+    run = (argv) => fleetctlNow(ctx.fleet, argv),
+    readFile = readTextFile,
+    say = toast,
+    by = answerBy(),
+  } = io;
   if (s.approving) return;
-  const argv = specApproveArgs(spec, ctx.root, answerBy(), s.read?.specOptions ?? []);
+  const argv = specApproveArgs(spec, ctx.root, by, s.read?.specOptions ?? []);
   if (!argv) return;
   s.approving = true;
   s.specErr = null;
   cx.notify();
   cx.spawn(async (cx) => {
-    const r = await fleetctlUrgent(ctx.fleet, argv).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
-    s.approving = false;
+    const failed = (e) => ({ ok: false, err: String(e?.message ?? e) });
+    const r = await write(argv).catch(failed);
     if (r.ok) {
       projectAsked(ctx.slug);
-      toast("Spec approved", spec.file ?? ctx.name, "success");
-      s.at = 0;
-      refreshNow(ctx, s, cx);
+      s.gen = (s.gen ?? 0) + 1;
+      const read = await readIntakeState(ctx, run, readFile).catch((e) => ({ intake: null, err: firstLine(e?.message ?? e) }));
+      if (read.intake) {
+        s.read = read;
+        s.at = Date.now();
+        prepInputs(s, read.intake);
+      } else s.at = 0;
+      say(...approveNotice(read, ctx.name));
       ws?.reload?.(cx);
     } else {
       s.specErr = firstLine(r.err) || "fleetctl gave no reason.";
-      toast("Spec not approved", s.specErr, "error");
+      say("Spec not approved", s.specErr, "error");
     }
+    s.approving = false;
     cx.notify();
   });
 }
@@ -413,8 +440,11 @@ function specSection(ws, t, p, ctx, s, intake, specText) {
     .when(spec.state === "not-accepted", (e) => e.child(h_flex().id("mp-intake-spec-unaccepted").p(T.sp.md).gap(T.sp.sm).items_center()
       .rounded(T.r.ctrl).bg(`${WARN}1a`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row))
-      .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
-        .child(`Answered yes, but ${spec.reason || "the plan gate did not accept it"}.`))))
+      .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
+        .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(unacceptedWords(spec)))
+        .child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal()
+          .child("That question is closed. Approve returns here when the spec approval is asked again.")))
+      .child(button(t, "mp-intake-spec-decisions", "See it on Decisions", () => openDecisions(p), { small: true }))))
     .when(spec.state === "not-written", (e) => e.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child("No spec yet. It is written after the grilling rounds are answered.")))
     .when(spec.state === "written", (e) => e.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child("The spec file is written. Approve appears here once the intake mission asks for approval.")))
     .when(spec.written && Boolean(specText), (e) => e.child(specTextBlock(t, specText)))

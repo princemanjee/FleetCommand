@@ -3362,6 +3362,14 @@ const PROJECT_INTAKE: ButtonRule[] = [
   ),
   on("project-intake")(
     "view",
+    "mp-intake-spec-decisions",
+    '"See it on Decisions"',
+    "The Decisions page opens for this project.",
+    { changes: "view" },
+    { skip: "shown only when a yes to the spec was not accepted" },
+  ),
+  on("project-intake")(
+    "view",
     "mp-intake-ans-*",
     '"Answer" on a grilling question',
     "The grilling question's held decision is answered.",
