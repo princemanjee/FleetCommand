@@ -1,10 +1,16 @@
 // `fleetctl window check --live`: what a page shows is held against what fleetctl says. Everything here is made up: a
 // stand-in window and made-up facts, never the real fleet.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { asker } from "../dev/window-check-live.ts";
 import {
   comparesFor,
   type Compare,
   factsFor,
+  type LiveFacts,
   type LivePage,
   readAllowed,
   runLive,
@@ -29,11 +35,7 @@ const page = (compares: Compare[], id = "projects"): LivePage => ({
 });
 
 /** `shows` and `says` are asked once per reading: the last of each stays. */
-async function run(
-  pages: LivePage[],
-  shows: Part[][],
-  says: Record<string, number | string[]>[],
-) {
+async function run(pages: LivePage[], shows: Part[][], says: LiveFacts[]) {
   const lines: string[] = [];
   let s = 0;
   let f = 0;
@@ -296,6 +298,58 @@ describe("what fleetctl is asked", () => {
         const facts = await factsFor([c.fact], async () => [], {});
         expect(Object.keys(facts)).toEqual([c.fact]);
       }
+  });
+});
+
+describe("a project that has no plan, and one that fails", () => {
+  /** The real fleetctl, asked as the check asks it, in a folder that holds a git repository and no plan. */
+  const real = async () => {
+    const tree = mkdtempSync(join(tmpdir(), "wcl-noplan-"));
+    spawnSync("git", ["init", "-q", tree]);
+    return {
+      tree,
+      ask: asker({ ...process.env, FLEET_HOME: join(tree, "fleet") }),
+    };
+  };
+  const two =
+    (other: () => Promise<unknown>, noPlan: () => Promise<unknown>) =>
+    async (a: string[]) => {
+      const said = a.join(" ");
+      if (said === "spacedock ls")
+        return [
+          { name: "bare", path: "/x/bare" },
+          { name: "other", path: "/x/other" },
+        ];
+      return said.endsWith("/x/bare") ? noPlan() : other();
+    };
+  const planned = async () => [{ id: "P1.T1", level: "task", status: "todo" }];
+
+  test("a project without a plan counts as no tasks", async () => {
+    const { tree, ask } = await real();
+    try {
+      const noPlan = () => ask(["plan", "list", "--root", tree]);
+      await expect(noPlan()).rejects.toThrow("no plan in this repository yet");
+      expect(await factsFor(["open"], two(planned, noPlan), {})).toEqual({
+        open: 1,
+      });
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test("any other failure is no answer, and names the project and why", async () => {
+    const broken = async () => {
+      throw new Error("fleetctl plan: plan.json is not JSON");
+    };
+    const r = await run(
+      [page([{ what: "Open tasks", fact: "open", find: /^(\d+)$/ }])],
+      [view("1")],
+      [await factsFor(["open"], two(broken, planned), {})],
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain(
+      "unproven: Open tasks: fleetctl gave no answer: other: fleetctl plan: plan.json is not JSON",
+    );
   });
 });
 

@@ -88,23 +88,29 @@ async function guard(file: string, argv: string[]): Promise<number> {
   return new Promise((done) => kid.on("exit", (c) => done(c ?? 1)));
 }
 
-/** A read of the real fleet through this checkout's fleetctl; undefined when it does not answer. */
-function asker(env: Env) {
+/** A read of the real fleet through this checkout's fleetctl; throws with what it said when it does not answer. */
+export function asker(env: Env) {
   return async (argv: string[]): Promise<unknown> => {
     if (!readAllowed(argv)) throw new Error(`not a read: ${argv.join(" ")}`);
     const kid = Bun.spawn([process.execPath, CLI, ...argv, "--json"], {
       env: env as Record<string, string>,
       stdout: "pipe",
-      stderr: "ignore",
+      stderr: "pipe",
     });
     const limit = setTimeout(() => kid.kill(), 120_000);
-    const said = await new Response(kid.stdout).text();
+    const [said, erred] = await Promise.all([
+      new Response(kid.stdout).text(),
+      new Response(kid.stderr).text(),
+    ]);
     const code = await kid.exited;
     clearTimeout(limit);
+    // The last line it wrote is why: a warning may stand above it.
+    if (code !== 0)
+      throw new Error(erred.trim().split("\n").at(-1) || `it ended ${code}`);
     try {
-      return code === 0 ? JSON.parse(said) : undefined;
+      return JSON.parse(said);
     } catch {
-      return undefined;
+      throw new Error("its answer is not JSON");
     }
   };
 }
