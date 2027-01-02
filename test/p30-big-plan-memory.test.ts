@@ -89,6 +89,8 @@ function windowOn(s = filled()) {
     project: () => (at.project ? { name: at.project, machine: "pc" } : null),
     chat: () => (at.chat ? { name: at.chat, machine: "pc" } : null),
     panel: () => at.panel,
+    ticket: () =>
+      at.panel ? { project: at.panel, machine: "pc", id: "P1.T5" } : null,
     meta: () => ({ here: "pc", home: "pc" }),
     readFile: async (page: string, name: string) => {
       const p = join(home, "live", "pages", page, name);
@@ -207,7 +209,7 @@ describe("a plan whose page was left", () => {
     expect(w.held()).toEqual({ ...WHOLE, tasks: TASKS - 1 });
   });
 
-  test("stays while the page is in view, while another page shows it, and while one of its Tasks is open", async () => {
+  test("stays while the page is in view, and while another page shows it; of a Task in the side panel that one stays", async () => {
     const w = windowOn();
     await w.go("project");
     expect(await w.pages.letGo()).toBe(false);
@@ -220,7 +222,10 @@ describe("a plan whose page was left", () => {
     w.at.panel = "Alpha";
     await w.go("dashboard");
     await w.pages.letGo();
-    expect(w.held()).toEqual(WHOLE);
+    // Task P39.SS2.SH1.T2: the panel reads its one ticket (and the Planet above it), so the project is let go under it.
+    expect(
+      w.values.keys("tasks").filter((k: string) => !k.endsWith("Alpha.P1")),
+    ).toEqual(["pc.Alpha.P1.T5"]);
     w.at.panel = null;
     await w.pages.letGo();
     expect(w.held()).toEqual(GONE);
