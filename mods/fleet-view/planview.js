@@ -244,7 +244,7 @@ export function partsOfPlan(p, s, cx) {
 function partsSign(p, s) {
   if (!planInParts(p)) return "whole";
   return [...(s.wanted ?? [])].filter((id) => { const x = s.model?.byId.get(id); return x && liveReadIn(p.slug, kidsWhat(p, x)); }).join()
-    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}|${liveReadIn(p.slug, ROWS_READ)}`;
+    + `|${s.selRead && liveReadIn(p.slug, { ids: [s.selRead], read: true }) ? s.selRead : ""}|${liveReadIn(p.slug, boardReads(p))}`;
 }
 /**
  * Whether the board of a plan read in parts has its cards: a small plan is read whole; of another the rows are asked for
@@ -252,11 +252,14 @@ function partsSign(p, s) {
  */
 function boardReady(p, s, host) {
   if (!planInParts(p) || totalOf(p) <= SMALL_PLAN) return true;
-  if (liveReadIn(p.slug, ROWS_READ) || liveReadIn(p.slug, ALL)) return true;
+  const what = boardReads(p);
+  if (liveReadIn(p.slug, what) || liveReadIn(p.slug, ALL)) return true;
   // `s.treeH`: the height of the tree as last drawn (of the rows it draws, not of all it has). A short first draw does not ask.
-  if (!host.shortDraw && boardNear(host, s)) liveReadNow(p.slug, ROWS_READ);
+  if (!host.shortDraw && boardNear(host, s)) liveReadNow(p.slug, what);
   return false;
 }
+// The rows hold no Task finished more than a week ago: the Done column's cards are the newest ones the summary names.
+const boardReads = (p) => ({ ...ROWS_READ, ids: summaryFor(p)?.newest ?? [] });
 
 // Task P30.SS1.SH1.T13 (message 28): the plan of the local copy is drawn as soon as its model is built, with the default level
 // names until the plan's own are read; it used to wait for three programs. The model is built after the draw, never in it.

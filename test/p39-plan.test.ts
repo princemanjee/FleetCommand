@@ -260,12 +260,18 @@ describe("the Plan tab", () => {
     expect(page.text).toContain("Reading the board…");
     expect(cards(page.el)).toEqual([]);
     // Scrolled down to it.
-    top = 20000;
+    // 140 rows of the tree stand over it, about 5,600 pixels.
+    top = 5500;
     await w.draw();
     await w.poll();
     page = await w.draw();
     expect(page.text).not.toContain("Reading");
     expect(page.text).toContain("Board: every task");
+    // A card of the Done column: one of the newest finished, which no row names.
+    const finished = new Set(
+      items.filter((x) => x.status === "done").map((x) => x.id),
+    );
+    expect(cards(page.el).some((id) => finished.has(id))).toBe(true);
     const rows = () =>
       (w.values.keys("spacedocks") as string[]).filter((k) =>
         k.endsWith(".rows"),
@@ -281,6 +287,8 @@ describe("the Plan tab", () => {
   test("an opened row sends its children only, and says it reads until they are here", async () => {
     const w = await windowOn();
     await w.go("plan");
+    await w.draw();
+    await w.poll(); // the board is on screen here: its reads
     let page = await w.draw();
     w.press(page.el, `mp-plan-tw-${STATION.id}`);
     page = await w.draw();
