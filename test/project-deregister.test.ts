@@ -272,6 +272,20 @@ describe("project deregister", () => {
     expect(on.out).toMatch(/Stopping agents +stopped .*not built yet/);
   });
 
+  test("fleetctl itself, with no terminal core running, records the run and prints the go-on line", async () => {
+    // The real start of the agent, up to the core that is not there.
+    process.env.HC_SOCKET = join(base, "nobody.sock");
+
+    const r = await fleetctl(
+      ...["project", "deregister", "demo", "--confirm", "demo"],
+    );
+
+    const [run] = await runs();
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/no de-register agent was started: .*herdr/i);
+    expect(r.out).toContain(`go on with: fleetctl project go-on ${run.id}`);
+  });
+
   test("--confirm with no agent to be had still records the run and says how to go on", async () => {
     const r = await confirm(async () => {
       throw new Error("no free agent");
