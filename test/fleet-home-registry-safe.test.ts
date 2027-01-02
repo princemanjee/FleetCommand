@@ -73,6 +73,16 @@ describe("a project list that cannot be read", () => {
     expect(readdirSync(f.home)).toEqual(["spacedocks.json"]);
   });
 
+  test("is told from a missing one, which still starts with FleetCommand", () => {
+    const missing = fleet();
+    const damaged = fleet(HALF);
+    for (const f of [missing, damaged]) listSpacedocks({ fleetHome: f.home });
+    expect(readSpacedockRegistry(missing.home).map((e) => e.name)).toEqual([
+      "FleetCommand",
+    ]);
+    expect(readFileSync(damaged.file, "utf8")).toBe(HALF);
+  });
+
   test("valid JSON that is not a list is left alone too", () => {
     const f = fleet('{"name":"alpha"}\n');
     listSpacedocks({ fleetHome: f.home });
@@ -110,17 +120,6 @@ describe("a project list that cannot be read", () => {
     });
     expectKept(f.home, said);
     expect(readSpacedockRegistry(f.home)).toEqual([]);
-  });
-});
-
-describe("a missing list", () => {
-  test("still starts with FleetCommand", () => {
-    const f = fleet();
-    const list = listSpacedocks({ fleetHome: f.home });
-    expect(list.map((s) => s.name)).toEqual(["FleetCommand"]);
-    expect(readSpacedockRegistry(f.home).map((e) => e.name)).toEqual([
-      "FleetCommand",
-    ]);
   });
 });
 
