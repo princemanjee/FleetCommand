@@ -186,6 +186,24 @@ test("named levels, a work item and an approved spec start it", async () => {
   expect(state(dir).lacks).toEqual([]);
 });
 
+test("a spec path in a leading dot folder (.scratch/x/spec.md) is recognised as approved", async () => {
+  const { dir, task } = await newProject();
+  mkdirSync(join(dir, ".scratch", "x"), { recursive: true });
+  writeFileSync(join(dir, ".scratch", "x", "spec.md"), "# Dot folder spec\n");
+  git(dir, "add", ".scratch/x/spec.md");
+  git(dir, "commit", "-q", "-m", "add dot folder spec");
+  const commit = git(dir, "rev-parse", "--short", "HEAD");
+  await approve(
+    dir,
+    task,
+    `Approve the spec .scratch/x/spec.md at commit ${commit}?`,
+  );
+  expect(state(dir).spec).toMatchObject({
+    file: ".scratch/x/spec.md",
+    commit,
+  });
+});
+
 test("a Task that says why it needs no work item passes that part", async () => {
   const { dir, task, commit } = await newProject();
   await nameLevels(dir);
