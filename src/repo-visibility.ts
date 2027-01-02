@@ -23,6 +23,9 @@ export type Visibility = "private" | "public" | "unknown";
 /** The folders that carry the owner's plan and decisions (T84, T90). */
 export const PRIVATE_DIRS = [".fleet-decisions", ".fleet-plan"] as const;
 
+/** The folder of a de-registered project's chats (src/project-archive.ts). */
+export const ARCHIVE_DIR = ".fleet-archive";
+
 /** `owner/repo` of a GitHub remote URL (https, ssh or scp-like), else undefined. */
 export function githubSlug(url: string): string | undefined {
   const m =
@@ -119,13 +122,15 @@ const PRIVATE_TTL_MS = 10 * 60_000;
 
 /**
  * The visibility of the repository at `root`, by its `origin`. Only "private" lets the plan and decisions into git.
- * A private answer is kept in the git dir for ten minutes; public and unknown are asked again each time.
+ * A private answer is kept in the git dir for ten minutes (`fresh` asks anyway); public and unknown are asked
+ * again each time.
  */
 export function repoVisibility(
   root: string,
   o: {
     env?: Record<string, string | undefined>;
     ask?: (slug: string) => Visibility;
+    fresh?: boolean;
   } = {},
 ): Visibility {
   const forced = (o.env ?? process.env).FLEETCTL_REPO_VISIBILITY;
@@ -137,7 +142,7 @@ export function repoVisibility(
   if (slug === undefined) return "unknown";
   const dir = commonDir(root);
   const cache = dir === undefined ? undefined : join(dir, CACHE_FILE);
-  if (cache !== undefined) {
+  if (cache !== undefined && o.fresh !== true) {
     try {
       const v = JSON.parse(readFileSync(cache, "utf8")) as {
         slug?: string;
@@ -238,7 +243,40 @@ export function keepOutOfGit(
   return done;
 }
 
-/** The files under the plan and decision folders that pushing `sha` would carry: in its tree or in a new commit. */
+/** Folders whose files never go to a repository that is not private without being refused here. */
+const NEVER_PUBLIC = [...PRIVATE_DIRS, ARCHIVE_DIR];
+
+const ARCHIVE_PUSH_FILE = "fleet-archive-push.json";
+
+/** The dated archive folders the owner answered "push" for, in this repository with this origin. */
+function allowedArchives(root: string, remote: string): string[] {
+  const dir = commonDir(root);
+  if (dir === undefined) return [];
+  const url = runGitHidden(root, ["remote", "get-url", remote]).out;
+  try {
+    const v = JSON.parse(
+      readFileSync(join(dir, ARCHIVE_PUSH_FILE), "utf8"),
+    ) as { url?: string; folders?: string[] };
+    return v.url === url && Array.isArray(v.folders) ? v.folders : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Record the owner's "push" for the archive of `date`: the one way past the refusal. */
+export function allowArchivePush(
+  root: string,
+  date: string,
+  remote = "origin",
+): void {
+  const dir = commonDir(root);
+  if (dir === undefined) throw new Error(`${root} is not a git repository`);
+  const url = runGitHidden(root, ["remote", "get-url", remote]).out;
+  const folders = [...new Set([...allowedArchives(root, remote), date])];
+  writeFileSync(join(dir, ARCHIVE_PUSH_FILE), JSON.stringify({ url, folders }));
+}
+
+/** The files under the plan, decision and archive folders that pushing `sha` would carry: in its tree or in a new commit. */
 export function privatePathsIn(
   root: string,
   sha: string,
@@ -250,7 +288,7 @@ export function privatePathsIn(
     "--name-only",
     sha,
     "--",
-    ...PRIVATE_DIRS,
+    ...NEVER_PUBLIC,
   ]);
   const found = new Set(
     tree.code === 0 ? tree.out.split(/\r?\n/).filter(Boolean) : [],
@@ -263,7 +301,7 @@ export function privatePathsIn(
     "--not",
     `--remotes=${remote}`,
     "--",
-    ...PRIVATE_DIRS,
+    ...NEVER_PUBLIC,
   ]);
   if (log.code === 0)
     for (const f of log.out.split(/\r?\n/).filter(Boolean)) found.add(f);
@@ -289,6 +327,15 @@ export function publicPushProblem(
   if (files.size === 0) return undefined;
   const v = repoVisibility(root, o);
   if (v === "private") return undefined;
-  const list = [...files];
-  return `not pushed: ${list.length} plan or decision file${list.length === 1 ? "" : "s"} (${list.slice(0, 2).join(", ")}${list.length > 2 ? ", ..." : ""}) would go to ${remote}, which is ${v === "public" ? "public" : "not known to be private"}; the plan and decisions never go to a public repository`;
+  const which = v === "public" ? "public" : "not known to be private";
+  const allowed = allowedArchives(root, remote);
+  const archived = [...files].filter((f) => f.startsWith(`${ARCHIVE_DIR}/`));
+  const refused = archived.filter(
+    (f) => !allowed.includes(f.split("/")[1] ?? ""),
+  );
+  if (refused.length > 0)
+    return `not pushed: ${refused.length} file${refused.length === 1 ? "" : "s"} of the chat archive (${refused[0]}${refused.length > 1 ? ", ..." : ""}) would go to ${remote}, which is ${which}; it goes there only after the owner answers "push" to that question on the Decisions page`;
+  const list = [...files].filter((f) => !archived.includes(f));
+  if (list.length === 0) return undefined;
+  return `not pushed: ${list.length} plan or decision file${list.length === 1 ? "" : "s"} (${list.slice(0, 2).join(", ")}${list.length > 2 ? ", ..." : ""}) would go to ${remote}, which is ${which}; the plan and decisions never go to a public repository`;
 }

@@ -1,0 +1,239 @@
+// Step 5, part 3 (spec part 4.7, ticket 40): the archive is committed and pushed in a private
+// repository; else it stays out of git, is copied to the other machines and one question is held.
+// Throwaway fleet home and repositories; FLEETCTL_REPO_VISIBILITY stands in for GitHub.
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { publishArchive, settleArchiveAnswer } from "../src/archive-publish.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { folderSide } from "../src/private-share.ts";
+import type { ProjectRun } from "../src/project-runs.ts";
+import { publicPushProblem } from "../src/repo-visibility.ts";
+
+setDefaultTimeout(60_000);
+
+const KEYS = [
+  "FLEET_HOME",
+  "FLEETCTL_REPO_VISIBILITY",
+  "GIT_AUTHOR_NAME",
+  "GIT_AUTHOR_EMAIL",
+  "GIT_COMMITTER_NAME",
+  "GIT_COMMITTER_EMAIL",
+] as const;
+const ARCHIVE = ".fleet-archive/2027-01-02";
+
+let had: Record<string, string | undefined>;
+let base: string;
+let origin: string;
+let project: string;
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+beforeEach(() => {
+  had = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  base = realpathSync(mkdtempSync(join(tmpdir(), "publish-")));
+  process.env.FLEET_HOME = join(base, "home");
+  for (const who of ["AUTHOR", "COMMITTER"]) {
+    process.env[`GIT_${who}_NAME`] = "t";
+    process.env[`GIT_${who}_EMAIL`] = "t@example.invalid";
+  }
+  origin = join(base, "origin.git");
+  project = join(base, "demo");
+  git(base, "init", "-q", "--bare", "-b", "main", origin);
+  git(base, "clone", "-q", origin, project);
+  git(project, "checkout", "-q", "-b", "main");
+  writeFileSync(join(project, "README.md"), "# demo\n");
+  git(project, "add", "README.md");
+  git(project, "commit", "-q", "-m", "init");
+  git(project, "push", "-q", "-u", "origin", "main");
+  commission(project, { fleetHome: join(base, "home") });
+  if (git(project, "status", "--porcelain") !== "") {
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "commission");
+    git(project, "push", "-q");
+  }
+  // What the earlier steps of the run leave behind.
+  const session = join(project, ARCHIVE, "sessions", "one", "T1");
+  mkdirSync(session, { recursive: true });
+  writeFileSync(join(project, ".fleet-archive", ".gitignore"), "*\n");
+  writeFileSync(join(project, ARCHIVE, "README.md"), "private\n");
+  writeFileSync(join(project, ARCHIVE, "team-chat.jsonl"), "{}\n");
+  writeFileSync(join(session, "s.jsonl"), "{}\n");
+});
+
+afterEach(() => {
+  for (const k of KEYS) {
+    if (had[k] === undefined) delete process.env[k];
+    else process.env[k] = had[k];
+  }
+  rmSync(base, { recursive: true, force: true, maxRetries: 10 });
+});
+
+const run = (): ProjectRun => ({
+  id: "deregister-20270102030405-abcdef",
+  workflow: "deregister",
+  project: "demo",
+  projectPath: project,
+  askedBy: "owner",
+  createdAt: "2027-01-02T03:04:05.000Z",
+  input: {},
+  steps: [],
+});
+
+const noOthers = { others: async () => {} };
+
+async function fleetctl(...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const cwd = process.cwd();
+  process.chdir(project);
+  try {
+    const code = await main(
+      args,
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  } finally {
+    process.chdir(cwd);
+  }
+}
+
+async function heldId() {
+  const r = await fleetctl("hold", "list", "--json");
+  const found = r.out.match(/[A-Z0-9.]+\.T\d+\.D\d+/);
+  if (!found) throw new Error(`no hold: ${r.out}${r.err}`);
+  return found[0];
+}
+
+const inMain = (where: string) =>
+  git(where, "ls-tree", "-r", "--name-only", "main", "--", ".fleet-archive");
+
+describe("a private repository", () => {
+  test("the archive is in a commit on main and pushed, with no question", async () => {
+    process.env.FLEETCTL_REPO_VISIBILITY = "private";
+
+    const line = await publishArchive(run(), noOthers);
+    // A step must be safe to run twice.
+    await publishArchive(run(), noOthers);
+
+    expect(line).toBe("committed on main and pushed");
+    expect(inMain(origin).split("\n")).toEqual([
+      `${ARCHIVE}/README.md`,
+      `${ARCHIVE}/sessions/one/T1/s.jsonl`,
+      `${ARCHIVE}/team-chat.jsonl`,
+    ]);
+    expect(
+      git(project, "rev-list", "--count", "main", "--", ".fleet-archive"),
+    ).toBe("1");
+    expect((await fleetctl("hold", "list")).out).not.toContain(
+      "De-registering",
+    );
+  });
+});
+
+for (const [answer, words] of [
+  ["public", "is PUBLIC"],
+  ["unknown", "could not be confirmed private"],
+] as const)
+  describe(`a repository that GitHub calls ${answer}`, () => {
+    beforeEach(() => {
+      process.env.FLEETCTL_REPO_VISIBILITY = answer;
+    });
+
+    test("nothing to commit, one question with two options, copied to the other machine", async () => {
+      const other = join(base, "other");
+      mkdirSync(other);
+
+      await publishArchive(run(), {
+        others: (_project, _root, use) =>
+          use([{ name: "two", side: folderSide(other) }]),
+      });
+      await publishArchive(run(), noOthers);
+
+      expect(git(project, "status", "--porcelain")).toBe("");
+      expect(inMain(origin)).toBe("");
+      const list = (await fleetctl("hold", "list")).out;
+      expect(list).toContain("De-registering demo. Its repository");
+      expect(list).toContain(words);
+      expect(list).toContain(
+        "The archive holds 2 chats and the retrospective.",
+      );
+      expect(list).toContain("Keep it out of git");
+      expect(list).toContain("Commit and push it");
+      expect(list.match(/De-registering demo/g)).toHaveLength(1);
+      expect(
+        readFileSync(
+          join(other, ARCHIVE, "sessions", "one", "T1", "s.jsonl"),
+          "utf8",
+        ),
+      ).toBe("{}\n");
+      expect(
+        readFileSync(join(other, ".fleet-archive", ".gitignore"), "utf8"),
+      ).toBe("*\n");
+    });
+
+    test("a hand-made commit of the folder is not pushed, in words", () => {
+      git(project, "add", "-f", ARCHIVE);
+      git(project, "commit", "-q", "-m", "by hand");
+
+      const said = publicPushProblem(project, ["refs/heads/main"]);
+
+      expect(said).toContain("of the chat archive");
+      expect(said).toContain("Decisions page");
+    });
+
+    test("answered push by the owner, the commit and the push are made", async () => {
+      await publishArchive(run(), noOthers);
+      const id = await heldId();
+      const a = await fleetctl(
+        "answer",
+        id,
+        "--option",
+        "2",
+        "--by",
+        "fleet-admiral",
+      );
+      expect(a.err).toBe("");
+
+      await settleArchiveAnswer(project, id);
+
+      expect(inMain(origin)).toContain(`${ARCHIVE}/team-chat.jsonl`);
+    });
+
+    test("answered keep, nothing is committed", async () => {
+      await publishArchive(run(), noOthers);
+      const id = await heldId();
+      await fleetctl("answer", id, "--option", "1", "--by", "fleet-admiral");
+
+      await settleArchiveAnswer(project, id);
+
+      expect(inMain(origin)).toBe("");
+      expect(existsSync(join(project, ARCHIVE, "team-chat.jsonl"))).toBe(true);
+    });
+  });

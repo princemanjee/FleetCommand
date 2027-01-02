@@ -2,9 +2,11 @@
 // src/project-deregister.ts. Writes `<repo>/.fleet-archive/<date of the run>/`: a README, the whole team
 // chat rebuilt from the ledger (`team-chat.jsonl`), and the files attached to it (`attachments.md` names
 // every one; the clean text files are under `files/`). Every secret-shaped run is replaced before a byte
-// is written. The ledger, the chat file and the attached files are only read. Nothing here goes into git.
+// is written. The ledger, the chat file and the attached files are only read. Whether the folder goes into
+// git is decided last, by src/archive-publish.ts.
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { publishArchive } from "./archive-publish.ts";
 import { archiveSessions } from "./archive-sessions.ts";
 import {
   chatFilesDir,
@@ -17,10 +19,11 @@ import { CHAT_KINDS } from "./chat-log.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import type { StepDefinition } from "./project-runs.ts";
+import { ARCHIVE_DIR } from "./repo-visibility.ts";
 import { holdsSecret, redactSecrets } from "./secrets-check.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
-export const ARCHIVE_DIR = ".fleet-archive";
+export { ARCHIVE_DIR };
 
 const WARNING =
   "These are private conversations. Do not make this repository public while this folder is in its history.";
@@ -142,7 +145,7 @@ export const archiveChats: StepDefinition["run"] = (run) => {
   const { records, unreadable } = chatRecords(root);
   const archive = join(root, ARCHIVE_DIR, date);
 
-  // First, so that git never sees a byte of it. Whether it goes into git is decided later (ticket 40).
+  // First, so that git never sees a byte of it unless publishArchive adds it.
   write(join(root, ARCHIVE_DIR, ".gitignore"), "*\n");
   write(
     join(archive, "README.md"),
@@ -185,7 +188,7 @@ export const archiveChats: StepDefinition["run"] = (run) => {
       : []),
   ];
 
-  return archiveSessions(run, archive).then((sessions) => {
+  return archiveSessions(run, archive).then(async (sessions) => {
     const prev = Array.isArray(run.input.retrySteps)
       ? run.input.retrySteps.map(String)
       : [];
@@ -204,6 +207,7 @@ export const archiveChats: StepDefinition["run"] = (run) => {
       );
     for (const machine of sessions.off)
       sessParts.push(`${machine}: not read: off`);
-    return [...parts, ...sessParts].join("; ");
+    const published = await publishArchive(run);
+    return [...parts, ...sessParts, published].join("; ");
   });
 };
