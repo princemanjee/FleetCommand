@@ -10,6 +10,8 @@
 // says how many there are of the kind (`each` presses all of them). A line may instead say why its control is not
 // pressed (`skip`): it is then in the report as not pressed, never as right.
 // Standard library only.
+import { siblingsOf } from "./plan-order.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
 import type { Capture, Finding, Part } from "./window-check.ts";
 
 /** One control as the window says it. */
@@ -67,6 +69,11 @@ export interface After {
   changes?: string;
   /** The part must look as before: a choice that is already made. */
   same?: string;
+  /**
+   * A line of the plan must have moved so in the plan file. The view is not judged: two moves inside one minute leave
+   * the same "Place saved at …", and the line may be folded away (task P32.SS1.SH2.T55).
+   */
+  moves?: Way;
   /** What must have been handed to the browser or the clipboard. The check writes it down and lets nothing out. */
   out?: string;
   /** fleetctl on the throwaway fleet must say this: its answer has one text and lacks another. */
@@ -76,6 +83,14 @@ export interface After {
     has?: string;
     lacks?: string;
   };
+}
+
+export type Way = "up" | "down" | "top";
+
+/** The items of each made-up plan a line may be moved in, as their files held them before and after a press. */
+export interface Plans {
+  before: PlanItem[][];
+  after: PlanItem[][];
 }
 
 export interface ButtonRule {
@@ -296,6 +311,53 @@ const pageOf = (c: Capture) =>
 const holds = (words: string[], text: string) =>
   words.some((w) => w.includes(text)) || words.join(" ").includes(text);
 
+/** The line a move is of: the one the menu was opened on, else the one whose panel is on the view. */
+function movedLine(rule: ButtonRule, before: Capture): string | undefined {
+  const opened = [...(rule.first ?? [])]
+    .reverse()
+    .find((s) => s.name.startsWith("right:"));
+  if (opened !== undefined) return /P\d+(\.[A-Z]+\d+)*$/.exec(opened.name)?.[0];
+  return before.parts
+    .flatMap((p) => p.controls ?? [])
+    .map((c) => /-panel-prio-(P\d+(\.[A-Z]+\d+)*)$/.exec(c.name)?.[1])
+    .find((id) => id !== undefined);
+}
+
+/** Where a line stands among its own, as the page lists them: what is done below what is not. */
+function placeOf(items: PlanItem[], id: string) {
+  const item = items.find((i) => i.id === id);
+  if (item === undefined) return undefined;
+  const own = siblingsOf({ items } as Plan, item).filter(
+    (i) => (i.status === "done") === (item.status === "done"),
+  );
+  return own.findIndex((i) => i.id === id) + 1;
+}
+
+/**
+ * What is wrong with a move. Ids stand in more than one plan: the move is in the one where the line's place changed.
+ * The way is judged, not one exact place: the page may list a Ship's decisions between its Tasks where the file has
+ * them after, and then one step on the page passes several lines of the file.
+ */
+function judgeMove(way: Way, line: string, plans: Plans): string[] {
+  const held = plans.before.flatMap((items, n) => {
+    const was = placeOf(items, line);
+    const is = placeOf(plans.after[n] ?? [], line);
+    return was && is ? [{ was, is }] : [];
+  });
+  if (held.length === 0) return [`no plan file holds ${line}`];
+  const moved = held.filter(({ was, is }) => was !== is);
+  if (moved.length === 0)
+    return [`the order of the plan did not change for ${line}`];
+  const right = (was: number, is: number) =>
+    ({ up: is < was, down: is > was, top: is === 1 })[way];
+  return moved
+    .filter(({ was, is }) => !right(was, is))
+    .map(
+      ({ was, is }) =>
+        `${line} went from place ${was} to place ${is}, which is not "${way}"`,
+    );
+}
+
 /** What is wrong after a press, held against its line. Empty: a person would have seen what is written. */
 export function judgePress(
   rule: ButtonRule,
@@ -304,6 +366,7 @@ export function judgePress(
   out: { url?: string; clipboard?: string }[] = [],
   answer?: string,
   pressed: string = rule.name,
+  plans?: Plans,
 ): string[] {
   const wrong: string[] = [];
   const a = rule.after ?? {};
@@ -352,6 +415,12 @@ export function judgePress(
     wrong.push(`nothing changed on the ${a.changes}`);
   if (a.same !== undefined && look(before, a.same) !== look(after, a.same))
     wrong.push(`the ${a.same} changed, and it should not have`);
+  if (a.moves !== undefined) {
+    const line = movedLine(rule, before);
+    if (line === undefined) wrong.push("which line was to move is not known");
+    else if (plans === undefined) wrong.push("the plan file was not read");
+    else wrong.push(...judgeMove(a.moves, line, plans));
+  }
   if (a.out !== undefined) {
     const want = a.out;
     if (!out.some((o) => (o.url ?? o.clipboard ?? "").includes(want)))
@@ -3943,18 +4012,21 @@ const planPanel = (
       '"Move down"',
       "The line moves one place down.",
       [...move],
+      { moves: "down" },
     ],
     [
       `mp-pe-${ns}-up`,
       '"Move up"',
       "The line moves one place up.",
       [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      { moves: "up" },
     ],
     [
       `mp-pe-${ns}-top`,
       '"To top"',
       "The line is the first of its own.",
       [...move, at("view", `mp-pe-${ns}-down`, { maybe: true, wait: 3 })],
+      { moves: "top" },
     ],
     [
       `mp-pe-${ns}-close`,
@@ -4088,18 +4160,21 @@ const planMenu = (
         '"Down" beside the menu',
         "The menu closes and the line moves one place down.",
         roll("move"),
+        { moves: "down" },
       ],
       [
         item("move-up"),
         '"Up" beside the menu',
         "The menu closes and the line moves one place up.",
         lower,
+        { moves: "up" },
       ],
       [
         item("move-top"),
         '"To top" beside the menu',
         "The menu closes and the line is the first of its own.",
         lower,
+        { moves: "top" },
       ],
       [
         item("edit"),
