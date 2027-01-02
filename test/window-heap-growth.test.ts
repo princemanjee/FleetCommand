@@ -1,7 +1,11 @@
 // Task P32.SS1.SH2.T56: the window ran out of script memory on real data. The Board built every Planet, Space Station,
 // Ship and Target at each draw; it builds only the rows on screen. Made-up board, stand-in elements.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { keepModState, setRecordElements } from "./herdr-mod-mock.ts";
+import {
+  keepModState,
+  setRecordElements,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
 type Any = any;
@@ -126,6 +130,39 @@ describe("a board of 300 Ships", () => {
     );
     // 600, less the page's 16 above and 24 below, the head's 180 and the 8 between head and list.
     expect(op(box, "h")[1][0]).toBe(600 - 16 - 24 - 180 - 8);
+  });
+
+  // P39.SS2.SH2.T8: `window check` cannot scroll this list (a `list` takes no scroll handle), so the rows below the
+  // window's edge were never read.
+  it("starts further down where the check asks for the middle or the end of the page, and only in its window", () => {
+    const rows = () => {
+      const list = drawBoard().els.find((e) => op(e, "list"));
+      const [count, , render] = op(list, "list")[1];
+      return range(count).flatMap((i) => draw(render(i - 1)).said);
+    };
+    const last = made.planets.at(-1)?.stations.at(-1)?.ships.at(-1);
+    const end = last?.targets.at(-1)?.title ?? last?.title;
+    const g = globalThis as Any;
+    const words = g.__fvWords;
+    const ask = (dir: string) =>
+      sharedStore.set("mp.pageScroll", { dir, n: 1 });
+    try {
+      ask("page:bottom");
+      expect(rows()).toContain("Planet 1"); // a person's window: nothing changes
+      g.__fvWords = { ...words, on: true };
+      const bottom = rows();
+      expect(bottom).not.toContain("Planet 1");
+      expect(bottom).toContain(String(end));
+      ask("page:middle");
+      const middle = rows();
+      expect(middle.length).toBeGreaterThan(bottom.length);
+      expect(middle).not.toContain("Planet 1");
+      ask("page:top");
+      expect(rows()).toContain("Planet 1");
+    } finally {
+      g.__fvWords = words;
+      sharedStore.delete("mp.pageScroll");
+    }
   });
 
   it("has every row, in the plan's order, for the one who scrolls", () => {
