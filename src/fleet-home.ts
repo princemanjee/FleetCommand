@@ -658,13 +658,35 @@ const registryFile = (homeDir: string): string =>
     "spacedocks.json",
   );
 
+/**
+ * Windows refuses for a moment to rename over a file another program has open, or to open one
+ * being renamed over: such a step is tried again for up to two seconds.
+ */
+function whenFree<T>(step: () => T): T {
+  const until = Date.now() + 2000;
+  for (;;) {
+    try {
+      return step();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      const busy =
+        process.platform === "win32" &&
+        ["EPERM", "EACCES", "EBUSY"].includes(code);
+      if (!busy || Date.now() > until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+}
+
 /** The list on disk. A missing file is an empty list; one that cannot be read is not. */
 function loadRegistry(homeDir: string): {
   entries: SpacedockEntry[];
   unreadable: boolean;
 } {
   try {
-    const parsed = JSON.parse(readFileSync(registryFile(homeDir), "utf8"));
+    const parsed = JSON.parse(
+      whenFree(() => readFileSync(registryFile(homeDir), "utf8")),
+    );
     if (Array.isArray(parsed)) return { entries: parsed, unreadable: false };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT")
@@ -683,7 +705,7 @@ function replaceRegistry(file: string, entries: SpacedockEntry[]): void {
   const tmp = `${file}.tmp-${process.pid}`;
   try {
     writeFileSync(tmp, `${JSON.stringify(entries, null, 2)}\n`);
-    renameSync(tmp, file);
+    whenFree(() => renameSync(tmp, file));
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
@@ -699,7 +721,7 @@ export function setAsideUnreadableRegistry(homeDir: string): void {
   refuseRealWrite(homeDir, "the real project registry");
   const file = registryFile(homeDir);
   const kept = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  renameSync(file, kept);
+  whenFree(() => renameSync(file, kept));
   replaceRegistry(file, []);
   console.error(
     `The list of projects could not be read, so it was kept as ${kept} and a new list was started.`,
