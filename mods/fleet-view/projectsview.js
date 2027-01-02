@@ -21,7 +21,7 @@ import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText
 import { skeleton } from "./ide.js";
 import { projectBar, emptyProjectsText } from "./projectbar.js";
 import { projectControls } from "./projectcontrols.js";
-import { projectRunLine } from "./projectrunline.js";
+import { projectRunLine, runOnlyCards } from "./projectrunline.js";
 import { drawnPart } from "./planeditview.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -741,11 +741,13 @@ export function projectsView(ws, t, cx) {
   const notes = P.errors.map((e, i) => wrapText(t, e, { color: WARN }).id(`mp-pj-err-${i}`));
   if (demo()) notes.push(wrapText(t, "Demo mode: sample projects.", { color: t.dim }));
   const top = projectBar(ws, t, cx);
+  const coming = runOnlyCards(ws, t, cards.rows, cx); // a project being made has a card before it is listed
   return v_flex().id("mp-pj").gap(T.sp.xl)
     .when(Boolean(top), (e) => e.child(top))
     .child(countsStrip(t, cards.counts))
     .children(notes)
-    .child(cards.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows, cx))
+    .children(coming)
+    .child(cards.rows.length || coming.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(cardsNear(ws, t, cards.rows, cx))
       : card(t, "mp-pj-none").child(empty(t, notAllRead() ? "Whether any project is registered is not known: not every read worked." : emptyProjectsText("No projects registered on any Sector this machine knows. Commission one to see it here."))));
 }
 

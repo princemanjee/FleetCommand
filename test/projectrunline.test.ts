@@ -201,6 +201,36 @@ describe("a project with no card yet", () => {
     held.get("folder")?.();
     await run;
   });
+
+  test("the Projects page draws that card, and not its 'no projects' card beside it", async () => {
+    const page: Any = await import(
+      new URL("../mods/fleet-view/projectsview.js", import.meta.url).href
+    );
+    defineWorkflow("new", [{ name: "folder", run: step("folder") }]);
+    holding.add("folder");
+    const run = startRun({
+      workflow: "new",
+      project: "Fresh",
+      projectPath: join(root, "Fresh"),
+    });
+    await until(() => held.has("folder"));
+    await draw();
+    const counts = { total: 0, admiral: 0, asks: 0, working: 0 };
+    const p = page.projectsPage();
+    const was = { rows: p.rows, counts: p.counts, at: p.at, errors: p.errors };
+    Object.assign(p, { rows: [], counts, at: Date.now(), errors: [] });
+    const el = page.projectsView(
+      null,
+      theme,
+      // The page's own reads are not this test's.
+      { ...cx, spawn: () => {} },
+    );
+    Object.assign(p, was);
+    expect(byId(el, "mp-pj-run-fresh")).toBeDefined();
+    expect(byId(el, "mp-pj-none")).toBeUndefined();
+    held.get("folder")?.();
+    await run;
+  });
 });
 
 describe("which run a card shows", () => {
