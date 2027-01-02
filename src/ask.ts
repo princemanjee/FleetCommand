@@ -30,6 +30,7 @@ import {
   TRY_CHECKED_KEY,
   updatePlan,
 } from "./plan-store.ts";
+import { proposeTickets } from "./project-new-plan.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import { addRefusal } from "./try-it-steps.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
@@ -530,6 +531,9 @@ export async function addAskTickets(
     await record({ nothing: why });
     return [`${id}: nothing to build: ${why}`];
   }
+  // A new project's tickets become a proposal, not work (src/project-new-plan.ts).
+  const proposed = await proposeTickets(root, id, from.tickets, o);
+  if (proposed !== undefined) return proposed;
   const stations = parseTickets(from.tickets);
   const r = await updatePlan(root, o, (stored) =>
     withTickets(need(stored), id, stations, at),

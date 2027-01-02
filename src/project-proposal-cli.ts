@@ -5,6 +5,7 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import type { ProjectIo } from "./project-cli.ts";
+import { completeApproval } from "./project-new-plan.ts";
 import type { Proposal, ProposalEntry } from "./project-proposal.ts";
 import { approveProposal } from "./project-proposal-approve.ts";
 import {
@@ -134,6 +135,8 @@ async function approve(root: string, io: ProjectIo): Promise<void> {
   const r = await approveProposal(root, {
     actor: (process.env.FLEET_AGENT ?? "").trim() || "owner",
   });
+  // Also when nothing changed: an approval cut short here is finished by approving again.
+  await completeApproval(root);
   if (!r.changed) {
     io.out("this proposal is already in the plan: nothing changed");
     return;
