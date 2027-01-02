@@ -755,7 +755,8 @@ export function main(
         } else {
           for (const s of list) {
             const flag = s.exists ? "" : " (missing)";
-            out(`${s.name.padEnd(20)} ${s.path}${flag}`);
+            const paused = s.status === "paused" ? " (paused)" : "";
+            out(`${s.name.padEnd(20)} ${s.path}${flag}${paused}`);
             const home = s.exists ? homeElsewhere(s.path, s.name) : null;
             for (const stray of (s as { strays?: string[] }).strays ?? [])
               out(
