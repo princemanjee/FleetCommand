@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, CHAT_LINES, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, WASTE_LIST } from "./pagereads.js";
+import { BASE, headOf, keepsSummaries, cacheName, chatCache, chatReads, CHAT_LINES, inReads, isOver, isWhole, itemKey, keyMatches, olderReads, olderSummaryReads, openReads, pickReads, planReadsOf, planetReadsOf, readsOf, readsPlan, readsProject, summedCopies, ticketReads, SMALL_PLAN, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -157,7 +157,13 @@ export function createPages({ values, cursors, view, project, chat = project, pa
     return b ? { ...v, brief: b.brief, briefRev: b.rev } : v;
   }
   let reading = null; // the page a read is on now: the page on screen may change while it runs
-  const inView = () => { const p = project(); return { project: p?.name ?? null, machine: p?.machine ?? null }; };
+  // `small`: its summary counts so few items that its pages read it whole (reads-shared.js SMALL_PLAN).
+  const inView = () => {
+    const p = project(), name = p?.name ?? null, machine = p?.machine ?? null;
+    const counts = name && machine ? headOf(values, `${token(machine)}.${token(name)}`)?.counts : null;
+    const total = counts ? Object.values(counts).reduce((n, x) => n + Number(x || 0), 0) : 0;
+    return { project: name, machine, small: total > 0 && total <= SMALL_PLAN };
+  };
   const current = () => cacheName(view(), inView());
   // The projects whose chat is on screen: the one in view, and the open Task's.
   // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.
@@ -357,9 +363,11 @@ export function createPages({ values, cursors, view, project, chat = project, pa
   // Whether `reads` hold all that a read `id` ("<bucket>|<filter>" or "<bucket>|keys|<name>") brought.
   function covered(reads, id) {
     const cut = id.indexOf("|"), bucket = id.slice(0, cut), rest = id.slice(cut + 1);
-    return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && keyMatches(r.filter, rest)));
+    // A read of all under a name (`>`) is covered by another such read only: a `*` is one word, never the rest.
+    return reads.some((r) => r.bucket === bucket && (r.keys ? rest === `keys|${r.name ?? ""}` : !rest.startsWith("keys|") && (!rest.endsWith(">") || r.filter.endsWith(">")) && keyMatches(r.filter, rest)));
   }
-  const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|")));
+  // The summaries' task rows go with them: a page that is left holds them no longer.
+  const planId = (id) => LET_GO.has(id.slice(0, id.indexOf("|"))) || (id.startsWith("spacedocks|") && id.endsWith(".rows"));
   /** The caches of pages that are left, whose values no page in view needs all of. */
   const left = (reads) => [...readsKept].filter(([name, own]) => name !== current() && name !== reading
     && own.some((r) => LET_GO.has(r.bucket) && !covered(reads, `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`)));
@@ -397,7 +405,8 @@ export function createPages({ values, cursors, view, project, chat = project, pa
       for (const id of [...places.keys()]) if (planId(id) && !covered(reads, id.replace(/ at$/, ""))) places.delete(id);
       for (const m of [planRead, planSeen]) for (const f of [...m.keys()]) if (!covered(reads, `tasks|${f}`)) m.delete(f);
       let gone = false, from = now();
-      for (const b of LET_GO) for (const k of values.keys(b)) {
+      for (const b of [...LET_GO, "spacedocks"]) for (const k of values.keys(b)) {
+        if (b === "spacedocks" && !k.endsWith(".rows")) continue;
         if (now() - from >= SAVE_SLICE_MS) { await sleep(1); reads = readsNow(kept); from = now(); } // another page may be open by now
         if (inReads(reads, b, k)) continue;
         put(b, k, undefined);
@@ -574,13 +583,17 @@ export function createPages({ values, cursors, view, project, chat = project, pa
      * The shared call (lib.js liveReadNow): the page on screen asks for `what` ({ ids, branch }) of the copy `c` of a project.
      * Whether that is news: the store is asked at once then.
      */
-    readNow(c, what) {
-      const name = current(), had = new Set(askedOf(name).map(idOf)), more = pickReads(c, what).filter((r) => !had.has(idOf(r)));
+    readNow(c, what, tag = null) {
+      const name = current(), want = pickReads(c, what);
+      // Under a `tag` only the last asked for is kept: the one before it is let go with the next letGo.
+      if (tag) { const ids = new Set(want.map(idOf)); asked.set(name, askedOf(name).filter((r) => r.tag !== tag || ids.has(idOf(r)))); }
+      const had = new Set(askedOf(name).map(idOf)), more = want.filter((r) => !had.has(idOf(r))).map((r) => (tag ? { ...r, tag } : r));
       if (more.length) asked.set(name, [...askedOf(name), ...more]);
       return more.length > 0;
     },
     /** Whether all of it is here. */
-    readIn: (c, what) => pickReads(c, what).every(isHere),
+    /** `read`: by a read of its own. A plan marked as read whole does not say the rows are still here. */
+    readIn: (c, what) => pickReads(c, what).every(what.read ? (r) => cursors.has(idOf(r)) : isHere),
     /** The ticket `c` ({ project, machine, id }) once its own value was read: { value }, undefined where there is none; else null. */
     ticketRead(c) {
       const key = itemKey(c, c.id), value = values.get("tasks", key);

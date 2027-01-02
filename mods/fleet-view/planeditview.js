@@ -8,9 +8,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { closeOverlay, openOverlay, shared, setShared, settings, terminals, theme } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, liveProjectsNow, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, pause,toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, liveProjectsNow, rememberFocus, silentText, fleetUnreachable, livePollNow, sleepMs, livePlanLabels } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
-import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
+import { LEVELS, STATUSES, labelsFromExport, levelNames, planLabelsCall, plural, tallied, treeOf } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
@@ -37,15 +37,27 @@ export function keepLabels(ctx, labels) { if (ctx && labels) L.set(ctx.key, { la
 /** The plan's labels, or null until they are in; with `cx` they are asked for, again after a minute when that failed. */
 export function labelsFor(ctx, cx = null) {
   if (!ctx || demo()) return null;
-  const had = L.get(ctx.key);
+  const had = L.get(ctx.key), live = livePlanLabels(ctx.fleet, ctx.name, Boolean(cx));
+  if (live) keepLabels(ctx, levelNames(live));
+  if (live !== undefined) return L.get(ctx.key)?.labels ?? null;
   if (had?.labels || !cx || (had && Date.now() - had.at < FULL_MS)) return had?.labels ?? null;
   L.set(ctx.key, { labels: null, at: Date.now() });
   cx.spawn(async (cx) => {
-    const [argv, opts] = planLabelsCall(ctx.root);
-    const r = await fleetctlFor(ctx.fleet, argv, opts);
-    if (r.ok) { keepLabels(ctx, labelsFromExport(r.out)); cx.notify(); }
+    const got = await readLabels(ctx);
+    if (got) { keepLabels(ctx, got); cx.notify(); }
   });
   return null;
+}
+/**
+ * A plan's level names: from the store's `plan` value, never from an export of the whole plan while there is a store; null
+ * where they are not here yet or could not be read.
+ */
+export async function readLabels(ctx) {
+  const live = livePlanLabels(ctx.fleet, ctx.name);
+  if (live !== undefined) return live && levelNames(live);
+  const [argv, opts] = planLabelsCall(ctx.root);
+  const r = await fleetctlFor(ctx.fleet, argv, opts);
+  return r.ok ? labelsFromExport(r.out) : null;
 }
 
 // ---------------------------------------------------------------- sort
@@ -473,7 +485,7 @@ export function priorityChip(o, t, item, where = "row") {
     chip = chip.w(worded ? CHIP_W + 130 : CHIP_W);
     if (p.from) chip = chip.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑"));
   }
-  chip = chip.tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title})` : `Priority: ${WORD(p.value)}`);
+  chip = chip.tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title ?? p.from.id})` : `Priority: ${WORD(p.value)}`);
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
@@ -605,7 +617,7 @@ export function openMenuOn(o, item, where, more, cx) {
   closeCtx();
   U.menu = null;
   U.ctx = newMenu({ id: item.id, where, ns: o.ns, plan: o.ctx?.key, ...more, ...(more.byKey ? { at: 0 } : {}) });
-  if (o.ctx && withDetails(o, item).desc === undefined) wantFull(o.ctx, cx); // Edit needs them
+  if (o.ctx && !o.partial && withDetails(o, item).desc === undefined) wantFull(o.ctx, cx); // Edit needs them; a part of a plan reads the open one (planview.js)
   toView(); // Esc and the arrows are the menu's from here
   cx.notify();
 }

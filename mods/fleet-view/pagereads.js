@@ -9,7 +9,7 @@
 // Each page, and each tab of a project, names its own reads in a file of its own, reads-<name>.js (task P39.SS2.SH1.T2). This
 // file puts them together with what every page shares.
 import { token } from "./livestore-read.js";
-import { headOf, isWhole, itemKey, pickReads, summedCopies, wholeProject } from "./reads-shared.js";
+import { headOf, isWhole, itemKey, pickReads, summedCopies, wholeProject, SMALL_PLAN } from "./reads-shared.js";
 import { chatReads, CHAT_LINES } from "./reads-chat.js";
 import { ticketReads } from "./reads-ticket.js";
 import { reads as dashboard } from "./reads-dashboard.js";
@@ -28,7 +28,7 @@ import { reads as epics } from "./reads-epics.js";
 import { reads as tasksTab } from "./reads-tasks-tab.js";
 import { reads as agents } from "./reads-agents.js";
 
-export { chatReads, CHAT_LINES, headOf, isWhole, itemKey, pickReads, summedCopies, ticketReads };
+export { chatReads, CHAT_LINES, headOf, isWhole, itemKey, pickReads, summedCopies, ticketReads, SMALL_PLAN };
 
 // The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
 // value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
@@ -189,7 +189,7 @@ export const readsPlan = (reads) => reads.some((r) => r.bucket === "tasks" && is
 export function readsProject(view, c) {
   // By the page and its tab alone, once: the Dashboard and the Map ask it for every project, several times a draw (task P30.SS1.SH1.T101).
   const kind = view?.kind, tab = kind === "project" ? view.tab : undefined, k = `${kind}|${tab ?? ""}|${c?.project ? 1 : 0}`;
-  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind, tab }, { project: c?.project ? "x" : null }).some((r) => r.bucket === b && isWhole(r))));
+  if (!READS_PROJECT.has(k)) READS_PROJECT.set(k, ["tasks", "agents"].every((b) => readsOf({ kind, tab }, c?.project ? { project: "x", machine: "m" } : {}).some((r) => r.bucket === b && isWhole(r))));
   return READS_PROJECT.get(k);
 }
 const READS_PROJECT = new Map();

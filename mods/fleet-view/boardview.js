@@ -3,8 +3,9 @@
 // Targets: locked while a Fighter holds them, done when the plan store says so. The data is the output of
 // `fleetctl board --json --root <project folder>`, read again every few seconds while the tab is open.
 import { T } from "./tokens.js";
-import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { div, list } from "gpui-kit";
+import { h_flex, v_flex, Scrollbar } from "gpui-base";
+import { settings } from "herdr";
 import { emptyLine } from "./ide.js";
 import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO, liveDown, storeHeardAt, hms } from "./lib.js";
 import { demoBoard } from "./demo.js";
@@ -51,21 +52,75 @@ function targetRow(t, g, level) {
     .child(div().flex_none().text_size(T.text.xs).text_color(color).child(`${level.item} ${word}`));
 }
 
-function shipBlock(t, s, level) {
+function shipRow(t, s, level) {
   const gate = Object.entries(s.gate ?? {});
   const v = s.velocity;
-  return v_flex().id(`mp-board-sh-${s.id}`).gap(T.sp.xs).pl(T.sp.lg)
-    // The chips go onto a second line where the window is narrow (the LCARS look): the last was cut (task P30.SS2.SH3.T5).
-    .child(h_flex().id(`mp-board-shrow-${s.id}`).min_h(T.h.row).flex_wrap().gap(T.sp.md).items_center()
-      .child(iconEl("rocket", t.muted, 13))
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.id))
-      .child(div().flex_1().min_w(160).whitespace_normal().text_size(T.text.sm).font_medium().child(s.title))
-      .children(gate.map(([k, val]) => chip(t, `${k} ${val}`, gateColor(val))))
-      .when(s.drift?.conflicts, (e) => e.child(chip(t, "conflicts", BAD)))
-      .when(s.drift && !s.drift.conflicts && s.drift.behind > 0, (e) => e.child(chip(t, `${s.drift.behind} behind`, WARN)))
-      .child(chip(t, `${v.perDay}/day · ${v.done}/${v.total} ${level.task}s`, INFO))
-      .child(readyChip(t, s.ready)))
-    .children(s.targets.map((g) => targetRow(t, g, level)));
+  // The chips go onto a second line where the window is narrow (the LCARS look): the last was cut (task P30.SS2.SH3.T5).
+  return h_flex().id(`mp-board-shrow-${s.id}`).min_h(T.h.row).flex_wrap().gap(T.sp.md).items_center()
+    .child(iconEl("rocket", t.muted, 13))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.id))
+    .child(div().flex_1().min_w(160).whitespace_normal().text_size(T.text.sm).font_medium().child(s.title))
+    .children(gate.map(([k, val]) => chip(t, `${k} ${val}`, gateColor(val))))
+    .when(s.drift?.conflicts, (e) => e.child(chip(t, "conflicts", BAD)))
+    .when(s.drift && !s.drift.conflicts && s.drift.behind > 0, (e) => e.child(chip(t, `${s.drift.behind} behind`, WARN)))
+    .child(chip(t, `${v.perDay}/day · ${v.done}/${v.total} ${level.task}s`, INFO))
+    .child(readyChip(t, s.ready));
+}
+
+const planetRow = (t, pl) => h_flex().h(T.h.row).gap(T.sp.md).items_center()
+  .child(iconEl("globe", t.muted, 14))
+  .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(pl.id))
+  .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().child(pl.title))
+  .child(readyChip(t, pl.ready));
+
+const stationRow = (t, ss) => h_flex().h(T.h.row).gap(T.sp.md).items_center()
+  .child(iconEl("hexagon", t.muted, 13))
+  .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(ss.id))
+  .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_semibold().child(ss.title))
+  .child(readyChip(t, ss.ready));
+
+// Task P32.SS1.SH2.T56: every Planet, Station, Ship and Target was built at each draw, thousands of elements on the real
+// plan. The board is one lazy list of rows now, and only those on screen are built. `gap`: above the row, inside its card.
+function boardRows(planets) {
+  const rows = [];
+  for (const pl of planets) {
+    rows.push({ key: `pl-${pl.id}`, kind: "planet", x: pl, indent: 0, gap: 0, first: true });
+    for (const ss of pl.stations) {
+      rows.push({ key: `ss-${ss.id}`, kind: "station", x: ss, indent: T.sp.md, gap: T.sp.sm });
+      for (const sh of ss.ships) {
+        rows.push({ key: `sh-${sh.id}`, kind: "ship", x: sh, indent: T.sp.md + T.sp.lg, gap: T.sp.xs });
+        for (const g of sh.targets) rows.push({ key: `tg-${g.id}`, kind: "target", x: g, indent: T.sp.md + T.sp.lg, gap: T.sp.xs });
+      }
+    }
+    rows[rows.length - 1].last = true;
+  }
+  return rows;
+}
+
+// One row, drawing its part of its Planet's card. No handler may be put on anything here (the app refuses it in a list).
+function boardRow(t, r, level, top) {
+  const row = r.kind === "planet" ? planetRow(t, r.x) : r.kind === "station" ? stationRow(t, r.x)
+    : r.kind === "ship" ? shipRow(t, r.x, level) : targetRow(t, r.x, level);
+  return div().id(`mp-board-row-${r.key}`).w_full().pt(r.first && !top ? T.sp.md : 0)
+    .child(v_flex().w_full().px(T.pad.card).bg(t.surface).border_l_1().border_r_1().border_color(t.border)
+      .when(Boolean(r.first), (e) => e.border_t_1().rounded_t(T.r.panel).pt(T.pad.card))
+      .when(Boolean(r.last), (e) => e.border_b_1().rounded_b(T.r.panel).pb(T.pad.card))
+      .child(v_flex().w_full().pt(r.gap).pl(r.indent).child(row)));
+}
+
+// The page's own space above and below what it shows (workspace.js pageArea).
+const PAGE_ENDS = 16 + 24;
+
+// A lazy list draws nothing without a height of its own. It gets what the page's part on screen leaves below the head
+// (`headH`, measured), so the list ends above the window's bottom bar and the page around it has nothing to scroll. The
+// window's height less a fixed number was too much in the LCARS look, whose own bars are higher.
+function boardList(ws, t, planets, level, headH) {
+  const rows = boardRows(planets);
+  const band = ws.pageBand?.();
+  const page = band ? band.bottom - band.top : (ws.height ?? 700);
+  return v_flex().relative().w_full().h(Math.max(120, page - PAGE_ENDS - headH - T.sp.md))
+    .child(list("mp-board-list", rows.length, (i) => rows[i].key, (i) => boardRow(t, rows[i], level, i === 0)).size_full())
+    .child(div().absolute().top(0).bottom(0).right(0).w(6).child(Scrollbar.vertical("mp-board-list").mode("scrolling").size_full()));
 }
 
 const asOf = (at) => (at ? `as of ${hms(at).slice(0, 5)}` : "as of earlier");
@@ -105,7 +160,11 @@ export function boardTab(ws, t, p) {
     [`${level.item}s locked`, String(c.lockedTargets), "mp-board-n-locked"],
     [`${level.ship}s ready`, `${c.readyShips}/${c.ships}`, "mp-board-n-sh"],
   ];
-  return v_flex().gap(T.sp.md)
+  const measured = (size, cx) => {
+    const h = Math.round(size.height / (settings().zoom || 1));
+    if (h !== s.headH) { s.headH = h; cx.notify(); }
+  };
+  const head = v_flex().gap(T.sp.md).on_size_change(measured)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${known(`${c.readyPlanets}/${c.planets}`)} ${level.planet}s ready`)))
@@ -116,21 +175,10 @@ export function boardTab(ws, t, p) {
     .child(h_flex().id("mp-board-sums").flex_wrap().gap(T.sp.md).children([summary.slice(0, 2), summary.slice(2)].map((pair) => h_flex().flex_1().min_w(312).gap(T.sp.md)
       .children(pair.map(([label, n, id]) => card(t, id).flex_1().min_w(150).p(T.pad.card)
         .child(div().text_size(T.text.xl).font_semibold().child(known(n)))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))));
+  return v_flex().gap(T.sp.md).child(head)
     .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", read ? `No ${level.planet} in the plan yet.` : `Whether there is any ${level.planet} in the plan is not known${s.err ? "" : " until it is read"}.`)))
-    .children(b.planets.map((pl) => card(t, `mp-board-pl-${pl.id}`).p(T.pad.card).gap(T.sp.sm)
-      .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
-        .child(iconEl("globe", t.muted, 14))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(pl.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().child(pl.title))
-        .child(readyChip(t, pl.ready)))
-      .children(pl.stations.map((ss) => v_flex().id(`mp-board-ss-${ss.id}`).gap(T.sp.xs).pl(T.sp.md)
-        .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
-          .child(iconEl("hexagon", t.muted, 13))
-          .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(ss.id))
-          .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_semibold().child(ss.title))
-          .child(readyChip(t, ss.ready)))
-        .children(ss.ships.map((sh) => shipBlock(t, sh, level)))))));
+    .when(b.planets.length > 0, (e) => e.child(boardList(ws, t, b.planets, level, s.headH ?? 200)));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
