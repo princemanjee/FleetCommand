@@ -193,14 +193,10 @@ const list = <T>(v: unknown, key?: string): T[] | undefined => {
 export async function subjectOf(ask: Ask): Promise<Subject> {
   const docks = list<Dock>(await ask(["spacedock", "ls"])) ?? [];
   const agents = list<AgentRow>(await ask(["agent", "ls"])) ?? [];
-  const sector = await ask(["sector", "ls"]);
-  const others = new Set(
-    list<{ name: string }>(sector, "machines")?.map((m) => m.name),
-  );
-  // This machine is the member that is not among the other machines.
-  const here = list<{ name: string }>(sector, "members")?.find(
-    (m) => !others.has(m.name),
-  )?.name;
+  // The name the window itself opens this machine's page under (`go:vm:<name>`).
+  const here = (
+    (await ask(["screen", "fleet"])) as { here?: { name?: string } } | undefined
+  )?.here?.name;
   const working = (d: Dock) =>
     agents.filter((a) => a.status === "working" && a.spacedock === d.name);
   const shop = [...docks].sort(
@@ -261,7 +257,6 @@ export async function factsFor(
   const fleet = async () =>
     (await q("screen", "fleet")) as
       | {
-          fleets?: { fleets?: { name: string }[] };
           groups?: { spacedocks?: { name?: string }[] }[];
         }
       | undefined;
@@ -323,10 +318,6 @@ export async function factsFor(
           .size
       );
     },
-    fleetNames: async () =>
-      (await fleet())?.fleets?.fleets
-        ?.map((f) => f.name)
-        .filter((n) => n !== "local"),
     // This machine is not in its own list.
     machines: async () => {
       const m = await sectors();
@@ -334,7 +325,7 @@ export async function factsFor(
     },
     online: async () => {
       const m = await sectors();
-      return m && count(m, (x) => x.state === "connected")! + 1;
+      return m && m.filter((x) => x.state === "connected").length + 1;
     },
     machineNames: async () => namesOf(await sectors("members")),
     services: async () => count((await services())?.rows),
@@ -529,7 +520,8 @@ const PAGES: Record<string, Compare[]> = {
   ],
   topology: [
     num("working agents", "working", /^(\d+) agents? working$/),
-    names("fleet names", "fleetNames"),
+    // The page opens on this machine's fleet, so its spacedocks are what it must name.
+    names("spacedock names", "dockNames"),
   ],
   mailbox: [DECISIONS_HEADER],
   shipslog: [DECISIONS_HEADER, names("spacedock names", "dockNames")],
