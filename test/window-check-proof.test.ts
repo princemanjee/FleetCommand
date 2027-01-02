@@ -974,3 +974,25 @@ describe("window check proofs: the picture is read", () => {
     expect(p.proven).toEqual([]);
   });
 });
+
+describe('a "&" in the header as the reader gives it', () => {
+  const at = (title: string) =>
+    provePicture(
+      {
+        width: 1900,
+        height: 986,
+        lines: [{ text: title, x: 400, y: 16, w: 215, h: 8, sure: 1 }],
+      },
+      { head: "Grilling & Spec", words: [], all: [] },
+    ).proven;
+  const proven = 'the picture\'s header says "Grilling & Spec"';
+
+  test("is taken as any one sign, as one saved picture read it", () => {
+    expect(at("sample-shop > 6r\u0131ll\u0131nq d spec")).toContain(proven);
+    expect(at("sample-shop > Grilling & Spec")).toContain(proven);
+  });
+
+  test("another page's header is still not taken for it", () => {
+    expect(at("sample-shop > Pull requests")).not.toContain(proven);
+  });
+});
