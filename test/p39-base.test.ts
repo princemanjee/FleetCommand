@@ -165,6 +165,12 @@ async function windowOn(s: CountingStore, view: Any) {
 }
 
 const TOPOLOGY = { kind: "topology" };
+/** The summary values the store sent that hold every row of a project. */
+const everyRow = (s: FakeStore) =>
+  s.sent
+    .filter((k) => /\.(summary|rows)$/.test(k))
+    .map((k) => k.replace("$KV.spacedocks.", ""))
+    .sort();
 
 describe("what every window carries", () => {
   test("a page with no rows of its own reads at most 0.25 MB", async () => {
@@ -178,6 +184,8 @@ describe("what every window carries", () => {
     const s = new CountingStore();
     for (const p of plans) put(s, "pc", p.project, p);
     const w = await windowOn(s, TOPOLOGY);
+    // Nothing with every row was sent: what is said here comes from what every page carries.
+    expect(everyRow(s)).toEqual([]);
     const before = await w.numbers();
     await w.go({ kind: "dashboard" });
     const after = await w.numbers();
@@ -202,6 +210,7 @@ describe("what every window carries", () => {
       ),
     });
     const w = await windowOn(s, TOPOLOGY);
+    expect(everyRow(s)).toEqual([]);
     expect(listed((await w.numbers()).mailbox)).toEqual(
       ALL_BLOCKED.filter((id) => id !== BLOCKED.id),
     );
@@ -210,7 +219,10 @@ describe("what every window carries", () => {
   test("a machine that writes only the old field still shows its tickets", async () => {
     const s = new CountingStore();
     put(s, "mac", "Alpha", alpha, { oldOnly: true });
+    put(s, "pc", "Beta", plans[1]);
     const w = await windowOn(s, { kind: "dashboard" });
+    // The older machine's whole summary is read; the other machine's rows come under their own key alone.
+    expect(everyRow(s)).toEqual(["mac.Alpha.summary", "pc.Beta.rows"]);
     expect(w.rows("Alpha").map((x: Any) => x.id)).toContain(BLOCKED.id);
     expect(listed((await w.numbers()).mailbox)).toEqual(ALL_BLOCKED);
   });
