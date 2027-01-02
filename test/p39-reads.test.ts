@@ -355,7 +355,6 @@ describe("each page and tab names its own reads", () => {
       undefined,
       "overview",
       "activity",
-      "board",
       "tasks",
       "agents",
       "agent",
@@ -372,6 +371,10 @@ describe("each page and tab names its own reads", () => {
       expect(reads.cacheName(view, c)).toBe("project--Alpha--pc");
       expect(reads.readsProject(view, c)).toBe(true);
     }
+    // The Board draws what `fleetctl board` prints; only the plan's name is read (task P39.SS2.SH2.T2).
+    expect(text({ kind: "project", slug: SLUG, tab: "board" })).toEqual([
+      "tasks pc.Alpha.plan",
+    ]);
     const dock = "spacedocks *.*.dock";
     const pages: Record<string, string[]> = {
       dashboard: ["spacedocks *.*.activity", dock, rows],
@@ -380,7 +383,7 @@ describe("each page and tab names its own reads", () => {
       map: [...of("tasks", "agents"), "assimilations >", rows],
       "projects-page": [dock, rows],
       shipslog: ["log tail"],
-      bugs: ["bugs >", ...of("tasks")],
+      bugs: ["bugs >"],
       assimilations: ["assimilations >"],
       mailbox: [rows],
       topology: [],

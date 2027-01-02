@@ -320,7 +320,7 @@ export class Lights {
 // (Projects › E-commerce › Tasks) + status + icon actions. Keyboard (F6 zone "header"): ←/→ previous / next
 // sub-view of the project or machine (the explorer's children), Home/End, 1–6, Enter/↓ into the view,
 // "." the entity's actions (palette), Esc back to the view.
-export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["board", "Board"], ["prs", "Pull requests"]];
+export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["board", "Board"], ["prs", "Pull requests"], ["intake", "Grilling & Spec"]];
 export const VM_TABS = [["overview", "Overview"], ["services", "Services"], ["editor", "Editor"], ["access", "Access"], ["settings", "Settings"]];
 // Opens a sub-view of the current project / machine (the machine Editor starts the editor).
 export function pickTab(k) {
@@ -333,7 +333,7 @@ export function pickTab(k) {
   if (v.kind === "vm" && k === "editor") modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(v.name));
   else showCenter("mp-view");
 }
-const PLAN_TABS = new Set(["plan", "board"]);
+const PLAN_TABS = new Set(["plan", "board", "intake"]);
 export function tabsOf(v) {
   if (v.kind === "vm") return VM_TABS;
   if (v.kind !== "project" || isLooseSlug(v.slug) || v.via === "agents") return [];
@@ -594,6 +594,7 @@ export class Header {
             toast(paused ? `Resumed ${p.name}` : `Paused ${p.name}`, s.ok ? "" : `The agents were not told: ${s.err}`, s.ok ? "success" : "info");
           });
         }))
+        .child(act("mp-h-intake", "file-text", "Grilling & Spec", () => pickTab("intake")))
         .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))
         .child(act("mp-h-agent", "bot", "Add agent  (palette: New agent)", () => openForm("agent-new", { project: p.slug, fleet: p.fleet }), { color: t.accent }))
         .child(act("mp-h-more", "more", "Spacedock actions  (. on the header)", () => openProjectMenu(p)));
@@ -602,9 +603,9 @@ export class Header {
       if (dm && dm.at !== this.devMenuAt && Date.now() - dm.at < 10000) { this.devMenuAt = dm.at; cx.timer.after(1, () => openProjectMenu(p)); }
       // The folder as every screen shows it (lib.js shownPath: the portable form, "~/…"), not this machine's own path
       // (task P30.SS2.SH4.T5, review point 7: the header alone showed the home folder's name).
-      const sub = [p.fleetLabel, p.desc || shownPath(p) || null].filter(Boolean).join(" · ") || null;
+      const parts = [p.fleetLabel, p.desc || shownPath(p) || null].filter(Boolean);
       return this.frame(t, crumbs([["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), status),
-        actions, seg, sub);
+        actions, seg, parts.length ? parts : null);
     }
     if (v.kind === "vm") {
       const m = machinesNow(this.machines).find((x) => x.name === v.name);
@@ -676,6 +677,19 @@ export class Header {
     return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, secretsHeader());
   }
 
+  // The subtitle: one text, cut with "…" where it does not fit, or a list of parts. A part of a list that does not fit
+  // beside the ones before it goes to a second line, which is not shown: it is left out whole, and is on hover.
+  subLine(t, sub) {
+    const parts = Array.isArray(sub) ? sub : null;
+    const path = view().kind === "project" ? shownPath(this.project) : "";
+    const all = parts ? parts.join(" · ") : sub;
+    const tip = !parts ? path || all : path && !all.includes(path) ? `${all}\n${path}` : all;
+    const el = (parts ? h_flex() : div()).id("mp-header-sub").flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).tooltip(tip);
+    if (!parts) return el.truncate().child(sub);
+    return el.flex_wrap().gap_x(T.sp.xs).h(T.lh.sm).line_height(`${T.lh.sm}px`).overflow_hidden()
+      .children(parts.map((p, i) => div().max_w_full().truncate().child(i ? `· ${p}` : p)));
+  }
+
   // One row: breadcrumb (+ status), the meta inline after it, actions and the Workspace / Terminals switch.
   frame(t, crumbs, actions, seg, sub) {
     const collapsed = isCollapsed(LEFT);
@@ -694,7 +708,7 @@ export class Header {
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
         // Review point 6 of task P30.SS2.SH4.T5: it still took a few pixels from every crumb ("Spacedoc…" with room
         // beside it), since a shrink is shared. It now starts at no width and takes only the room left over.
-        .when(Boolean(sub), (el) => el.child(div().id("mp-header-sub").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).tooltip((view().kind === "project" && shownPath(this.project)) || sub).child(sub))))
+        .when(Boolean(sub), (el) => el.child(this.subLine(t, sub))))
       .child(h_flex().flex_none().gap(T.sp.lg).items_center().when(this.two, (e) => e.w_full().justify_end())
         .when(this.kbOn && !this.two, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
         .when(Boolean(actions), (el) => el.child(actions))

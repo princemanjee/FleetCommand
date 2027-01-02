@@ -74,6 +74,7 @@ import {
   proofSummary,
   readProof,
   recordedProof,
+  skippedFaults,
   staleProof,
 } from "./proof.ts";
 import {
@@ -746,18 +747,43 @@ async function requireNewTests(
   berth: string | undefined,
   o: ReportOptions,
   warn: (line: string) => void,
+  proved: boolean,
 ): Promise<Record<string, unknown> | undefined> {
   if (state !== "done" || berth?.startsWith(BERTH_PREFIX) !== true)
     return undefined;
-  const { newTestsEverywhere } = await import("./new-tests-everywhere.ts");
+  const { newTestsEverywhere, ranOn } = await import(
+    "./new-tests-everywhere.ts"
+  );
   const r = await newTestsEverywhere(workFolder(o), {
     open: o.fleet,
     push: o.push,
     again: true,
   });
-  if (r === undefined) return undefined;
-  if (r.refusal !== undefined)
+  if (r?.refusal !== undefined)
     throw new ReportError(`done is refused: ${r.refusal}`);
+  // A new test skipped here is done only once another machine has run it (task P32.SS1.SH2.T54).
+  if (proved) {
+    const task = berth.slice(BERTH_PREFIX.length);
+    const top = workFolder(o);
+    const { proof } = readProof(
+      joinPath(
+        { platform: o.platform ?? (process.platform as Platform) },
+        top,
+        proofFile(task),
+      ),
+      task,
+    );
+    const skipped = skippedFaults(proof.new_tests ?? [], ranOn(top, r));
+    if (skipped.length > 0)
+      throw new ReportError(
+        [
+          `done is refused: ${skipped[0]}`,
+          ...skipped.slice(1),
+          ...(r?.lines ?? []),
+        ].join("\n"),
+      );
+  }
+  if (r === undefined) return undefined;
   for (const l of r.lines) warn(`new test files: ${l}`);
   return { files: r.files.length, passed: r.passed, skipped: r.lines };
 }
@@ -824,8 +850,12 @@ export async function report(
     tryItWarnings.push(l),
   );
   if (proof !== undefined) data.proof = proof;
-  const newTests = await requireNewTests(input.state, berth, o, (l) =>
-    tryItWarnings.push(l),
+  const newTests = await requireNewTests(
+    input.state,
+    berth,
+    o,
+    (l) => tryItWarnings.push(l),
+    proof !== undefined,
   );
   if (newTests !== undefined) data.new_tests = newTests;
   const res = await appendEvent(

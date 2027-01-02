@@ -1,8 +1,9 @@
-// `fleetctl retro project <name> [--json]`: the facts of the retrospective of a project being
-// de-registered (spec part 4.6), with no model. At its top, what was left unfinished and what is
-// finished but not on main; then finished work by Planet, its cost in tokens, and the retros already
-// recorded. The repository is only read. Wired in by src/retro-cli.ts; step 3 of `project
-// deregister` takes the last line as its result.
+// `fleetctl retro project <name> [--json]`: the retrospective of a project being de-registered
+// (spec part 4.6). The facts are gathered with no model: at their top, what was left unfinished and
+// what is finished but not on main; then finished work by Planet, its cost in tokens, and the retros
+// already recorded. Unless `--json` asks for the facts alone, src/retro-project-report.ts then writes
+// the report. Wired in by src/retro-cli.ts; step 3 of `project deregister` takes the last line as its
+// result.
 import { parseArgs } from "./args.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { compareBranches, openBranches } from "./clashes.ts";
@@ -14,6 +15,7 @@ import { normalizePath, type Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
 import type { RetroIo } from "./retro-cli.ts";
+import { writeReport } from "./retro-project-report.ts";
 import { epicRetroOf, retroOf } from "./retro-record.ts";
 import { tokensByTask } from "./token-views.ts";
 
@@ -250,7 +252,12 @@ function entryLines(e: Entry): string[] {
   ];
 }
 
-function textLines(f: Facts): string[] {
+/** The facts as text: the two lists, the rest, and the one line that sums them up. */
+function textLines(f: Facts): {
+  top: string[];
+  rest: string[];
+  summary: string;
+} {
   const done = f.finished.reduce((n, g) => n + g.missions.length, 0);
   const top =
     f.unfinished.length + f.unmerged.length === 0
@@ -262,9 +269,7 @@ function textLines(f: Facts): string[] {
           ...f.unmerged.flatMap((e) => [...entryLines(e), `    ${e.reason}`]),
         ];
   const { uncounted } = f.tokens;
-  return [
-    `Retrospective of ${f.project}`,
-    ...top,
+  const rest = [
     `Finished work: ${count(done)}`,
     ...f.finished.flatMap((g) => [
       `  ${g.planet === null ? "No Planet" : `${g.planet}  ${g.title}`}  (${g.tokens} tokens)`,
@@ -285,8 +290,12 @@ function textLines(f: Facts): string[] {
     ...f.retros.planets.flatMap((r) =>
       r.mistakes.map((m) => `  ${r.planet}  ${m.count}x ${oneLine(m.text)}`),
     ),
-    `${f.project}: ${count(done)} finished, ${f.unfinished.length} left unfinished, ${f.unmerged.length} finished but not on main`,
   ];
+  return {
+    top,
+    rest,
+    summary: `${f.project}: ${count(done)} finished, ${f.unfinished.length} left unfinished, ${f.unmerged.length} finished but not on main`,
+  };
 }
 
 export async function runRetroProject(
@@ -334,7 +343,34 @@ export async function runRetroProject(
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
-  if (p.flags.has("json")) io.out(JSON.stringify(facts));
-  else for (const line of textLines(facts)) io.out(line);
+  if (p.flags.has("json")) {
+    io.out(JSON.stringify(facts));
+    return 0;
+  }
+  const { top, rest, summary } = textLines(facts);
+  for (const line of [`Retrospective of ${facts.project}`, ...top, ...rest])
+    io.out(line);
+  try {
+    const report = await writeReport({
+      project: facts.project,
+      root: facts.path,
+      top,
+      rest,
+      facts,
+      platform: io.platform,
+      home: io.home,
+      ask: io.ask,
+    });
+    if (report.failed !== undefined)
+      io.out(`the written part could not be made: ${report.failed}`);
+    if (report.decision !== undefined)
+      io.out(`Lessons on the Decisions page: ${report.decision}`);
+    if (report.unheld !== undefined)
+      io.out(`The lessons are not on the Decisions page: ${report.unheld}`);
+    io.out(`Report: ${report.file}`);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  io.out(summary);
   return 0;
 }

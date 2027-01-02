@@ -16,7 +16,8 @@
 // (src/plan-fold.ts), so the work both made joins and the rest is added, each move recorded.
 //
 // A throwaway fleet home (a test's or a trial's, in a temporary folder) never syncs its plan to a real machine (task
-// P32.SS1.SH2.T12): only a side the caller hands in is reached.
+// P32.SS1.SH2.T12): only a side the caller hands in is reached. The same holds for a project in the temporary folder
+// on a real fleet home (task P38.SS2.SH1.T2): a trial that did not name its own fleet home asked the real plan home.
 //
 // A test container (a Linux box reached through the Mac) has no plan home set, so its copy never syncs into the one
 // plan, and the plans page never lists a hosted container's copy.
@@ -28,6 +29,7 @@ import {
   defaultFleetSettings,
   type FleetHomeOptions,
   getFleetHome,
+  isInTempFolder,
   readFleetSettings,
   thisSector,
   writeFleetSettings,
@@ -74,11 +76,19 @@ export function planHome(o: FleetHomeOptions = {}): string | undefined {
   }
 }
 
-/** Why this fleet home may not reach another machine with its plan; undefined for a real one. */
-export function throwawayHome(o: FleetHomeOptions = {}): string | undefined {
-  return isTestFleet(getFleetHome(o))
-    ? "this is a throwaway fleet home, whose plan is never synced to a real machine"
-    : undefined;
+/**
+ * Why the plan of `root` may not go to another machine from this fleet home; undefined when it may. With no `root`,
+ * only the fleet home is judged. A project in the temporary folder is a trial's, whatever home it runs on.
+ */
+export function throwawayHome(
+  o: FleetHomeOptions = {},
+  root?: string,
+): string | undefined {
+  if (isTestFleet(getFleetHome(o)))
+    return "this is a throwaway fleet home, whose plan is never synced to a real machine";
+  if (root !== undefined && isInTempFolder(root))
+    return "this project is in the temporary folder, and its plan is never synced to a real machine";
+  return undefined;
 }
 
 /** Set (or with undefined, clear) the plan home in this machine's fleet settings. */
@@ -448,7 +458,7 @@ export function syncHomeSoon(root: string, o: FleetHomeOptions = {}): boolean {
     return false;
   const home = planHome(o);
   if (home === undefined || isPlanHome(home, {}, o)) return false;
-  if (throwawayHome(o) !== undefined) return false;
+  if (throwawayHome(o, root) !== undefined) return false;
   const mark = join(root, ".fleet", "home-sync-pending");
   try {
     const at = Number(readFileSync(mark, "utf8"));
@@ -590,7 +600,7 @@ export async function pullFromHome(
   if (home === undefined) return skip("no plan home set");
   if (isPlanHome(home, {}, fo)) return skip("this machine is the plan home");
   if (!existsSync(join(root, ".fleet"))) return skip("not a fleetctl project");
-  const throwaway = o.run === undefined ? throwawayHome(fo) : undefined;
+  const throwaway = o.run === undefined ? throwawayHome(fo, root) : undefined;
   if (throwaway !== undefined) return skip(throwaway);
   const now = o.now ?? Date.now;
   const mark = homePullMarkPath(root);
