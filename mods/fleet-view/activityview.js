@@ -61,7 +61,8 @@ export function sessionModel(slug, a) {
 }
 /** An agent's harness and model chips: the model its terminal records, the one `fleetctl agent ls` prints, or none (task P32.SS1.SH2.T51). */
 export function shownTags(slug, a, live, ix) {
-  const tags = agentTags(a, live, ix);
+  // Many callers still pass `true` here (the narrow-row mark of before): only a list of terminals is handed on.
+  const tags = agentTags(a, live, ix?.terminalAt ? ix : undefined);
   return tags?.model === "default model" ? { ...tags, model: "" } : tags;
 }
 

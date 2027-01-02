@@ -485,7 +485,7 @@ describe("one test for each count", () => {
   it("sidebar.js: the agents under a project are the crew's, one no project lists yet among them", async () => {
     const list = [...terms(), terminal("t6", "cmd-t6", "working", "T6")];
     const P = projects();
-    // One asleep in the other machine's copy is not under this one.
+    // One asleep in the other machine's copy is under this one too: the whole project (P39.SS2.SH2.T8).
     P[1].agents.push(
       row("box-b/t9", "cmd-b9", "B9", {
         asleep: true,
@@ -495,13 +495,16 @@ describe("one test for each count", () => {
     await show(P, list);
     const rows = explorer(P, "projects").rows;
     const under = (key: string) => rows.find((r: Any) => r.key === key);
-    expect(under("p:local:Harbor/agents").right.count).toBe(2);
-    expect(under("p:local:Harbor/agents/asleep").right.count).toBe(1);
+    expect(under("p:local:Harbor/agents").right.count).toBe(
+      lib.crewOfProject(P[0], P).working.length,
+    );
+    expect(under("p:local:Harbor/agents").right.count).toBe(3);
+    expect(under("p:local:Harbor/agents/asleep").right.count).toBe(2);
     const listed = rows
       .filter((r: Any) => r.parent === "p:local:Harbor/agents" && !r.group)
       .map((r: Any) => r.label);
     // cmd-t3 has finished: it is in the folded group of its own (task P32.SS1.SH2.T51).
-    expect(listed.sort()).toEqual(["cmd-t1", "cmd-t2", "cmd-t6"]);
+    expect(listed.sort()).toEqual(["cmd-b1", "cmd-t1", "cmd-t2", "cmd-t6"]);
     expect(under("p:local:Harbor/agents/finished").right.count).toBe(1);
   });
 

@@ -276,7 +276,10 @@ describe("whether a page reads the project in view", () => {
       for (const project of ["My App", null]) {
         const c = { project, machine: "pc" };
         const plain = ["tasks", "agents"].every((b) =>
-          reads.readsOf({ kind }, c).some((r: Any) => r.bucket === b),
+          // the whole of it: a page that takes some items by key does not read the project (pagereads.js isWhole)
+          reads
+            .readsOf({ kind }, c)
+            .some((r: Any) => r.bucket === b && reads.isWhole(r)),
         );
         expect(reads.readsProject({ kind }, c)).toBe(plain);
       }

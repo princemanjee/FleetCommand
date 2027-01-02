@@ -3,6 +3,7 @@
 // Space Stations, 5 Ships, 24 Tasks" and "0/0 done" of a plan of 13 Space Stations and 48 Tasks.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { WHOLE_PAGE } from "./whole-page.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -327,7 +328,7 @@ describe("the reads of a Plan page", () => {
     cache.createPages({
       values,
       cursors,
-      view: () => ({ kind: "project" }),
+      view: () => ({ ...WHOLE_PAGE }),
       project: () => ({ name: "Alpha", machine: "mac" }),
       meta: () => ({ here: "pc", home: "mac" }),
       readFile: async () => null,

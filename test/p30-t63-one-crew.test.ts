@@ -406,6 +406,43 @@ describe("P30.SS1.SH1.T63: one crew for every place", () => {
     expect(seen.tab.asleep[0].status).toMatch(/^Asleep since /);
   });
 
+  // P39.SS2.SH2.T8: the side list counted and listed only the agents of that machine's copy, so a project on two
+  // machines said one number beside "Agents" and another on the page's heading.
+  it("each copy's Agents in the side list is the whole project: the heading's number, its rows, each with its machine", async () => {
+    start(base());
+    const P = projects();
+    const copies = P.filter((p) => !p.loose);
+    await places(P, [HERE, ROG]);
+    const list = Object.assign(new side.Sidebar(), {
+      projects: P,
+      machines: [HERE, ROG],
+      detail: {},
+      expanded: new Set(copies.map((p) => p.slug)),
+      q: "",
+      isOpen: (k: string) => !k.endsWith(":shut"),
+    }).build(theme, {}, "projects");
+    for (const p of copies) {
+      const crew = lib.crewOfProject(p, P);
+      const head = list.rows.find((r: Any) => r.key === `p:${p.slug}/agents`);
+      expect([p.slug, head.right.count]).toEqual([p.slug, crew.working.length]);
+      const rows = list.rows.filter(
+        (r: Any) =>
+          r.key.startsWith(`a:${p.slug}:`) &&
+          r.parent.startsWith(`p:${p.slug}/agents`),
+      );
+      expect(rows.map((r: Any) => r.label).sort()).toEqual(
+        [...crew.running, ...crew.asleep, ...crew.ended]
+          .map((r: Any) => r.a.name)
+          .sort(),
+      );
+      const far = rows.find((r: Any) => r.label === "cmd-p2.ss1.sh1.t2");
+      expect(far.right.mach).toBe("rog");
+      expect(far.ref.slug).toBe("rog:FleetCommand");
+    }
+    const keys = list.rows.map((r: Any) => r.key);
+    expect(keys).toHaveLength(new Set(keys).size);
+  });
+
   it("one that ends and one that starts move every place at the next draw", async () => {
     const terms = base();
     start(terms);
