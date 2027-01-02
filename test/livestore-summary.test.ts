@@ -1,6 +1,11 @@
 // Task P30.SS1.SH1.T13: each spacedock's summary record, kept by the watcher from the values it puts.
 import { describe, expect, test } from "bun:test";
+import { madeUpPlan } from "../dev/made-up-fleet.ts";
 import { Summaries, type SummaryValue } from "../src/livestore-summary.ts";
+import { clientOf, FakeStore } from "./fake-live-store.ts";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const store: any = await import("../mods/fleet-view/livestore.js");
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const one = (s: Summaries) =>
@@ -162,5 +167,112 @@ describe("a spacedock's summary", () => {
     s.note("spend", "pc._.panel", {});
     s.note("tasks", "pc.B.T1", { id: "T1", status: "doing" });
     expect(s.changes().map((c) => c.key)).toEqual(["pc.B.summary"]);
+  });
+
+  test("every Planet and Station says how far it is, a finished one with no row too", () => {
+    const s = new Summaries(() => NOW);
+    const put = (id: string, v: object) =>
+      s.note("tasks", `pc.A.${id}`, { id, ...v });
+    put("P1", { level: "epic", status: "done" });
+    put("P1.SS1", { level: "feature", parent: "P1", status: "doing" });
+    put("P2", { level: "epic", status: "todo" });
+    put("S1", { level: "sprint", parent: "P1.SS1", status: "doing" });
+    put("T1", { parent: "S1", status: "done" });
+    put("T2", { level: "task", parent: "S1", status: "todo" });
+    put("D1", { level: "task", parent: "S1", status: "done", held: "x" });
+    put("I1", { level: "item", parent: "T1", status: "done" });
+    expect(one(s).progress).toEqual({
+      P1: { done: 1, total: 2 },
+      "P1.SS1": { done: 1, total: 2 },
+      P2: { done: 0, total: 0 },
+    });
+  });
+
+  test("says how many Tasks were made and finished on each of the last 30 days", () => {
+    const s = new Summaries(() => NOW);
+    const put = (id: string, v: object) =>
+      s.note("tasks", `pc.A.${id}`, { id, status: "done", ...v });
+    const today = "2026-12-23T10:00:00Z";
+    const first = "2026-11-24T10:00:00Z"; // 29 days before today
+    const before = "2026-11-23T10:00:00Z";
+    put("T1", { created: first, completed: today });
+    put("T2", { created: today, status: "todo", completed: today });
+    put("T3", { created: before, completed: before });
+    put("D1", { created: today, completed: today, held: "x" });
+    put("S1", { level: "sprint", created: today, completed: today });
+    expect(one(s).perDay).toEqual({
+      "2026-11-24": { made: 1, done: 0 },
+      "2026-12-23": { made: 1, done: 1 },
+    });
+  });
+
+  test("names the newest 12 finished Tasks, newest first", () => {
+    const s = new Summaries(() => NOW);
+    const put = (id: string, v: object) =>
+      s.note("tasks", `pc.A.${id}`, { id, status: "done", ...v });
+    for (let d = 1; d <= 14; d++)
+      put(`T${d}`, {
+        completed: `2026-10-${String(d).padStart(2, "0")}T00:00:00Z`,
+      });
+    put("undated", {});
+    put("S1", { level: "sprint", completed: "2026-12-01T00:00:00Z" });
+    put("D1", { held: "x", completed: "2026-12-01T00:00:00Z" });
+    expect(one(s).newest).toEqual(
+      [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((d) => `T${d}`),
+    );
+  });
+
+  test("of a plan as large as the owner's, read from the store: every count, every number, and few bytes", async () => {
+    const plan = madeUpPlan("Made", 3578, NOW);
+    const s = new Summaries(() => NOW);
+    const live = new FakeStore();
+    for (const x of plan.items) {
+      s.note("tasks", `pc.Made.${x.id}`, x);
+      live.put("tasks", `pc.Made.${x.id}`, x);
+    }
+    for (const c of s.changes())
+      if (c.op === "put") live.put(c.bucket, c.key, c.value);
+    const values = new store.LiveValues();
+    await clientOf(live, values).pollOne([
+      { bucket: "spacedocks", filter: "*.*.summary" },
+    ]);
+    const v = values.get("spacedocks", "pc.Made.summary") as SummaryValue;
+
+    // A made-up id begins with its Planet's and Station's, so this counts them another way.
+    const tasks = plan.items.filter((x) => x.level === "task");
+    const heads = plan.items.filter(
+      (x) => x.level === "epic" || x.level === "feature",
+    );
+    expect(heads.length).toBeGreaterThan(180);
+    expect(v.progress).toEqual(
+      Object.fromEntries(
+        heads.map((h) => {
+          const under = tasks.filter((t) =>
+            String(t.id).startsWith(`${h.id}.`),
+          );
+          const done = under.filter((t) => t.status === "done").length;
+          return [String(h.id), { done, total: under.length }];
+        }),
+      ),
+    );
+    const rows = v.tasks.filter((x) => x.level === "task");
+    expect(rows.length).toBeGreaterThan(3000);
+    // Each row says its Task's `ref` as `num`, and none as `ref`: a page would show that one by itself.
+    const refs = new Map(tasks.map((t) => [t.id, t.ref]));
+    expect(rows.filter((x) => x.num !== refs.get(x.id))).toEqual([]);
+    expect(v.tasks.filter((x) => "ref" in x)).toEqual([]);
+    expect(v.newest).toEqual(
+      tasks
+        .filter((t) => t.status === "done")
+        .slice(-12)
+        .reverse()
+        .map((t) => String(t.id)),
+    );
+
+    expect(live.sent).toEqual(["$KV.spacedocks.pc.Made.summary"]);
+    const bytes = (o: unknown) => Buffer.byteLength(JSON.stringify(o));
+    // The new numbers are small beside the rows, and the summary beside the plan it is of.
+    expect(bytes([v.progress, v.perDay, v.newest])).toBeLessThan(20_000);
+    expect(bytes(v)).toBeLessThan(bytes(plan) / 5);
   });
 });
