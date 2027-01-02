@@ -6,6 +6,19 @@
 // project's summary and the rows that are here (livepages.js pageValues); nothing else has to be told.
 import { token } from "./livestore-read.js";
 
+// A summary is put under three keys (task P39.SS2.SH1.T3, src/livestore-summary.ts): `head`, which every page reads, with
+// the counts and only the rows every page draws; `rows`, every row, read by the pages that draw them; and `summary`, all of
+// it in one, which a machine with an older watcher puts alone.
+const PARTS = /\.(head|summary)$/;
+/** "<machine>.<spacedock>" of every copy that has a summary, head or whole. */
+export function summedCopies(values) {
+  const out = new Set();
+  for (const k of values.keys("spacedocks")) if (PARTS.test(k)) out.add(k.replace(PARTS, ""));
+  return out;
+}
+/** What a summary of the copy `at` says beside its rows (counts, agents, decisions), or undefined. */
+export const headOf = (values, at) => values.get("spacedocks", `${at}.head`) ?? values.get("spacedocks", `${at}.summary`);
+
 /** One copy of the project, the one the page shows (`machine`); the other machines' copies are in their summaries. */
 export const ofProject = (c, ...buckets) =>
   (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);

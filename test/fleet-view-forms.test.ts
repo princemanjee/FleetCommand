@@ -159,7 +159,16 @@ describe("fleet-view forms (plan task 138)", () => {
     const typed = `${target}${process.platform === "win32" ? "\\" : "/"}`; // trailing separator
     const f = newForm("project-new", {}, { fleet: "local", path: typed });
     lib.clearSpacedockCache();
-    expect(await f.save()).toBeNull();
+    // The New project form takes this kind's place (projectnewform.js); set aside, the old two-field save is run.
+    const forms = (globalThis as { __fvForms?: Map<string, unknown> })
+      .__fvForms;
+    const declared = forms?.get("project-new");
+    forms?.delete("project-new");
+    try {
+      expect(await f.save()).toBeNull();
+    } finally {
+      if (declared) forms?.set("project-new", declared);
+    }
     expect(lib.currentSlug()).toBe("local:zzz-new");
   });
 

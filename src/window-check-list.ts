@@ -108,6 +108,10 @@ const BODY: Record<string, [see: string, truth: string]> = {
     "The open pull requests with their number and title, or that there are none when there are none.",
     "fleetctl pr list --json",
   ],
+  "project-intake": [
+    "The project's grilling rounds, spec and Approve, or that there is no grilling yet.",
+    "fleetctl project intake <name> --json",
+  ],
   "project-machines": [
     "The machines the project is attached to, and how many there are.",
     "fleetctl fleet ls --json",

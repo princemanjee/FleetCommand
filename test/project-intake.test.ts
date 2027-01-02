@@ -543,6 +543,63 @@ describe("project intake", () => {
     expect(data.proposal).toEqual({ waiting: false, areas: 0 });
   });
 
+  test("keeps a grill question holding both 'spec' and 'approve' in rounds, not as spec approval", async () => {
+    const { task } = await createGrillTask();
+    const holdId = await askRound(
+      task,
+      "Should admins approve spec edits before publishing?",
+      "Yes, require admin approval",
+      "No, publish directly",
+    );
+
+    const jsonRes = await fleetctl("project", "intake", "demo", "--json");
+    expect(jsonRes.code).toBe(0);
+    const data = JSON.parse(jsonRes.out);
+    expect(data.rounds).toHaveLength(1);
+    expect(data.rounds[0].questions[0].hold).toBe(holdId);
+    expect(data.rounds[0].questions[0].prompt).toContain("approve spec edits");
+    expect(data.spec.state).toBe("not-written");
+    expect(data.spec.decision).toBeUndefined();
+  });
+
+  test("reports an answered yes not accepted by the plan gate as not-accepted with the gate's reason, never refused", async () => {
+    const { task, folder } = await createGrillTask();
+    const specFile = `${folder}/spec.md`;
+    mkdirSync(join(repo, folder), { recursive: true });
+    writeFileSync(join(repo, specFile), "# Demo spec\n");
+    // Deliberately use the initial commit (which does not hold specFile) so the plan gate rejects it.
+    const oldCommit = git("rev-parse", "--short", "HEAD");
+
+    const holdId = await askRound(
+      task,
+      `Approve the spec ${specFile} at commit ${oldCommit}?`,
+      "Approve the spec",
+      "Change it first",
+    );
+    const ans = await fleetctl(
+      "answer",
+      holdId,
+      "--option",
+      "1",
+      "--by",
+      "fleet-admiral",
+    );
+    expect(ans.code).toBe(0);
+
+    const jsonRes = await fleetctl("project", "intake", "demo", "--json");
+    expect(jsonRes.code).toBe(0);
+    const data = JSON.parse(jsonRes.out);
+    expect(data.spec.approved).toBe(false);
+    expect(data.spec.state).toBe("not-accepted");
+    expect(data.spec.reason).toContain("not found in git");
+
+    const textRes = await fleetctl("project", "intake", "demo");
+    expect(textRes.code).toBe(0);
+    expect(textRes.out).toContain("spec: answered yes, but ");
+    expect(textRes.out).toContain("not found in git");
+    expect(textRes.out).not.toContain("spec: refused");
+  });
+
   test("fails cleanly for missing name or unknown project", async () => {
     const missing = await fleetctl("project", "intake");
     expect(missing.code).toBe(1);

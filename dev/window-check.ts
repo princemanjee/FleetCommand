@@ -3138,6 +3138,10 @@ local_allowed = false
             const had = errorsNow();
             const was = opened().length;
             const before = await take(0, `${stem}-before.png`);
+            // A move is judged by the order in the plan's file, not by the view.
+            const orders = () =>
+              [shop, docs].map((cwd) => readPlan(cwd)?.items ?? []);
+            const ordered = rule.after?.moves ? orders() : undefined;
             const said = await press({ ...step, name: control.name });
             const from = Date.now();
             await sleep((rule.wait === undefined ? SETTLE : 0.5) * 1000);
@@ -3164,7 +3168,15 @@ local_allowed = false
               ];
               wrong = [
                 ...(said.error === undefined ? [] : [said.error]),
-                ...judgePress(rule, before, after, out, answer, control.name),
+                ...judgePress(
+                  rule,
+                  before,
+                  after,
+                  out,
+                  answer,
+                  control.name,
+                  ordered && { before: ordered, after: orders() },
+                ),
                 ...errorsNow()
                   .filter((e) => !had.includes(e))
                   .map((e) => `the window says an error: ${e.slice(0, 200)}`),

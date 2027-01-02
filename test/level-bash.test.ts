@@ -941,6 +941,38 @@ describe("what a Captain's shell may run", () => {
     expect(GIT_READ_COMMANDS).toContain("blame");
   });
 
+  // Task P38.SS2.SH1.T1: `mission` is `task` under another word, and is judged as it.
+  test("'mission' is refused and allowed exactly as 'task' is", () => {
+    const c = { level: "captain", ownItems: new Set(["T1"]) };
+    for (const patterns of [["fleetctl"], ["fleetctl task"]])
+      for (const words of [
+        "accept T1",
+        "done T9",
+        "set T9 --status done",
+        "done",
+        "--json accept T1",
+        "done T1",
+        "list",
+      ])
+        expect(
+          checkLevelCommand(`fleetctl mission ${words}`, patterns, c).allowed,
+        ).toBe(
+          checkLevelCommand(`fleetctl task ${words}`, patterns, c).allowed,
+        );
+    const said = (words: string) =>
+      checkLevelCommand(`fleetctl mission ${words}`, ["fleetctl"], c);
+    expect(said("accept T1").reason).toContain("fleetctl task accept is run");
+    expect(said("done T9").reason).toContain("T9 is not one of them");
+    expect(said("list").allowed).toBe(true);
+    // A template may name either spelling.
+    expect(
+      checkLevelCommand("fleetctl task list", ["fleetctl mission"], c).allowed,
+    ).toBe(true);
+    expect(
+      levelBashProblems("captain", ["Bash(fleetctl mission accept:*)"])[0],
+    ).toContain("only the First Mate or the owner runs it");
+  });
+
   // Review 0022, point 10.
   test("each level sets done only what is below it: a Captain its Ship's Tasks", () => {
     const mine = { level: "captain", ownItems: new Set(["T1", "T1.1"]) };

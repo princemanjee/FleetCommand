@@ -3,6 +3,7 @@
 // the NATS protocol the client uses (stream info and batched direct gets), and counts what it was asked for.
 import { describe, expect, test } from "bun:test";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { WHOLE_PAGE } from "./whole-page.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
@@ -97,8 +98,8 @@ describe("a page's reads", () => {
 describe("which reads a page has", () => {
   const tokens = (r: { bucket: string; filter: string }[]) =>
     r.map((x) => `${x.bucket}/${x.filter}`);
-  test("Projects reads the tasks of the project in view, nothing of another's; the Map reads none whole", () => {
-    const r = reads.readsOf({ kind: "projects-page" }, { project: "My App" });
+  test("a page reading a whole project asks for the tasks of the one in view, nothing of another's; the Map reads none whole", () => {
+    const r = reads.readsOf({ ...WHOLE_PAGE }, { project: "My App" });
     expect(tokens(r)).toContain("tasks/*.My_App.>");
     expect(tokens(r)).not.toContain("tasks/>");
     const map = reads.readsOf({ kind: "map" }, { project: "My App" });

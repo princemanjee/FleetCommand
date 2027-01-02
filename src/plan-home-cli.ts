@@ -282,7 +282,7 @@ export async function runHomeSync(
     return 1;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));
-  const throwaway = throwawayHome(fo);
+  const throwaway = throwawayHome(fo, root);
   if (throwaway !== undefined) {
     o.err(`not synced with the plan home ${home}: ${throwaway}`);
     return 1;

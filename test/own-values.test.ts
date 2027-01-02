@@ -19,6 +19,7 @@ import { writeJoin } from "../src/livestore-health.ts";
 import { type OwnHead, ownAnswer, runScreenOwn } from "../src/own-values.ts";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
 import { sharedStore } from "./herdr-mod-mock.ts";
+import { WHOLE_PAGE } from "./whole-page.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const own: any = await import("../mods/fleet-view/ownread.js");
@@ -435,7 +436,7 @@ describe("the window's values from this machine's records", () => {
     expect(c.ready()).toBe(false);
     c.ownRead(null, "pc");
     expect(c.ready()).toBe(true);
-    v = { kind: "projects-page" };
+    v = { ...WHOLE_PAGE };
     c.ownRead(null, "pc");
     expect(c.ready()).toBe(false);
     c.ownRead("FC", "pc");

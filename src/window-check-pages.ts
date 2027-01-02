@@ -152,6 +152,11 @@ export function pagesFor(o: {
       none: [{ text: /^No open pull requests/, truth: "prs" }],
     },
     {
+      id: "project-intake",
+      title: "Spacedock: Grilling & Spec",
+      go: project("intake"),
+    },
+    {
       id: "project-machines",
       title: "Spacedock: Machines",
       go: project("machines"),
@@ -1381,6 +1386,7 @@ const IDENT: Record<string, [string, string, string?]> = {
   agent: ["project/agent", "cmd-p1.ss1.sh1.t3"],
   "project-activity": ["project/activity", "Activity", "project:activity"],
   "project-prs": ["project/prs", "Pull requests", "project:prs"],
+  "project-intake": ["project/intake", "Grilling & Spec", "project:intake"],
   "project-machines": ["project/machines", "Machines", "project:machines"],
   "project-settings": ["project/settings", "Settings"],
   // The window names the page with its tab once a tab was asked for (PageSpec.drawn below).
@@ -1434,6 +1440,7 @@ export const DRAWN_BY: Record<string, string> = {
   agent: "workspace.js#agentPage",
   "project-activity": "projectactivity.js",
   "project-prs": "prs.js",
+  "project-intake": "projectintake.js",
   "project-machines": "workspace.js#machinesCard",
   "project-settings": "workspace.js#settingsTab",
   artifacts: "artifacts.js",
