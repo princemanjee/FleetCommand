@@ -639,9 +639,23 @@ describe("9. the status bar's words for who waits are true (P30.SS2.SH4.T5)", ()
   // runs and does not work, and the count is of those, so the words are true; this Task's own words were dropped.
   it("the count is the crew's idle agents, under the word every page uses for them", () => {
     expect(lib.AGENT_WORDS.waiting).toBe("waiting for orders");
-    expect(src("status.js")).toContain(
-      "const waiting = countsOf(crewNow(listNow).running).waiting;",
-    );
+    const agent = (address: string, status: string) => ({
+      address,
+      name: `cmd-${address}`,
+      state: "live",
+      cwd: "/w",
+      argv: ["claude"],
+      status,
+      labels: { "fleet.class": "claude-code", "fleet.role": "commander" },
+    });
+    setTerminalsList([
+      agent("t1", "idle"),
+      agent("t2", "idle"),
+      agent("t3", "working"),
+    ]);
+    // The status bar and the Map both ask this.
+    expect(lib.waitingNow([])).toBe(2);
+    setTerminalsList([]);
   });
   // "agents: reading…" that never ended on a machine joined to no store (review, message 5) is main's liveBaseReady now
   // (task P30.SS1.SH1.T64) and is tested there.
