@@ -1372,10 +1372,8 @@ const FORMS: ButtonRule[] = [
     { first: [...newAssimilation, at("form", "mp-f-dd-project")] },
   ),
   // ---- a project, and an agent with no project
-  ...newProjectForm("frame", [
-    at("sidebar", "mp-act-projects"),
-    at("sidebar", "mp-tr-add-projects"),
-  ]),
+  // The side list is open on the projects when the frame's run starts: pressing their icon would fold it away.
+  ...newProjectForm("frame", [at("sidebar", "mp-tr-add-projects")]),
   fill(
     newLoose,
     "architect",
