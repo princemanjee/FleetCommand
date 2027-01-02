@@ -167,3 +167,17 @@ describe("the Projects page", () => {
     });
   }, 30000);
 });
+
+describe("the summary", () => {
+  test("a Task whose decision was answered counts as a Task, not as a decision", () => {
+    const summaries = new Summaries();
+    summaries.note("tasks", "pc.Alpha.P1.SS1.SH1.T1", {
+      id: "P1.SS1.SH1.T1",
+      level: "task",
+      status: "done",
+      held: "answered",
+    });
+    const value = (summaries.changes()[0] as Any).value;
+    expect(value.counts).toEqual({ "task:done": 1 });
+  });
+});
