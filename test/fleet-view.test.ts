@@ -468,9 +468,9 @@ describe("fleet-view layout and mod", () => {
       "E1.SS1.SH1.T2",
     ]);
     expect(e.body.text).toContain(
-      "1 Planet · 1 Space Station · 1 Ship · 2 Tasks",
+      "1 Planet · 1 Space Station · 1 Ship · 2 Missions",
     );
-    expect(e.body.text).toContain("1 of 2 Tasks done.");
+    expect(e.body.text).toContain("1 of 2 Missions done.");
   });
 
   it("a usage block from an unknown command is reported by command name", async () => {

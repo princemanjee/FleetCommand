@@ -100,7 +100,7 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
       const { progress, ...item } = obj(row);
       const id = str(item.id);
       if (!kept && values.has("tasks", `${at}.${id}`)) continue;
-      if (id) over.tasks.set(`${at}.${id}`, { ...obj(values.get("tasks", `${at}.${id}`)), ...item, ...(progress ? { progressOf: progress } : {}) });
+      if (id) over.tasks.set(`${at}.${id}`, { ...rowOver(values.get("tasks", `${at}.${id}`), item), ...(progress ? { progressOf: progress } : {}) });
     }
     if (kept) for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
   }
@@ -137,6 +137,19 @@ export function pageValues(values, inView, { silent = null, summaries = true, aw
 const sameAs = (said, v) => said === v || (typeof said === "string" ? typeof v === "string" && said.length === 200 && v.startsWith(said) // cut there
   : Boolean(said) && Boolean(v) && typeof said === "object" && typeof v === "object" && Object.keys(said).length === Object.keys(v).length
     && Object.keys(said).every((k) => sameAs(said[k], v[k])));
+/** Whether a summary's row says of field `k` what the loaded value `v` says: its texts are cut, and of the history it has the last time. */
+const saysSame = (k, said, v) => (k === "history" ? said?.at(-1)?.ts === arr(v.history).at(-1)?.ts : sameAs(said, v[k]));
+/**
+ * A Task of a project that is drawn from its summary: the summary's row over the Task's own value, where that was loaded (the
+ * ticket in the side panel, a row that was opened). What both say the same is taken from the value, which has all of it
+ * (task P39.SS2.SH1.T2).
+ */
+function rowOver(loaded, row) {
+  if (!loaded) return row;
+  const out = { ...loaded };
+  for (const [k, said] of Object.entries(row)) if (!saysSame(k, said, loaded)) out[k] = said;
+  return out;
+}
 /**
  * Whether the summary of the copy `at` ("<machine>.<spacedock>") says anything of a Task or an agent that its loaded values do not
  * (task P30.SS2.SH2.T9). Where it does not, the project is the same built from either, once its whole plan is loaded.
@@ -145,8 +158,7 @@ export function summaryNews(values, at) {
   const sum = obj(values.get("spacedocks", `${at}.summary`)), kept = keepsSummaries(values, at.split(".")[0]);
   const news = (bucket, id, row) => {
     const v = values.get(bucket, `${at}.${id}`);
-    return !v || Object.entries(row).some(([k, said]) => !(k === "history" ? said?.at(-1)?.ts === arr(v.history).at(-1)?.ts
-      : k === "live" ? said?.status === v.live?.status && said?.at === v.live?.at : sameAs(said, v[k])));
+    return !v || Object.entries(row).some(([k, said]) => !(k === "live" ? said?.status === v.live?.status && said?.at === v.live?.at : saysSame(k, said, v)));
   };
   for (const { progress: _, ...row } of arr(sum.tasks).map(obj)) if (str(row.id) && (kept || !values.has("tasks", `${at}.${row.id}`)) && news("tasks", row.id, row)) return true;
   if (!kept) return false;

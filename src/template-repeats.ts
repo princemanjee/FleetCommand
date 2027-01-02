@@ -12,7 +12,7 @@ import { DEFAULT_TEMPLATE, wordsOf } from "./agent-suggest.ts";
 import { loadTemplates } from "./agent-templates.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { isHeld, listSpacedocks } from "./fleet-home.ts";
 import type { ConnectOptions } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { type Holder, holderName, holdersAbove } from "./hold-levels.ts";
@@ -186,7 +186,7 @@ export async function repeatPass(o: RepeatOptions): Promise<RepeatPass> {
     const book = readBook(file);
     const was = JSON.stringify(book);
     for (const s of o.spacedocks) {
-      if (s.exists === false || s.status === "paused") continue;
+      if (s.exists === false || isHeld(s.status)) continue;
       const asked = book[s.path] ?? {};
       try {
         await passOver(s, asked, o, terminals, out);

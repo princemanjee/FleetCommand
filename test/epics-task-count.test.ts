@@ -89,7 +89,7 @@ const planPage = () => {
 describe("one plan with Tasks, decisions and a duplicate", () => {
   test("the Plan page: 5 Tasks listed, 2 of the 4 that count done", () => {
     const { line, of } = planPage();
-    expect(line).toBe("2 Planets · 1 Space Station · 1 Ship · 5 Tasks");
+    expect(line).toBe("2 Planets · 1 Space Station · 1 Ship · 5 Missions");
     expect([of("P1"), of(S), of("P2")]).toEqual(["1/3", "1/3", "1/1"]);
   });
 

@@ -489,7 +489,7 @@ const click = (e: unknown) => (arg(e, "on_click") as Any)(null, cx);
 describe("on a plan's page", () => {
   test("the right button opens the menu in the pressed row, where the pointer was", () => {
     const p = page().right("P1");
-    expect(texts(p.part(""))).toContain("Start work on 3 Tasks");
+    expect(texts(p.part(""))).toContain("Start work on 3 Missions");
     expect(byId(p.row("P1"), `mp-pe-${p.ns}-ctx`)).toBeDefined();
     expect(byId(p.row("P2"), `mp-pe-${p.ns}-ctx`)).toBeUndefined();
     expect([U().ctx.x, U().ctx.y]).toEqual([120, 9]);
@@ -514,7 +514,7 @@ describe("on a plan's page", () => {
     click(p.part("-start"));
     await Bun.sleep(30);
     p.right("P1");
-    expect(texts(p.part("-back"))).toEqual(["Take back for 3 Tasks"]);
+    expect(texts(p.part("-back"))).toEqual(["Take back for 3 Missions"]);
     click(p.part("-back"));
     await Bun.sleep(30);
     expect(calls.map((c) => c.slice(0, 4))).toEqual([
@@ -541,7 +541,7 @@ describe("on a plan's page", () => {
     const p = page().right("P2");
     expect(arg(p.part("-start"), "on_click")).toBeUndefined();
     expect(arg(p.part("-start"), "tooltip")).toBe(
-      "No Task inside is still to start",
+      "No Mission inside is still to start",
     );
   });
 
@@ -571,7 +571,7 @@ describe("on a plan's page", () => {
     // Open, Activate, Start work, Start work NOW, Take back, Change priority.
     p.press("down", "down", "down", "down");
     expect(texts(p.part("-why"))).toEqual([
-      "No Task inside is authorized and still to start",
+      "No Mission inside is authorized and still to start",
     ]);
     p.press("down", "right", "down", "enter");
     await Bun.sleep(30);
@@ -868,7 +868,7 @@ describe("Close for new Tasks", () => {
     click(p.part("-close-P2"));
     await Bun.sleep(30);
     p.right("P1");
-    expect(texts(p.part("-close"))).toEqual(["Closed: new Tasks go to P2"]);
+    expect(texts(p.part("-close"))).toEqual(["Closed: new Missions go to P2"]);
     click(p.part("-close"));
     click(p.part("-close-again"));
     await Bun.sleep(30);
@@ -975,7 +975,7 @@ describe("Activate", () => {
       [T1, T2, "P1.SS1.SH1.T3"].map((id) => v.byId.get(id).status),
     ).toEqual(["todo", "done", "todo"]);
     expect(notifyCalls.map((n) => [n.title, n.body])).toEqual([
-      ["2 Tasks are ready", "The First Mate starts them in turn."],
+      ["2 Missions are ready", "The First Mate starts them in turn."],
     ]);
     p.right("P1");
     expect(arg(p.part("-activate"), "on_click")).toBeUndefined();

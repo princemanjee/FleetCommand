@@ -77,6 +77,7 @@ import { sameMachine } from "./dispatch-template.ts";
 import {
   fleetCommandRepo,
   getFleetHome,
+  isHeld,
   listSpacedocks,
   spacedockMirrorDir,
   thisSector,
@@ -1476,7 +1477,7 @@ async function tellOwnerOfHeld(
 ): Promise<void> {
   const isoNow = new Date(o.now).toISOString();
   const docks = listSpacedocks({ fleetHome: o.fleetHome }).filter(
-    (d) => d.exists && d.status !== "paused",
+    (d) => d.exists && !isHeld(d.status),
   );
   for (const d of docks)
     try {
@@ -1701,7 +1702,7 @@ export async function runSupervisorPass(
       plan = undefined;
     }
     const records = readLedger(ledgerPath(dock.path)).records;
-    const paused = dock.status === "paused";
+    const paused = isHeld(dock.status);
     const byId = new Map((plan?.items ?? []).map((i) => [i.id, i]));
     const leases = readLeases(dock.path);
 
@@ -3055,7 +3056,7 @@ export function hasDueOwnerNudges(
   nudgeWaitMs: number = NUDGE_WAIT_MS,
 ): boolean {
   for (const dock of listSpacedocks({ fleetHome })) {
-    if (!dock.exists || dock.status === "paused") continue;
+    if (!dock.exists || isHeld(dock.status)) continue;
     const file = nudgesFilePath(dock.path);
     if (!existsSync(file)) continue;
     try {
@@ -3095,7 +3096,7 @@ export async function flushOwnerNudges(
   const paths = supervisorPaths(fleetHome);
 
   for (const dock of listSpacedocks({ fleetHome })) {
-    if (!dock.exists || dock.status === "paused") continue;
+    if (!dock.exists || isHeld(dock.status)) continue;
     const file = nudgesFilePath(dock.path);
     if (!existsSync(file)) continue;
 
@@ -3341,7 +3342,7 @@ function collectPendingChatTargets(
   const lead = leadOfRoster(roster);
 
   for (const dock of listSpacedocks({ fleetHome })) {
-    if (!dock.exists || dock.status === "paused") continue;
+    if (!dock.exists || isHeld(dock.status)) continue;
     const sayRecords = readLedger(ledgerPath(dock.path)).records.filter(
       (r) => r.kind === SAY_KIND,
     );
@@ -3462,7 +3463,7 @@ export function hasPendingChatMessages(
   let any = runtime.chatPending.size > 0;
   let seeded = false;
   for (const dock of listSpacedocks({ fleetHome })) {
-    if (!dock.exists || dock.status === "paused") continue;
+    if (!dock.exists || isHeld(dock.status)) continue;
     const count = readLedger(ledgerPath(dock.path)).records.filter(
       (r) => r.kind === SAY_KIND,
     ).length;
@@ -3538,7 +3539,7 @@ export async function scanChatNudges(
   // Spacedocks paused since a nudge was queued hold it back; stale ones are dropped.
   const paused = new Set(
     listSpacedocks({ fleetHome })
-      .filter((d) => d.status === "paused")
+      .filter((d) => isHeld(d.status))
       .map((d) => d.name),
   );
   // What was read meanwhile is not dropped unread below.

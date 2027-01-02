@@ -65,6 +65,7 @@ import {
 } from "./plan-store.ts";
 import {
   copyState,
+  newTestFaults,
   PROOF_ENV,
   ProofError,
   proofFault,
@@ -551,6 +552,17 @@ async function requireProof(
       ) ?? staleProof(p.proof, copyState(top));
     if (fault !== undefined)
       throw new ProofError(`${fault}: ${proofHelp(task)}`);
+    // No test that never failed (task P32.SS1.SH2.T53); the try by another agent is the accept's to ask for.
+    const { underRules } = await import("./task-tried.ts");
+    if (underRules(readLedger(ledgerPath(root, o)).records, plan, task)) {
+      const hollow =
+        p.proof.new_tests === undefined
+          ? [
+              `the proof does not say how the new tests end without the work: ${proofHelp(task)}`,
+            ]
+          : newTestFaults(p.proof.new_tests);
+      if (hollow.length > 0) throw new ProofError(hollow.join("\n"));
+    }
     const steps = item === undefined ? [] : doneFaults(item, p.proof, top);
     if (item?.detail?.[TRY_CHECKED_KEY] === undefined)
       for (const l of steps)

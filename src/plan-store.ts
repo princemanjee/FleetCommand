@@ -875,6 +875,8 @@ const WRITES_ACCEPTANCE = Symbol("writes acceptance");
 const WRITES_ANSWER = Symbol("writes answer");
 /** Set only through `withdrawingTask`: the write that closes a Task with nothing merged. */
 const WRITES_WITHDRAWAL = Symbol("writes withdrawal");
+/** Set only through `approvingProposal`: the write that adds work finished before the plan as done. */
+const ADDS_DONE = Symbol("adds done");
 
 /** The options for the write that answers a decision (`fleetctl hold answer`, src/hold.ts). */
 export function answeringDecision(o: PlanOptions): PlanOptions {
@@ -886,11 +888,20 @@ export function withdrawingTask(o: PlanOptions): PlanOptions {
   return { ...o, [WRITES_WITHDRAWAL]: true };
 }
 
+/**
+ * The options for the one save of an approved proposal (src/project-proposal-approve.ts, and nothing else): a Task that
+ * is new in that save may be done, with no acceptance, as it was finished before the plan knew it.
+ */
+export function approvingProposal(o: PlanOptions): PlanOptions {
+  return { ...o, [ADDS_DONE]: true };
+}
+
 export interface PlanOptions
   extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
   [WRITES_ACCEPTANCE]?: boolean;
   [WRITES_ANSWER]?: boolean;
   [WRITES_WITHDRAWAL]?: boolean;
+  [ADDS_DONE]?: boolean;
   platform?: Platform;
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
@@ -1317,7 +1328,12 @@ export function serializePlan(plan: Plan): string {
 function acceptanceProblems(
   before: Plan | undefined,
   after: Plan,
-  writes: { acceptance: boolean; answer: boolean; withdrawal: boolean },
+  writes: {
+    acceptance: boolean;
+    answer: boolean;
+    withdrawal: boolean;
+    addsDone: boolean;
+  },
 ): string[] {
   const out: string[] = [];
   // Only where no plan file exists at all: an emptied plan is checked like any other.
@@ -1354,7 +1370,8 @@ function acceptanceProblems(
       old?.status !== "done" &&
       item.accepted === undefined &&
       item.withdrawn === undefined &&
-      item.hold?.state !== "answered"
+      item.hold?.state !== "answered" &&
+      !(writes.addsDone && old === undefined)
     )
       out.push(`${item.id} cannot be done: ${notAccepted(item.id)}`);
   }
@@ -1445,6 +1462,7 @@ export async function updatePlan<T>(
         acceptance: o[WRITES_ACCEPTANCE] === true,
         answer: o[WRITES_ANSWER] === true,
         withdrawal: o[WRITES_WITHDRAWAL] === true,
+        addsDone: o[ADDS_DONE] === true,
       });
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));

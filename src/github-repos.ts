@@ -83,7 +83,11 @@ function kept(): Kept | undefined {
     const v = JSON.parse(
       readFileSync(join(getFleetHome(), CACHE_FILE), "utf8"),
     ) as Kept;
-    return Array.isArray(v.repositories) ? v : undefined;
+    // A time of reading that is no date is a list nobody can say the age of.
+    const dated =
+      typeof v.readAt === "number" &&
+      !Number.isNaN(new Date(v.readAt).getTime());
+    return Array.isArray(v.repositories) && dated ? v : undefined;
   } catch {
     return undefined;
   }

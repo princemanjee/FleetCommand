@@ -3,7 +3,8 @@
 // wins on every machine, and `fleetctl sector sync` carries the marks. So a removal reaches every
 // machine, a machine that was off cannot bring the project back, and registering it again later
 // wins in turn. Only a machine's list of projects changes: no folder is touched, and a project is
-// never added to a machine that did not have it. Standard library only.
+// never added to a machine that did not have it. A de-registration's removal also pushes the
+// Mission branches this machine alone holds (`ownBranchPush`). Standard library only.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -15,8 +16,10 @@ import {
   type SpacedockEntry,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { toPortable } from "./portable-path.ts";
+import { repoVisibility } from "./repo-visibility.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const PROJECT_MARKS_FILE = "project-marks.json";
@@ -28,6 +31,13 @@ export interface ProjectMark {
   removed: boolean;
   /** Only the project at `path`: the machine that removed it still had another of this name. */
   exact?: boolean;
+  /**
+   * The removal is a de-registration (not `spacedock rm`): a machine that still lists the project
+   * pushes the Mission branches it alone holds before it takes the project off.
+   */
+  deregistered?: boolean;
+  /** The de-registration recorded a yes to pushing to a repository that is not private. */
+  public_push?: boolean;
   changed_ms: number;
   changed_by: string;
 }
@@ -171,6 +181,99 @@ export function noteRegistryChange(
   writeStore(homeDir, store);
 }
 
+/** Says that the removal of this entry was a de-registration. */
+export function markDeregistered(
+  homeDir: string,
+  e: SpacedockEntry,
+  o: { publicPush: boolean },
+): void {
+  const store = readStore(homeDir);
+  const m = markFor(e, store.marks, [e], homeDir);
+  if (m?.removed !== true || m.deregistered === true) return;
+  store.marks = withMark(store.marks, {
+    ...m,
+    deregistered: true,
+    ...(o.publicPush ? { public_push: true } : {}),
+    changed_ms: m.changed_ms + 1,
+  });
+  writeStore(homeDir, store);
+}
+
+/** Folders of the owner's private files, never pushed to a repository that is not private. */
+const PRIVATE_FOLDERS = /^\.fleet-(plan|decisions|archive)\//m;
+
+/** What one git command of `ownBranchPush` answered. */
+export interface GitReply {
+  ok: boolean;
+  out: string;
+  err: string;
+}
+
+export interface OwnBranches {
+  pushed: string[];
+  /** Left where they are, because the repository is not private and no yes was recorded. */
+  kept: string[];
+}
+
+const firstLine = (text: string) => text.trim().split(/\r?\n/)[0] ?? "";
+
+/**
+ * Pushes every Mission branch whose commits the repository's origin does not have. To a
+ * repository that is not private nothing goes without a recorded yes, and private files never do.
+ * Throws when git cannot be read or a push fails. It yields each git command and takes its
+ * answer, so the caller runs them: here, or on another machine through the core.
+ */
+export function* ownBranchPush(o: {
+  isPrivate: () => boolean;
+  publicPush: boolean;
+}): Generator<string[], OwnBranches, GitReply> {
+  const done: OwnBranches = { pushed: [], kept: [] };
+  function* read(...args: string[]): Generator<string[], string, GitReply> {
+    const r = yield args;
+    if (!r.ok) throw new Error(`git ${args[0]} failed: ${firstLine(r.err)}`);
+    return r.out.trim();
+  }
+  if (!(yield ["remote", "get-url", "origin"]).ok) return done;
+  const heads = yield* read(
+    "for-each-ref",
+    "--format=%(refname)",
+    "refs/heads/fleet/cmd/",
+  );
+  for (const ref of heads.split("\n").filter(Boolean)) {
+    const only = [ref, "--not", "--remotes=origin"];
+    if ((yield* read("rev-list", "--count", ...only)) === "0") continue;
+    const branch = ref.slice("refs/heads/".length);
+    if (!o.isPrivate()) {
+      const files = yield* read("log", "--format=", "--name-only", ...only);
+      if (!o.publicPush || PRIVATE_FOLDERS.test(files)) {
+        done.kept.push(branch);
+        continue;
+      }
+    }
+    const pushed = yield ["push", "--quiet", "origin", `${ref}:${ref}`];
+    if (!pushed.ok)
+      throw new Error(`could not push ${branch}: ${firstLine(pushed.err)}`);
+    done.pushed.push(branch);
+  }
+  return done;
+}
+
+/** `ownBranchPush` run in this machine's repository. */
+function pushOwnHere(root: string, publicPush: boolean): OwnBranches {
+  const push = ownBranchPush({
+    isPrivate: () => repoVisibility(root) === "private",
+    publicPush,
+  });
+  let step = push.next();
+  while (!step.done) {
+    const r = runGitHidden(root, step.value, 60_000, {
+      GIT_TERMINAL_PROMPT: "0",
+    });
+    step = push.next({ ok: r.code === 0, out: r.out, err: r.err });
+  }
+  return step.value;
+}
+
 /**
  * Merge another machine's marks into this one's and bring this machine's list in line: a removed
  * project leaves it, and one registered again returns when its folder is here. Returns what was
@@ -193,10 +296,31 @@ export function mergeProjectMarks(
     const m = markFor(e, store.marks, known, homeDir);
     // An entry made after the removal is the newer fact, marked or not.
     const since = Date.parse(e.registered_at ?? "") || 0;
-    if (m?.removed === true && m.changed_ms >= since) {
-      held.push(e);
-      done.push(`took ${e.name} off the list of projects (its folder stays)`);
-    } else kept.push(e);
+    if (m?.removed !== true || m.changed_ms < since) {
+      kept.push(e);
+      continue;
+    }
+    // A de-registered project's branches that only this machine holds go to origin first.
+    if (m.deregistered === true && existsSync(String(e.path))) {
+      try {
+        const own = pushOwnHere(String(e.path), m.public_push === true);
+        if (own.pushed.length > 0)
+          done.push(`pushed ${e.name}'s ${own.pushed.join(", ")} to origin`);
+        if (own.kept.length > 0)
+          done.push(
+            `${e.name}: kept ${own.kept.join(", ")} on this machine, not pushed: the repository is not known to be private`,
+          );
+      } catch (error) {
+        // It stays listed, paused, so that the next sync tries again.
+        kept.push({ ...e, status: "paused" });
+        done.push(
+          `${e.name} is not off the list yet: ${(error as Error).message}`,
+        );
+        continue;
+      }
+    }
+    held.push(e);
+    done.push(`took ${e.name} off the list of projects (its folder stays)`);
   }
   for (const e of store.held) {
     const m = markFor(e, store.marks, known, homeDir);

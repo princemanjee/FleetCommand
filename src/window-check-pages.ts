@@ -8,6 +8,7 @@ import sampleFleet from "../assets/demo/sample-fleet.json" with {
   type: "json",
 };
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
+import { LEVEL_WORDS } from "./level-words.ts";
 import { parseToml } from "./toml.ts";
 import type { Expect, PageSpec, Truth } from "./window-check.ts";
 import { RULES } from "./window-check-buttons.ts";
@@ -858,8 +859,9 @@ const projectDone = (project: string) => [
 ];
 /** The plan the Artifacts pages open first: that of sample-docs, and its line of totals. */
 const DOCS_PLAN = ["Breakdown · {plan:all@sample-docs}"];
-const DOCS_TOTALS =
-  "{plan:epic@sample-docs} Planets · {plan:feature@sample-docs} Space Stations · {plan:sprint@sample-docs} Ships · {plan:task@sample-docs} Tasks";
+/** The plan's word for its Tasks, more than one of them: a plan that still stores "Task" reads with today's word. */
+const MISSIONS = `${LEVEL_WORDS.task}s`;
+const DOCS_TOTALS = `{plan:epic@sample-docs} Planets · {plan:feature@sample-docs} Space Stations · {plan:sprint@sample-docs} Ships · {plan:task@sample-docs} ${MISSIONS}`;
 const DOCS_DONE = "{status:done@sample-docs} of {plan:task@sample-docs}";
 const docsDone = (id: string) =>
   `{done:${id}@sample-docs}/{tasks:${id}@sample-docs}`;
@@ -1134,7 +1136,7 @@ const LINES: Record<string, string[][]> = {
     [
       "P1.SS0.SH1",
       "Groundwork sprint",
-      "0/day · {done:P1.SS0.SH1}/{tasks:P1.SS0.SH1} Tasks",
+      `0/day · {done:P1.SS0.SH1}/{tasks:P1.SS0.SH1} ${MISSIONS}`,
     ],
     ["P2", "Bugs"],
     ...BUG_STATIONS,
@@ -1145,7 +1147,7 @@ const LINES: Record<string, string[][]> = {
     ].map(([id, title]) => [
       id as string,
       title as string,
-      `{made:perDay:${id}}/day · {done:${id}}/{tasks:${id}} Tasks`,
+      `{made:perDay:${id}}/day · {done:${id}}/{tasks:${id}} ${MISSIONS}`,
     ]),
   ],
   bugs: BUGS.map(([bug, , title]) => [bug, title]),
@@ -1165,7 +1167,7 @@ const LINES: Record<string, string[][]> = {
   ],
   "project-epics": [
     [
-      "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks · {plan:item} Targets · {status:done} of {plan:task} tasks done",
+      `{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} ${MISSIONS} · {plan:item} Targets · {status:done} of {plan:task} tasks done`,
     ],
     ["Sample Shop: launch the new checkout", "{done:P1}/{tasks:P1}"],
     ["Checkout", "{done:P1.SS1}/{tasks:P1.SS1}"],
@@ -1181,7 +1183,7 @@ const LINES: Record<string, string[][]> = {
   artifacts: [
     DOCS_PLAN,
     [DOCS_TOTALS],
-    [`${DOCS_DONE} Tasks done.`],
+    [`${DOCS_DONE} ${MISSIONS} done.`],
     ["Tasks and work items by machine: {on:sample-pc@sample-docs} on PC."],
   ],
   "plan-tree": [
@@ -1294,7 +1296,7 @@ const LINES: Record<string, string[][]> = {
   ],
   "project-plan": [
     [
-      "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks",
+      `{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} ${MISSIONS}`,
     ],
     // Between a row's title and its Tasks stands its priority.
     ["P1", "Sample Shop: launch the new checkout", "*", doneOf("P1")],

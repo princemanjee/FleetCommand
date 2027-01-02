@@ -32,6 +32,17 @@ function print(run: ProjectRun, out: ProjectIo["out"]): void {
   });
 }
 
+/** Marks the run so that its GitHub step passes itself over (src/github-create.ts). */
+function withoutGithub(run: ProjectRun): void {
+  const left = run.steps.some(
+    (s) =>
+      s.name === "github" && s.state !== "done" && s.state !== "passed over",
+  );
+  if (!left)
+    throw new RunError(`${run.id} has no GitHub step left to pass over`);
+  run.input.withoutGithub = true;
+}
+
 export function runProjectRuns(
   verb: "runs" | "go-on",
   args: string[],
@@ -41,7 +52,11 @@ export function runProjectRuns(
     io.err(`fleetctl project ${verb}: ${why}`);
     return 1;
   };
-  const p = parseArgs(args, [], verb === "runs" ? ["json"] : []);
+  const p = parseArgs(
+    args,
+    [],
+    verb === "runs" ? ["json"] : ["without-github"],
+  );
   if (p.error) return fail(p.error);
 
   if (verb === "runs") {
@@ -61,7 +76,8 @@ export function runProjectRuns(
   const id = p.positional[0];
   if (id === undefined || p.positional.length !== 1)
     return fail("one run is needed (fleetctl project runs lists them)");
-  return goOn(id).then(
+  const change = p.flags.has("without-github") ? withoutGithub : undefined;
+  return goOn(id, change).then(
     (run) => {
       print(run, io.out);
       return runState(run) === "done" ? 0 : 1;

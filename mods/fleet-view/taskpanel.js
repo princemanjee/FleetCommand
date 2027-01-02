@@ -13,6 +13,7 @@ import {
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
   berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
+  ticketWait,
 } from "./lib.js";
 import { pressLand, landPress, seeLand, landWords, landFailed, stillLanding } from "./landpress.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
@@ -118,6 +119,8 @@ function sendChat(host, cx) {
 
 // A plan without one task is more likely a plan whose file is away than a task that was removed (task P30.SS1.SH1.T62).
 export const NO_TASKS = "This task cannot be shown: its plan reads as empty now, its file may be away. It shows again when the plan is back.";
+/** Under a ticket's title while the rest of it is not here (lib.js ticketWait, task P39.SS2.SH1.T2). */
+export const WAIT_WORDS = { reading: "Reading…", down: "The live store stopped answering before this ticket was read. It is read when the store is back." };
 
 // host: the Chat view (keeps tpProject, tpEvents and the panel's UI state).
 export function taskPanel(host, t, tp) {
@@ -132,9 +135,10 @@ export function taskPanel(host, t, tp) {
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(x ? `${p.name} · #${x.id}` : "Task"))
     .when(Boolean(extra), (el) => el.child(extra))
     .child(iconButton(t, "mp-tp-close", "x", () => closeTaskPanel(), "Close"));
+  const wait = ticketWait(tp.slug, tp.id, x);
   if (!x) {
     return shell(v_flex().size_full().child(top(null))
-      .child(p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(p.tasks.length ? "This task no longer exists." : NO_TASKS) : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
+      .child(p && p.slug === tp.slug && wait ? div().id("mp-tp-reading").px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(WAIT_WORDS[wait]) : p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(p.tasks.length ? "This task no longer exists." : NO_TASKS) : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
   }
   const key = `${p.slug}/${x.id}`;
   host.tpCtx = { p, x };
@@ -379,11 +383,11 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
   const chip = (d, y) => {
     const done = y?.status === "done";
     return h_flex().id(`mp-tp-dep-${d}`).h(22).px(6).gap(4).max_w(220).rounded(T.r.ctrl).items_center().cursor_pointer().border_1().border_color(t.border)
-      .hover((s) => s.bg(t.hover)).tooltip(y ? `#${d} ${y.title} · ${TASK_EN[y.status] ?? y.status}` : `#${d} (deleted)`).on_click(() => { if (y) openTaskPanel(p.slug, d); })
+      .hover((s) => s.bg(t.hover)).tooltip(y ? `#${d} ${y.title} · ${TASK_EN[y.status] ?? y.status}` : ticketWait(p.slug, d) ? `#${d}` : `#${d} (deleted)`).on_click(() => { if (y) openTaskPanel(p.slug, d); })
       .child(div().flex_none().size(T.dot).rounded_full().bg(y ? TASK_COLOR[y.status] ?? t.dim : t.dim))
-      .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : "(deleted)"}`));
+      .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(done ? t.muted : t.foreground).child(`#${d} ${y ? y.title : ticketWait(p.slug, d) ? "…" : "(deleted)"}`));
   };
-  const proof = proofWords(p.proofs?.[x.id]);
+  const proof = proofWords(p.proofs?.[x.id]), wait = ticketWait(p.slug, x.id, x);
   const checked = arr(x.notes).filter((n) => String(n.text).startsWith("Whole-app check")).at(-1);
   const after = arr(x.after);
   const blocks = p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
@@ -414,7 +418,8 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .child(section("Details"))
       .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))
       .when(x.epic != null && x.epic !== "", (el) => el.child(row(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
-      .child(row("Priority", h_flex().child(prioDd)))
+      // A short row may lack the priority: "Normal" stood there for a moment for an urgent one.
+      .child(row("Priority", wait && !x.own_priority ? val("…", t.dim) : h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
       .when(skillsOf(x).length > 0, (el) => el.child(row("Skills", v_flex().px(6).py(2).gap(2).children(skillsOf(x, p.skillSources).map((s) =>
         h_flex().id(`mp-tp-skill-${s.name}`).gap(6).items_center()
@@ -427,7 +432,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .when(Boolean(x.completed), (el) => el.child(row("Completed", relTime(t, "mp-tp-completed", x.completed, { size: T.text.sm, color: t.muted, text: fmtDate(x.completed) }).px(6)))))
     .child(v_flex().gap(4)
       .child(section("Dependencies"))
-      .when(after.length === 0 && blocks.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("None.")))
+      .when(after.length === 0 && blocks.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(wait ? "…" : "None.")))
       .when(after.length > 0, (el) => el.child(row("Waits for", h_flex().py(2).gap(4).flex_wrap().children(after.map((d) => chip(d, p.tasks.find((z) => String(z.id) === String(d))))))))
       .when(blocks.length > 0, (el) => el.child(row("Blocks", h_flex().py(2).gap(4).flex_wrap().children(blocks.map((y) => chip(y.id, y)))))));
 }
@@ -471,8 +476,9 @@ function epicSection(t, p, x, section) {
 // Description: always visible, editable in place.
 function descSection(host, t, p, x, section, act) {
   const key = `${p.slug}/${x.id}`;
+  const wait = ticketWait(p.slug, x.id, x);
   const editing = host.descEdit === key;
-  const save = (_e, cx) => {
+  const save =(_e, cx) => {
     const text = host.descState.value().trim();
     host.descEdit = null;
     if (!isEngineProject(p)) { notHere("Description"); cx.notify(); return; }
@@ -483,6 +489,7 @@ function descSection(host, t, p, x, section, act) {
   const right = editing
     ? h_flex().gap(6).child(button(t, "mp-tp-dcancel", "Cancel", (_e, cx) => { host.descEdit = null; cx.notify(); }, { small: true, ghost: true }))
       .child(button(t, "mp-tp-dsave", "Save", save, { small: true, primary: true }))
+    : wait && !x.desc ? null // an empty box saved over a description that is still on its way would take it away
     : button(t, "mp-tp-dedit", x.desc ? "Edit" : "Add", (_e, cx) => {
       host.descState = TextareaState.new({ value: x.desc ?? "", placeholder: "What needs to be done, and how to know it is done", rows: 5 });
       host.descEdit = key;
@@ -494,7 +501,7 @@ function descSection(host, t, p, x, section, act) {
     .when(editing, (el) => el.child(Textarea.new(host.descState).w_full().min_h(110).p(8).rounded(T.r.panel).border_1().border_color(t.accent)
       .bg(t.background).text_size(T.text.sm).text_color(t.foreground)))
     .when(!editing, (el) => el.child(div().text_size(T.text.sm).line_height(1.55).whitespace_normal()
-      .text_color(x.desc ? t.foreground : t.dim).child(x.desc || "No description.")));
+      .text_color(x.desc ? t.foreground : t.dim).child(x.desc || WAIT_WORDS[wait] || "No description.")));
 }
 
 // ------------------------------------------------------------ Chat

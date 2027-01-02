@@ -260,7 +260,7 @@ describe("commands", () => {
     const repo = await loaded();
     expect(await ok(repo, "plan", "show", "P1.SS1.SH2.T2")).toEqual([
       "id: P1.SS1.SH2.T2",
-      "level: task (Task)",
+      "level: task (Mission)",
       "parent: P1.SS1.SH2",
       "title: Test the tool",
       "status: backlog",

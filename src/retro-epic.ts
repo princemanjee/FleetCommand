@@ -14,7 +14,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { isHeld, listSpacedocks } from "./fleet-home.ts";
 import type { ConnectOptions } from "./herdr/transport.ts";
 import { appendEvent } from "./ledger.ts";
 import { sameLesson } from "./lesson-scan.ts";
@@ -313,7 +313,7 @@ export async function epicWakePass(o: EpicWakeOptions): Promise<void> {
   const docks = listSpacedocks(fleet);
   const due: { name: string; path: string; planet: string }[] = [];
   for (const s of docks) {
-    if (s.exists === false || s.status === "paused") continue;
+    if (s.exists === false || isHeld(s.status)) continue;
     try {
       const plan = readPlan(s.path);
       if (plan === undefined) continue;
