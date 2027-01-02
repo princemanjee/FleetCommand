@@ -13,6 +13,8 @@
 //   Linux    a systemd user timer, ~/.config/systemd/user/fleet-watcher.{service,timer}: at boot and every
 //            30 s. A machine with no systemd user session gets a line saying so.
 // Each of the three starts no second run while one is still going (one waiting for the core, say).
+// Task P32.SS1.SH2.T71: `watch --ensure` starts herdr-core where none runs, and that core must outlive the run that
+// started it: launchd and systemd would end it with the run (AbandonProcessGroup, KillMode=process).
 // Task P30.SS1.SH1.T38: Windows had only the Run value. On 24 Dec 2026 FleetCommand's window, its core and the
 // watcher (one process tree) were all ended at 16:46; the window was opened again at 19:21 and nothing started the
 // watcher until 19:31, by hand. A timer outside that tree cannot go down with it.
@@ -95,6 +97,8 @@ export function launchAgentPlist(program: string, home: string): string {
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>AbandonProcessGroup</key>
+  <true/>
   <key>StartInterval</key>
   <integer>${EVERY_SECONDS}</integer>
   <key>StandardOutPath</key>
@@ -174,6 +178,7 @@ Description=FleetCommand watcher (fleetctl watch --ensure)
 
 [Service]
 Type=oneshot
+KillMode=process
 ExecStart=${q} watch --ensure
 `,
     timer: `[Unit]

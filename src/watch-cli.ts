@@ -1,14 +1,21 @@
 // `fleetctl watch` (plan task 48): the command line over src/watcher.ts.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { hostname } from "node:os";
-import { join } from "node:path";
+import { statSync } from "node:fs";
+import { homedir, hostname, uptime } from "node:os";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
-import { connectHc } from "./herdr/transport.ts";
+import { resolveEndpoint } from "./herdr/endpoint.ts";
+import {
+  connectHc,
+  HcCoreNotRunningError,
+  hcProgram,
+} from "./herdr/transport.ts";
 import { withLedgerLock } from "./ledger.ts";
+import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   type CoreView,
@@ -22,6 +29,7 @@ import {
   resetRestarts,
 } from "./supervisor.ts";
 import { repeatPass, repeatText } from "./template-repeats.ts";
+import { runningTest } from "./test-guard.ts";
 import { getVersion } from "./version.ts";
 import {
   type AutostartDeps,
@@ -30,7 +38,12 @@ import {
   enableAutostart,
   realAutostartDeps,
 } from "./watch-autostart.ts";
-import { markStoppedByHand, readEnds, stoppedByHand } from "./watch-outage.ts";
+import {
+  markStoppedByHand,
+  readEnds,
+  readJson,
+  stoppedByHand,
+} from "./watch-outage.ts";
 import {
   endOnError,
   type PidBody,
@@ -73,14 +86,133 @@ const handStop = (
   };
 };
 
+type Env = Record<string, string | undefined>;
+
 /**
- * `watch --ensure` (task P8.SS1.SH1.T81): make sure one watcher runs in its own terminal, waiting for herdr-core
- * to answer first. A watcher already holding the lock is enough, and no core is asked. One stopped by hand is left
- * stopped (`stopped` says since when; task P30.SS1.SH1.T38).
+ * Whether the core of this session was ended by hand (`hc server stop`) since the machine was last started (task
+ * P32.SS1.SH2.T71). The core's `terminals.json` says so: every terminal it ended that way has `reason: "server_stop"`.
+ * A finished one carries the time; a kept one stays `live`, and the file, unchanged while no core runs, carries it. A
+ * terminal whose program started after that time shows the core ran again since. A core that died, or that the machine's
+ * shutdown ended, leaves no such record of this start. A stop of a core with no terminal leaves none either.
+ */
+function coreStoppedByHand(env: Env, bootedAt: number): boolean {
+  const endpoint = resolveEndpoint({ env });
+  const dir =
+    process.platform === "win32"
+      ? join(
+          env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
+          "herdr-core",
+          endpoint.session,
+        )
+      : dirname(endpoint.path);
+  const file = join(dir, "terminals.json");
+  const terminals = Object.values(
+    (readJson(file)?.terminals ?? {}) as Record<
+      string,
+      {
+        reason?: string | null;
+        finished_ms?: number | null;
+        created_ms?: number;
+        program_started_ms?: number;
+      }
+    >,
+  );
+  const ended = terminals.filter((t) => t.reason === "server_stop");
+  if (ended.length === 0) return false;
+  const written = statSync(file).mtimeMs;
+  const at = Math.max(...ended.map((t) => t.finished_ms ?? written));
+  return (
+    at > bootedAt &&
+    !terminals.some((t) => (t.program_started_ms ?? t.created_ms ?? 0) > at)
+  );
+}
+
+/** The installed `hc`: through PATH, else where Herdr's installer puts it (a timer's PATH can be short). */
+function installedHc(env: Env): string {
+  const platform = process.platform as Platform;
+  const isFile = fsIsFile(platform);
+  const onPath = resolveProgram("hc", {
+    platform,
+    pathEnv: env.PATH ?? env.Path ?? "",
+    isFile,
+  });
+  if (onPath !== undefined) return onPath;
+  const local = env.LOCALAPPDATA;
+  const installed =
+    platform === "win32" && local !== undefined
+      ? join(local, "Programs", "herdr-core", "hc.exe")
+      : undefined;
+  return installed !== undefined && isFile(installed) ? installed : hcProgram();
+}
+
+/** Whether nothing listens where this session's core would. */
+async function coreAbsent(env: Env): Promise<boolean> {
+  try {
+    (await connectHc({ env })).close();
+    return false;
+  } catch (e) {
+    return e instanceof HcCoreNotRunningError;
+  }
+}
+
+/**
+ * Start the installed herdr-core in the background when none runs for this user and it was not ended by hand since the
+ * machine started (task P32.SS1.SH2.T71): after a restart nothing else does until the window is opened. `hc server
+ * start` starts the same `herdr-core serve` the window does, with no window of its own, and the core takes the user's
+ * usual environment. One at a time here; the core's own lock covers the window opening at the same moment. Returns
+ * why it could not be started, if it could not.
+ */
+async function startAbsentCore(
+  fleetHome: string,
+  env: Env,
+  bootedAt: number,
+): Promise<string | undefined> {
+  // HC_SOCKET names a core somebody else looks after.
+  if (env.HC_SOCKET || !(await coreAbsent(env))) return undefined;
+  if (coreStoppedByHand(env, bootedAt)) return "it was ended by hand";
+  return withLedgerLock(
+    join(watcherPaths(fleetHome).dir, "core-start"),
+    { lockTimeoutMs: 90_000, staleMs: 120_000 },
+    async () => {
+      if (!(await coreAbsent(env))) return undefined;
+      if (resolveEndpoint({ env }).session === "default" && runningTest())
+        return "a test never starts the core in use";
+      const program = installedHc(env);
+      return new Promise<string | undefined>((resolve) => {
+        const child = spawn(program, ["server", "start"], {
+          env: env as NodeJS.ProcessEnv,
+          stdio: "ignore",
+          windowsHide: true,
+          timeout: 60_000,
+        });
+        child.on("error", (e) =>
+          resolve(`cannot run ${program}: ${e.message}`),
+        );
+        child.on("exit", (code) =>
+          resolve(
+            code === 0
+              ? undefined
+              : `\`${program} server start\` ended with ${code}`,
+          ),
+        );
+      });
+    },
+  );
+}
+
+/**
+ * `watch --ensure` (task P8.SS1.SH1.T81): make sure one watcher runs in its own terminal. When no herdr-core runs it is
+ * started first (startAbsentCore), unless it was ended by hand: then this waits for it to answer. A watcher already
+ * holding the lock is enough. One stopped by hand is left stopped (`stopped` says since when; task P30.SS1.SH1.T38),
+ * and no core is started for it.
  */
 export async function ensureWatcher(
   fleetHome: string,
   o: {
+    /** The environment that names the core (tests name a private one). */
+    env?: Env;
+    /** When the machine was last started (ms). */
+    bootedAt?: number;
     connect?: () => Promise<Awaited<ReturnType<typeof connectHc>>>;
     /** A client already connected (tests); no session is opened. */
     client?: Pick<HcClient, "call">;
@@ -96,18 +228,35 @@ export async function ensureWatcher(
 > {
   const deadline = Date.now() + (o.waitMs ?? ENSURE_WAIT_MS);
   let last = "";
+  const env = o.env ?? process.env;
+  // Only where this opens the connection itself is the core its business.
+  const startCore =
+    o.client === undefined && o.connect === undefined
+      ? () =>
+          startAbsentCore(
+            fleetHome,
+            env,
+            o.bootedAt ?? Date.now() - uptime() * 1000,
+          )
+      : undefined;
   for (;;) {
-    // A watcher started by hand while we wait is all that was wanted.
+    // A watcher started by hand while we wait is all that was wanted. Its terminal outlives a core that dies, so the
+    // core is still seen to.
     const held = runningWatcher(watcherPaths(fleetHome));
-    if (held !== undefined) return { ok: true, pid: held.pid, started: false };
+    if (held !== undefined) {
+      if (handStop(fleetHome) === undefined) await startCore?.();
+      return { ok: true, pid: held.pid, started: false };
+    }
     const stopped = handStop(fleetHome);
     if (stopped !== undefined) return stopped;
     let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+    let notStarted: string | undefined;
     try {
+      notStarted = await startCore?.();
       let client: Pick<HcClient, "call">;
       if (o.client !== undefined) client = o.client;
       else {
-        session = await (o.connect ?? connectHc)();
+        session = await (o.connect ?? (() => connectHc({ env })))();
         const c = createHcClient(session);
         await c.hello();
         client = c;
@@ -120,6 +269,7 @@ export async function ensureWatcher(
       });
     } catch (e) {
       last = e instanceof Error ? e.message : String(e);
+      if (notStarted !== undefined) last += ` (${notStarted})`;
     } finally {
       session?.close();
     }
@@ -144,7 +294,8 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
                 start it: one long-lived process, checks about once a minute, no console windows)
   --background  start it detached and return (scripts and tests; a detached watcher has no
                 terminal, so prefer --terminal)
-  --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours, and leave a
+  --ensure      as --terminal, but first start herdr-core when none runs and it was not ended by hand
+                since the computer started, wait for it to answer, up to 12 hours, and leave a
                 watcher stopped with \`watch stop\` stopped (what the timer runs)
   stop          end the watcher and keep it stopped until it is started by hand (--terminal, hq)
   pass --once   compare the orchestrators the plans need (an Admiral, Commodore or Captain for each
